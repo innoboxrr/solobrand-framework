@@ -1,0 +1,13 @@
+{
+  "web.reservas.enum.estado.cancelada": "Cancelada",
+  "web.reservas.enum.estado.confirmada": "Confirmada",
+  "web.reservas.enum.estado.pendiente": "Pendiente",
+  "web.reservas.fields.cliente_id": "Cliente",
+  "web.reservas.fields.estado": "Estado",
+  "web.reservas.fields.fecha": "Fecha",
+  "web.reservas.fields.notas": "Notas",
+  "web.reservas.fields.personas": "Personas",
+  "web.reservas.fields.total": "Total",
+  "web.reservas.singular": "Reserva",
+  "web.reservas.title": "Reservas"
+}

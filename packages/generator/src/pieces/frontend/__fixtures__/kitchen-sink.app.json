@@ -1,0 +1,119 @@
+{
+  "app": "kitchen-sink",
+  "locales": [
+    "en"
+  ],
+  "models": {
+    "Category": {
+      "fields": {
+        "name": "string|unique",
+        "slug": "string|max:60|alpha_dash"
+      },
+      "policy": {
+        "public": [
+          "index",
+          "show"
+        ]
+      }
+    },
+    "Product": {
+      "fields": {
+        "title": "string|min:2|max:80",
+        "body": "text|nullable|max:2000",
+        "contact": "email",
+        "site": "url|nullable",
+        "phone": "phone",
+        "ref": "uuid",
+        "stock": "integer|min:0",
+        "views": "bigint|default:0",
+        "active": "boolean|default:true",
+        "starts_on": "date",
+        "ends_on": "date|nullable",
+        "at": "datetime|nullable",
+        "meta": "json|nullable",
+        "extra": "json",
+        "price": "money|default:1250",
+        "discount": "money|nullable",
+        "kind": "enum:a,b,señal",
+        "level": "enum:low,high|nullable",
+        "secret": "string|hidden",
+        "weight": "integer|nullable"
+      },
+      "belongs_to": [
+        "Category",
+        "User"
+      ],
+      "has_many": [
+        "Review"
+      ],
+      "policy": {
+        "owner": "owner_id",
+        "scopes": {
+          "store": "products:write"
+        }
+      },
+      "searchable": [
+        "title"
+      ]
+    },
+    "Review": {
+      "fields": {
+        "stars": "integer|min:1|max:5"
+      },
+      "belongs_to": [
+        "Product",
+        "Audit"
+      ],
+      "actions": [
+        "index",
+        "store"
+      ]
+    },
+    "Audit": {
+      "fields": {
+        "line": "text"
+      },
+      "actions": [
+        "show",
+        "update"
+      ],
+      "policy": {
+        "owner": "user_id"
+      }
+    },
+    "Hidden": {
+      "fields": {
+        "n": "integer"
+      },
+      "ui": false
+    },
+    "Log": {
+      "fields": {
+        "msg": "string"
+      },
+      "actions": [
+        "index",
+        "destroy"
+      ],
+      "searchable": [
+        "msg"
+      ]
+    },
+    "Note": {
+      "fields": {
+        "body": "text",
+        "pinned": "boolean|nullable"
+      },
+      "actions": [
+        "index",
+        "show"
+      ],
+      "policy": {
+        "public": [
+          "index",
+          "show"
+        ]
+      }
+    }
+  }
+}

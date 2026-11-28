@@ -1,0 +1,7 @@
+{
+  "web.clientes.fields.email": "Email",
+  "web.clientes.fields.nombre": "Nombre",
+  "web.clientes.fields.telefono": "Telefono",
+  "web.clientes.singular": "Cliente",
+  "web.clientes.title": "Clientes"
+}
