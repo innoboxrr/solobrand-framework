@@ -103,7 +103,10 @@ sentinels; through the real engine: registered, written, a JSX hueco kept on reg
 - The kit (`Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState`, `Badge`) is not exported by
   `@solobrand/react` yet; the props above are the proposal (CONTRACT-CHANGES.md).
 - Lists use `getPage` (plain same-origin `fetch`) because F6's client returns only `data` and
-  drops `meta`. Proposed in CONTRACT-CHANGES.md; switch to `api.get` when it keeps `meta`.
+  drops `meta`. Accepted in CONTRACT-CHANGES.md but not implemented yet (2026-11-28,
+  `packages/react/src/api/client.ts` still unwraps on `'data' in json`); switch to `api.get` when it lands.
+- The tests run on Windows too: `typecheck.test.ts` spawns `node tsc` (no npm) and writes paths
+  into the stubs with forward slashes.
 - Menu labels: the template's `AppLayout` translates `AppModule.label` with the app's `t`,
   which does not read `modules/messages.ts`, so the menu shows the key until F5 merges it
   (CONTRACT-CHANGES.md). Inside the modules every text is translated.

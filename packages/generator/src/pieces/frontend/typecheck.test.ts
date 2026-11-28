@@ -21,7 +21,8 @@ const KITCHEN_SINK = JSON.parse(readFileSync(join(here, '__fixtures__/kitchen-si
 const repo = resolve(here, '../../../../..');
 const dir = join(repo, 'node_modules', '.cache', `sb-frontend-typecheck-${process.pid}`);
 
-const REACT_SRC = join(repo, 'packages/react/src/index.ts');
+// Forward slashes: it is pasted into a TS string literal, where Windows backslashes would be escapes.
+const REACT_SRC = join(repo, 'packages/react/src/index.ts').replace(/\\/g, '/');
 
 // F6's real client, RequireAuth and types; the kit components it does not export yet are declared here.
 const KIT = `import type { ChangeEvent, ReactNode } from 'react';
