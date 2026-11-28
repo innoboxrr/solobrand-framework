@@ -67,9 +67,7 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   Result with its JSON path (errors are own properties), never thrown.
 - **Pieces registry**: static imports of `backendPieces` then `frontendPieces` (`pieces/registry.ts`, tested);
   duplicate piece names are refused at load.
-- **Decision (2026-11-28, without the owner, as the integrator asked)**: no reply was sent to the integrator
-  session from here — that needs the owner's trusted-device approval, which stays the owner's call; this
-  Status is the report.
+- **Report**: sent to the integrator session on 2026-11-28 (after the owner approved cross-session messaging).
 
 - **Implemented**: `parseSpec`, `validateSpec`, `parseFieldSpec`, `specFields`, JSON Schema, engine
   `generate`/`generateWith`, hueco scan/restore, orphans, manifest, `verify`, `guard`, `audit`, `fix`,
