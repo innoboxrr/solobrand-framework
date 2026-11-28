@@ -35,5 +35,7 @@
   "auth.mail.exists.intro": "Alguien intentó crear una cuenta con este correo, pero ya tienes una. Si fuiste tú, inicia sesión o restablece tu contraseña:",
   "auth.mail.changed.subject": "Tu contraseña se cambió",
   "auth.mail.changed.intro": "La contraseña de tu cuenta se acaba de cambiar y se cerraron todas las sesiones. Si no fuiste tú, restablécela ahora:",
-  "auth.mailer_not_configured": "No hay un servicio de correo configurado."
+  "auth.mailer_not_configured": "No hay un servicio de correo configurado.",
+  "auth.config_invalid": "La configuración de auth no es válida en {path}.",
+  "auth.deferred_failed": "Falló una tarea de cuenta en segundo plano."
 }

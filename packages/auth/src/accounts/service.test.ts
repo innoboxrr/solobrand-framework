@@ -45,7 +45,7 @@ describe('register', () => {
 
   it('enforces the password policy: hasher rules + not the e-mail', async () => {
     const h = harness();
-    expect(errorOf(await h.accounts.register({ email: 'a@b.co', password: 'short' })).errors).toEqual({ password: ['auth.password.too_short'] });
+    expect(errorOf(await h.accounts.register({ email: 'a@b.co', password: 'short' })).errors).toEqual({ password: ['auth.password.too_short?min=12'] });
     expect(errorOf(await h.accounts.register({ email: 'a@b.co', password: 'password1234' })).errors).toEqual({ password: ['auth.password.too_common'] });
     expect(errorOf(await h.accounts.register({ email: 'long.address@b.co', password: 'Long.Address@B.co' })).errors).toEqual({
       password: ['auth.password.same_as_email'],
@@ -166,7 +166,7 @@ describe('attack: brute force', () => {
     for (let i = 0; i < 5; i++) expect(errorOf(await h.accounts.attempt('ana@example.com', `guess ${i}`, '203.0.113.7')).code).toBe('validation_failed');
 
     const locked = errorOf(await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '203.0.113.7'));
-    expect(locked).toMatchObject({ code: 'rate_limited', messageKey: 'auth.throttled', params: { seconds: 900 } });
+    expect(locked).toMatchObject({ code: 'rate_limited', messageKey: 'auth.throttled', params: { seconds: 900, retryAfter: 900 } });
     expect(h.events.map((e) => e.event)).toContain('auth.lockout');
 
     // Another IP is not locked out by the attacker (no DoS on the owner).
@@ -375,7 +375,7 @@ describe('password reset', () => {
     await registered(h);
     await h.accounts.requestPasswordReset('ana@example.com');
     const token = tokenFromMail(h.mailer, 'ana@example.com');
-    expect(errorOf(await h.accounts.resetPassword(token, 'short')).errors).toEqual({ password: ['auth.password.too_short'] });
+    expect(errorOf(await h.accounts.resetPassword(token, 'short')).errors).toEqual({ password: ['auth.password.too_short?min=12'] });
     expect((await h.accounts.resetPassword(token, 'brand new passphrase')).ok).toBe(true);
   });
 
@@ -398,7 +398,7 @@ describe('changePassword', () => {
     expect(errorOf(await h.accounts.changePassword(user.id, 'wrong', 'new good passphrase!')).errors).toEqual({
       current_password: ['auth.password.current_invalid'],
     });
-    expect(errorOf(await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'short')).errors).toEqual({ password: ['auth.password.too_short'] });
+    expect(errorOf(await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'short')).errors).toEqual({ password: ['auth.password.too_short?min=12'] });
     expect((await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'new good passphrase!')).ok).toBe(true);
     expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 });
     expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE revoked_at IS NULL').get()).toEqual({ n: 1 });

@@ -1,5 +1,6 @@
 import { AppError, ok, err, type AppErrorShape, type Clock, type EventBus, type Logger, type Result, type Translator } from '@solobrand/core';
 import type { Database, Primitive } from '@solobrand/db';
+import { formatMessageKey } from '@solobrand/validation';
 import type { AccountService, AuthConfig, Mailer, PasswordHasher, User } from '../contracts.js';
 import { Throttle } from '../throttle/index.js';
 import { isEmail, normalizeEmail } from './email.js';
@@ -93,7 +94,7 @@ export class DatabaseAccountService implements AccountService {
     const email = normalizeEmail(String(input.email ?? ''));
     if (!isEmail(email)) return fieldError('email', ['auth.email_invalid']);
     const problems = passwordProblems(input.password, this.deps.config, email);
-    if (problems.length > 0) return fieldError('password', problems.map((p) => p.key));
+    if (problems.length > 0) return fieldError('password', problems.map((p) => formatMessageKey(p.key, p.params)));
     const name = typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim().slice(0, 255) : null;
 
     // Hash first, in both branches: the cost is the same whether or not the address exists.
@@ -219,7 +220,7 @@ export class DatabaseAccountService implements AccountService {
     const user = await this.findById(Number(row.user_id));
     if (!user) return INVALID_TOKEN();
     const problems = passwordProblems(newPassword, this.deps.config, user.email);
-    if (problems.length > 0) return fieldError('password', problems.map((p) => p.key));
+    if (problems.length > 0) return fieldError('password', problems.map((p) => formatMessageKey(p.key, p.params)));
 
     const hash = await this.deps.hasher.hash(newPassword);
     // Single use: only the request that flips used_at gets to set the password.
@@ -243,7 +244,7 @@ export class DatabaseAccountService implements AccountService {
       return fieldError('current_password', ['auth.password.current_invalid']);
     }
     const problems = passwordProblems(next, this.deps.config, user.email);
-    if (problems.length > 0) return fieldError('password', problems.map((p) => p.key));
+    if (problems.length > 0) return fieldError('password', problems.map((p) => formatMessageKey(p.key, p.params)));
 
     await this.throttle.clear(key);
     const hash = await this.deps.hasher.hash(next);
@@ -308,7 +309,7 @@ export class DatabaseAccountService implements AccountService {
 
   private async lockedOut(key: string): Promise<Result<never>> {
     const seconds = await this.throttle.availableIn(key);
-    return failure('rate_limited', 'auth.throttled', { params: { seconds } });
+    return failure('rate_limited', 'auth.throttled', { params: { seconds, retryAfter: seconds } });
   }
 
   private async notifyExisting(row: UserRow): Promise<void> {

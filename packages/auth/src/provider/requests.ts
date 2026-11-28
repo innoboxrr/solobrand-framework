@@ -1,0 +1,288 @@
+/**
+ * The /auth routes, one FormRequest each (rules + authorize + handle).
+ *
+ * No enumeration: register, forgot-password and email/resend answer the SAME
+ * status and body whatever the address; forgot-password and resend do their
+ * work after the response (`waitUntil`), so their timing says nothing either.
+ */
+import { AppError, type AppErrorShape, type Translator } from '@solobrand/core';
+import { dbTokens } from '@solobrand/db';
+import { FormRequest, respond, type HttpContext } from '@solobrand/http';
+import type { RuleSet } from '@solobrand/validation';
+import { DatabaseAccountService, toUser } from '../accounts/service.js';
+import { isEmail, normalizeEmail } from '../accounts/email.js';
+import { passwordProblems } from '../accounts/policy.js';
+import { formatMessageKey } from '@solobrand/validation';
+import { CSRF_HEADER } from '../sessions/index.js';
+import { resolvePrincipal } from './middleware.js';
+import { authTokens } from './tokens.js';
+
+const LOCALES = ['es', 'en'] as const;
+
+/** The request's translator (Accept-Language among es/en, else the app's). */
+export function requestTranslator(ctx: HttpContext): Translator {
+  const header = ctx.request.headers.get('accept-language');
+  if (header) {
+    for (const part of header.split(',')) {
+      const primary = part.split(';')[0]?.trim().split('-')[0]?.toLowerCase();
+      const locale = LOCALES.find((l) => l === primary);
+      if (locale) return ctx.app.i18n.withLocale(locale);
+    }
+  }
+  return ctx.app.i18n;
+}
+
+const message = (ctx: HttpContext, key: string): string => requestTranslator(ctx).t(key);
+
+function raise(error: AppErrorShape): never {
+  if (error instanceof AppError) throw error;
+  const extra: { params?: Record<string, string | number>; errors?: Record<string, readonly string[]> } = {};
+  if (error.params) extra.params = { ...error.params };
+  if (error.errors) extra.errors = { ...error.errors };
+  throw new AppError(error.code, error.messageKey, extra);
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** Runs after the response when the runtime allows it; errors are logged, never shown. */
+function later(ctx: HttpContext, work: Promise<unknown>): void {
+  const guarded = work.catch((e: unknown) => ctx.app.logger.error('auth.deferred_failed', { error: e instanceof Error ? e.message : String(e) }));
+  ctx.execution.waitUntil(guarded);
+}
+
+const EMAIL_RULES = 'required|string|email|max:255';
+const PASSWORD_RULES = 'required|string|max:1024';
+
+// ── account ────────────────────────────────────────────────────────────
+
+export class RegisterRequest extends FormRequest {
+  override readonly status = 202;
+  override authorize(): boolean {
+    return true;
+  }
+  override rules(): RuleSet {
+    return { name: 'nullable|string|max:255', email: EMAIL_RULES, password: PASSWORD_RULES };
+  }
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    const config = ctx.container.make(authTokens.config);
+    const email = normalizeEmail(str(input.email));
+    // Checks that do not depend on whether the address exists answer at once.
+    if (!isEmail(email)) throw new AppError('validation_failed', 'errors.validation_failed', { errors: { email: ['auth.email_invalid'] } });
+    const problems = passwordProblems(input.password, config, email);
+    if (problems.length > 0) {
+      throw new AppError('validation_failed', 'errors.validation_failed', { errors: { password: problems.map((p) => formatMessageKey(p.key, p.params)) } });
+    }
+    const name = str(input.name);
+    const result = await ctx.container.make(authTokens.accounts).register({ email, password: str(input.password), ...(name ? { name } : {}) });
+    // A taken address answers exactly like a new one; its owner gets a mail instead.
+    if (!result.ok && result.error.code !== 'conflict') raise(result.error);
+    return respond(null, 202, { message: message(ctx, 'auth.register.check_email') });
+  }
+}
+
+export class LoginRequest extends FormRequest {
+  override authorize(): boolean {
+    return true;
+  }
+  override rules(): RuleSet {
+    return { email: 'required|string|max:255', password: PASSWORD_RULES };
+  }
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    const result = await ctx.container.make(authTokens.accounts).attempt(str(input.email), str(input.password), ctx.ip);
+    if (!result.ok) raise(result.error);
+    await ctx.container.make(authTokens.sessions).login(ctx, result.value);
+    // `auth.cookies` writes the rotated cookie and the new X-CSRF-Token.
+    return respond({ user: result.value }, 200, { message: message(ctx, 'auth.login.ok') });
+  }
+}
+
+export class LogoutRequest extends FormRequest {
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user?.via === 'session';
+  }
+  async handle(ctx: HttpContext): Promise<Response> {
+    await ctx.container.make(authTokens.sessions).logout(ctx);
+    return respond(null, 200, { message: message(ctx, 'auth.logout.ok') });
+  }
+}
+
+export class LogoutAllRequest extends FormRequest {
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user !== null;
+  }
+  async handle(ctx: HttpContext): Promise<Response> {
+    const user = ctx.user as NonNullable<HttpContext['user']>;
+    const sessions = ctx.container.make(authTokens.sessions);
+    await sessions.logoutEverywhere(user.id);
+    if (user.via === 'session') await sessions.logout(ctx);
+    return respond(null, 200, { message: message(ctx, 'auth.logout_all.ok') });
+  }
+}
+
+export class ForgotPasswordRequest extends FormRequest {
+  override readonly status = 202;
+  override authorize(): boolean {
+    return true;
+  }
+  override rules(): RuleSet {
+    return { email: EMAIL_RULES };
+  }
+  handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Response {
+    later(ctx, ctx.container.make(authTokens.accounts).requestPasswordReset(str(input.email)));
+    return respond(null, 202, { message: message(ctx, 'auth.forgot.sent') });
+  }
+}
+
+export class ResetPasswordRequest extends FormRequest {
+  override authorize(): boolean {
+    return true;
+  }
+  override rules(): RuleSet {
+    return { token: 'required|string|max:256', password: `${PASSWORD_RULES}|confirmed` };
+  }
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    const result = await ctx.container.make(authTokens.accounts).resetPassword(str(input.token), str(input.password));
+    if (!result.ok) raise(result.error);
+    return respond(null, 200, { message: message(ctx, 'auth.reset.ok') });
+  }
+}
+
+export class ChangePasswordRequest extends FormRequest {
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user?.via === 'session';
+  }
+  override rules(): RuleSet {
+    return { current_password: PASSWORD_RULES, password: `${PASSWORD_RULES}|confirmed` };
+  }
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    const user = ctx.user as NonNullable<HttpContext['user']>;
+    const result = await ctx.container.make(authTokens.accounts).changePassword(user.id, str(input.current_password), str(input.password));
+    if (!result.ok) raise(result.error);
+    // Every session was closed; this one starts again, rotated.
+    const row = await loadUser(ctx, user.id);
+    await ctx.container.make(authTokens.sessions).login(ctx, row);
+    return respond(null, 200, { message: message(ctx, 'auth.password.changed') });
+  }
+}
+
+// ── e-mail verification ────────────────────────────────────────────────
+
+export class VerifyEmailRequest extends FormRequest {
+  override authorize(): boolean {
+    return true;
+  }
+  override rules(): RuleSet {
+    return { token: 'required|string|max:256' };
+  }
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    const accounts = ctx.container.make(authTokens.accounts);
+    const signedIn = await resolvePrincipal(ctx);
+    let result;
+    if (accounts instanceof DatabaseAccountService) result = await accounts.verifyEmailFor(str(input.token), signedIn?.id ?? null);
+    else if (signedIn === null) result = await accounts.verifyEmail(str(input.token));
+    else throw new AppError('validation_failed', 'errors.validation_failed', { errors: { token: ['auth.token_invalid'] } });
+    if (!result.ok) raise(result.error);
+    return respond({ user: result.value }, 200, { message: message(ctx, 'auth.verify.ok') });
+  }
+}
+
+export class ResendVerificationRequest extends FormRequest {
+  override readonly status = 202;
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user !== null;
+  }
+  handle(ctx: HttpContext): Response {
+    const user = ctx.user as NonNullable<HttpContext['user']>;
+    later(ctx, ctx.container.make(authTokens.accounts).sendVerification(user.id));
+    return respond(null, 202, { message: message(ctx, 'auth.verify.sent') });
+  }
+}
+
+// ── who am I, CSRF ─────────────────────────────────────────────────────
+
+async function loadUser(ctx: HttpContext, id: number) {
+  const row = await ctx.container
+    .make(dbTokens.database)
+    .first<{ id: number; email: string; name: string | null; password_hash: string; email_verified_at: string | null; created_at: string }>(
+      'SELECT id, email, name, email_verified_at, created_at FROM users WHERE id = ?',
+      [id],
+    );
+  if (!row) throw new AppError('unauthenticated', 'auth.unauthenticated');
+  return toUser(row);
+}
+
+export class MeRequest extends FormRequest {
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user !== null;
+  }
+  async handle(ctx: HttpContext) {
+    const principal = ctx.user as NonNullable<HttpContext['user']>;
+    return { user: await loadUser(ctx, principal.id), via: principal.via, scopes: principal.scopes };
+  }
+}
+
+export class CsrfRequest extends FormRequest {
+  override authorize(): boolean {
+    return true;
+  }
+  async handle(ctx: HttpContext): Promise<Response> {
+    const csrfToken = await ctx.container.make(authTokens.sessions).csrfToken(ctx);
+    const res = respond({ csrfToken });
+    res.headers.set(CSRF_HEADER, csrfToken);
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+  }
+}
+
+// ── API tokens ─────────────────────────────────────────────────────────
+
+export class ListTokensRequest extends FormRequest {
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user?.via === 'session';
+  }
+  async handle(ctx: HttpContext) {
+    return ctx.container.make(authTokens.tokens).list((ctx.user as NonNullable<HttpContext['user']>).id);
+  }
+}
+
+export class CreateTokenRequest extends FormRequest {
+  override readonly status = 201;
+  override authorize(ctx: HttpContext): boolean {
+    // A token never mints tokens: only a signed-in person does.
+    return ctx.user?.via === 'session';
+  }
+  override rules(): RuleSet {
+    return { name: 'required|string|max:100', scopes: 'required|array', ttl_days: 'nullable|integer|min:1|max:3650' };
+  }
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    const scopes = input.scopes;
+    if (!Array.isArray(scopes) || !scopes.every((s): s is string => typeof s === 'string')) {
+      throw new AppError('validation_failed', 'errors.validation_failed', { errors: { scopes: ['auth.tokens.scope_invalid'] } });
+    }
+    const ttl = typeof input.ttl_days === 'number' ? input.ttl_days : undefined;
+    const user = ctx.user as NonNullable<HttpContext['user']>;
+    const issued = await ctx.container.make(authTokens.tokens).issue(user.id, str(input.name), scopes, ttl);
+    if (!issued.ok) raise(issued.error);
+    const res = respond(
+      { id: issued.value.id, token: issued.value.plainText, scopes: issued.value.scopes, expiresAt: issued.value.expiresAt },
+      201,
+      { message: message(ctx, 'auth.tokens.created') },
+    );
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+  }
+}
+
+export class RevokeTokenRequest extends FormRequest {
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user?.via === 'session';
+  }
+  async handle(ctx: HttpContext): Promise<Response> {
+    const id = Number(ctx.params.id);
+    const user = ctx.user as NonNullable<HttpContext['user']>;
+    const revoked = Number.isSafeInteger(id) && (await ctx.container.make(authTokens.tokens).revoke(user.id, id));
+    // Someone else's token and a missing one answer the same.
+    if (!revoked) throw new AppError('not_found', 'auth.tokens.not_found');
+    return respond(null, 200, { message: message(ctx, 'auth.tokens.revoked') });
+  }
+}

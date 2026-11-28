@@ -76,3 +76,16 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   and apps must write `constrained().nullOnDelete().nullable()`. The runtime
   object already is a `ForeignDefinition` (F2 schema), so this is a types-only change.
 - **Who:** F2 db (schema), F4 generator (emits migrations from app.json).
+
+## http: un proveedor no puede aportar rutas ni middleware al kernel (F3 auth provider → F1 http)
+
+- **Qué**: que `createKernel` lea, además de `options.routes/middleware/global`, lo que los
+  proveedores registraron en el contenedor en `boot()`: p. ej. `httpTokens.routes:
+  Token<((r: Router) => void)[]>` y `httpTokens.middleware: Token<Record<string, Middleware>>`
+  (o un `KernelRegistry` con `routes(fn)`, `middleware(name, mw)`, `global(name)`), y que los
+  nombres `name:arg` se resuelvan con fábricas (`scope:<s>` → `scope(s)`).
+- **Por qué**: `authProvider` debe "registrar el middleware con nombre y las rutas bajo /auth",
+  pero `createKernel` arma su router y su mapa antes de que el app arranque y no expone dónde
+  añadir. Hoy la app tiene que llamar `authRoutes(r)` y `authMiddlewareMap(config)` a mano, y
+  `scope:*` sólo existe para los scopes declarados.
+- **Quién lo necesita**: F3 auth, F5 plantilla (una línea menos en cada app), F8 platform.

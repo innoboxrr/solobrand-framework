@@ -41,6 +41,8 @@ export const accountMessages = {
     "auth.mail.changed.subject": "Tu contraseña se cambió",
     "auth.mail.changed.intro": "La contraseña de tu cuenta se acaba de cambiar y se cerraron todas las sesiones. Si no fuiste tú, restablécela ahora:",
     "auth.mailer_not_configured": "No hay un servicio de correo configurado.",
+    "auth.config_invalid": "La configuración de auth no es válida en {path}.",
+    "auth.deferred_failed": "Falló una tarea de cuenta en segundo plano.",
   },
   en: {
     "auth.failed": "These credentials do not match our records.",
@@ -80,6 +82,8 @@ export const accountMessages = {
     "auth.mail.changed.subject": "Your password was changed",
     "auth.mail.changed.intro": "The password of your account was just changed and every session was closed. If it was not you, reset it now:",
     "auth.mailer_not_configured": "No mailer is configured.",
+    "auth.config_invalid": "The auth configuration is invalid at {path}.",
+    "auth.deferred_failed": "A background account task failed.",
   },
 } as const satisfies Record<'es' | 'en', Readonly<Record<string, string>>>;
 
