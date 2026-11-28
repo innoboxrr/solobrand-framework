@@ -57,7 +57,7 @@ r.value.data;                 // only name, email, age, password — never other
 `validation.max.string?max=255`, `validation.between.numeric?min=1&max=10`,
 `validation.same?other=password`. Use `parseMessageKey(entry)` → `{ key, params }`, or
 `translateErrors(errors, i18n.t)` to render them. `messages/es.json` and `messages/en.json`
-(also exported as `messages`, `es`, `en`) hold every key with `:param` placeholders.
+(also exported as `messages`, `es`, `en`) hold every key with `{param}` placeholders (core's Translator style).
 
 ## Status
 

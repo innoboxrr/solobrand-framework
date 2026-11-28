@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { AppErrorShape, Result } from '@solobrand/core';
+import { createTranslator, type AppErrorShape, type Result } from '@solobrand/core';
 import {
   createValidator,
   en,
@@ -455,11 +455,26 @@ describe('message keys', () => {
 
   it('translateErrors renders with a translator', () => {
     const t = (key: string, params?: Readonly<Record<string, string | number>>): string =>
-      (en[key as keyof typeof en] ?? key).replace(/:(\w+)/g, (_m, p: string) => String(params?.[p] ?? `:${p}`));
+      (en[key as keyof typeof en] ?? key).replace(/\{(\w+)\}/g, (_m, p: string) => String(params?.[p] ?? `{${p}}`));
     expect(translateErrors({ name: ['validation.max.string?max=5'], email: ['validation.required'] }, t)).toEqual({
       name: ['Must not be longer than 5 characters.'],
       email: ['This field is required.'],
     });
+  });
+});
+
+describe('with core\'s translator', () => {
+  it('renders validation errors in es and en', async () => {
+    const r = await v.validate({ name: 'abcdef' }, { name: 'max:5', email: 'required' });
+    if (r.ok) throw new Error('expected failure');
+    const i18n = createTranslator('es', messages);
+    expect(translateErrors(r.error.errors ?? {}, (k, p) => i18n.t(k, p))).toEqual({
+      name: ['No debe tener más de 5 caracteres.'],
+      email: ['Este campo es obligatorio.'],
+    });
+    const enT = i18n.withLocale('en');
+    expect(translateErrors(r.error.errors ?? {}, (k, p) => enT.t(k, p)).name).toEqual(['Must not be longer than 5 characters.']);
+    expect(i18n.t(r.error.messageKey)).toBe('Los datos enviados no son válidos.');
   });
 });
 
@@ -484,7 +499,7 @@ describe('messages', () => {
   });
 
   it('placeholders match between languages', () => {
-    const ph = (s: string): string[] => (s.match(/:\w+/g) ?? []).sort();
+    const ph = (s: string): string[] => (s.match(/\{\w+\}/g) ?? []).sort();
     for (const key of Object.keys(en) as (keyof typeof en)[]) expect(ph(es[key])).toEqual(ph(en[key]));
   });
 
