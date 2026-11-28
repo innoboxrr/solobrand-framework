@@ -270,7 +270,8 @@ export class BelongsToManyBuilder<T extends Row = Row> extends Builder<T> {
     this.pivotTable = quoteIdentifier(keys.table);
     this.fpk = quoteIdentifier(keys.foreignPivotKey);
     this.rpk = quoteIdentifier(keys.relatedPivotKey);
-    this.whereInQuery(keys.relatedKey, this.pivot().select(keys.relatedPivotKey));
+    // A scope, not a condition (AUD-01): an orWhere on the relation cannot reach other parents' rows.
+    this.whereInQuery(keys.relatedKey, this.pivot().select(keys.relatedPivotKey), { scope: true });
   }
 
   private pivot(): Builder<Row> {

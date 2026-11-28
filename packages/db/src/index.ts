@@ -12,6 +12,8 @@ export { dbMessages } from './database/messages.js';
 export {
   Builder,
   encodeValue,
+  escapeLike,
+  maxPage,
   DEFAULT_PER_PAGE,
   MAX_PER_PAGE,
   type BuilderOptions,
@@ -19,7 +21,7 @@ export {
   type TrashedMode,
 } from './query/builder.js';
 export { quoteIdentifier, isIdentifier } from './query/identifiers.js';
-export { encodeCast, decodeCast, encodeRow, decodeRow } from './model/casts.js';
+export { encodeCast, decodeCast, encodeRow, decodeRow, CASTS } from './model/casts.js';
 export {
   Model,
   configureModels,
