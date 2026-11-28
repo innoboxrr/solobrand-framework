@@ -52,9 +52,8 @@ headings in the same order in both locales, relative locale-local links.
 **Tested** — `npm run check` (0 errors) and `npm run build` (0 dead links in `es`) pass locally;
 pages checked in a browser (light/dark, language switch, search).
 
-**Marked «en construcción» on the pages** (not implemented on `main` today): `@solobrand/platform`
-(CRM events, services, mail), `@solobrand/storage`, `@solobrand/react` (only types), `@solobrand/mcp`
-(only tool names), every `sb` command except the `build`/`deploy` modules (no `bin` yet), money
+**Marked «en construcción» on the pages** (not implemented on `main` today): platform measurement
+(no API yet), `@solobrand/storage`, `@solobrand/react` (only types), every `sb` command except the `build`/`deploy` modules (no `bin` yet), money
 formatting helpers, a few validation rules (nested/wildcard fields, `required_if`, `file`/`image`).
 Open security findings SEC-011/012/013 are explained in «Trampas conocidas».
 

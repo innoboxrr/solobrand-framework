@@ -131,6 +131,9 @@ En SoloBrand, ambos se configuran en los ajustes de la app; **nunca** van en el 
 | `CORS_ORIGINS` | Variable | Orígenes exactos separados por comas, si otro sitio llama a tu API |
 | `APP_KEY` | Secreto | 32 o más caracteres aleatorios; firma las URLs de archivos |
 | `SOLOBRAND_APP_TOKEN` | Secreto | El token con que la app pide servicios a SoloBrand ([Servicios](./services)) |
+| `SOLOBRAND_EVENTS_KEY` | Secreto | Si usas `platformProvider()`: la clave que firma los eventos del CRM (16 o más caracteres) |
+| `SOLOBRAND_EVENTS_URL` | Variable | Si usas `platformProvider()`: a dónde se envían los eventos (https) ([Eventos y el CRM](./events-crm)) |
+| `SOLOBRAND_SERVICES_URL` | Variable | Si usas `platformProvider()`: la base de la capa de servicios (https) |
 
 `SOLOBRAND_DEPLOY_TOKEN` y `SOLOBRAND_API_URL` **no** son secretos de la app: los usa `sb deploy`
 en tu máquina o en CI.

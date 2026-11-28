@@ -55,9 +55,9 @@ interface Mailer {
 
 Asunto y texto son claves de traducción (`auth.mail.verify.*`, en es y en); el único valor libre es el enlace, escapado en el HTML. En pruebas y en desarrollo usa `memoryMailer()`, que guarda lo enviado en `sent`.
 
-### El servicio de correo de SoloBrand <Badge type="warning" text="en construcción" />
+### El servicio de correo de SoloBrand
 
-El `Mailer` de producción lo implementa `@solobrand/platform` (el correo se pide a SoloBrand con el token de la app); ese paquete aún es un esqueleto. Mientras tanto, el mailer por defecto no envía: registra `auth.mailer_not_configured` (sin destinatario ni cuerpo) y devuelve `unavailable`. Los flujos siguen respondiendo igual.
+El `Mailer` de producción es `platformMailer(client)` de `@solobrand/platform`: el correo se pide a SoloBrand con el token de la app. Enlázalo en tu `AppServiceProvider` con `app.singleton(authTokens.mailer, (c) => platformMailer(c.make(platformToken)))` (ver [Servicios de SoloBrand](../services#el-correo-de-la-autenticacion)). Si no lo enlazas, el mailer por defecto no envía: registra `auth.mailer_not_configured` (sin destinatario ni cuerpo) y devuelve `unavailable`. Los flujos siguen respondiendo igual.
 
 ## Verificar
 

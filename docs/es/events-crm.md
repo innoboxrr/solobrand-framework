@@ -129,37 +129,44 @@ hacer esperar a nadie, usa `ctx.execution.waitUntil(promesa)` en tu handler.
 En las pruebas, `fakeClock` y un bus real bastan: registra un listener que acumule los payloads
 en un arreglo y compruébalo después de la petición (ver [Pruebas](./testing)).
 
-## Eventos del CRM <Badge type="warning" text="en construcción" />
-
-`@solobrand/platform` todavía es un contrato congelado: `createPlatformClient()` lanza
-`notImplemented('F8 platform')`. Lo que sigue describe el contrato que el frente F8 está implementando.
+## Eventos del CRM
 
 Tu app no guarda claves de ningún proveedor. Habla con SoloBrand con **su propio token** (el
 secreto `SOLOBRAND_APP_TOKEN`), y SoloBrand cobra créditos por lo que pide. Para el CRM, tu app
 es una fuente de eventos: `events.emit()` envía a SoloBrand un evento **firmado**.
 
+### Activar el puente
+
+`@solobrand/platform` viene en las dependencias de la plantilla, pero el puente se activa a
+mano: registra `platformProvider()` en `bootstrap/app.ts`. El proveedor enlaza `platformToken`
+(un cliente por contenedor), añade sus mensajes en es y en, y en `boot()` comprueba el `env`.
+
 ```ts
-export interface PlatformEvent {
-  /** Declared in the app's event source, e.g. 'reserva.creada', 'crm.sale.paid'. */
-  readonly type: string;
-  /** Idempotency: the same id twice is counted once. */
-  readonly id: string;
-  readonly occurredAt: string;
-  readonly contact?: { readonly email?: string; readonly phone?: string; readonly name?: string };
-  readonly data: Readonly<Record<string, unknown>>;
-}
+// bootstrap/app.ts
+import { platformProvider } from '@solobrand/platform';
 
-export interface PlatformClient {
-  readonly events: {
-    /** Fire-and-keep: queued with waitUntil, retried; a failure is logged, never thrown at the user. */
-    emit(event: Omit<PlatformEvent, 'id' | 'occurredAt'> & Partial<Pick<PlatformEvent, 'id' | 'occurredAt'>>): Promise<void>;
-  };
-  // services, mail: ver «Servicios de SoloBrand»
-}
-
-export const platformToken: Token<PlatformClient>;
-export function createPlatformClient(env: Readonly<Record<string, unknown>>, ctx: ExecutionContext): PlatformClient;
+// `currentExecutionContext`: el ExecutionContext que recibió el fetch del Worker
+app.register(platformProvider({ ctx: () => currentExecutionContext }));
 ```
+
+`ctx` es el `ExecutionContext` del Worker (o una función que lo devuelve): con él, la entrega de
+eventos corre en `waitUntil`. Sin él, la entrega se inicia y se deja correr, lo que basta en
+pruebas, pero en producción el Worker podría terminar antes de que salga el evento.
+
+Las cuatro variables son **obligatorias**:
+
+| Variable | Qué es |
+|---|---|
+| `SOLOBRAND_EVENTS_URL` | A dónde se envían los eventos (`https`; `http` sólo a `localhost`) |
+| `SOLOBRAND_EVENTS_KEY` | La clave con que se firman los eventos (secreto, 16 caracteres o más) |
+| `SOLOBRAND_SERVICES_URL` | La base de la capa de servicios (`https`) |
+| `SOLOBRAND_APP_TOKEN` | El token de la app (secreto); sólo viaja a los servicios, como `Authorization: Bearer` |
+
+Si falta alguna, el arranque falla con `AppError('internal', 'platform.env_missing')`, que nombra
+**todas** las que faltan (nunca sus valores). Una URL que no es `https`, que lleva usuario,
+contraseña, query o fragmento, o una clave corta, da `platform.env_invalid`. También puedes
+crear el cliente directamente con `createPlatformClient(env, ctx, options?)`, que hace la misma
+comprobación al momento.
 
 ### Emitir un evento
 
@@ -169,30 +176,60 @@ El cliente se resuelve del contenedor con `platformToken`:
 import { platformToken } from '@solobrand/platform';
 import type { HttpContext } from '@solobrand/http';
 
-export async function marcarPagado(ctx: HttpContext, pedido: { id: number; total: number; email: string }) {
+export async function avisarReserva(ctx: HttpContext, reserva: { id: number; email: string; personas: number }) {
   await ctx.container.make(platformToken).events.emit({
-    type: 'crm.sale.paid',
-    id: `pedido-${pedido.id}`, // opcional: si no lo das, se genera
-    contact: { email: pedido.email },
-    data: { pedidoId: pedido.id, total: pedido.total },
+    type: 'reserva.creada',
+    contact: { email: reserva.email },
+    data: { reservaId: reserva.id, personas: reserva.personas },
   });
 }
 ```
 
 | Campo | Obligatorio | Qué es |
 |---|---|---|
-| `type` | sí | El nombre del evento, declarado en la fuente de eventos de tu app (`reserva.creada`, `crm.sale.paid`) |
+| `type` | sí | El nombre del evento, declarado en la fuente de eventos de tu app: minúsculas, números, `_` y `-`, en segmentos separados por puntos (`reserva.creada`, `crm.sale.paid`) |
 | `data` | sí | Los datos del evento |
 | `contact` | no | `email`, `phone` y/o `name` del contacto al que pertenece |
-| `id` | no | Clave de idempotencia: **el mismo id dos veces cuenta una sola vez**. Dalo cuando un reintento tuyo pueda repetir el evento |
+| `id` | no | Clave de idempotencia: **el mismo id dos veces cuenta una sola vez**. Si no lo das, se genera un ULID |
 | `occurredAt` | no | Cuándo pasó (ISO 8601); por defecto, ahora |
+
+### Ventas
+
+Para las ventas hay ayudas que emiten `crm.sale.paid`, `crm.sale.refunded` y `crm.sale.failed`.
+El importe va en la unidad menor (centavos) y la moneda es un código ISO 4217:
+
+```ts
+import { platformToken, saleEvents } from '@solobrand/platform';
+
+const platform = ctx.container.make(platformToken);
+await saleEvents(platform).paid({
+  amount_minor: 1999,
+  currency: 'MXN',
+  sale_id: 's_1',
+  contact: { email: 'cliente@example.com' },
+});
+```
+
+Un `amount_minor` que no es entero o es negativo, o una moneda que no es ISO 4217, se registra
+en el log (`platform.event_invalid`) y no se envía. Ver [Dinero](./database/money).
 
 ### Garantías
 
-- **«Dispara y conserva»**: el envío se encola con `waitUntil` y se reintenta; tu respuesta no lo espera.
-- Un fallo **se registra en el log y nunca se lanza al usuario**: emitir un evento no puede
-  romper una petición que ya tuvo éxito.
-- Con `id` estable, los reintentos no duplican nada en el CRM.
+- **«Dispara y conserva»**: `emit()` resuelve en seguida y **nunca lanza**; la entrega corre en
+  `waitUntil`. Un fallo se registra en el log y nunca llega al usuario.
+- **Reintentos**: hasta 3, ante un 5xx, un 429 o un error de red, con espera de 250 ms, 500 ms y
+  1 s (opciones `retries` y `backoffMs`). Otro 4xx no se reintenta, y las redirecciones no se siguen.
+- **Idempotencia**: el `id` y el cuerpo son **los mismos** en cada reintento (cabecera
+  `Idempotency-Key`), así que un reintento no duplica nada en el CRM.
+- **Firma**: cada envío lleva
+  `X-SoloBrand-Signature: t=<segundos unix>,v1=<HMAC-SHA256 de "t.cuerpo" con SOLOBRAND_EVENTS_KEY>`.
+  Quien recibe verifica el cuerpo crudo con `verifyEventSignature()` (en tiempo constante, rechaza
+  un `t` a más de 300 s) y descarta ids repetidos.
+- **Sin secretos ni datos personales en el log**: los avisos (`platform.event_retry`,
+  `platform.event_failed`) sólo llevan `type`, `id`, el intento y el estado. Antes de enviar,
+  `data` y `contact` se copian sin las claves con nombre de secreto (`password*`, `*token`,
+  `*secret*`, `api_key`, `authorization`, `cookie`, `*_hash`, `cvv`, `card_number`…).
+- Un `type`, `id` u `occurredAt` inválido se registra (`platform.event_invalid`) y no se envía.
 
 ### Eventos desde app.json
 
@@ -221,15 +258,14 @@ Reglas que comprueba el generador:
 ayuda `emit(ctx, 'reserva.creada', result)` de `app/http/support.ts`. Esa ayuda:
 
 - envía el resultado de la acción como `data` (en `destroy`, sólo `{ id }`);
-- si no hay un `PlatformClient` registrado en el contenedor, deja un aviso en el log
-  (`platform client not bound; event dropped`) y sigue;
+- si no hay un `PlatformClient` registrado en el contenedor (no registraste
+  `platformProvider()`), deja un aviso en el log (`platform client not bound; event dropped`) y sigue;
 - si el envío lanza, lo registra (`event emit failed`) y **nunca** falla la petición.
 
 Más en [El generador y app.json](./generator).
 
 ## Medición <Badge type="warning" text="en construcción" />
 
-La medición (visitas, conversiones) es parte del puente con SoloBrand que implementa F8, pero
-el contrato congelado de `@solobrand/platform` todavía no expone una API de medición: hoy sólo
-están `events`, `services` y `mail`. Mientras tanto, mide con eventos del CRM: un `type` por
+La medición (visitas, conversiones) es parte del puente con SoloBrand, pero `@solobrand/platform`
+todavía no expone una API de medición: hoy sólo están `events`, `services` y `mail`. Mientras tanto, mide con eventos del CRM: un `type` por
 cosa que quieras contar (`crm.lead.created`, `reserva.creada`) y su `id` para no contar dos veces.

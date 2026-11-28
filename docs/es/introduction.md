@@ -89,12 +89,12 @@ Todo se publica en npm bajo `@solobrand/*` y se actualiza como cualquier depende
 ## Estado <Badge type="warning" text="en construcción" />
 
 SoloBrand está en su primera versión. Los contratos públicos están congelados y la mayoría de
-los paquetes de runtime (`core`, `validation`, `http`, `db`, `auth`, `testing`, `generator`)
-ya están implementados y probados. Algunas piezas todavía no:
+los paquetes de runtime (`core`, `validation`, `http`, `db`, `auth`, `platform`, `testing`,
+`generator`) ya están implementados y probados. Algunas piezas todavía no:
 
-- `@solobrand/platform` (eventos del CRM, servicios, correo) todavía es un esqueleto.
+- La medición de `@solobrand/platform` todavía no tiene API (eventos, servicios y correo sí).
 - Del CLI, sólo `sb build` y `sb deploy` están implementados; el resto de los comandos
   (`sb new`, `sb dev`, `sb generate`, …) están en construcción.
-- `@solobrand/storage`, `@solobrand/react` y `@solobrand/mcp` se están implementando.
+- `@solobrand/storage` y `@solobrand/react` se están implementando; `@solobrand/mcp` ya funciona (ver [MCP para IAs](./mcp)).
 
 Cada página marca con <Badge type="warning" text="en construcción" /> lo que aún no puedes usar.

@@ -2,13 +2,7 @@
 title: Servicios de SoloBrand
 ---
 
-# Servicios de SoloBrand <Badge type="warning" text="en construcción" />
-
-::: warning En construcción
-`@solobrand/platform` es por ahora un contrato congelado: `createPlatformClient()` lanza
-`notImplemented('F8 platform')`. Las firmas de esta página son las definitivas; la
-implementación (frente F8) está en curso.
-:::
+# Servicios de SoloBrand
 
 Una app de SoloBrand **nunca guarda la clave de un proveedor**. No hay `OPENAI_API_KEY`, ni
 `SMTP_PASSWORD`, ni cuenta de un servicio de imágenes en tus secretos. El correo, la IA, las
@@ -37,7 +31,11 @@ export interface PlatformClient {
 
 export const platformToken: Token<PlatformClient>;
 
-export function createPlatformClient(env: Readonly<Record<string, unknown>>, ctx: ExecutionContext): PlatformClient;
+export function createPlatformClient(
+  env: Readonly<Record<string, unknown>>,
+  ctx: ExecutionContext,
+  options?: PlatformClientOptions, // fetch, retries, backoffMs, timeoutMs, maxResponseBytes…
+): SoloBrandPlatformClient; // un PlatformClient con además events.sale.paid / refunded / failed
 ```
 
 | Parte | Para qué |
@@ -46,8 +44,11 @@ export function createPlatformClient(env: Readonly<Record<string, unknown>>, ctx
 | `services.call()` | Pedir un servicio de SoloBrand por nombre (IA, imágenes…) |
 | `mail.send()` | Mandar un correo desde tu app |
 
-`createPlatformClient(env, ctx)` lee el secreto `SOLOBRAND_APP_TOKEN` del `env` del Worker y usa
-el `ExecutionContext` para encolar trabajo con `waitUntil`.
+Lo normal es registrar `platformProvider()` en `bootstrap/app.ts`, que enlaza `platformToken` y
+comprueba al arrancar las cuatro variables que necesita (`SOLOBRAND_EVENTS_URL`,
+`SOLOBRAND_EVENTS_KEY`, `SOLOBRAND_SERVICES_URL`, `SOLOBRAND_APP_TOKEN`). Una que falta tumba el
+arranque con `platform.env_missing` y su nombre. Cómo se activa, en
+[Eventos y el CRM](./events-crm#activar-el-puente).
 
 ### El token de la app
 
@@ -67,9 +68,20 @@ export interface Mailer {
 }
 ```
 
-`@solobrand/platform` es quien implementará ese puerto con los servicios de SoloBrand. Hasta
-entonces, `@solobrand/auth` trae `memoryMailer()` para pruebas y desarrollo, y un mailer por
-defecto que no envía nada y no registra ni destinatario ni contenido. Ver
+`platformMailer(client)` implementa ese puerto con el servicio de correo de SoloBrand. Enlázalo
+en tu `AppServiceProvider` para que los correos de verificación y de recuperación salgan de verdad:
+
+```ts
+import { authTokens } from '@solobrand/auth';
+import { platformMailer, platformToken } from '@solobrand/platform';
+
+register(app: Application): void {
+  app.singleton(authTokens.mailer, (c) => platformMailer(c.make(platformToken)));
+}
+```
+
+Sin eso, `@solobrand/auth` usa un mailer por defecto que no envía nada y no registra ni
+destinatario ni contenido; para pruebas y desarrollo trae `memoryMailer()`. Ver
 [Verificación de correo](./auth/verification) y [Recuperar contraseña](./auth/password-reset).
 
 ## Llamar a un servicio
@@ -98,10 +110,32 @@ export async function resumir(ctx: HttpContext, texto: string): Promise<string |
 }
 ```
 
+`services.call(nombre, entrada)` hace `POST ${SOLOBRAND_SERVICES_URL}/${nombre}` con
+`Authorization: Bearer ${SOLOBRAND_APP_TOKEN}`, sin seguir redirecciones, con 10 s de tiempo
+límite y leyendo como mucho 1 MiB de respuesta. El nombre usa el mismo patrón que los tipos de
+evento (sin `/`, `..`, `@`, `:`, `%` ni espacios); uno inválido no llega a hacer la petición.
+
 ::: info Nombres de servicio
 El catálogo de servicios (sus nombres, entradas y salidas) lo publica SoloBrand y todavía no
 está fijado en el framework. `'ai.summarize'` es sólo un ejemplo de forma.
 :::
+
+### Los errores
+
+Lo que SoloBrand responde se traduce a un `AppError` estable, que puedes mostrar con su clave:
+
+| SoloBrand responde | `code` / `messageKey` |
+|---|---|
+| HTTP 402, o `reason: no_credits` | `unavailable` / `platform.no_credits` |
+| HTTP 429, o `reason: rate_limited` | `rate_limited` / `platform.rate_limited` |
+| HTTP 400/422, o `reason: invalid_input` | `validation_failed` / `platform.invalid_input` (con `errors` si vienen bien formados) |
+| HTTP 403, o `reason: forbidden` | `forbidden` / `platform.forbidden` |
+| HTTP 401 | `internal` / `platform.unauthorized` (el token de la app está mal: no es culpa del usuario) |
+| HTTP 404, o `reason: not_found` | `internal` / `platform.service_not_found` |
+| 5xx, error de red, tiempo agotado | `unavailable` / `platform.unavailable` |
+| 3xx, 2xx que no es JSON, respuesta demasiado grande | `unavailable` / `platform.bad_response` |
+| `{ ok: false }` con otra razón | `unavailable` / `platform.service_failed` (la razón no se repite) |
+| Nombre de servicio inválido | `internal` / `platform.service_invalid` (sin petición) |
 
 ### Mandar un correo
 
@@ -117,6 +151,9 @@ if (!sent.ok) {
 }
 ```
 
+`mail.send` usa el servicio `mail.send` de SoloBrand. Una dirección inválida o un salto de línea
+en `to` o en `subject` devuelve `validation_failed` / `platform.mail_invalid` sin llamar a SoloBrand.
+
 Los textos del correo son claves de traducción en `lang/es.json` y `lang/en.json`, como
 cualquier texto que lee una persona.
 
@@ -129,8 +166,9 @@ importarlo. Si es un servicio que usan varias partes de la app, regístralo como
 
 ## Probar con dobles
 
-En una prueba no quieres llamar a SoloBrand ni gastar créditos. Como todo se pide al
-contenedor con `platformToken`, basta con registrar un doble que cumpla `PlatformClient`:
+En una prueba no quieres llamar a SoloBrand ni gastar créditos. `@solobrand/platform` no trae un
+doble propio, pero como todo se pide al contenedor con `platformToken`, basta con registrar uno
+que cumpla `PlatformClient`:
 
 ```ts
 import { ok, type Result } from '@solobrand/core';
@@ -168,6 +206,20 @@ después qué se emitió o se envió:
 
 ```ts
 expect(fake.events).toContainEqual(expect.objectContaining({ type: 'reserva.creada' }));
+```
+
+Para probar el cliente real sin red, `createPlatformClient(env, ctx, options)` acepta su propio
+`fetch` (y `sleep`, para no esperar entre reintentos):
+
+```ts
+const calls: Request[] = [];
+const client = createPlatformClient(env, ctx, {
+  fetch: async (input, init) => {
+    calls.push(new Request(input, init));
+    return Response.json({ ok: true, value: { text: 'hola' } });
+  },
+  sleep: async () => {},
+});
 ```
 
 Ver [Pruebas](./testing) para montar la app y el cliente HTTP de prueba.
