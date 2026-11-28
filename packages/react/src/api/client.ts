@@ -10,7 +10,7 @@
  *   fetched once, lazily, before the first unsafe request, and sent back in
  *   `X-CSRF-Token` on POST/PUT/PATCH/DELETE. A 419 refreshes it and retries
  *   the request once.
- * - Success unwraps `{ data }`. Failure throws an `ApiClientError` (an
+ * - Success unwraps `{ data }`, except a body with `meta` (pagination), which comes back whole. Failure throws an `ApiClientError` (an
  *   `ApiError`) with the status, a stable code and the field errors.
  */
 import type { ApiClient, ApiError } from '../index.js';
@@ -157,6 +157,17 @@ async function toError(res: Response): Promise<ApiClientError> {
   return new ApiClientError(res.status, code, message, extra);
 }
 
+/**
+ * `{ data }` → `data`; a body that also carries `meta` (a paginated index:
+ * `{ data, meta: { page, perPage, total, lastPage } }`) comes back whole, so
+ * the caller keeps the pagination. Anything else is returned as is.
+ */
+export function unwrap<T>(json: unknown): T {
+  if (json === null || typeof json !== 'object' || Array.isArray(json) || !('data' in json)) return json as T;
+  if ('meta' in json) return json as T;
+  return (json as { data: T }).data;
+}
+
 export function createApiClient(base = '', options: ApiClientOptions = {}): SoloApiClient {
   if (!isAppRelative(base)) throw new ApiClientError(0, 'invalid_request', 'errors.invalid_request');
   const doFetch = (input: string, init: RequestInit): Promise<Response> => (options.fetch ?? globalThis.fetch)(input, init);
@@ -221,8 +232,7 @@ export function createApiClient(base = '', options: ApiClientOptions = {}): Solo
     remember(res);
     if (!res.ok) throw await toError(res);
     const json = await readJson(res);
-    if (json !== null && typeof json === 'object' && 'data' in json) return (json as { data: T }).data;
-    return json as T;
+    return unwrap<T>(json);
   }
 
   return {

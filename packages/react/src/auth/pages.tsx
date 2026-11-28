@@ -7,14 +7,14 @@
  * server answers about the address (2xx, 404 or 409 alike). Only input
  * problems, throttling and transport errors are shown as errors.
  */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError } from '../api/client.js';
 import { useT } from '../i18n/index.js';
 import { intendedPath } from '../routing/index.js';
 import { useAuth } from './AuthProvider.js';
 import { describeFailure, isEmailLike, useSubmit, type FieldErrors } from './forms.js';
-import { Alert, Button, Card, Input } from './ui.js';
+import { Alert, Button, Card, Field, Input, type InputProps } from '../kit/index.js';
 
 export interface AuthPaths {
   readonly login?: string;
@@ -28,6 +28,15 @@ const paths = (p?: AuthPaths): Required<AuthPaths> => ({ ...PATHS, ...p });
 
 /** An error from the server that says something about the address, not the input: treated as success. */
 const isAboutTheAccount = (e: unknown): boolean => isApiError(e) && (e.code === 'not_found' || e.code === 'conflict');
+
+/** A kit Field + Input pair: label, error (aria-invalid + described-by) and the control. */
+function TextField({ label, error, ...rest }: InputProps & { readonly label: ReactNode; readonly error?: string | undefined }): JSX.Element {
+  return (
+    <Field label={label} error={error}>
+      <Input {...rest} />
+    </Field>
+  );
+}
 
 // ── Login ──────────────────────────────────────────────────────────────
 
@@ -73,9 +82,9 @@ export function LoginPage({ redirectTo = '/', paths: p }: LoginPageProps): JSX.E
   return (
     <Card title={t('auth.login.title')}>
       <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
-        {form && <Alert tone="error">{form}</Alert>}
-        <Input label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
-        <Input label={t('auth.password')} name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
+        {form && <Alert tone="danger">{form}</Alert>}
+        <TextField label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
+        <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
         <Button type="submit" loading={busy}>
           {busy ? t('auth.login.submitting') : t('auth.login.submit')}
         </Button>
@@ -154,11 +163,11 @@ export function RegisterPage({ paths: p, withName = true }: RegisterPageProps): 
   return (
     <Card title={t('auth.register.title')}>
       <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
-        {form && <Alert tone="error">{form}</Alert>}
-        {withName && <Input label={t('auth.name')} name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={fields.name} />}
-        <Input label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
-        <Input label={t('auth.password')} name="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
-        <Input
+        {form && <Alert tone="danger">{form}</Alert>}
+        {withName && <TextField label={t('auth.name')} name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={fields.name} />}
+        <TextField label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
+        <TextField label={t('auth.password')} name="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
+        <TextField
           label={t('auth.password_confirmation')}
           name="password_confirmation"
           type="password"
@@ -221,8 +230,8 @@ export function ForgotPasswordPage({ paths: p }: { readonly paths?: AuthPaths })
       ) : (
         <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
           <p>{t('auth.forgot.intro')}</p>
-          {form && <Alert tone="error">{form}</Alert>}
-          <Input label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
+          {form && <Alert tone="danger">{form}</Alert>}
+          <TextField label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
           <Button type="submit" loading={busy}>
             {busy ? t('auth.forgot.submitting') : t('auth.forgot.submit')}
           </Button>
@@ -292,7 +301,7 @@ export function ResetPasswordPage({ paths: p }: { readonly paths?: AuthPaths }):
   if (state !== 'form') {
     return (
       <Card title={t('auth.reset.title')}>
-        {state === 'done' ? <Alert tone="success">{t('auth.reset.ok')}</Alert> : <Alert tone="error">{t('auth.reset.missing_token')}</Alert>}
+        {state === 'done' ? <Alert tone="success">{t('auth.reset.ok')}</Alert> : <Alert tone="danger">{t('auth.reset.missing_token')}</Alert>}
         <p>{state === 'done' ? <Link to={links.login}>{t('auth.to_login')}</Link> : <Link to={links.forgotPassword}>{t('auth.reset.request_new')}</Link>}</p>
       </Card>
     );
@@ -301,9 +310,9 @@ export function ResetPasswordPage({ paths: p }: { readonly paths?: AuthPaths }):
   return (
     <Card title={t('auth.reset.title')}>
       <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
-        {form && <Alert tone="error">{form}</Alert>}
-        <Input label={t('auth.password')} name="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
-        <Input
+        {form && <Alert tone="danger">{form}</Alert>}
+        <TextField label={t('auth.password')} name="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
+        <TextField
           label={t('auth.password_confirmation')}
           name="password_confirmation"
           type="password"
@@ -336,7 +345,7 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
   const token = useTokenFromUrl();
   const { busy, run } = useSubmit();
   const [state, setState] = useState<'verifying' | 'ok' | 'invalid' | 'pending'>(token === '' ? 'pending' : 'verifying');
-  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const started = useRef(false);
   const { verifyEmail } = auth;
 
@@ -358,7 +367,7 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
         setNotice({ tone: 'success', text: t('auth.verify.sent') });
       } catch (err) {
         if (isAboutTheAccount(err)) setNotice({ tone: 'success', text: t('auth.verify.sent') });
-        else setNotice({ tone: 'error', text: describeFailure(err, t, []).form ?? t('errors.internal') });
+        else setNotice({ tone: 'danger', text: describeFailure(err, t, []).form ?? t('errors.internal') });
       }
     });
   };
@@ -370,7 +379,7 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
     <Card title={t('auth.verify.title')}>
       {state === 'verifying' && <Alert tone="info">{t('auth.verify.verifying')}</Alert>}
       {state === 'ok' && <Alert tone="success">{t('auth.verify.ok')}</Alert>}
-      {state === 'invalid' && <Alert tone="error">{t('auth.verify.invalid')}</Alert>}
+      {state === 'invalid' && <Alert tone="danger">{t('auth.verify.invalid')}</Alert>}
       {state === 'pending' && !verified && <Alert tone="info">{t('auth.verify.pending')}</Alert>}
       {state === 'pending' && verified && <Alert tone="success">{t('auth.verify.ok')}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}

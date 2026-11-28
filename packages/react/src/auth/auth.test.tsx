@@ -245,14 +245,17 @@ describe('LoginPage', () => {
     type('Password', 'wrong');
     submit(/sign in/i);
     const busy = await screen.findByRole('button', { name: 'Signing in…' });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    // Clicking the busy button does nothing either.
+    fireEvent.click(busy);
     // A second submit while busy sends nothing.
     fireEvent.submit(busy.closest('form') as HTMLFormElement);
     await act(async () => release());
     await screen.findByText('These credentials do not match our records.');
     expect(server.posts('/auth/login')).toHaveLength(1);
     expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('');
-    expect((screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('throttling shows the server message (with its wait); a network error shows the client text', async () => {
