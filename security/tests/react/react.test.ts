@@ -66,10 +66,10 @@ describe('API client stays on this origin (T-BR-1)', () => {
     expect(sentHeaders[0]!.get('X-CSRF-Token')).toBeNull();
   });
 
-  // SEC-018: isAppRelative checks the raw string, but the URL parser strips TAB/CR/LF anywhere,
-  // so "/\t/evil.com" passes the check and is fetched as https://evil.com/ — with the body and the
-  // X-CSRF-Token header.
-  it.fails.each(['/\t/evil.com/x', '/\n/evil.com/x', '\t//evil.com/x'])('SEC-018: path %j never leaves the origin', async (p) => {
+  // SEC-018 (fixed): the URL parser strips TAB/CR/LF anywhere, so "/\t/evil.com" used to pass
+  // isAppRelative and be fetched as https://evil.com/ — with the body and the X-CSRF-Token header.
+  // A path with any control character is now refused before any request.
+  it.each(['/\t/evil.com/x', '/\n/evil.com/x', '\t//evil.com/x', '/\r/evil.com/x'])('SEC-018: path %j never leaves the origin', async (p) => {
     const { api, urls } = recording();
     await api.post(p, { secret: 1 }).catch(() => undefined);
     expect(urls.filter((u) => !u.startsWith(ORIGIN))).toEqual([]);

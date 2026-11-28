@@ -99,6 +99,10 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** True for `/x`, `x`, `?a`; false for `https://…`, `//host`, `/\host`, `javascript:`. */
 function isAppRelative(path: string): boolean {
+  // Any ASCII control character (TAB, CR, LF, NUL, DEL…) is refused: the URL parser strips
+  // TAB/CR/LF anywhere, so `/<TAB>/evil.com` would pass the checks below and still be fetched
+  // from evil.com (SEC-018).
+  if (/[\u0000-\u001f\u007f]/.test(path)) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(path)) return false;
   if (/^[\\/]{2}/.test(path) || /^\/\\/.test(path)) return false;
   return true;

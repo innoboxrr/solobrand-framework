@@ -197,6 +197,16 @@ describe('createApiClient', () => {
     expect(() => createApiClient('//evil.test')).toThrow(ApiClientError);
   });
 
+  it('refuses a path or base with a control character (the URL parser strips TAB/CR/LF: SEC-018)', async () => {
+    const { fetch, calls } = fakeFetch(() => json({ data: null }));
+    const api = createApiClient('', { fetch });
+    for (const bad of ['/\t/evil.test/x', '/\n/evil.test/x', '\r//evil.test/x', '/api/x\u0000', '/api/\u007f']) {
+      expect((await caught(api.post(bad))).code).toBe('invalid_request');
+    }
+    expect(calls).toHaveLength(0);
+    expect(() => createApiClient('/\t/evil.test')).toThrow(ApiClientError);
+  });
+
   it('sends Accept-Language from the locale option', async () => {
     let locale: string | undefined = 'es';
     const { fetch, calls } = fakeFetch(() => json({ data: null }));
