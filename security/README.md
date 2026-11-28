@@ -30,20 +30,24 @@ npx vitest run --project security
 
 ## Status
 
-- **Implemented**: threat model (10 areas, ~60 threats, ASVS L2 + API Top 10 maps); findings
-  **SEC-001…SEC-010** (3 High: owner scope escapable via `orWhere`, login lockout race,
-  generator code/path injection from model names); ~280 attack tests over http security (CSRF incl.
-  same-site sibling tenants, CORS, secure headers, body limit, rate-limit bypass), the kernel
-  (closed authorize, generic 500, `__proto__` bodies, headers on errors), auth (crypto/timing,
-  passwords, API tokens, sessions: fixation/cookie/expiry/CSRF binding, accounts: brute force,
-  enumeration, reset tokens, e-mail normalization), db (identifier and value injection,
-  owner scope, hidden, fillable, pagination), the auth provider end to end (Bearer+cookie
-  CSRF bypass, enumeration over HTTP, token minting), generator backend pieces (safe defaults,
-  code/path injection), router spellings, DDL literals, CI/release supply chain, validation
-  and core.
-- **Tested**: everything above, on real SQLite; each open finding as `it.fails('SEC-nnn')`
-  (verified to fail on its assertion, not on setup).
-- **Left**: attacks for fronts not yet on main — gate, storage, platform, generator
-  `parseSpec`/writer/guard, react; listed as `it.todo` in
-  `tests/pending.test.ts`. Imports of sub-modules not yet re-exported live in
-  `tests/targets.ts`.
+**TERMINADO 2026-11-28** — everything on `main` up to `427f3e0` reviewed and attacked.
+
+- **Implemented**: threat model (11 areas, ~65 threats, ASVS 4.0.3 L2 + OWASP API Top 10 maps,
+  supply chain T-SC); **14 findings** in `FINDINGS.md`, each with file:line, a failing test and a fix.
+  - **Fixed and verified by the red team** (beyond the flipped test): SEC-001 (`exists`), SEC-006
+    (login race), SEC-007 (per-account cap), SEC-008 (headers on global-middleware errors), SEC-009
+    (generator names/paths), SEC-010 (release supply chain: SHAs checked against their tags).
+  - **Open** (assigned to their owners by the integrator): SEC-004 **High** (owner scope escapable with
+    `orWhere`), SEC-003, SEC-005, SEC-011 Medium (logger secrets, `hidden` on `Model.query`, account
+    lockout DoS), SEC-002, SEC-012, SEC-013, SEC-014 Low (`deepMerge` `__proto__`, placeholder
+    `APP_KEY`, `actingAs()` hook in production guards, `parseSpec` throws on `__proto__`).
+- **Tested**: ~340 attack tests over core, validation, http (security, kernel, router, registry), db
+  (builder, model, DDL), auth (crypto, passwords, tokens, sessions, accounts, gate, provider end to
+  end, test hook), generator (pieces, parseSpec), cli (build/deploy reviewed), app template, CI.
+  Every open finding is an `it.fails('SEC-nnn')`, checked to fail on its assertion.
+- **Left** (not on `main` yet — `tests/pending.test.ts`, 17 `it.todo`): `@solobrand/storage`
+  (key traversal — the router hands it decoded `../`, signed URLs, inline HTML/SVG), `@solobrand/platform`
+  (SSRF in `services.call`, token only to the configured origin, event redaction), `@solobrand/react`
+  (XSS, open redirect), generator `generate()` writer / `guard` / end-to-end 404 for other users.
+  When a fix lands, its owner flips `it.fails` → `it` and marks the finding Fixed; the red team
+  re-verifies it.
