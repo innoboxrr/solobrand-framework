@@ -142,3 +142,13 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
   `db.table()` is typed as the frozen `QueryBuilder`, so code holding only that type can't group or scope.
 - **Quién lo necesita**: F4 generator (owner filter through `ownedBy`, multi-field search in a group),
   huecos, F2 testing factories. Nothing breaks: only additions.
+
+## platform: `events.sale` en `PlatformClient` (F8 platform)
+
+- **Qué**: añadir a `PlatformClient['events']` `sale: { paid, refunded, failed }` (entrada
+  `{ amount_minor, currency, contact?, id?, occurredAt?, ...data }`, tipos `crm.sale.*`), y que
+  `createPlatformClient` devuelva ese tipo (hoy devuelve `SoloBrandPlatformClient`, un subtipo).
+- **Por qué**: `platformToken` está tipado con el `PlatformClient` congelado, así que quien
+  resuelve el cliente del contenedor no ve `events.sale`. Mientras tanto `saleEvents(client)`
+  da los mismos helpers para cualquier `PlatformClient`.
+- **Quién lo necesita**: F4 (código generado de ventas), F5 (plantilla).
