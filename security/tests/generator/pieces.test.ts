@@ -113,5 +113,4 @@ describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
     }
   });
 
-  it.todo('T-GE-2: parseSpec refuses non-identifier model/field/event/scope names with their JSON path (when F4 lands it)');
 });

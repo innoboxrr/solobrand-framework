@@ -25,6 +25,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
 | SEC-011 | Medium | F3 accounts | Open | The account-wide login counter locks the owner out too (targeted lockout DoS) |
 | SEC-012 | Low | F5 app template | Open | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
+| SEC-013 | Low | F1 http (+ F3 auth) | Open | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
+| SEC-014 | Low | F4 generator | Open | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
 
 ---
 
@@ -288,6 +290,38 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   e.g. decode as base64url and demand ≥ 32 random bytes, which a sentence never is. Make the
   example value invalid on purpose (`APP_KEY=` empty) so `sb dev` must write a random one.
 
+## SEC-013 — The `actingAs()` test hook ships in the production guards
+
+- **Severity**: Low (needs both env vars set on a deployed app) · **Threat**: T-AU-14 (ASVS 1.14.6, 14.1.1 — no test backdoors in production) · **Owner**: F1 http (`test-principal.ts`), F3 auth (guards)
+- **Where**: `packages/http/src/context/test-principal.ts:86-89` (`testHookEnabled`: flag `'1'` and
+  `key.length >= 32`); `packages/auth/src/tokens/shared.ts:58` — the token guard reads the hook
+  **by default** (`readTestPrincipal` unless `false`); the session guard reads it when given.
+- **Attack**: the headers `X-SoloBrand-Test-Principal` + `X-SoloBrand-Test-Key` let a request be
+  *any* user id with *any* `via`, over plain HTTP. It is inert unless `SOLOBRAND_TESTING=1` and
+  `SOLOBRAND_TEST_KEY` are set — but both are ordinary vars a developer can set on a deployed app
+  ("just to debug"), and the key is checked by length only: `aaaa…` (32 chars) works. Then anyone who
+  guesses or reads the key (logs, a screenshot, a teammate) is every user of the app.
+- **Test**: `security/tests/auth/test-hook.test.ts` → `SEC-013: a low-entropy key (32 × "a") does not enable the hook`
+  (and 7 passing tests proving it is inert without the exact flag and key).
+- **Fix**: (1) off by default in the guards: enable it only through an explicit option that
+  `createTestApp` passes (the production `authProvider` never does), so no env var can switch it on;
+  (2) require the key to look like `generateTestKey()` output (`^[0-9a-f]{64}$`); (3) optionally refuse
+  when `APP_URL` is not localhost / a test origin.
+
+## SEC-014 — `parseSpec` throws on a top-level `__proto__` / `constructor` key
+
+- **Severity**: Low (fails closed: nothing is generated) · **Threat**: T-IN-5, T-GE-5 · **Owner**: F4 generator
+- **Where**: `packages/generator/src/spec/parse.ts:258` —
+  `for (const i of issues) (errors[i.path] ??= []).push(i.key);` on a plain `{}`. `protoKeys()` correctly
+  reports a top-level `__proto__` key, with path `__proto__`; `errors['__proto__']` is `Object.prototype`
+  (and `errors['constructor']` is `Object`), so `??=` keeps it and `.push` throws `TypeError`.
+- **Attack**: an `app.json` (or a dev-MCP `spec_validate` call driven by prompt content) with
+  `"__proto__": {}` at the top makes `parseSpec` throw instead of returning `Result`: the CLI and the
+  MCP tool crash with a stack trace instead of telling the author which line is wrong.
+- **Test**: `security/tests/generator/parse-spec.test.ts` → `SEC-014: a top-level __proto__ / constructor key is reported as a Result, never thrown`.
+- **Fix**: `const errors: Record<string, string[]> = Object.create(null)` (and copy to a plain object
+  with `Object.defineProperty` if one is needed downstream), as `@solobrand/validation` does.
+
 ---
 
 ## Reviewed, no finding (so nobody re-reviews it)
@@ -340,6 +374,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   with `script-src 'self'` and `frame-ancestors 'none'`, `.dev.vars`/`.env` ignored, no secret in
   `wrangler.jsonc`. Finding SEC-012. *Info*: `_headers` has no `Strict-Transport-Security` (the API
   responses set it, so browsers still pin the host) and allows `style-src 'unsafe-inline'`.
+- **generator parseSpec** @ `cdfdf02`/`cd59be1`: refuses hostile app/model/field/enum/event/scope names,
+  unknown types and actions, the owner declared as a field, `__proto__`/`constructor`/`prototype` names
+  (own JSON keys too), never pollutes `Object.prototype`, an inherited `policy` never opens an action,
+  errors carry their JSON path. Finding SEC-014.
 - **kernel registry** @ `3c3d70a`: a provider cannot take over a named middleware the app defined
   (`auth`, `csrf`…) nor re-register an app route — the kernel fails closed (500, handler never runs);
   provider globals run after the app's (secure headers stay first); exact names beat factories.

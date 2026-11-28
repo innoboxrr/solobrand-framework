@@ -88,6 +88,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-AU-10 | Bearer token accepted from query string / cookie (logged, leaked via Referer). | Read **only** from `Authorization: Bearer` (auth tokens). | `owner:` + `sec:` api-tokens.test.ts. |
 | T-AU-11 | Revoked / expired / deleted-user token still works. | Checked on every request; unreadable expiry fails closed (auth tokens). | `owner:` + `sec:`. |
 | T-AU-12 | Email case/Unicode confusion: `Ana@x.com` and `ana@x.com` become two accounts, or reset goes to the wrong one. | Normalize (trim + lowercase) before store, lookup and `unique` (auth accounts). | `sec:` accounts.test.ts. |
+| T-AU-14 | A test-only impersonation hook (`actingAs`) reachable over HTTP in production. | Hook off unless explicitly enabled by the test harness; strong key (http, auth). | **SEC-013**; `sec:` auth/test-hook.test.ts. |
 | T-AU-13 | Password change without current password; no re-auth for sensitive changes. | `changePassword(userId, current, next)` (auth accounts). | `TODO`. |
 
 ### 2.3 CSRF, CORS, browser — ASVS V3.5, V13.2, V14.4, V14.5
@@ -162,7 +163,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
 | T-GE-1 | **Unsafe defaults in generated code**: routes without `auth`, `authorize() { return true }`, owner column in `rules`, raw SQL template strings. | Generator templates: `auth` on every non-public route, owner from `ctx.user`, rules from `fields` only (generator). | `sec:` generator/pieces.test.ts. |
-| T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | SEC-009 fixed + verified; `sec:` generator/pieces.test.ts; `TODO` parseSpec. |
+| T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | SEC-009 fixed + verified; `sec:` generator/pieces.test.ts, parse-spec.test.ts — **SEC-014**. |
 | T-GE-3 | Path traversal from `app.json` into the file system (`"app": "../../etc"`, model names with `/`). | Paths built only from validated identifiers; writer refuses paths outside root (generator, cli). | **SEC-009**; `TODO` writer. |
 | T-GE-4 | Skeleton edited outside huecos (AI "fixes" `authorize`). | `guard` with manifest hashes; `audit` flags hand-rolled routes without `// @a-mano` (generator). | `TODO`. |
 | T-GE-5 | Dev MCP tools write outside the project or run commands from prompt content. | MCP tools are read-only except `generate`, which goes through the same validated writer (mcp). | `TODO`. |
