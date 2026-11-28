@@ -20,7 +20,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-005 | Medium | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
 | SEC-006 | **High** | F3 accounts | Fixed | Login lockout is check-then-act: concurrent guesses bypass it |
 | SEC-007 | Low | F3 accounts | Fixed | No per-account login cap: rotating IPs resets the budget |
-| SEC-008 | Low | F1 http kernel | Open | Errors raised by global middleware are rendered without the security headers |
+| SEC-008 | Low | F1 http kernel | Fixed | Errors raised by global middleware are rendered without the security headers |
 | SEC-009 | **High** | F4 generator | Open | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
 | SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
 
@@ -180,6 +180,12 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: render errors *inside* each global middleware step (wrap `next` so a throw
   becomes a rendered Response before returning up the chain), or let `secureHeaders` catch,
   render via the kernel's renderer and decorate.
+- **Status**: **Fixed** (F1 http kernel). `runPipeline` takes the kernel's renderer and wraps
+  every `next()`: whatever an inner step (global or route middleware, routing, the action)
+  throws comes back to the outer middleware as a rendered envelope Response, so
+  `secureHeaders` decorates 413/419/403/429/500 alike. The security test is a plain `it`
+  now; unit tests in `packages/http/src/kernel/kernel.test.ts` (“SEC-008”) cover the global
+  and the route chains.
 
 ## SEC-009 — Model names reach generated code and file paths unvalidated
 

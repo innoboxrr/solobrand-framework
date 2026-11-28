@@ -85,10 +85,9 @@ describe('secure headers on errors (T-BR-5)', () => {
     }
   });
 
-  // SEC-008: an AppError thrown by a GLOBAL middleware (csrf 419, cors 403, rate limit 429,
-  // body limit 413) unwinds through secureHeaders before it can decorate, and the kernel
-  // renders it at the top level without them.
-  it.fails('SEC-008: a 419 from the global csrf middleware still carries nosniff and the CSP', async () => {
+  // SEC-008 (Fixed): an AppError thrown by a GLOBAL middleware (csrf 419, cors 403, rate limit
+  // 429, body limit 413) must still pass back through secureHeaders as a rendered response.
+  it('SEC-008: a 419 from the global csrf middleware still carries nosniff and the CSP', async () => {
     const res = await send('/api/open', { method: 'POST', headers: { Cookie: 'a=b', Origin: 'https://evil.example' } });
     expect(res.status).toBe(419);
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
