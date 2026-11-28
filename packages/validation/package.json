@@ -10,10 +10,13 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./messages/es.json": "./messages/es.json",
+    "./messages/en.json": "./messages/en.json"
   },
   "files": [
     "dist",
+    "messages",
     "README.md"
   ],
   "sideEffects": false,
