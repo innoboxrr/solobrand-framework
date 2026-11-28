@@ -9,14 +9,14 @@
  * Production D1 is migrated by SoloBrand on `sb deploy`, never from here.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BundleError, collectMigrations, compileMigrations, loadMigrationsModule, MIGRATIONS_FILES, resolveSchemaFactory, type MigrationLike, type SchemaFactory } from '../../bundle/index.js';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { t } from '../../output/messages.js';
 import { stringFlag } from '../support/args.js';
-import { nodeRunner } from '../support/process.js';
+import { nodeRunner, type RunResult } from '../support/process.js';
 import { requireTool, runTool, type ToolDeps } from '../support/tools.js';
 
 export const MIGRATIONS_DIR = '.solobrand/migrations';
@@ -119,8 +119,19 @@ async function rollback(ctx: CommandContext, deps: MigrateDeps, binding: string,
     setData(ctx, { pretend: true, rollback: name, sql });
     return 0;
   }
-  const command = [...sql.map((s) => s.trim().replace(/;+$/, '')), `DELETE FROM d1_migrations WHERE name = '${file}'`].join(';\n');
-  const result = await runTool(ctx, deps, 'wrangler', ['d1', 'execute', binding, '--local', '--command', command]);
+  // AUD-40: the statements go in a file, never a multi-line `--command`. On Windows `npx` is
+  // `npx.cmd`, and cmd.exe cuts an argument at its first line break: the table was dropped and
+  // the ledger row stayed.
+  const tmp = join(ctx.cwd, '.solobrand', 'tmp');
+  await mkdir(tmp, { recursive: true });
+  const sqlPath = join(tmp, `rollback-${name}.sql`);
+  await writeFile(sqlPath, sqlFile(name, [...sql, `DELETE FROM d1_migrations WHERE name = '${file}'`]));
+  let result: RunResult;
+  try {
+    result = await runTool(ctx, deps, 'wrangler', ['d1', 'execute', binding, '--local', '--file', sqlPath]);
+  } finally {
+    await rm(sqlPath, { force: true });
+  }
   if (result.code !== 0) {
     ctx.out.error(t('cli.migrate.failed', { code: result.code }));
     return 1;

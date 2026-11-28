@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { MigrationLike, SchemaFactory } from '../../bundle/index.js';
 import { makeDevCommand } from '../dev/index.js';
 import { fakeRunner, makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
+import { nodeRunner, type Runner } from '../support/process.js';
 import { makeTestCommand } from '../test/index.js';
 import { databaseBinding, downSql, lastAppliedFrom, loadAppMigrations, makeMigrateCommand, MIGRATIONS_DIR, sqlFile, type LoadedMigrations } from './index.js';
 
@@ -120,8 +121,44 @@ describe('sb migrate', () => {
     const ctx = makeCtx(tempDir(), [], { rollback: true });
     expect(await makeMigrateCommand({ runner, resolve: installed, load }).run(ctx)).toBe(0);
     const exec = runner.calls[1]?.args ?? [];
-    expect(exec.slice(0, 6)).toEqual(['--no-install', 'wrangler', 'd1', 'execute', 'DB', '--local']);
-    expect(exec[7]).toBe('DROP TABLE IF EXISTS "seats";\nDELETE FROM d1_migrations WHERE name = \'2026_01_03_000001_create_seats.sql\'');
+    expect(exec.slice(0, 7)).toEqual(['--no-install', 'wrangler', 'd1', 'execute', 'DB', '--local', '--file']);
+    expect(exec[7]).toMatch(/rollback-2026_01_03_000001_create_seats\.sql$/);
+    expect(existsSync(exec[7] ?? '')).toBe(false); // the temp file is removed afterwards
+  });
+
+  it('AUD-40: --rollback through a real child process — the SQL reaches wrangler whole, in a --file, never a multi-line argument', async () => {
+    const dir = tempDir('sb-fake-wrangler-');
+    const log = join(dir, 'log.jsonl');
+    const B = String.fromCharCode(92);
+    writeFileSync(
+      join(dir, 'rec.mjs'),
+      [
+        "import { appendFileSync, readFileSync } from 'node:fs';",
+        'const argv = process.argv.slice(2);',
+        "const at = argv.indexOf('--file');",
+        "const file = at === -1 ? null : readFileSync(argv[at + 1], 'utf8');",
+        `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, file }) + '\\n');`,
+        "if (argv.includes('--json')) process.stdout.write(JSON.stringify([{ results: [{ name: '2026_01_03_000001_create_seats.sql' }] }]));",
+      ].join('\n'),
+    );
+    // On Windows the fake is a .cmd, like npx.cmd: cmd.exe is what used to cut the SQL at its first line break.
+    const windows = process.platform === 'win32';
+    const fake = join(dir, windows ? 'wrangler.cmd' : 'wrangler');
+    writeFileSync(fake, windows ? `@"${process.execPath}" "${dir}${B}rec.mjs" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${dir}/rec.mjs" "$@"\n`);
+    chmodSync(fake, 0o755);
+    const runner: Runner = (cmd, args, options) => {
+      expect([cmd, ...args.slice(0, 2)]).toEqual(['npx', '--no-install', 'wrangler']);
+      return nodeRunner(fake, args.slice(2), { ...options, capture: true });
+    };
+    const cwd = tempDir();
+    expect(await makeMigrateCommand({ runner, resolve: installed, load }).run(makeCtx(cwd, [], { rollback: true }))).toBe(0);
+    const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { argv: string[]; file: string | null });
+    expect(calls).toHaveLength(2);
+    for (const c of calls) for (const a of c.argv) expect(a).not.toMatch(/[\r\n]/);
+    expect(calls[1]?.argv.slice(0, 5)).toEqual(['d1', 'execute', 'DB', '--local', '--file']);
+    expect(calls[1]?.file).toContain('DROP TABLE IF EXISTS "seats";');
+    expect(calls[1]?.file).toContain("DELETE FROM d1_migrations WHERE name = '2026_01_03_000001_create_seats.sql';");
+    expect(readdirSync(join(cwd, '.solobrand', 'tmp'))).toEqual([]);
   });
 
   it('--rollback --pretend prints the down SQL only', async () => {
