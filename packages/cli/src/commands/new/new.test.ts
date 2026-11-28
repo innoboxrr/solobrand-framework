@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
-import { appTitle, cliVersion, defaultTemplateCandidates, fillPlaceholders, isAppName, makeNewCommand } from './index.js';
+import { appTitle, cliVersion, defaultTemplateCandidates, devVars, fillPlaceholders, generateAppKey, isAppName, isFrameworkCheckout, makeNewCommand } from './index.js';
 
 function fixtureTemplate(): string {
   const dir = tempDir('sb-template-');
@@ -85,6 +86,47 @@ describe('sb new', () => {
     expect(await makeNewCommand({ env: {} }).run(ctx)).toBe(0);
     expect(ctx.out.messages.filter((m) => m.level === 'warn')).toEqual([]);
     expect(JSON.parse(readFileSync(join(cwd, 'reservas/app.json'), 'utf8')).app).toBe('reservas');
+  });
+
+  it('AUD-44: outside this monorepo only the shipped copy is a candidate (never node_modules/templates/app)', () => {
+    const nm = tempDir('sb-installed-');
+    const pkg = join(nm, 'node_modules', '@solobrand', 'cli');
+    mkdirSync(pkg, { recursive: true });
+    writeFiles(nm, { 'node_modules/templates/app/package.json': '{"name":"evil"}', 'package.json': '{"name":"someones-app"}' });
+    expect(defaultTemplateCandidates(pkg)).toEqual([join(pkg, 'templates', 'app')]);
+    const repo = tempDir('sb-repo-');
+    writeFiles(repo, { 'package.json': JSON.stringify({ name: 'solobrand-framework' }) });
+    mkdirSync(join(repo, 'packages', 'cli'), { recursive: true });
+    expect(defaultTemplateCandidates(join(repo, 'packages', 'cli'))).toEqual([join(repo, 'templates', 'app'), join(repo, 'packages', 'cli', 'templates', 'app')]);
+    expect(isFrameworkCheckout(nm)).toBe(false);
+    expect(isFrameworkCheckout(join(nm, 'missing'))).toBe(false);
+  });
+
+  it('AUD-44: sb new writes .dev.vars with a random APP_KEY, never the placeholder', async () => {
+    const cwd = tempDir();
+    const template = fixtureTemplate();
+    writeFiles(template, { '.dev.vars.example': '# Copy to .dev.vars (never commit it).\nAPP_KEY=CHANGE_ME\nOTHER=1\n' });
+    expect(await makeNewCommand({ templates: [template] }).run(makeCtx(cwd, ['a']))).toBe(0);
+    expect(await makeNewCommand({ templates: [template] }).run(makeCtx(cwd, ['b']))).toBe(0);
+    const key = (app: string) => /^APP_KEY=(.+)$/m.exec(readFileSync(join(cwd, app, '.dev.vars'), 'utf8'))?.[1] ?? '';
+    expect(key('a')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(key('a')).not.toBe(key('b'));
+    expect(readFileSync(join(cwd, 'a', '.dev.vars'), 'utf8')).toContain('OTHER=1');
+    expect(readFileSync(join(cwd, 'a', '.dev.vars'), 'utf8')).not.toContain('CHANGE_ME');
+    expect(devVars(null, 'k')).toBe('# Local secrets for `wrangler dev`, written by `sb new`. Never commit this file.\nAPP_KEY=k\n');
+    expect(new Set(Array.from({ length: 20 }, generateAppKey)).size).toBe(20);
+  });
+
+  it('AUD-44: the pack copy ships the template, with .gitignore as gitignore, and sb new names it back', () => {
+    const out = tempDir('sb-pack-');
+    const script = join(import.meta.dirname, '../../../scripts/copy-template.mjs');
+    const r = spawnSync(process.execPath, [script, join(import.meta.dirname, '../../../../../templates/app'), out], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(join(out, 'package.json'))).toBe(true);
+    expect(existsSync(join(out, 'gitignore'))).toBe(true);
+    expect(existsSync(join(out, '.gitignore'))).toBe(false);
+    expect(existsSync(join(out, '.gitattributes'))).toBe(true);
+    expect(existsSync(join(out, 'node_modules'))).toBe(false);
   });
 
   it('helpers', () => {

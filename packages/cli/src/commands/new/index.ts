@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from '../../index.js';
@@ -42,9 +43,49 @@ export function cliVersion(): string {
   }
 }
 
-/** Where the template may be: shipped with the cli, or the repo checkout next to it. */
-export function defaultTemplateCandidates(): string[] {
-  return [join(PACKAGE_ROOT, 'templates', 'app'), resolve(PACKAGE_ROOT, '..', '..', 'templates', 'app')];
+/** The name of this repository's root package.json: the only checkout whose `templates/app` is trusted. */
+export const MONOREPO_NAME = 'solobrand-framework';
+
+/** Whether `dir` is this framework's own checkout (its root package.json says so). */
+export function isFrameworkCheckout(dir: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>)['name'] === MONOREPO_NAME;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where the template may be (AUD-44). Inside this monorepo, its own `templates/app` (always
+ * current); everywhere else, ONLY the copy shipped in the package. Installed, `../../` is
+ * `node_modules/`, and `node_modules/templates/app` is whatever an unscoped package named
+ * `templates` put there.
+ */
+export function defaultTemplateCandidates(packageRoot: string = PACKAGE_ROOT): string[] {
+  const repo = resolve(packageRoot, '..', '..');
+  const shipped = join(packageRoot, 'templates', 'app');
+  return isFrameworkCheckout(repo) ? [join(repo, 'templates', 'app'), shipped] : [shipped];
+}
+
+const WEAK_KEY = /change|example|secret|placeholder|your|todo|xxx/i;
+
+/** A fresh APP_KEY: 32 random bytes in base64url, the format `isStrongAppKey` in the template accepts. */
+export function generateAppKey(): string {
+  for (;;) {
+    const key = randomBytes(32).toString('base64url');
+    if (!WEAK_KEY.test(key) && new Set(key).size >= 16) return key;
+  }
+}
+
+/** `.dev.vars` from the template's `.dev.vars.example`, with a fresh APP_KEY (never the placeholder). */
+export function devVars(example: string | null, key: string = generateAppKey()): string {
+  const base = example ?? '';
+  const lines = ['# Local secrets for `wrangler dev`, written by `sb new`. Never commit this file.', ...base.split(/\r?\n/).filter((l) => !l.startsWith('# Copy to .dev.vars'))];
+  while (lines.at(-1) === '') lines.pop();
+  const at = lines.findIndex((l) => l.startsWith('APP_KEY='));
+  if (at === -1) lines.push(`APP_KEY=${key}`);
+  else lines[at] = `APP_KEY=${key}`;
+  return `${lines.join('\n')}\n`;
 }
 
 export interface NewDeps {
@@ -121,6 +162,12 @@ export function makeNewCommand(deps: NewDeps = {}): Command {
       const values = { app_name: name, app_title: appTitle(name), framework_version: deps.version ?? cliVersion() };
       const report: CopyReport = { files: 0, symlinks: [], unknown: new Set() };
       await copyTemplate(template, dest, values, report);
+      // AUD-44: what .dev.vars.example promises — a random APP_KEY, never its CHANGE_ME.
+      const devVarsPath = join(dest, '.dev.vars');
+      if (!existsSync(devVarsPath)) {
+        const examplePath = join(dest, '.dev.vars.example');
+        await writeFile(devVarsPath, devVars(existsSync(examplePath) ? await readFile(examplePath, 'utf8') : null));
+      }
       for (const s of report.symlinks) ctx.out.warn(t('cli.new.symlink_skipped', { path: s }));
       if (report.unknown.size > 0) ctx.out.warn(t('cli.new.unknown_placeholders', { list: [...report.unknown].join(', ') }));
       ctx.out.success(t('cli.new.done', { name, files: report.files }));
