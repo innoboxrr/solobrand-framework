@@ -1,4 +1,4 @@
-import { notImplemented, type Application, type Container, type ServiceProvider } from '@solobrand/core';
+import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import type { AuthConfig, Gate, Guard, Mailer, PasswordHasher, SessionManager, TokenManager, AccountService } from '../contracts.js';
 import { DatabaseAccountService } from '../accounts/service.js';
@@ -54,7 +54,7 @@ export const defaultAuthParts: AuthParts = {
   sessions: (config, c, app) => createSessionManager({ db: c.make(dbTokens.database), config: config.session, clock: app.clock }),
   sessionGuard: (_config, c, app) => {
     const sessions = c.make(authTokens.sessions);
-    if (!(sessions instanceof DatabaseSessionManager)) return notImplemented('F3 auth: a custom SessionManager needs its own sessionGuard part');
+    if (!(sessions instanceof DatabaseSessionManager)) throw new AppError('internal', 'auth.custom_sessions_need_guard');
     return new SessionGuard(sessions, testHookAllowed(app.env) ? { readTestPrincipal: guardedTestReader } : {});
   },
   tokens: (config, c, app) => createTokenManager({ db: c.make(dbTokens.database), config, clock: app.clock }),

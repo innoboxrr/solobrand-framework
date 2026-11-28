@@ -37,5 +37,6 @@
   "auth.mail.changed.intro": "The password of your account was just changed and every session was closed. If it was not you, reset it now:",
   "auth.mailer_not_configured": "No mailer is configured.",
   "auth.config_invalid": "The auth configuration is invalid at {path}.",
-  "auth.deferred_failed": "A background account task failed."
+  "auth.deferred_failed": "A background account task failed.",
+  "auth.custom_sessions_need_guard": "A custom SessionManager needs its own sessionGuard part."
 }
