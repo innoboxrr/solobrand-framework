@@ -1,0 +1,71 @@
+# auth · crypto + passwords + sessions (F3 sub-front)
+
+Owned files: `src/crypto/**`, `src/passwords/**`, `src/sessions/**`.
+
+## Usage
+
+```ts
+import { Pbkdf2PasswordHasher, checkPassword } from './passwords/index.js';
+import { createSessionManager, SessionGuard, sessionCookies, createSessionsTable } from './sessions/index.js';
+
+const hasher = new Pbkdf2PasswordHasher({ iterations: config.passwords.iterations });
+const problems = checkPassword(input.password, { minLength: config.passwords.minLength }); // translation keys
+
+const sessions = createSessionManager({ db, config: config.session, clock: app.clock });
+const guard = new SessionGuard(sessions);   // Guard 'session'
+// Register `sessionCookies` as a global middleware: login()/logout() queue the
+// Set-Cookie line on ctx.locals and this middleware writes it onto the response.
+await sessions.login(ctx, user);             // rotates; sets ctx.user
+await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant time
+```
+
+## Design
+
+- **Crypto** (`crypto/`): `randomToken()` (≥ 32 random bytes, base64url), `sha256Hex()`,
+  `timingSafeEqual()` (no early exit; time depends only on the length of the second argument),
+  `base64UrlEncode/Decode`, `randomBytes`. WebCrypto only.
+- **Passwords** (`passwords/`): PBKDF2-HMAC-SHA256, format `pbkdf2_sha256$<it>$<salt>$<hash>`
+  (16-byte salt, 32-byte key, base64url), interoperable with OpenSSL. `needsRehash` when iterations,
+  salt or key are weaker than configured, or the hash is not ours. Malformed hashes return `false`
+  after doing the same work (no timing oracle); `fakeVerify` for "no such user". `checkPassword`
+  returns translation keys (`auth.password.too_short|too_long|too_common`, es + en in
+  `passwordMessages`) — length in code points, ~500 common passwords (en + es), repeated patterns.
+- **Sessions** (`sessions/`): table `sessions(id_hash, user_id, csrf_hash, last_seen_at, expires_at,
+  ip, user_agent, created_at)`. Cookie `__Host-sb_session` = opaque 32-byte token; DB keeps only
+  its SHA-256. Idle and absolute expiry, rotation on login (old id deleted in the same D1 batch as the
+  insert), `last_seen_at` written at most once a minute, `logout`, `logoutEverywhere`, `pruneExpired`.
+  CSRF token = HMAC-SHA256(session token, `solobrand.csrf.v1`), stored as SHA-256 in `csrf_hash`,
+  rotates with the session; `csrfToken(ctx)` / `verifyCsrf(ctx, token?)` implement `CsrfTokenSource`.
+
+## Status
+
+**Implemented**
+- `crypto/`: all helpers above.
+- `passwords/`: `Pbkdf2PasswordHasher` (implements `PasswordHasher`), `parsePasswordHash`,
+  `checkPassword`, `isCommonPassword`, `COMMON_PASSWORDS`, `passwordMessages`.
+- `sessions/`: `DatabaseSessionManager` (implements `SessionManager` + `CsrfTokenSource`),
+  `SessionGuard` (implements `Guard`), `sessionCookies` middleware / `applySessionCookies`,
+  `createSessionsTable` migration, `readCookie`, `serializeSessionCookie`.
+
+**Tested** (`*.test.ts`, 49 tests)
+- Crypto: entropy/length, base64url round-trip, SHA-256 vector, timing-safe compare reads every byte.
+- Passwords: format, salting, OpenSSL vector, tampered/malformed hashes, planted high-iteration hash
+  refused, needsRehash, boot-time refusal above the Workers cap, oversized input, policy (length,
+  common list, es/en keys).
+- Sessions attacks: **fixation** (planted real and made-up ids, rotation for same user),
+  **stolen cookie after logout** (and `logoutEverywhere`, deleted user), **expired idle / absolute**,
+  **tampered cookie** (bit flips, truncation, junk, SQL, oversized, wrong name, cookie tossing),
+  CSRF bound to the session (cross-session, header, tampered, rotation, unauthenticated), touch
+  throttling, per-request caching, migration columns.
+
+**Left / notes**
+- Cloudflare Workers caps PBKDF2 at **100 000** iterations; the contract comment says 210 000.
+  The hasher refuses > `maxIterations` (100 000 by default) at construction. Proposed in
+  `CONTRACT-CHANGES.md`.
+- The provider (other sub-front) must bind `authTokens.hasher` / `authTokens.sessions`, register
+  `sessionCookies` globally, and add `createSessionsTable` to the auth migrations
+  (named `2026_11_28_000002_…`, so the `users` migration should sort before it).
+- Tests use an in-memory fake `Database` keyed on `SESSION_SQL`; an integration test against the
+  real `@solobrand/db` on D1/SQLite is for the integrator.
+- Guests have no session, so `csrfToken` throws `unauthenticated` for them; login forms rely on
+  `SameSite=Lax` plus the security middleware's origin check.
