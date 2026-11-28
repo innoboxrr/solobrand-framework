@@ -7,7 +7,7 @@
  * An app IS an event source of the CRM: `events.emit()` posts signed events.
  */
 import { token, type Result, type Token } from '@solobrand/core';
-import { buildPlatformClient, type PlatformClientOptions, type SoloBrandPlatformClient } from './client.js';
+import { buildPlatformClient, type PlatformClientOptions } from './client.js';
 
 export interface PlatformEvent {
   /** Declared in the app's event source, e.g. 'reserva.creada', 'crm.sale.paid'. */
@@ -19,10 +19,33 @@ export interface PlatformEvent {
   readonly data: Readonly<Record<string, unknown>>;
 }
 
+/** `events.sale.*` input: money in minor units (cents, an integer ≥ 0) and an ISO 4217 code. */
+export interface SaleInput {
+  readonly amount_minor: number;
+  readonly currency: string;
+  readonly contact?: PlatformEvent['contact'];
+  readonly id?: string;
+  readonly occurredAt?: string;
+  /** Anything else goes into the event's `data`. */
+  readonly [field: string]: unknown;
+}
+
+/** CRM sale events. Same delivery rules as `emit()`: never thrown at the user. */
+export interface SaleEvents {
+  /** `crm.sale.paid` */
+  paid(sale: SaleInput): Promise<void>;
+  /** `crm.sale.refunded` */
+  refunded(sale: SaleInput): Promise<void>;
+  /** `crm.sale.failed` */
+  failed(sale: SaleInput): Promise<void>;
+}
+
 export interface PlatformClient {
   readonly events: {
     /** Fire-and-keep: queued with waitUntil, retried; a failure is logged, never thrown at the user. */
     emit(event: Omit<PlatformEvent, 'id' | 'occurredAt'> & Partial<Pick<PlatformEvent, 'id' | 'occurredAt'>>): Promise<void>;
+    /** `crm.sale.*` helpers (accepted change, CONTRACT-CHANGES.md 2nd round, 2026-11-28). */
+    readonly sale: SaleEvents;
   };
   readonly services: {
     call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>): Promise<Result<O>>;
@@ -42,7 +65,7 @@ export function createPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
   options?: PlatformClientOptions,
-): SoloBrandPlatformClient {
+): PlatformClient {
   return buildPlatformClient(env, ctx, options);
 }
 
@@ -54,8 +77,6 @@ export {
   scrubData,
   type EmitInput,
   type PlatformClientOptions,
-  type SaleEvents,
-  type SaleInput,
   type SoloBrandPlatformClient,
 } from './client.js';
 export { MIN_EVENTS_KEY_LENGTH, PLATFORM_ENV_KEYS, readPlatformEnv, type PlatformEnv, type PlatformEnvKey } from './env.js';

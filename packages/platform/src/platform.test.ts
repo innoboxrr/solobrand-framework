@@ -261,18 +261,15 @@ describe('events.sale', () => {
     expect(t.calls).toHaveLength(0);
     expect(t.lines[0]?.context?.['reason']).toBe(reason);
   });
-  it('saleEvents() works for a plain PlatformClient', async () => {
-    const emitted: unknown[] = [];
-    const plain: PlatformClient = {
-      events: { emit: async (e) => void emitted.push(e) },
-      services: { call: async () => ({ ok: true, value: undefined }) as never },
-      mail: { send: async () => ({ ok: true, value: undefined }) },
-    };
-    await saleEvents(plain).paid({ amount_minor: 100, currency: 'usd', contact: { name: 'x' }, id: 'i', occurredAt: '2026-01-01T00:00:00Z' });
-    expect(emitted[0]).toMatchObject({ type: 'crm.sale.paid', id: 'i', data: { amount_minor: 100, currency: 'USD' } });
+  it('is on the PlatformClient contract (resolved from platformToken) and saleEvents() is an alias', async () => {
     const t = harness();
+    const plain: PlatformClient = t.client;
+    await plain.events.sale.paid({ amount_minor: 100, currency: 'usd' });
+    await t.flush();
+    expect(JSON.parse(t.calls[0]!.body)).toMatchObject({ type: 'crm.sale.paid', data: { amount_minor: 100, currency: 'USD' } });
     expect(saleEvents(t.client)).toBe(t.client.events.sale);
   });
+;
 });
 
 describe('services.call', () => {

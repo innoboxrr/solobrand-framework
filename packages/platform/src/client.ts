@@ -1,5 +1,5 @@
 import { AppError, createLogger, err, ok, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
-import type { PlatformClient, PlatformEvent } from './index.js';
+import type { PlatformClient, SaleInput } from './index.js';
 import { readPlatformEnv, type PlatformEnv } from './env.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
 import { ulid } from './ulid.js';
@@ -26,29 +26,8 @@ export interface PlatformClientOptions {
 
 export type EmitInput = Parameters<PlatformClient['events']['emit']>[0];
 
-/** `events.sale.*` input: money in minor units (cents) and an ISO 4217 code. */
-export interface SaleInput {
-  readonly amount_minor: number;
-  readonly currency: string;
-  readonly contact?: PlatformEvent['contact'];
-  readonly id?: string;
-  readonly occurredAt?: string;
-  readonly [field: string]: unknown;
-}
-
-export interface SaleEvents {
-  /** `crm.sale.paid` */
-  paid(sale: SaleInput): Promise<void>;
-  /** `crm.sale.refunded` */
-  refunded(sale: SaleInput): Promise<void>;
-  /** `crm.sale.failed` */
-  failed(sale: SaleInput): Promise<void>;
-}
-
-/** What `createPlatformClient` returns: the frozen `PlatformClient` plus `events.sale`. */
-export interface SoloBrandPlatformClient extends PlatformClient {
-  readonly events: PlatformClient['events'] & { readonly sale: SaleEvents };
-}
+/** @deprecated `PlatformClient` has `events.sale` now; use `PlatformClient`. */
+export type SoloBrandPlatformClient = PlatformClient;
 
 // ── Rules ──────────────────────────────────────────────────────────────
 
@@ -191,7 +170,7 @@ export function buildPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
   options: PlatformClientOptions = {},
-): SoloBrandPlatformClient {
+): PlatformClient {
   const config: PlatformEnv = readPlatformEnv(env);
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const logger = options.logger ?? createLogger();

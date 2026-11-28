@@ -23,7 +23,7 @@ missing name (never values); a bad URL/short key gives `platform.env_invalid`.
 ## Use
 
 ```ts
-import { platformMailer, platformProvider, platformToken, saleEvents } from '@solobrand/platform';
+import { platformMailer, platformProvider, platformToken } from '@solobrand/platform';
 import { authTokens } from '@solobrand/auth';
 
 app.register(platformProvider({ ctx: () => currentExecutionContext }));
@@ -31,12 +31,14 @@ app.singleton(authTokens.mailer, (c) => platformMailer(c.make(platformToken))); 
 
 const platform = app.make(platformToken);
 await platform.events.emit({ type: 'reserva.creada', contact: { email }, data: { seats: 2 } });
-await saleEvents(platform).paid({ amount_minor: 1999, currency: 'MXN', sale_id: 's_1' }); // crm.sale.paid
+await platform.events.sale.paid({ amount_minor: 1999, currency: 'MXN', sale_id: 's_1' }); // crm.sale.paid
 const r = await platform.services.call<{ text: string }>('ai.complete', { prompt });
 if (!r.ok) return r; // AppError shape: e.g. 402 → { code: 'unavailable', messageKey: 'platform.no_credits' }
 ```
 
-Or directly: `createPlatformClient(env, ctx, options?)` — its result also has `events.sale.paid / refunded / failed`.
+Or directly: `createPlatformClient(env, ctx, options?)`. `events.sale.paid / refunded / failed` is part of
+`PlatformClient` (emits `crm.sale.*`). `saleEvents(client)` and the type `SoloBrandPlatformClient` remain
+as **deprecated** aliases from the first release.
 
 ## Events — the wire format (SoloBrand aligns to this)
 
@@ -99,20 +101,21 @@ Messages: `platformMessages` (es, en), added by `platformProvider()`.
 
 ## Status
 
-F8 platform — 2026-11-28.
+**TERMINADO** — F8 platform, 2026-11-28.
 
 - **Implemented**: `createPlatformClient` (events with HMAC signature, ULID ids, waitUntil
   delivery, 3 retries with backoff, PII-free logs, secret-key scrubbing; services with error
-  mapping incl. `platform.no_credits`; mail), `events.sale.paid/refunded/failed` and `saleEvents()`,
-  `platformMailer`, `platformProvider()` (binds `platformToken`, adds messages, checks env at boot),
-  `readPlatformEnv`, signature helpers (`signEvent` / `verifyEventSignature`), `ulid`.
+  mapping incl. `platform.no_credits`; mail), `events.sale.paid/refunded/failed` on the
+  `PlatformClient` contract (accepted change, 2nd round), `platformMailer`, `platformProvider()`
+  (binds `platformToken`, adds messages, checks env at boot), `readPlatformEnv`, signature helpers
+  (`signEvent` / `verifyEventSignature`), `ulid`. Deprecated aliases: `saleEvents()`,
+  `SoloBrandPlatformClient` (still referenced by `docs/es`).
 - **Tested** (`src/platform.test.ts`, fetch mock, 57 tests, ~99 % lines): signature verifiable and
   checked against an independent HMAC vector; tampered/stale/wrong-key rejected; retries and
   backoff; idempotency id and body stable across retries; no retry on 4xx; no PII / key / token in
   logs; T-PL-1 (service names), T-PL-2 (no redirects, token only to the configured origin),
   T-PL-4 (oversized / non-JSON responses), T-PL-5 (secret keys never forwarded); every error
-  mapping; missing/invalid env; provider boot.
-- **Left**: `events.sale` on the frozen `PlatformClient` type (proposal in CONTRACT-CHANGES.md;
-  meanwhile `saleEvents(client)`); measurement (not in the contract yet); the SoloBrand receiver
-  must adopt the signature format above; `security/tests/pending.test.ts` T-PL todos can now be
-  turned into attack tests by the security front.
+  mapping; missing/invalid env; provider boot; `events.sale` through the contract type.
+- **Left (outside F8)**: the SoloBrand receiver adopts the signature format (integrator, in
+  brandai); `docs/es` can drop `saleEvents` / `SoloBrandPlatformClient` for `events.sale` / `PlatformClient`
+  (F7 docs); measurement is not in the contract yet.
