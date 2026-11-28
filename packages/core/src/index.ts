@@ -8,4 +8,4 @@ export { Events, describeError } from './events.js';
 export { FALLBACK_LOCALE, createTranslator, interpolate } from './i18n.js';
 export { coreMessages } from './messages.js';
 export { fakeClock, systemClock, type FakeClock } from './clock.js';
-export { createLogger, type LogLevel, type LogSink, type LoggerOptions, type StructuredLogger } from './logger.js';
+export { createLogger, redactString, REDACTED, SECRET_KEY_PATTERN, type LogLevel, type LogSink, type LoggerOptions, type StructuredLogger } from './logger.js';

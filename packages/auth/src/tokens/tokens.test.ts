@@ -467,7 +467,7 @@ describe('actingAs() test hook (readTestPrincipal from @solobrand/http)', async 
   const enabled = { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: KEY };
   const tokenUser: Principal = { id: 7, email: 't@example.com', emailVerifiedAt: null, via: 'token', scopes: ['posts:read', 'admin'] };
   const acting = (p: Principal, env: Record<string, unknown>, key = KEY, extra: Record<string, string> = {}) =>
-    fakeCtx({ env, headers: { [TEST_PRINCIPAL_HEADER]: encodeTestPrincipal(p), [TEST_KEY_HEADER]: key, ...extra } });
+    fakeCtx({ url: 'https://app.test/api/things', env, headers: { [TEST_PRINCIPAL_HEADER]: encodeTestPrincipal(p), [TEST_KEY_HEADER]: key, ...extra } });
 
   it('is read first when SOLOBRAND_TESTING=1 and the key matches; scopes cut to the declared ones', async () => {
     const { guard } = setup();

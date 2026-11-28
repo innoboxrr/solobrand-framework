@@ -14,8 +14,10 @@
  *      character, a short repeating pattern, few distinct characters, a known
  *      placeholder such as «changeme»), and the key header equals it in
  *      constant time. `createTestApp` generates a fresh random key per app.
+ *   3. the request — and `env.APP_URL` when set — is on a local origin
+ *      (localhost, loopback, `*.localhost`, `.test`): never on a deployed host.
  * Anything else — flag missing or different, key missing, short, weak or wrong,
- * malformed principal — and the hook returns null: the request is anonymous.
+ * a non-local origin, a malformed principal — and the hook returns null.
  * Deploys never set these vars, so in production the headers are inert noise;
  * the kernel logs a warning at boot when the flag is on outside a local origin
  * (SEC-013).
@@ -108,7 +110,8 @@ export function testKeyAcceptable(key: unknown): key is string {
     for (let i = period; i < key.length && periodic; i++) if (key[i] !== key[i - period]) periodic = false;
     if (periodic) return false;
   }
-  const lower = key.toLowerCase();
+  // Separators do not hide a placeholder: «CHANGE_ME_…», «change-me» (SEC-016).
+  const lower = key.toLowerCase().replace(/[-_]/g, '');
   return !PLACEHOLDERS.some((word) => lower.includes(word));
 }
 
@@ -164,6 +167,10 @@ export function testHookWarning(env: Readonly<Record<string, unknown>>, requestU
  */
 export function readTestPrincipal(request: Request, env: Readonly<Record<string, unknown>>): Principal | null {
   if (!testHookEnabled(env)) return null;
+  // Inert outside a local origin, whatever the env says (SEC-016): a deploy that
+  // inherited SOLOBRAND_TESTING and a strong key still cannot be signed into.
+  if (!isLocalOrigin(request.url)) return null;
+  if (typeof env.APP_URL === 'string' && !isLocalOrigin(env.APP_URL)) return null;
   const key = env[TESTING_KEY] as string;
   const sentKey = request.headers.get(TEST_KEY_HEADER);
   const encoded = request.headers.get(TEST_PRINCIPAL_HEADER);

@@ -1,4 +1,4 @@
-import { AppError, createLogger, err, ok, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
+import { AppError, createLogger, err, ok, redactString, SECRET_KEY_PATTERN, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
 import type { PlatformClient, SaleInput } from './index.js';
 import { readPlatformEnv, type PlatformEnv } from './env.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
@@ -39,8 +39,17 @@ export function isValidName(name: unknown): name is string {
   return typeof name === 'string' && name.length <= MAX_NAME && NAME_PATTERN.test(name);
 }
 
-/** Keys never forwarded in event data, at any depth (T-PL-5). */
-export const SECRET_KEY = /^(password.*|.*_?token|.*secret.*|authorization|cookie|set-cookie|api[-_]?key|x-api-key|x-csrf-token|.*_hash|otp|pin|cvv|cvc|card_?number)$/i;
+/** Payment and hash keys the CRM never needs, on top of the framework's secret-key pattern. */
+const PLATFORM_ONLY_SECRET = /(_hash$|^hash$|cvv|cvc|card_?number|^pan$)/i;
+
+/**
+ * Keys never forwarded in event data, at any depth (T-PL-5, SEC-015): the logger's
+ * {@link SECRET_KEY_PATTERN} from `@solobrand/core` (one definition for the framework)
+ * plus payment fields.
+ */
+export const SECRET_KEY = {
+  test: (key: string): boolean => SECRET_KEY_PATTERN.test(key) || PLATFORM_ONLY_SECRET.test(key),
+} as const;
 
 const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -58,6 +67,7 @@ export function scrubData(value: unknown, depth = 0): unknown {
     return out;
   }
   if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'string') return redactString(value);
   return value;
 }
 

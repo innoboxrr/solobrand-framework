@@ -539,14 +539,15 @@ describe('actingAs() hook in the guards (SEC-013)', () => {
   async function app(env: Record<string, unknown>) {
     const db = sqlite();
     await createMigrator(db, authMigrations).migrate();
-    const a = createApplication({ env: { APP_URL: APP, ...env }, providers: [authProvider({ passwords: { iterations: 10_000 } })] });
+    const LOCAL = 'https://app.test'; // the hook is inert off a local origin (SEC-016)
+    const a = createApplication({ env: { APP_URL: LOCAL, ...env }, providers: [authProvider({ passwords: { iterations: 10_000 } })] });
     a.instance(dbTokens.database, db);
     a.instance(authTokens.mailer, memoryMailer());
     const kernel = createKernel({ app: a, routes: () => undefined });
     const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
     const me = (principal: Principal, key: string) =>
       kernel.fetch(
-        new Request(`${APP}/auth/me`, { headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(principal), 'X-SoloBrand-Test-Key': key } }),
+        new Request(`${LOCAL}/auth/me`, { headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(principal), 'X-SoloBrand-Test-Key': key } }),
         {},
         execution,
       );

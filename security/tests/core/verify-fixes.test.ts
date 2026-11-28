@@ -55,7 +55,7 @@ describe('SEC-003 verify: logger redaction', () => {
   // `current_password` (ChangePasswordRequest), `new_password`, `old_password`, and common
   // spellings (`passwd`, `pwd`, es `contraseña` / `clave`) are written in clear; so is a session
   // cookie or a `?token=` link inside any string.
-  it.fails.each([
+  it.each([
     ['current_password (the framework’s own field)', { input: { current_password: SECRET } }],
     ['new_password', { new_password: SECRET }],
     ['passwd', { passwd: SECRET }],

@@ -27,8 +27,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-012 | Low | F5 app template | Fixed | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
 | SEC-013 | Low | F1 http (+ F3 auth) | Fixed | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
 | SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
-| SEC-015 | Medium | F1 core (+ F8 platform) | Open | Secret-key pattern misses `current_password` & co.: logged in clear and sent to the CRM |
-| SEC-016 | Low | F1 http | Open | `actingAs()` hook: `CHANGE_ME_…` key accepted, and still active on non-local origins (warning only) |
+| SEC-015 | Medium | F1 core (+ F8 platform) | Fixed (integrator) | Secret-key pattern misses `current_password` & co.: logged in clear and sent to the CRM |
+| SEC-016 | Low | F1 http | Fixed (integrator) | `actingAs()` hook: `CHANGE_ME_…` key accepted, and still active on non-local origins (warning only) |
 | SEC-017 | Low | F8 storage | Open | `isStrongSecret` accepts typed signing secrets (`CHANGE_ME_…`, repeated words) |
 | SEC-018 | Low | F6 react | Open | API client: a path with TAB/CR/LF passes `isAppRelative` and is fetched from another host |
 | SEC-019 | Medium | F5 cli + F7 mcp (+ F4 generator) | Open | `sb generate` / MCP `generate` write through symlinks to files outside the app |

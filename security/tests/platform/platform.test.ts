@@ -157,7 +157,7 @@ describe('what reaches the CRM (T-PL-5)', () => {
   });
 
   // SEC-015 (platform side): scrubData reuses the logger's `^password.*` pattern.
-  it.fails.each([['current_password'], ['new_password'], ['passwd'], ['contraseña']])('SEC-015: %s is scrubbed before it reaches the CRM', async (k) => {
+  it.each([['current_password'], ['new_password'], ['passwd'], ['contraseña']])('SEC-015: %s is scrubbed before it reaches the CRM', async (k) => {
     expect(await sent({ [k]: SECRET })).not.toContain(SECRET);
   });
 });

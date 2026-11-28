@@ -10,7 +10,7 @@ const admin: Principal = { id: 1, email: 'admin@x.test', emailVerifiedAt: '2026-
 const guard = () => createTokenGuard({ db: sqliteDb(), config: { tokens: { scopes: ['posts:read', 'posts:write'], defaultTtlDays: 30, prefix: 'sb_' } } });
 
 async function forge(env: Record<string, unknown>, key: string): Promise<Principal | null> {
-  const c = ctx({ headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(admin), 'X-SoloBrand-Test-Key': key } });
+  const c = ctx({ url: 'https://app.test/api/things', headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(admin), 'X-SoloBrand-Test-Key': key } });
   (c as { app: unknown }).app = { env };
   return guard().authenticate(c);
 }
@@ -37,7 +37,7 @@ describe('actingAs() hook is inert in production (T-AU-14)', () => {
 
   it('even enabled, a forged token principal cannot carry undeclared scopes', async () => {
     const env = { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key };
-    const c = ctx({ headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal({ ...admin, scopes: ['*', 'admin', 'posts:read'] }), 'X-SoloBrand-Test-Key': key } });
+    const c = ctx({ url: 'https://app.test/api/things', headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal({ ...admin, scopes: ['*', 'admin', 'posts:read'] }), 'X-SoloBrand-Test-Key': key } });
     (c as { app: unknown }).app = { env };
     expect((await guard().authenticate(c))?.scopes).toEqual(['posts:read']);
   });
@@ -60,12 +60,12 @@ describe('SEC-013 verify', () => {
 
   // SEC-016: the fix refuses weak keys and WARNS at boot outside a local origin — but with a
   // generated key the hook still authenticates any principal on a production origin.
-  it.fails('SEC-016: a placeholder with separators (CHANGE_ME_…) does not enable the hook', async () => {
+  it('SEC-016: a placeholder with separators (CHANGE_ME_…) does not enable the hook', async () => {
     const typed = 'CHANGE_ME_CHANGE_ME_CHANGE_ME_CHANGE_ME_1234';
     expect(await forge({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: typed }, typed)).toBeNull();
   });
 
-  it.fails('SEC-016: on a non-local origin the hook stays inert even with a strong key', async () => {
+  it('SEC-016: on a non-local origin the hook stays inert even with a strong key', async () => {
     const strong = generateTestKey();
     const c = ctx({ url: 'https://victim.solobrand.app/api/things', headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(admin), 'X-SoloBrand-Test-Key': strong } });
     (c as { app: unknown }).app = { env: { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: strong, APP_URL: 'https://victim.solobrand.app' } };

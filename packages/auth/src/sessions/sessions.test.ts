@@ -93,11 +93,14 @@ class Clock {
 const alice: User = { id: 1, email: 'alice@example.com', name: 'Alice', email_verified_at: '2026-01-01T00:00:00.000Z', created_at: '2026-01-01T00:00:00.000Z' };
 const bob: User = { id: 2, email: 'bob@example.com', name: null, email_verified_at: null, created_at: '2026-01-01T00:00:00.000Z' };
 
-function ctxFor(cookie?: string | null, headers: Record<string, string> = {}): HttpContext {
+/** The actingAs() hook only works on a local origin (SEC-016). */
+const LOCAL_URL = 'https://app.test/';
+
+function ctxFor(cookie?: string | null, headers: Record<string, string> = {}, url = 'https://app.example.com/'): HttpContext {
   const h = new Headers(headers);
   if (cookie) h.set('Cookie', cookie);
   if (!h.has('User-Agent')) h.set('User-Agent', 'vitest');
-  const request = new Request('https://app.example.com/', { headers: h });
+  const request = new Request(url, { headers: h });
   return { request, url: new URL(request.url), locals: new Map(), user: null, ip: '203.0.113.7' } as unknown as HttpContext;
 }
 
@@ -515,7 +518,7 @@ describe('actingAs() test hook in the session guard', () => {
   it('reads the test principal first when SOLOBRAND_TESTING=1 and the key matches', async () => {
     const { sessions } = setup();
     const guard = new SessionGuard(sessions, { readTestPrincipal });
-    const ctx = withEnv(ctxFor(null, hookHeaders()), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
+    const ctx = withEnv(ctxFor(null, hookHeaders(), LOCAL_URL), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
     expect(await guard.authenticate(ctx)).toEqual(acting);
   });
 
@@ -523,10 +526,10 @@ describe('actingAs() test hook in the session guard', () => {
     const { sessions } = setup();
     const guard = new SessionGuard(sessions, { readTestPrincipal });
     for (const env of [{}, { SOLOBRAND_TEST_KEY: key }, { SOLOBRAND_TESTING: 'true', SOLOBRAND_TEST_KEY: key }, { SOLOBRAND_TESTING: '0', SOLOBRAND_TEST_KEY: key }]) {
-      expect(await guard.authenticate(withEnv(ctxFor(null, hookHeaders()), env))).toBeNull();
+      expect(await guard.authenticate(withEnv(ctxFor(null, hookHeaders(), LOCAL_URL), env))).toBeNull();
     }
     // Enabled, but the wrong key.
-    const wrong = withEnv(ctxFor(null, hookHeaders('x'.repeat(40))), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
+    const wrong = withEnv(ctxFor(null, hookHeaders('x'.repeat(40)), LOCAL_URL), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
     expect(await guard.authenticate(wrong)).toBeNull();
   });
 
