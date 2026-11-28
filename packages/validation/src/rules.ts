@@ -374,9 +374,11 @@ export function exists(table: string, column: string): Rule {
       if (values.length === 0 || values.length > 100 || values.some((v) => v === undefined)) {
         return fail('validation.exists');
       }
-      const sql = `SELECT COUNT(*) FROM ${t} WHERE ${c} IN (${values.map(() => '?').join(', ')})`;
+      // DISTINCT: on a non-unique column, duplicate rows of one value must not "cover" a
+      // missing one (SEC-001). `values` is already de-duplicated, so the counts must match.
+      const sql = `SELECT COUNT(DISTINCT ${c}) FROM ${t} WHERE ${c} IN (${values.map(() => '?').join(', ')})`;
       const count = await requireLookup('exists', ctx)(sql, values);
-      return count >= values.length ? OK : fail('validation.exists');
+      return count === values.length ? OK : fail('validation.exists');
     },
   };
 }

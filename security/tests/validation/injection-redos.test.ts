@@ -74,7 +74,7 @@ describe('exists semantics over real SQLite (T-IN-8)', () => {
 
   // SEC-001: COUNT(*) counts duplicate rows, so on a non-unique column a missing value is
   // "covered" by a duplicate of another one.
-  it.fails('SEC-001: a missing value in a list fails on a NON-unique column too', async () => {
+  it('SEC-001: a missing value in a list fails on a NON-unique column too', async () => {
     const res = await v.validate({ owners: [1, 999] }, { owners: ['required', 'array', exists('posts', 'user_id')] }, { lookup });
     expect(res.ok).toBe(false);
   });

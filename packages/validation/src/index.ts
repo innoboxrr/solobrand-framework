@@ -9,6 +9,8 @@ export type { UniqueOptions } from './rules.js';
 export { formatMessageKey, parseMessageKey, translateErrors } from './message-key.js';
 export type { MessageParams, ParsedMessage } from './message-key.js';
 export { messages, es, en } from './messages.js';
+export { validationTokens } from './tokens.js';
+export type { ValidationTokens } from './tokens.js';
 export type { ValidationMessageKey } from './messages.js';
 
 type CustomFactory = (args: readonly string[]) => Rule;

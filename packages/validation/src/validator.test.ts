@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createTranslator, type AppErrorShape, type Result } from '@solobrand/core';
 import {
   createValidator,
+  validationTokens,
   en,
   es,
   exists,
@@ -304,10 +305,25 @@ describe('unique / exists', () => {
   it('exists checks every value of an array', async () => {
     const db = fakeDb(2);
     expect(await pass({ ids: [1, 2, 2] }, { ids: ['array', exists('tags', 'id')] }, { lookup: db.lookup })).toBeTruthy();
-    expect(db.calls[0]).toEqual({ sql: 'SELECT COUNT(*) FROM "tags" WHERE "id" IN (?, ?)', params: [1, 2] });
+    expect(db.calls[0]).toEqual({ sql: 'SELECT COUNT(DISTINCT "id") FROM "tags" WHERE "id" IN (?, ?)', params: [1, 2] });
     const missing = fakeDb(1);
     expect((await errorsOf({ ids: [1, 2] }, { ids: 'array|exists:tags,id' }, { lookup: missing.lookup })).ids).toEqual(['validation.exists']);
     expect((await errorsOf({ id: 5 }, { id: 'exists:tags,id' }, { lookup: fakeDb(0).lookup })).id).toEqual(['validation.exists']);
+  });
+
+  it('SEC-001: duplicate rows of one value never cover a missing one', async () => {
+    // A lookup that answers like SQLite on posts(user_id) with rows [1, 1]: COUNT(*) would be 2.
+    const rows = [1, 1];
+    const calls: string[] = [];
+    const lookup = async (sql: string, params: readonly unknown[]): Promise<number> => {
+      calls.push(sql);
+      const hits = rows.filter((r) => params.includes(r));
+      return sql.includes('COUNT(DISTINCT') ? new Set(hits).size : hits.length;
+    };
+    expect((await errorsOf({ owners: [1, 999] }, { owners: ['array', exists('posts', 'user_id')] }, { lookup })).owners).toEqual(['validation.exists']);
+    expect(calls[0]).toContain('COUNT(DISTINCT "user_id")');
+    expect(await pass({ owners: [1, 1] }, { owners: ['array', exists('posts', 'user_id')] }, { lookup })).toEqual({ owners: [1, 1] });
+    expect((await errorsOf({ owners: [1] }, { owners: ['array', exists('posts', 'user_id')] }, { lookup: async () => 3 })).owners).toEqual(['validation.exists']);
   });
 
   it('rejects non-scalar values without querying', async () => {
@@ -341,6 +357,14 @@ describe('unique / exists', () => {
     const db = fakeDb(0);
     await errorsOf({ email: 'nope' }, { email: 'email|unique:users,email' }, { lookup: db.lookup });
     expect(db.calls).toHaveLength(0);
+  });
+});
+
+describe('validationTokens', () => {
+  it('exposes one stable Token<Validator> for the container', () => {
+    expect(typeof validationTokens.validator).toBe('symbol');
+    expect(validationTokens.validator.description).toBe('validation.validator');
+    expect(Object.isFrozen(validationTokens)).toBe(true);
   });
 });
 

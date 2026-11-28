@@ -13,7 +13,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 
 | ID | Severity | Owner | Status | Title |
 |---|---|---|---|---|
-| SEC-001 | Medium | F1 validation | Open | `exists` on a list passes with a missing value when the column is not unique |
+| SEC-001 | Medium | F1 validation | Fixed | `exists` on a list passes with a missing value when the column is not unique |
 | SEC-002 | Low | F1 core | Open | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
 | SEC-003 | Medium | F1 core | Open | Logger writes secrets verbatim (no default redaction) |
 | SEC-004 | **High** | F2 db (+ F4 generator) | Open | Owner scope is escapable with `orWhere`; no way to group conditions |
@@ -44,6 +44,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `SELECT COUNT(DISTINCT ${c}) FROM ${t} WHERE ${c} IN (…)` and keep `=== values.length`
   (values are already de-duplicated). Note: SQLite compares `1` and `'1'` differently by
   column affinity; de-duplicate after `lookupValue` normalization, as today.
+- **Status**: **Fixed** — `exists` now sends `SELECT COUNT(DISTINCT "c") FROM "t" WHERE "c" IN (…)`
+  over the de-duplicated values and passes only when the count equals the number of values
+  (`=== values.length`). Unit test in `packages/validation/src/validator.test.ts`
+  (`SEC-001: duplicate rows of one value never cover a missing one`).
 
 ## SEC-002 — `deepMerge` assigns `__proto__`: merged object inherits attacker keys
 
