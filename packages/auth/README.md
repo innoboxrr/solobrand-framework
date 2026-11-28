@@ -9,23 +9,25 @@ Part of the [SoloBrand framework](../../README.md). Public API: `src/contracts.t
 ```ts
 import { createApplication } from '@solobrand/core';
 import { createKernel } from '@solobrand/http';
-import { authProvider, authRoutes, authMiddlewareMap, authMigrations, resolveAuthConfig } from '@solobrand/auth';
+import { authProvider, authMigrations } from '@solobrand/auth';
 
-const auth = { tokens: { scopes: ['posts:read', 'posts:write'] }, verification: { required: true } };
-const app = createApplication({ env, providers: [dbProvider, authProvider(auth)] }); // appUrl ← env.APP_URL
-export default createKernel({
-  app,
-  routes: (r) => { authRoutes(r, { verificationRequired: true }); /* app routes… */ },
-  middleware: { ...authMiddlewareMap(resolveAuthConfig([auth], env)) },
-  global: ['auth.cookies', 'auth.csrf'], // after secure headers / CORS
-});
+const app = createApplication({ env, providers: [dbProvider, authProvider({ tokens: { scopes: ['posts:read'] } })] }); // appUrl ← env.APP_URL
+export default createKernel({ app, routes: (r) => { /* app routes… */ }, global: ['secure-headers', 'cors'] });
 // migrations: [...authMigrations, ...appMigrations]
 ```
+
+The provider contributes to the http `KernelRegistry`: the `/auth` routes, the middleware `auth`,
+`verified`, `guest`, `auth.cookies`, `auth.csrf`, the factories `auth:<session|token>` and
+`scope:<name>` (any name), and the globals `auth.cookies` → `auth.csrf` (after the app's own; list
+them in `global` to place them yourself). Mount `/auth` elsewhere with `authRoutes(r, { prefix })`
+(the provider then skips its mount). Opt out with `authProvider(config, { kernel: false })` and wire
+`authRoutes` + `authMiddlewareTable(config)` by hand. `authMiddlewareMap` is deprecated and returns
+`{}`, so old `{ ...authMiddlewareMap(config) }` spreads keep working.
 
 Routes (all FormRequests, named `auth.*`): `POST /auth/register · login · logout · logout-all ·
 forgot-password · reset-password · password · email/verify · email/resend`, `GET /auth/me · csrf`,
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`. Middleware names: `auth`, `auth:session`,
-`auth:token`, `verified`, `guest`, `scope:<s>` (one per declared scope), `auth.cookies`, `auth.csrf`.
+`auth:token`, `verified`, `guest`, `scope:<s>`, `auth.cookies`, `auth.csrf`.
 
 ## Status — API tokens sub-front
 
@@ -89,22 +91,28 @@ crypto work on every failure path), `?token=` / cookie ignored, once-per-minute 
   forgot-password and resend run in `waitUntil` (timing says nothing); login answers the same body for
   unknown e-mail and wrong password, and does one hash verification either way.
 
-**Tested** (accounts 49 + provider 29, real SQLite via `node:sqlite` behind `Database`, the real
+**Tested** (accounts 49 + provider 33, real SQLite via `node:sqlite` behind `Database`, the real
 core Application, http Kernel and db Migrator): enumeration (status, body bytes, hash-work count,
 PBKDF2 timing bucket, deferred mail), brute force (lockout, decay, other IP unaffected, IP spray cap, concurrent
 guesses, account cap across /64s, NAT budget, 429 + Retry-After), the gate through `can()`, reset token reuse, concurrent reuse, reset link after password change, older
 link after newer used, reset revokes sessions + API tokens, another user's verification link (not
 spent, not burned), bearer + cookie on CSRF-exempt requests, token cannot mint tokens, another user's
-token id → 404, CSRF 419 without token or with foreign Origin, config refusals, es/en sync. Mutation
+token id → 404, CSRF 419 without token or with foreign Origin, config refusals, es/en sync, KernelRegistry wiring (registry only, old hand wiring
+without duplicates, custom prefix, `kernel: false`, unknown `auth:<guard>` fails the build). Mutation
 check: removing the bearer rule or the verification-owner rule turns those tests red.
 
 **Left**
-- Routes and middleware are plugged in by the app (`authRoutes`, `authMiddlewareMap`): the kernel
-  owns its router and middleware map, so a provider cannot add them — see CONTRACT-CHANGES.md.
-- The `actingAs()` test hook in the guards (CONTRACT-CHANGES, testing) is not wired: pending decision.
+- **F5 (template/golden), whose owner is active:** `templates/app/app/kernel.ts` can drop the
+  `authRoutes(...)` call, the `...authMiddlewareMap(auth)` spread and `auth.cookies`/`auth.csrf` from
+  `global` (keep them there only to fix their order). Nothing breaks if it waits: both are now no-ops.
+- `actingAs()` hook (accepted): blocked on F1 http exporting `readTestPrincipal` and on the tokens
+  sub-front's guard accepting it; then `defaultAuthParts.sessionGuard`/`tokenGuard` pass it. Golden's
+  `test:generated` (12/14 → 401) waits on this.
 - `register` hashes in both branches, but a new account does two more writes than a taken one; the
   answer is identical, the timing is close, not equal. With `verification.required` off, a caller who
   just registered can learn whether the address pre-existed by trying to log in with their password.
+
+TERMINADO 2026-11-28
 
 ## Status — crypto + passwords + sessions sub-front
 

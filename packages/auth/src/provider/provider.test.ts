@@ -11,7 +11,7 @@ import { createKernel, respond, type Kernel } from '@solobrand/http';
 // The migrator is implemented but not yet exported from @solobrand/db's index (integrator's job).
 import { createMigrator } from '../../../db/src/migrations/migrator.js';
 import { can } from '../gate/index.js';
-import { authProvider, authTokens, authMiddlewareMap, authRoutes, authMigrations, memoryMailer, resolveAuthConfig, type MemoryMailer } from '../index.js';
+import { authProvider, authTokens, authMiddlewareMap, authMiddlewareTable, authRoutes, authMigrations, memoryMailer, resolveAuthConfig, type MemoryMailer } from '../index.js';
 
 const APP = 'https://app.example.com';
 const PASSWORD = 'correct horse battery staple';
@@ -72,17 +72,16 @@ async function world(options: { verificationRequired?: boolean } = {}): Promise<
   const app = createApplication({ env: { APP_URL: APP }, clock: fakeClock('2026-11-28T10:00:00.000Z'), providers: [authProvider(config)] });
   app.instance(dbTokens.database, db);
   app.instance(authTokens.mailer, mailer);
-  const resolved = resolveAuthConfig([config], { APP_URL: APP });
+  // The provider mounts /auth, its middleware, the auth:* / scope:* factories and the
+  // globals through the KernelRegistry: the app only lists its own routes.
   const kernel = createKernel({
     app,
     routes: (r) => {
-      authRoutes(r, { verificationRequired: resolved.verification.required });
       r.get('/secret', () => respond({ ok: true })).middleware('auth', 'verified');
       r.get('/posts', () => respond({ ok: true })).middleware('auth', 'scope:posts:read');
       r.post('/publish', () => respond({ ok: true })).middleware('auth', 'can:posts.publish');
     },
-    middleware: { ...authMiddlewareMap(resolved), 'can:posts.publish': can('posts.publish') },
-    global: ['auth.cookies', 'auth.csrf'],
+    middleware: { 'can:posts.publish': can('posts.publish') },
   });
   const deferred: Promise<unknown>[] = [];
   const jars = new Map<string, { cookie: string | null; csrf: string | null }>();
@@ -364,6 +363,54 @@ describe('authProvider through the kernel', () => {
     const w = await world({ verificationRequired: true });
     await signUpAndIn(w, 'ana@example.com', 'ana');
     expect((await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read'] } })).status).toBe(403);
+  });
+});
+
+describe('KernelRegistry wiring', () => {
+  async function boot(options: { kernel?: boolean } = {}, wire?: { routes?: (r: import('@solobrand/http').Router) => void; middleware?: Record<string, import('@solobrand/http').Middleware>; global?: string[] }) {
+    const db = sqlite();
+    await createMigrator(db, authMigrations).migrate();
+    const config = { tokens: { scopes: ['posts:read'] }, passwords: { iterations: 10_000 } };
+    const app = createApplication({ env: { APP_URL: APP }, providers: [authProvider(config, options)] });
+    app.instance(dbTokens.database, db);
+    app.instance(authTokens.mailer, memoryMailer());
+    const kernel = createKernel({ app, routes: wire?.routes ?? (() => undefined), ...(wire?.middleware ? { middleware: wire.middleware } : {}), ...(wire?.global ? { global: wire.global } : {}) });
+    const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
+    const post = (path: string, body: unknown) =>
+      kernel.fetch(new Request(APP + path, { method: 'POST', headers: { Origin: APP, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), {}, execution);
+    return { app, kernel, post, execution };
+  }
+
+  it('an app that still wires /auth and the old map by hand keeps working (no duplicate names or routes)', async () => {
+    const config = resolveAuthConfig([{ tokens: { scopes: ['posts:read'] } }], { APP_URL: APP });
+    expect(authMiddlewareMap(config)).toEqual({});
+    const w = await boot({}, { routes: (r) => authRoutes(r), middleware: { ...authMiddlewareMap(config) }, global: ['auth.cookies', 'auth.csrf'] });
+    expect((await w.post('/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
+    const login = await w.post('/auth/login', { email: 'ana@example.com', password: PASSWORD });
+    expect(login.status).toBe(200);
+    expect(login.headers.get('Set-Cookie')).toContain('__Host-sb_session=');
+    expect(login.headers.get('X-CSRF-Token')).toBeTruthy();
+  });
+
+  it('an app can mount /auth under another prefix; the provider then skips its own', async () => {
+    const w = await boot({}, { routes: (r) => authRoutes(r, { prefix: '/api/auth' }) });
+    expect((await w.post('/api/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
+    expect((await w.post('/auth/register', { email: 'bob@example.com', password: PASSWORD })).status).toBe(404);
+  });
+
+  it('kernel: false contributes nothing; authMiddlewareTable wires it by hand', async () => {
+    const bare = await boot({ kernel: false });
+    expect((await bare.post('/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(404);
+    const config = resolveAuthConfig([{ tokens: { scopes: ['posts:read'] } }], { APP_URL: APP });
+    const byHand = await boot({ kernel: false }, { routes: (r) => authRoutes(r), middleware: authMiddlewareTable(config), global: ['auth.cookies', 'auth.csrf'] });
+    expect((await byHand.post('/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
+    expect((await byHand.post('/auth/login', { email: 'ana@example.com', password: PASSWORD })).headers.get('Set-Cookie')).toContain('__Host-sb_session=');
+  });
+
+  it('auth:<guard> exists only for session and token: anything else fails the kernel build', async () => {
+    const w = await boot({}, { routes: (r) => void r.get('/x', () => respond(null)).middleware('auth:cookie') });
+    const res = await w.post('/auth/login', { email: 'a@b.co', password: 'x' });
+    expect(res.status).toBe(500);
   });
 });
 

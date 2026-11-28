@@ -1,7 +1,7 @@
 export type * from './contracts.js';
 import type { ServiceProvider } from '@solobrand/core';
 import type { AuthConfig } from './contracts.js';
-import { createAuthProvider, type AuthConfigInput } from './provider/index.js';
+import { createAuthProvider, type AuthConfigInput, type AuthProviderOptions } from './provider/index.js';
 
 /**
  * Registers everything in `authTokens`, the named middleware
@@ -10,8 +10,8 @@ import { createAuthProvider, type AuthConfigInput } from './provider/index.js';
  *
  * Sections may be partial: `authProvider({ throttle: { maxAttempts: 3 } })`.
  */
-export function authProvider(config?: Partial<AuthConfig> | AuthConfigInput): ServiceProvider {
-  return createAuthProvider(config ?? {});
+export function authProvider(config?: Partial<AuthConfig> | AuthConfigInput, options?: AuthProviderOptions): ServiceProvider {
+  return createAuthProvider(config ?? {}, {}, options ?? {});
 }
 
 // ── provider ───────────────────────────────────────────────────────────
@@ -26,6 +26,12 @@ export {
   DEFAULT_AUTH_CONFIG,
   authMiddleware,
   authMiddlewareMap,
+  authMiddlewareTable,
+  authGuardMiddleware,
+  registerAuthKernel,
+  authRoutesMounted,
+  type AuthProviderOptions,
+  type AuthKernelOptions,
   authCookies,
   authCsrf,
   resolvePrincipal,

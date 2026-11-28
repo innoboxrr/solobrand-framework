@@ -9,7 +9,9 @@ import { DatabaseSessionManager, SessionGuard, createSessionManager } from '../s
 import { createTokenGuard, createTokenManager, tokenMessages } from '../tokens/index.js';
 import { createGate } from '../gate/index.js';
 import { resolveAuthConfig, type AuthConfigInput } from './config.js';
-import { authMiddleware } from './middleware.js';
+import { kernelRegistry } from '@solobrand/http';
+import { authCookies, authCsrf, authGuardMiddleware, authMiddleware, type AuthKernelOptions } from './middleware.js';
+import { authRoutes, authRoutesMounted } from './routes.js';
 import { authGuards, authMiddlewareToken, authTokens } from './tokens.js';
 
 /** Each piece the provider builds; override one to swap it (tests, a custom store). */
@@ -77,7 +79,38 @@ export function registerAuthMessages(app: Pick<Application, 'i18n'>): void {
  * `authRoutes(router)` and `authMiddlewareMap(config)` (the kernel owns its
  * router; see CONTRACT-CHANGES.md).
  */
-export function createAuthProvider(config: AuthConfigInput = {}, parts: Partial<AuthParts> = {}): ServiceProvider {
+export interface AuthProviderOptions extends AuthKernelOptions {
+  /**
+   * Contribute routes, named middleware, the `auth:*` / `scope:*` factories and
+   * the globals `auth.cookies` + `auth.csrf` to the http KernelRegistry (default
+   * true). `false` = wire them by hand with `authRoutes` / `authMiddlewareTable`.
+   */
+  readonly kernel?: boolean;
+}
+
+/**
+ * What the provider hands the kernel: `/auth` (unless the app mounted it),
+ * `auth`, `verified`, `guest`, `auth.cookies`, `auth.csrf`, the factories
+ * `auth:<session|token>` and `scope:<name>`, and the two globals (after the
+ * app's own; an app that lists them keeps its order).
+ */
+export function registerAuthKernel(app: Application, config: AuthConfig, options: AuthKernelOptions = {}): void {
+  const k = kernelRegistry(app);
+  k.routes((router) => {
+    if (!authRoutesMounted(router)) authRoutes(router, { verificationRequired: config.verification.required });
+  });
+  k.middleware('auth', authMiddleware.auth);
+  k.middleware('verified', authMiddleware.verified);
+  k.middleware('guest', authMiddleware.guest);
+  k.middleware('auth.cookies', authCookies);
+  k.middleware('auth.csrf', authCsrf(options));
+  k.middlewareFactory('auth', authGuardMiddleware);
+  k.middlewareFactory('scope', (name) => authMiddleware.scope(name));
+  k.global('auth.cookies');
+  k.global('auth.csrf');
+}
+
+export function createAuthProvider(config: AuthConfigInput = {}, parts: Partial<AuthParts> = {}, options: AuthProviderOptions = {}): ServiceProvider {
   const p: AuthParts = { ...defaultAuthParts, ...parts };
   return {
     name: 'auth',
@@ -96,6 +129,7 @@ export function createAuthProvider(config: AuthConfigInput = {}, parts: Partial<
       app.singleton(authTokens.gate, (c) => p.gate(resolved, c, app));
       if (!app.has(authTokens.mailer)) app.singleton(authTokens.mailer, (c) => p.mailer(resolved, c, app));
       app.instance(authMiddlewareToken, authMiddleware);
+      if (options.kernel !== false) registerAuthKernel(app, resolved, options);
     },
     boot(app) {
       // Fail the boot, not the first login, when the hasher's settings are impossible.
@@ -106,7 +140,7 @@ export function createAuthProvider(config: AuthConfigInput = {}, parts: Partial<
 
 export { authTokens, authGuards, authMiddlewareToken } from './tokens.js';
 export { resolveAuthConfig, DEFAULT_AUTH_CONFIG, type AuthConfigInput } from './config.js';
-export { authMiddleware, authMiddlewareMap, authCookies, authCsrf, resolvePrincipal } from './middleware.js';
-export { authRoutes, type AuthRoutesOptions } from './routes.js';
+export { authMiddleware, authMiddlewareMap, authMiddlewareTable, authGuardMiddleware, authCookies, authCsrf, resolvePrincipal, type AuthKernelOptions } from './middleware.js';
+export { authRoutes, authRoutesMounted, type AuthRoutesOptions } from './routes.js';
 export { authMigrations } from './migrations.js';
 export * from './requests.js';

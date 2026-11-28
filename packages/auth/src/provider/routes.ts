@@ -24,11 +24,22 @@ export interface AuthRoutesOptions {
 }
 
 /**
- * The account routes, named `auth.*`. Call it inside the app's `routes`:
- *
- *   createKernel({ app, routes: (r) => { authRoutes(r); … }, middleware: authMiddlewareMap(config), global: [..., 'auth.cookies', 'auth.csrf'] })
+ * The account routes, named `auth.*`. The auth provider mounts them through
+ * the http KernelRegistry; call this yourself only to change the prefix (the
+ * provider's mount then skips) or when opting out of the registry.
  */
+const mounted = new WeakSet<Router>();
+
+/** True once `authRoutes` ran on this router (the provider then skips its own mount). */
+export function authRoutesMounted(router: Router): boolean {
+  return mounted.has(router);
+}
+
 export function authRoutes(router: Router, options: AuthRoutesOptions = {}): void {
+  // Idempotent per router: an app that still mounts /auth by hand and the
+  // provider's KernelRegistry contribution never register the routes twice.
+  if (mounted.has(router)) return;
+  mounted.add(router);
   const tokenMiddleware = options.verificationRequired ? ['auth:session', 'verified'] : ['auth:session'];
   router.group({ prefix: options.prefix ?? '/auth', name: 'auth.', middleware: ['auth.cookies'] }, (r) => {
     r.post('/register', RegisterRequest).name('register').middleware('guest');

@@ -101,12 +101,17 @@ export function authCsrf(options: { readonly trustedOrigins?: readonly string[] 
   };
 }
 
+export interface AuthKernelOptions {
+  /** Extra exact origins `auth.csrf` trusts for unsafe requests. */
+  readonly trustedOrigins?: readonly string[];
+}
+
 /**
- * The named middleware for `createKernel({ middleware })`: auth, auth:session,
- * auth:token, verified, guest, scope:<s> for every declared scope, plus
- * `auth.cookies` and `auth.csrf` (meant for `global`).
+ * The full named-middleware map, for an app that opts out of the
+ * KernelRegistry (`createAuthProvider(config, {}, { kernel: false })`) and
+ * wires `createKernel({ middleware })` by hand. `scope:<s>` only for declared scopes.
  */
-export function authMiddlewareMap(config: Pick<AuthConfig, 'tokens'>, options: { readonly trustedOrigins?: readonly string[] } = {}): Record<string, Middleware> {
+export function authMiddlewareTable(config: Pick<AuthConfig, 'tokens'>, options: AuthKernelOptions = {}): Record<string, Middleware> {
   const map: Record<string, Middleware> = {
     auth,
     'auth:session': session,
@@ -118,4 +123,21 @@ export function authMiddlewareMap(config: Pick<AuthConfig, 'tokens'>, options: {
   };
   for (const s of config.tokens.scopes) map[`scope:${s}`] = scope(s);
   return map;
+}
+
+/**
+ * @deprecated The auth provider registers its middleware in the http
+ * KernelRegistry; passing this map too would name them twice. Returns `{}` so
+ * existing `{ ...authMiddlewareMap(config) }` spreads keep working. Opting out
+ * of the registry? Use `authMiddlewareTable`.
+ */
+export function authMiddlewareMap(_config?: Pick<AuthConfig, 'tokens'>, _options?: AuthKernelOptions): Record<string, Middleware> {
+  return {};
+}
+
+/** `auth:<guard>` for the registry's factory: only `session` and `token` exist. */
+export function authGuardMiddleware(guard: string): Middleware {
+  if (guard === 'session') return session;
+  if (guard === 'token') return tokenOnly;
+  throw new AppError('internal', 'errors.middleware_unknown', { params: { middleware: `auth:${guard}` } });
 }
