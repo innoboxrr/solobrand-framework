@@ -473,3 +473,63 @@ describe('placeholders across every auth catalog', () => {
     }
   });
 });
+
+describe('throttle hardening (SEC-006, SEC-007)', () => {
+  it('ipBucket groups IPv6 by /64 and leaves IPv4 alone', async () => {
+    const { ipBucket } = await import('./service.js');
+    expect(ipBucket('203.0.113.7')).toBe('203.0.113.7');
+    expect(ipBucket('2001:db8::1')).toBe(ipBucket('2001:0db8:0:0:ffff::9'));
+    expect(ipBucket('2001:db8:0:1::1')).not.toBe(ipBucket('2001:db8:0:2::1'));
+    expect(ipBucket('2001:DB8::1')).toBe('2001:db8:0:0::/64');
+  });
+
+  it('concurrent guesses: at most maxAttempts reach the hasher', async () => {
+    const hasher = new CountingHasher();
+    const h = harness({ hasher });
+    await registered(h);
+    hasher.verifies = 0;
+    await Promise.all(Array.from({ length: 40 }, (_, i) => h.accounts.attempt('ana@example.com', `guess ${i}`, '203.0.113.7')));
+    expect(hasher.verifies).toBeLessThanOrEqual(5);
+  });
+
+  it('one account is capped across distinct /64s; a reset by the owner lifts it', async () => {
+    const hasher = new CountingHasher();
+    const h = harness({ hasher });
+    await registered(h);
+    hasher.verifies = 0;
+    for (let i = 0; i < 80; i++) await h.accounts.attempt('ana@example.com', 'nope', `2001:db8:${i.toString(16)}::1`);
+    expect(hasher.verifies).toBe(50);
+    expect(errorOf(await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '192.0.2.1')).code).toBe('rate_limited');
+
+    await h.accounts.requestPasswordReset('ana@example.com');
+    expect((await h.accounts.resetPassword(tokenFromMail(h.mailer, 'ana@example.com'), 'brand new passphrase')).ok).toBe(true);
+    expect((await h.accounts.attempt('ana@example.com', 'brand new passphrase', '192.0.2.1')).ok).toBe(true);
+  });
+
+  it('an unknown address is capped the same way (no enumeration through the lockout)', async () => {
+    const h = harness();
+    await registered(h);
+    for (let i = 0; i < 51; i++) {
+      await h.accounts.attempt('ana@example.com', 'nope', `198.51.${i}.1`);
+      await h.accounts.attempt('nobody@example.com', 'nope', `198.51.${i}.1`);
+    }
+    expect(errorOf(await h.accounts.attempt('nobody@example.com', 'x', '192.0.2.9'))).toEqual(errorOf(await h.accounts.attempt('ana@example.com', 'x', '192.0.2.9')));
+  });
+
+  it('successes give the shared IP budget back (many users behind one NAT)', async () => {
+    const h = harness();
+    for (let i = 0; i < 60; i++) {
+      await registered(h, `user${i}@example.com`);
+      expect((await h.accounts.attempt(`user${i}@example.com`, GOOD_PASSWORD, '203.0.113.50')).ok).toBe(true);
+    }
+  });
+
+  it('changePassword counts first: concurrent guesses verify at most maxAttempts', async () => {
+    const hasher = new CountingHasher();
+    const h = harness({ hasher });
+    const user = await registered(h);
+    hasher.verifies = 0;
+    await Promise.all(Array.from({ length: 30 }, (_, i) => h.accounts.changePassword(user.id, `wrong ${i}`, 'new good passphrase!')));
+    expect(hasher.verifies).toBeLessThanOrEqual(5);
+  });
+});

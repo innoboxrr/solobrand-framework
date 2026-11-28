@@ -53,7 +53,7 @@ describe('brute force (T-AU-1)', () => {
 
   // SEC-007: the lockout key is email+IP (and IP alone), never the account alone: an attacker
   // who rotates addresses (IPv6 /64, botnet) gets a fresh budget on every one.
-  it.fails('SEC-007: one account is capped however many IPs the guesses come from', async () => {
+  it('SEC-007: one account is capped however many IPs the guesses come from', async () => {
     const s = setup();
     await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
     s.hasher.verifies = 0;
@@ -63,7 +63,7 @@ describe('brute force (T-AU-1)', () => {
 
   // SEC-006: tooManyAttempts() is read BEFORE the password is verified and hit() written AFTER,
   // so N concurrent guesses all pass the check: the lockout caps sequential guesses only.
-  it.fails('SEC-006: 50 concurrent wrong guesses verify at most maxAttempts passwords', async () => {
+  it('SEC-006: 50 concurrent wrong guesses verify at most maxAttempts passwords', async () => {
     const s = setup();
     await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
     s.hasher.verifies = 0;

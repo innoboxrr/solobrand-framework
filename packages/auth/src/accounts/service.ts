@@ -47,6 +47,21 @@ interface TokenRow {
   readonly [k: string]: unknown;
 }
 
+/**
+ * The throttle bucket of an address: IPv4 as is, IPv6 by its /64 (one customer's
+ * whole prefix is one source; rotating inside it buys nothing).
+ */
+export function ipBucket(ip: string): string {
+  const v = ip.trim().toLowerCase();
+  if (!v.includes(':')) return v;
+  const [head = '', tail = ''] = v.split('::', 2) as [string, string?] as [string, string];
+  const left = head === '' ? [] : head.split(':');
+  const right = v.includes('::') ? (tail === '' ? [] : tail.split(':')) : [];
+  const groups = v.includes('::') ? [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  const prefix = groups.slice(0, 4).map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? g.replace(/^0+(?=.)/, '') : g));
+  return `${prefix.join(':')}::/64`;
+}
+
 const USER_COLUMNS = 'id, email, name, password_hash, email_verified_at, created_at';
 
 export function toUser(row: UserRow): User {
@@ -131,13 +146,18 @@ export class DatabaseAccountService implements AccountService {
   async attempt(email: string, password: string, ip: string | null): Promise<Result<User>> {
     const normalized = normalizeEmail(String(email ?? ''));
     const { maxAttempts, decaySeconds } = this.deps.config.throttle;
-    const pairKey = await Throttle.key('login', normalized, ip);
-    // An IP spraying many addresses is capped too, with a wider budget.
-    const ipKey = ip === null ? null : await Throttle.key('login-ip', ip);
-    const ipMax = maxAttempts * 10;
+    const source = ip === null ? null : ipBucket(ip);
+    const pairKey = await Throttle.key('login', normalized, source);
+    // One source spraying many addresses, and one address hit from many sources, are capped too.
+    const ipKey = source === null ? null : await Throttle.key('login-ip', source);
+    const accountKey = await Throttle.key('login-account', normalized);
+    const wide = maxAttempts * 10;
 
-    if (await this.throttle.tooManyAttempts(pairKey)) return this.lockedOut(pairKey);
-    if (ipKey !== null && (await this.throttle.tooManyAttempts(ipKey, ipMax))) return this.lockedOut(ipKey);
+    // Count FIRST, atomically, then decide (SEC-006): N concurrent guesses cannot all read
+    // "0 attempts" and all reach the hasher. Unknown e-mails are counted exactly the same.
+    if ((await this.throttle.hit(pairKey)) > maxAttempts) return this.lockedOut(pairKey);
+    if (ipKey !== null && (await this.throttle.hit(ipKey)) > wide) return this.lockedOut(ipKey);
+    if ((await this.throttle.hit(accountKey)) > wide) return this.lockedOut(accountKey);
 
     const dummy = await this.dummy(); // resolved for every caller, so the first one is not an outlier
     const row = normalized === '' ? null : await this.findByEmail(normalized);
@@ -145,14 +165,15 @@ export class DatabaseAccountService implements AccountService {
     const valid = await this.deps.hasher.verify(plain, row ? row.password_hash : dummy);
 
     if (!row || !valid || plain === '') {
-      const attempts = await this.throttle.hit(pairKey);
-      if (ipKey !== null) await this.throttle.hit(ipKey);
       await this.emit(accountEvents.failed, { userId: row ? Number(row.id) : null });
-      if (attempts >= maxAttempts) await this.emit(accountEvents.lockout, { seconds: decaySeconds });
+      if ((await this.throttle.attempts(pairKey)) >= maxAttempts) await this.emit(accountEvents.lockout, { seconds: decaySeconds });
       return fieldError('email', ['auth.failed']);
     }
 
+    // A success only spends budget it already proved it deserved.
     await this.throttle.clear(pairKey);
+    await this.throttle.clear(accountKey);
+    if (ipKey !== null) await this.throttle.release(ipKey);
     if (this.deps.hasher.needsRehash(row.password_hash)) {
       const rehashed = await this.deps.hasher.hash(plain);
       await this.deps.db.execute('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [rehashed, this.nowIso(), row.id]);
@@ -226,6 +247,8 @@ export class DatabaseAccountService implements AccountService {
     // Single use: only the request that flips used_at gets to set the password.
     if (!(await this.consumeToken('password_resets', row.hash))) return INVALID_TOKEN();
     await this.replacePassword(user.id, hash, { revokeTokens: true });
+    // The owner proved control of the inbox: an attacker's account-wide lockout ends here.
+    await this.throttle.clear(await Throttle.key('login-account', user.email));
     await this.emit(accountEvents.passwordReset, { userId: Number(user.id) });
     await this.mail(user.email, 'changed', { url: this.link('/auth/forgot-password', null) });
     const fresh = await this.findById(Number(user.id));
@@ -236,11 +259,10 @@ export class DatabaseAccountService implements AccountService {
     const user = await this.findById(userId);
     if (!user) return failure('not_found', 'auth.user_not_found');
     const key = await Throttle.key('change-password', userId);
-    if (await this.throttle.tooManyAttempts(key)) return this.lockedOut(key);
+    if ((await this.throttle.hit(key)) > this.deps.config.throttle.maxAttempts) return this.lockedOut(key);
 
     const valid = typeof current === 'string' && current !== '' && (await this.deps.hasher.verify(current, user.password_hash));
     if (!valid) {
-      await this.throttle.hit(key);
       return fieldError('current_password', ['auth.password.current_invalid']);
     }
     const problems = passwordProblems(next, this.deps.config, user.email);

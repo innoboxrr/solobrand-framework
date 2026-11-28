@@ -32,8 +32,11 @@ forgot-password · reset-password · password · email/verify · email/resend`, 
 **Implemented**
 - `DatabaseAccountService` (`AccountService` over the `Database` contract, parameterized SQL):
   register (e-mail trimmed+lowercased, unique; policy = the hasher's `checkPassword` + "not your
-  e-mail"), `attempt` (throttle per e-mail+IP with lockout until the window decays, plus a 10×
-  budget per IP; a dummy hash is verified for unknown e-mails; re-hash on `needsRehash`),
+  e-mail"), `attempt` (three counters — e-mail+IP, IP, account — counted atomically BEFORE the password
+  is verified, so concurrent guesses cannot slip past the lockout (SEC-006); the IP and account budgets
+  are 10× `maxAttempts`, IPv6 is bucketed by /64, a success gives the shared IP budget back and a reset
+  lifts the account lockout (SEC-007); a dummy hash is verified for unknown e-mails; re-hash on
+  `needsRehash`),
   verification and reset links (32 random bytes, only SHA-256 stored, single use by an atomic
   `used_at` compare-and-set, expiring, a new link spends the older ones), `resetPassword` (one D1
   batch: new hash + every reset link spent + every session deleted + every API token revoked),
@@ -58,10 +61,10 @@ forgot-password · reset-password · password · email/verify · email/resend`, 
   forgot-password and resend run in `waitUntil` (timing says nothing); login answers the same body for
   unknown e-mail and wrong password, and does one hash verification either way.
 
-**Tested** (accounts 41 + provider 28, real SQLite via `node:sqlite` behind `Database`, the real
+**Tested** (accounts 49 + provider 29, real SQLite via `node:sqlite` behind `Database`, the real
 core Application, http Kernel and db Migrator): enumeration (status, body bytes, hash-work count,
-PBKDF2 timing bucket, deferred mail), brute force (lockout, decay, other IP unaffected, IP spray cap,
-429 + Retry-After), reset token reuse, concurrent reuse, reset link after password change, older
+PBKDF2 timing bucket, deferred mail), brute force (lockout, decay, other IP unaffected, IP spray cap, concurrent
+guesses, account cap across /64s, NAT budget, 429 + Retry-After), the gate through `can()`, reset token reuse, concurrent reuse, reset link after password change, older
 link after newer used, reset revokes sessions + API tokens, another user's verification link (not
 spent, not burned), bearer + cookie on CSRF-exempt requests, token cannot mint tokens, another user's
 token id → 404, CSRF 419 without token or with foreign Origin, config refusals, es/en sync. Mutation

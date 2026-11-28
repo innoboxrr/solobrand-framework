@@ -1,5 +1,5 @@
 /** Accounts sub-front (F3): registration, login, verification, recovery. */
-export { DatabaseAccountService, accountEvents, toUser, type AccountServiceDeps } from './service.js';
+export { DatabaseAccountService, accountEvents, toUser, ipBucket, type AccountServiceDeps } from './service.js';
 export { Throttle, type ThrottleOptions } from '../throttle/index.js';
 export { passwordProblems, type PasswordProblemDetail } from './policy.js';
 export { normalizeEmail, isEmail } from './email.js';

@@ -18,8 +18,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-003 | Medium | F1 core | Open | Logger writes secrets verbatim (no default redaction) |
 | SEC-004 | **High** | F2 db (+ F4 generator) | Open | Owner scope is escapable with `orWhere`; no way to group conditions |
 | SEC-005 | Medium | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
-| SEC-006 | **High** | F3 accounts | Open | Login lockout is check-then-act: concurrent guesses bypass it |
-| SEC-007 | Low | F3 accounts | Open | No per-account login cap: rotating IPs resets the budget |
+| SEC-006 | **High** | F3 accounts | Fixed | Login lockout is check-then-act: concurrent guesses bypass it |
+| SEC-007 | Low | F3 accounts | Fixed | No per-account login cap: rotating IPs resets the budget |
 | SEC-008 | Low | F1 http kernel | Open | Errors raised by global middleware are rendered without the security headers |
 | SEC-009 | **High** | F4 generator | Open | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
 | SEC-010 | Medium | release / CI | Open | Release job runs mutable actions and dependency install scripts with publish + write credentials |
@@ -135,6 +135,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: count first, atomically, then decide: `const n = await throttle.hit(pairKey)`
   (the upsert already returns the count) and refuse **before** verifying when
   `n > maxAttempts`; on success `clear(pairKey)`. Same for the IP key and `changePassword`.
+- **Status**: **Fixed** — `attempt()` hits the email+IP, IP and account counters (atomic upsert) *before*
+  verifying and refuses once a count passes its budget; `changePassword` counts first too.
 
 ## SEC-007 — No per-account login cap: rotating IPs resets the budget
 
@@ -148,6 +150,9 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: add a third key `login-account|email` with a wider budget (e.g. `maxAttempts × 10`
   per window) that slows the account down (lockout or exponential delay) without a full
   denial-of-service lever; group IPv6 by /64 in the IP key.
+- **Status**: **Fixed** — a `login-account|email` counter with a `maxAttempts × 10` budget per window;
+  IPv6 is bucketed by /64 (`ipBucket`); a password reset clears the account counter, so an attacker's
+  lockout ends as soon as the owner proves control of the inbox.
 
 ## SEC-008 — Errors raised by global middleware lack the security headers
 

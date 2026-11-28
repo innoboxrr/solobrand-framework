@@ -58,6 +58,11 @@ export class Throttle {
     return Math.max(0, Math.ceil((Date.parse(row.reset_at) - this.clock.now().getTime()) / 1000));
   }
 
+  /** Gives one attempt back (a success on a shared budget, e.g. one IP behind a NAT). */
+  async release(key: string): Promise<void> {
+    await this.db.execute('UPDATE auth_attempts SET attempts = MAX(attempts - 1, 0) WHERE key = ?', [key]);
+  }
+
   async clear(key: string): Promise<void> {
     await this.db.execute('DELETE FROM auth_attempts WHERE key = ?', [key]);
   }
