@@ -63,7 +63,7 @@ implementation) and `.after`; `authorize()` is one line.
 date datetime json money enum:` + `nullable unique index hidden min max default` + pass-through
 rules), naming/plurals, migration order with cycle detection, and every piece listed above.
 
-**Tested** (`backend.test.ts`, `typecheck.test.ts`): snapshots of every file generated from
+**Tested** (`backend.test.ts`, `typecheck.test.ts`, `e2e.test.ts`): snapshots of every file generated from
 `fixtures/reservas.app.json` (`__snapshots__/reservas/**.snap`); determinism; formatting
 (2-space, single quotes, no trailing spaces); huecos well formed in every request; one-line
 `authorize()` through the gate; one test per security rule above (owner not fillable, owner
@@ -72,9 +72,16 @@ paths; plurals; and `tsc --noEmit` of the generated app (fixture + a kitchen-sin
 every field type) against the contracts with the repo's strict config plus `noUnusedLocals`,
 with `@ts-expect-error` sentinels proving the contracts resolved.
 
+`e2e.test.ts` generates the fixture app, wires it like the template's kernel would (real
+`createKernel`, router, validator, query builder, migrator, `authProvider` with its `auth`
+middleware, in-memory D1 via `@solobrand/testing`) and runs the 16 generated tests with vitest:
+all pass, and breaking the owner check in the policy makes "another user gets 404" fail.
+
 **Left / known limits:**
-- The generated `tests/*.test.ts` are type-checked here but only run once F1/F2/F3 land
-  (they need the kernel, `createTestApp` and the users table).
+- The e2e run uses three stand-ins until their fronts land: a minimal Gate (F3's
+  `defaultAuthParts.gate` is still `notImplemented`), the `actingAs` hook as a global
+  middleware (the guards do not read it yet; see CONTRACT-CHANGES.md), and db's real
+  `createMigrator` re-exported, because `packages/db/src/index.ts` still exports the stub.
 - `?q` searches the first `searchable` field only: the query builder has no grouped
   `orWhere`, and an ungrouped one would escape the owner scope.
 - `unique` is checked on store only (the rule has no "ignore this row"); the DB constraint

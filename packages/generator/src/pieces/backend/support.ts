@@ -165,12 +165,13 @@ export function policiesIndex(app: AppSpec): GeneratedFile {
 }
 
 const TEST_SUPPORT = `// Written once by @solobrand/generator; from here on it is yours.
+import { authMigrations } from '@solobrand/auth';
 import { createTestApp, type TestApp } from '@solobrand/testing';
 import { kernel } from '../app/kernel.js';
 import { migrations } from '../database/migrations/index.js';
 
 export async function makeApp(): Promise<TestApp> {
-  return createTestApp({ kernel, migrations });
+  return createTestApp({ kernel, migrations: [...authMigrations, ...migrations] });
 }
 
 /** A user row the session/token guards can resolve. */
