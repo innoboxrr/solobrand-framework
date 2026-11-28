@@ -4,6 +4,7 @@
   "app.errors.json_only": "Send the body as JSON.",
   "web.nav.dashboard": "Dashboard",
   "web.nav.logout": "Log out",
+  "web.nav.logout_failed": "The sign-out did not go through: you are still signed in. Check your connection and try again.",
   "web.theme.toggle": "Toggle theme",
   "web.dashboard.title": "Hello",
   "web.dashboard.empty": "Nothing here yet. Describe your models in app.json and run sb generate.",

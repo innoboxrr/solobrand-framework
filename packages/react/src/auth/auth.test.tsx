@@ -113,14 +113,59 @@ describe('AuthProvider', () => {
     expect(server.calls.filter((c) => c.url === '/auth/csrf').length).toBe(before + 1);
   });
 
-  it('logout rethrows a real failure but still forgets the user', async () => {
-    const server = fakeServer(alice, { 'POST /auth/logout': () => failure(500, 'boom') });
+  it('logout that the server did not confirm (5xx, 429, offline) keeps the user and rejects (AUD-12)', async () => {
+    const answers: Array<() => Response> = [() => failure(500, 'boom'), () => failure(429, 'slow down'), () => failure(503, 'down')];
+    const server = fakeServer(alice, {
+      'POST /auth/logout': () => {
+        const next = answers.shift();
+        if (next === undefined) throw new TypeError('offline');
+        return next();
+      },
+    });
     app(server, '/');
     await screen.findByText('home');
-    await act(async () => {
-      await expect(auth?.logout()).rejects.toMatchObject({ code: 'internal' });
-    });
+    for (const code of ['internal', 'rate_limited', 'unavailable', 'network']) {
+      await act(async () => {
+        await expect(auth?.logout()).rejects.toMatchObject({ code });
+      });
+      // The server may still hold the session: the screen must not pretend it is over.
+      expect(auth?.user).toEqual(alice);
+      expect(where()).toBe('/');
+    }
+    // Once the server answers, the sign-out happens.
+    server.routes['POST /auth/logout'] = () => json({ data: null });
+    await act(async () => auth?.logout());
     expect(auth?.user).toBeNull();
+  });
+
+  it('logout after a 419 (no session to end) is signed out', async () => {
+    const server = fakeServer(alice, { 'POST /auth/logout': () => failure(419, 'expired') });
+    app(server, '/');
+    await screen.findByText('home');
+    await act(async () => auth?.logout());
+    expect(auth?.user).toBeNull();
+  });
+
+  it('a late /auth/me reply never overwrites a fresh login (AUD-13)', async () => {
+    const pendingMe: Array<() => void> = [];
+    const server = fakeServer(null, {
+      'GET /auth/me': () =>
+        new Promise<Response>((resolve) => {
+          // Answers "guest" — but only after the login below has landed.
+          pendingMe.push(() => resolve(failure(401, 'guest')));
+        }),
+      'POST /auth/login': () => json({ data: { user: alice } }),
+    });
+    app(server, '/login');
+    await waitFor(() => expect(pendingMe.length).toBeGreaterThan(0));
+    await act(async () => auth?.login(alice.email, 'secret'));
+    expect(auth?.user).toEqual(alice);
+    expect(auth?.loading).toBe(false);
+    await act(async () => {
+      for (const answer of pendingMe.splice(0)) answer();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(auth?.user).toEqual(alice);
   });
 
   it('builds its own same-origin client when none is given', async () => {

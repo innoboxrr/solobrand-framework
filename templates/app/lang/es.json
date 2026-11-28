@@ -4,6 +4,7 @@
   "app.errors.json_only": "Envía el cuerpo como JSON.",
   "web.nav.dashboard": "Panel",
   "web.nav.logout": "Cerrar sesión",
+  "web.nav.logout_failed": "No se pudo cerrar la sesión: sigues dentro. Revisa tu conexión e inténtalo de nuevo.",
   "web.theme.toggle": "Cambiar tema",
   "web.dashboard.title": "Hola",
   "web.dashboard.empty": "Aún no hay nada aquí. Describe tus modelos en app.json y ejecuta sb generate.",

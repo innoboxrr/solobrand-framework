@@ -55,14 +55,22 @@ export function AuthProvider({ client: given, prefix = '/auth', children }: Auth
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const alive = useRef(true);
+  /**
+   * Bumped by every change of who is signed in (a /me read, login, logout). A /me reply
+   * only lands if nothing changed since it was asked for, so a slow /me that started as a
+   * guest cannot overwrite the user who signed in meanwhile (AUD-13).
+   */
+  const epoch = useRef(0);
 
   const refresh = useCallback(async (): Promise<void> => {
+    const mine = ++epoch.current;
+    const current = (): boolean => alive.current && mine === epoch.current;
     try {
       const me = await client.get<unknown>(`${prefix}/me`);
-      if (alive.current) setUser(readUser(me));
+      if (current()) setUser(readUser(me));
     } catch (e) {
       // 401 is "a guest"; any other failure also leaves nobody signed in.
-      if (alive.current) setUser(null);
+      if (current()) setUser(null);
       if (!isApiError(e)) throw e;
     } finally {
       if (alive.current) setLoading(false);
@@ -87,8 +95,11 @@ export function AuthProvider({ client: given, prefix = '/auth', children }: Auth
         const data = await client.post<unknown>(`${prefix}/login`, { email, password });
         // The login rotates the session; the client already took the new X-CSRF-Token.
         const next = readUser(data);
-        if (next) setUser(next);
-        else await refresh();
+        if (next) {
+          epoch.current++;
+          setUser(next);
+          setLoading(false);
+        } else await refresh();
       },
       async register(input) {
         const body: Record<string, string> = { email: input.email, password: input.password };
@@ -100,12 +111,14 @@ export function AuthProvider({ client: given, prefix = '/auth', children }: Auth
         try {
           await client.post<unknown>(`${prefix}/logout`);
         } catch (e) {
-          // Already signed out (401/419) is still signed out.
+          // Already signed out (401/419) is still signed out. Anything else (offline, 5xx,
+          // 429) means the server may still hold the session: keep the user and let the
+          // caller say so, or on a shared computer the next person would be signed in (AUD-12).
           if (!isApiError(e) || (e.code !== 'unauthenticated' && e.code !== 'csrf_mismatch')) throw e;
-        } finally {
-          setUser(null);
-          client.clearCsrf();
         }
+        epoch.current++;
+        setUser(null);
+        client.clearCsrf();
       },
       async requestPasswordReset(email) {
         await client.post<unknown>(`${prefix}/forgot-password`, { email });

@@ -1,4 +1,5 @@
-import { useAuth } from '@solobrand/react';
+import { Alert, useAuth } from '@solobrand/react';
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { t } from '../i18n.js';
 import { modules } from '../modules/index.js';
@@ -9,6 +10,13 @@ const link = ({ isActive }: { isActive: boolean }): string =>
 
 export function AppLayout() {
   const { user, logout } = useAuth();
+  // A sign-out the server did not confirm keeps the user signed in: say so instead of
+  // pretending (the session may still be alive on this computer).
+  const [logoutFailed, setLogoutFailed] = useState(false);
+  const signOut = (): void => {
+    setLogoutFailed(false);
+    logout().catch(() => setLogoutFailed(true));
+  };
   return (
     <div className="min-h-screen md:flex">
       <aside className="border-line bg-raised border-b md:w-60 md:border-b-0 md:border-r">
@@ -32,10 +40,15 @@ export function AppLayout() {
           <button type="button" className="text-muted hover:text-ink" onClick={toggleTheme} aria-label={t('web.theme.toggle')}>
             ◐
           </button>
-          <button type="button" className="text-muted hover:text-ink" onClick={() => void logout()}>
+          <button type="button" className="text-muted hover:text-ink" onClick={signOut}>
             {t('web.nav.logout')}
           </button>
         </header>
+        {logoutFailed && (
+          <Alert tone="danger" className="m-4" onDismiss={() => setLogoutFailed(false)}>
+            {t('web.nav.logout_failed')}
+          </Alert>
+        )}
         <main className="p-4 md:p-8">
           <Outlet />
         </main>

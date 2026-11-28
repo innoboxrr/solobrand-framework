@@ -42,7 +42,7 @@ const api = createApiClient('/api'); // your own endpoints; AuthProvider makes o
   `errors` per field, `retryAfter`. Sends `Accept-Language` from the UI locale so server messages
   match the screen.
 - **`AuthProvider` / `useAuth()`** — the `AuthState` contract plus `refresh()`, `verifyEmail(token)`,
-  `resendVerification()` and `client`. `logout()` always ends signed out and forgets the CSRF token.
+  `resendVerification()` and `client`. `logout()` ends signed out and forgets the CSRF token when the server ended the session (2xx) or had none (401/419); on any other failure (offline, 5xx, 429) it keeps the user and rejects, so the screen can say the sign-out did not happen.
 - **`RequireAuth`** (`redirectTo`, `verified`, `verifyPath`, `fallback`) and **`GuestOnly`**
   (`redirectTo`) for react-router v6, as layout routes or wrappers. A guest comes back to where
   they were going; the way back passes `safeRedirect` (only `/path`, never `//host`, `/\host`, a
