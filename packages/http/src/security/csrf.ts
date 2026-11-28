@@ -1,5 +1,6 @@
 import { AppError } from '@solobrand/core';
 import type { HttpContext, Middleware } from '../contracts.js';
+import { readLimited } from './body-limit.js';
 import { SAFE_METHODS, randomToken, timingSafeEqual } from './util.js';
 
 /**
@@ -16,6 +17,14 @@ export interface CsrfOptions {
   readonly tokens: CsrfTokenSource;
   /** Header carrying the token (default `X-CSRF-Token`). */
   readonly header?: string;
+  /**
+   * Form field read when the header is absent, for classic HTML forms
+   * (`application/x-www-form-urlencoded` / `multipart/form-data` only; default
+   * `_token`, like Laravel). `false` accepts the header only.
+   */
+  readonly field?: string | false;
+  /** Max bytes read from a form body to find the field (default 1 MiB). Larger → 413. */
+  readonly maxFormBytes?: number;
   /** Extra origins (exact) trusted for unsafe requests besides the app's own. */
   readonly trustedOrigins?: readonly string[];
   /**
@@ -38,6 +47,37 @@ export function hasBearerToken(request: Request): boolean {
   return value !== null && BEARER.test(value);
 }
 
+const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'];
+
+/**
+ * The CSRF field of a form body, read from a clone (the handler can still read
+ * the body) and never past `maxBytes`. Exactly one string value counts: a
+ * repeated field or a file upload named like the field yields `null`.
+ */
+export async function readFormToken(request: Request, field: string, maxBytes: number): Promise<string | null> {
+  const contentType = request.headers.get('Content-Type') ?? '';
+  const mediaType = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!FORM_TYPES.includes(mediaType) || request.body === null || request.bodyUsed) return null;
+  let bytes: Uint8Array;
+  try {
+    bytes = await readLimited(request.clone().body, maxBytes);
+  } catch (error) {
+    void request.body.cancel().catch(() => undefined);
+    throw error;
+  }
+  let values: unknown[];
+  try {
+    if (mediaType === 'application/x-www-form-urlencoded') {
+      values = new URLSearchParams(new TextDecoder().decode(bytes)).getAll(field);
+    } else {
+      values = (await new Response(bytes, { headers: { 'Content-Type': contentType } }).formData()).getAll(field);
+    }
+  } catch {
+    return null;
+  }
+  return values.length === 1 && typeof values[0] === 'string' ? values[0] : null;
+}
+
 function fail(key: 'security.csrf_mismatch' | 'security.csrf_origin'): never {
   throw new AppError('csrf_mismatch', key);
 }
@@ -49,11 +89,14 @@ function fail(key: 'security.csrf_mismatch' | 'security.csrf_origin'): never {
  *    must then authenticate by the token, never by a cookie on the same request.
  * 2. Origin check: `Sec-Fetch-Site` cross-site/same-site, or an `Origin` that is
  *    neither the app's nor trusted (including `null`), is refused.
- * 3. Cookie-authenticated requests must echo the session's token in the header;
- *    compared in constant time. Failure = AppError('csrf_mismatch') → 419.
+ * 3. Cookie-authenticated requests must echo the session's token in the header,
+ *    or, without the header, in the `_token` field of a form body; compared in
+ *    constant time. Failure = AppError('csrf_mismatch') → 419.
  */
 export function csrf(options: CsrfOptions): Middleware {
   const header = options.header ?? 'X-CSRF-Token';
+  const field = options.field === undefined ? '_token' : options.field;
+  const maxFormBytes = options.maxFormBytes ?? 1024 * 1024;
   const trusted = new Set(options.trustedOrigins ?? []);
   const isCookieAuthenticated = options.isCookieAuthenticated ?? ((ctx: HttpContext) => ctx.request.headers.has('Cookie'));
 
@@ -71,7 +114,10 @@ export function csrf(options: CsrfOptions): Middleware {
 
     if (isCookieAuthenticated(ctx)) {
       const expected = await options.tokens.token(ctx);
-      const provided = ctx.request.headers.get(header);
+      // The header wins when present: a wrong header is never rescued by the body.
+      const fromHeader = ctx.request.headers.get(header);
+      const provided =
+        fromHeader !== null ? fromHeader : field === false ? null : await readFormToken(ctx.request, field, maxFormBytes);
       if (!expected || !provided || !timingSafeEqual(provided, expected)) fail('security.csrf_mismatch');
     }
     return next();

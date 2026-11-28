@@ -114,4 +114,81 @@ describe('csrf', () => {
     expect(t).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(generateCsrfToken()).not.toBe(t);
   });
+
+  describe('_token form field fallback', () => {
+    const form = (body: BodyInit, headers: Record<string, string> = {}) =>
+      fakeContext(new Request(`${APP}/posts`, { method: 'POST', body, headers: { Cookie: 'sid=alice', Origin: APP, ...headers } }));
+    const urlencoded = (body: string, headers: Record<string, string> = {}) =>
+      form(body, { 'Content-Type': 'application/x-www-form-urlencoded', ...headers });
+
+    it('accepts the token in an urlencoded form and leaves the body readable', async () => {
+      const ctx = urlencoded(`title=hi&_token=${TOKENS.alice!}`);
+      const res = await mw(ctx, async () => new Response(await ctx.request.text()));
+      expect(await res.text()).toBe(`title=hi&_token=${TOKENS.alice!}`);
+    });
+
+    it('accepts the token in a multipart form', async () => {
+      const fd = new FormData();
+      fd.append('title', 'hi');
+      fd.append('_token', TOKENS.alice!);
+      const ctx = form(fd);
+      const res = await mw(ctx, async () => new Response(String((await ctx.request.formData()).get('title'))));
+      expect(await res.text()).toBe('hi');
+    });
+
+    it('accepts a Content-Type with parameters and any case', async () => {
+      const res = await mw(urlencoded(`_token=${TOKENS.alice!}`, { 'Content-Type': 'Application/X-WWW-Form-URLEncoded; charset=UTF-8' }), ok);
+      expect(res.status).toBe(200);
+    });
+
+    it("rejects another session's token, a missing field and an empty field", async () => {
+      await expect419(mw(urlencoded(`_token=${TOKENS.bob!}`), ok));
+      await expect419(mw(urlencoded('title=hi'), ok));
+      await expect419(mw(urlencoded('_token='), ok));
+    });
+
+    it('rejects a repeated field (parameter pollution), even if one copy is right', async () => {
+      await expect419(mw(urlencoded(`_token=x&_token=${TOKENS.alice!}`), ok));
+      await expect419(mw(urlencoded(`_token=${TOKENS.alice!}&_token=x`), ok));
+    });
+
+    it('rejects a file upload named _token', async () => {
+      const fd = new FormData();
+      fd.append('_token', new Blob([TOKENS.alice!]), 'token.txt');
+      await expect419(mw(form(fd), ok));
+    });
+
+    it('never reads the field from JSON, text or query string', async () => {
+      await expect419(mw(form(JSON.stringify({ _token: TOKENS.alice! }), { 'Content-Type': 'application/json' }), ok));
+      await expect419(mw(form(`_token=${TOKENS.alice!}`, { 'Content-Type': 'text/plain' }), ok));
+      await expect419(mw(fakeContext(new Request(`${APP}/posts?_token=${TOKENS.alice!}`, { method: 'POST', headers: { Cookie: 'sid=alice', Origin: APP } })), ok));
+    });
+
+    it('a wrong header is not rescued by a right field', async () => {
+      await expect419(mw(urlencoded(`_token=${TOKENS.alice!}`, { 'X-CSRF-Token': 'wrong' }), ok));
+    });
+
+    it('a cross-origin form with the right field is still blocked by the origin check', async () => {
+      await expect419(mw(urlencoded(`_token=${TOKENS.alice!}`, { Origin: 'https://evil.com' }), ok));
+    });
+
+    it('reads at most maxFormBytes: an oversized form is 413, not buffered', async () => {
+      const small = csrf({ tokens: source, maxFormBytes: 64 });
+      await expect(small(urlencoded(`pad=${'a'.repeat(10_000)}&_token=${TOKENS.alice!}`), ok)).rejects.toMatchObject({
+        code: 'payload_too_large',
+        status: 413,
+      });
+    });
+
+    it('field: false accepts the header only', async () => {
+      const headerOnly = csrf({ tokens: source, field: false });
+      await expect419(headerOnly(urlencoded(`_token=${TOKENS.alice!}`), ok));
+    });
+
+    it('honours a custom field name', async () => {
+      const custom = csrf({ tokens: source, field: 'csrf' });
+      expect((await custom(urlencoded(`csrf=${TOKENS.alice!}`), ok)).status).toBe(200);
+      await expect419(custom(urlencoded(`_token=${TOKENS.alice!}`), ok));
+    });
+  });
 });
