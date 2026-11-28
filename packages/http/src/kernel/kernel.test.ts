@@ -213,11 +213,22 @@ describe('kernel: middleware', () => {
     expect((await call('/a')).status).toBe(500);
   });
 
-  it('unknown middleware names fail at createKernel, not mid-request', () => {
-    expect(() => createKernel({ app: fakeApp(), routes: (r) => r.get('/a', () => new Response('')).middleware('ghost') })).toThrow(AppError);
-    expect(() => createKernel({ app: fakeApp(), routes: () => undefined, global: ['ghost'] })).toThrow(AppError);
-    expect(() => createKernel({ app: fakeApp(), routes: (r) => r.group({ middleware: ['ghost'] }, (g) => g.get('/a', () => new Response(''))) })).toThrow(AppError);
+  it('unknown middleware names fail at boot: every request is a 500, logged, never routed unguarded', async () => {
+    for (const opts of [
+      { routes: (r: Router) => void r.get('/a', () => new Response('open')).middleware('ghost') },
+      { routes: (r: Router) => void r.get('/a', () => new Response('open')), global: ['ghost'] },
+      { routes: (r: Router) => r.group({ middleware: ['ghost'] }, (g) => void g.get('/a', () => new Response('open'))) },
+    ]) {
+      const app = fakeApp();
+      const k = createKernel({ app, ...opts });
+      const res = await k.fetch(new Request('https://app.test/a'), {}, execution);
+      expect(res.status).toBe(500);
+      expect(await res.text()).not.toContain('open');
+      expect(app.logs.some((l) => l.level === 'error')).toBe(true);
+      expect((await k.fetch(new Request('https://app.test/a'), {}, execution)).status).toBe(500);
+    }
   });
+
 });
 
 describe('kernel: throttle wiring', () => {
@@ -239,11 +250,17 @@ describe('kernel: throttle wiring', () => {
     expect(seen[0]).toEqual({ name: 'login', limit: login });
   });
 
-  it('fails closed: an unknown limiter or a missing throttle middleware is a boot error', () => {
+  it('fails closed: an unknown limiter or a missing throttle middleware is a boot error', async () => {
     const routes = (r: Router) => void r.post('/login', () => new Response('ok')).throttle('login');
-    expect(() => createKernel({ app: fakeApp(), routes, middleware: { throttle: async (_c, n) => n() } })).toThrow(/limiter_unknown/);
-    expect(() => createKernel({ app: fakeApp(), routes, limiters: { login } })).toThrow(/throttle_middleware_missing/);
+    const first = (k: ReturnType<typeof createKernel>) => k.fetch(new Request('https://app.test/login', { method: 'POST' }), {}, execution);
+    const a = fakeApp();
+    expect((await first(createKernel({ app: a, routes, middleware: { throttle: async (_c, n) => n() } }))).status).toBe(500);
+    expect(JSON.stringify(a.logs)).toContain('limiter_unknown');
+    const b = fakeApp();
+    expect((await first(createKernel({ app: b, routes, limiters: { login } }))).status).toBe(500);
+    expect(JSON.stringify(b.logs)).toContain('throttle_middleware_missing');
   });
+
 });
 
 describe('kernel: FormRequest pipeline', () => {
@@ -636,5 +653,64 @@ describe('kernel: with the real core Application', () => {
     expect(missing.status).toBe(404);
     const body = (await missing.json()) as { message: string };
     expect(body.message).not.toBe('errors.not_found');
+  });
+});
+
+describe('kernel: errors inside the pipeline are decorated by outer middleware (SEC-008)', () => {
+  const headers: Middleware = async (_ctx, next) => {
+    const res = await next();
+    res.headers.set('x-content-type-options', 'nosniff');
+    return res;
+  };
+
+  it('an AppError thrown by an inner GLOBAL middleware still gets the outer headers', async () => {
+    const { call } = kernel((r) => r.post('/x', () => new Response('ok')), {
+      middleware: {
+        headers,
+        csrf: async () => {
+          throw new AppError('csrf_mismatch');
+        },
+      },
+      global: ['headers', 'csrf'],
+    });
+    const res = await call('/x', { method: 'POST' });
+    expect(res.status).toBe(419);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('an error from a ROUTE middleware is rendered before outer route and global middleware see it', async () => {
+    const seen: number[] = [];
+    const { call } = kernel((r) => r.get('/x', () => new Response('ok')).middleware('outer', 'boom'), {
+      middleware: {
+        headers,
+        outer: async (_c, next) => {
+          const res = await next();
+          seen.push(res.status);
+          return res;
+        },
+        boom: async () => {
+          throw new Error('secret');
+        },
+      },
+      global: ['headers'],
+    });
+    const res = await call('/x');
+    expect(res.status).toBe(500);
+    expect(seen).toEqual([500]);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await res.text()).not.toContain('secret');
+  });
+
+  it('a boot-time configuration error is still a 500 (no middleware to decorate it)', async () => {
+    const app = fakeApp();
+    const k = createKernel({ app, routes: (r) => void r.get('/', () => new Response('')).middleware('ghost'), middleware: { headers }, global: ['headers'] });
+    expect((await k.fetch(new Request('https://app.test/'), {}, execution)).status).toBe(500);
+  });
+});
+
+describe('kernel: validator token', () => {
+  it('validatorToken is the same symbol as validationTokens.validator', async () => {
+    const { validationTokens } = await import('@solobrand/validation');
+    expect(validatorToken).toBe(validationTokens.validator);
   });
 });
