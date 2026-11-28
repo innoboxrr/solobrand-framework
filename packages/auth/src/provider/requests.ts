@@ -9,12 +9,15 @@ import { AppError, type AppErrorShape, type Translator } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { FormRequest, respond, type HttpContext } from '@solobrand/http';
 import type { RuleSet } from '@solobrand/validation';
-import { DatabaseAccountService, toUser } from '../accounts/service.js';
+import { DEVICE_TTL_DAYS, DatabaseAccountService, toUser } from '../accounts/service.js';
 import { isEmail, normalizeEmail } from '../accounts/email.js';
 import { passwordProblems } from '../accounts/policy.js';
 import { formatMessageKey } from '@solobrand/validation';
-import { CSRF_HEADER } from '../sessions/index.js';
-import { resolvePrincipal } from './middleware.js';
+import { CSRF_HEADER, readCookie } from '../sessions/index.js';
+
+/** The known-device cookie (OWASP device cookies): exempts its browser from the account-wide login counter. */
+export const DEVICE_COOKIE = '__Host-sb_device';
+import { queueDeviceCookie, resolvePrincipal } from './middleware.js';
 import { authTokens } from './tokens.js';
 
 const LOCALES = ['es', 'en'] as const;
@@ -88,11 +91,24 @@ export class LoginRequest extends FormRequest {
     return { email: 'required|string|max:255', password: PASSWORD_RULES };
   }
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
-    const result = await ctx.container.make(authTokens.accounts).attempt(str(input.email), str(input.password), ctx.ip);
+    const accounts = ctx.container.make(authTokens.accounts);
+    const known = accounts instanceof DatabaseAccountService;
+    const device = readCookie(ctx.request.headers.get('Cookie'), DEVICE_COOKIE);
+    const result = known
+      ? await accounts.attemptFrom(str(input.email), str(input.password), ctx.ip, device)
+      : await accounts.attempt(str(input.email), str(input.password), ctx.ip);
     if (!result.ok) raise(result.error);
     await ctx.container.make(authTokens.sessions).login(ctx, result.value);
-    // `auth.cookies` writes the rotated cookie and the new X-CSRF-Token.
-    return respond({ user: result.value }, 200, { message: message(ctx, 'auth.login.ok') });
+    // `auth.cookies` writes the rotated session cookie and the new X-CSRF-Token.
+    const res = respond({ user: result.value }, 200, { message: message(ctx, 'auth.login.ok') });
+    if (known) {
+      // Known-device cookie (SEC-011): rotated on every login, opaque, only its digest stored.
+      const next = await accounts.trustDevice(result.value.id, device);
+      // Queued, not set: `auth.cookies` writes it AFTER the session cookie, so a client that keeps
+      // only the first Set-Cookie still gets the session.
+      queueDeviceCookie(ctx, `${DEVICE_COOKIE}=${next}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_TTL_DAYS * 86_400}`);
+    }
+    return res;
   }
 }
 

@@ -62,6 +62,14 @@ export function ipBucket(ip: string): string {
   return `${prefix.join(':')}::/64`;
 }
 
+/** How long a browser stays a known device for an account. */
+export const DEVICE_TTL_DAYS = 90;
+
+/** The trust row of a device: bound to the account AND its current password hash. */
+function deviceTrustKey(row: { email: string; password_hash: string }, device: string): Promise<string> {
+  return Throttle.key('device', normalizeEmail(row.email), row.password_hash, device);
+}
+
 const USER_COLUMNS = 'id, email, name, password_hash, email_verified_at, created_at';
 
 export function toUser(row: UserRow): User {
@@ -143,24 +151,39 @@ export class DatabaseAccountService implements AccountService {
 
   // ── login ────────────────────────────────────────────────────────────
 
-  async attempt(email: string, password: string, ip: string | null): Promise<Result<User>> {
+  attempt(email: string, password: string, ip: string | null): Promise<Result<User>> {
+    return this.attemptFrom(email, password, ip, null);
+  }
+
+  /**
+   * `attempt` plus the browser's known-device token (OWASP device cookies, SEC-011).
+   *
+   * Three counters are hit atomically BEFORE the password is verified (SEC-006):
+   * e-mail+source, source (10x) and — for an unknown device — the account (10x), so
+   * rotating addresses buys nothing (SEC-007). A device that logged in to this
+   * account before skips the account-wide counter and has its own budget instead:
+   * an attacker who keeps the account "locked" for strangers does not lock out its
+   * owner's browser. Unknown e-mails are counted exactly the same.
+   */
+  async attemptFrom(email: string, password: string, ip: string | null, device: string | null): Promise<Result<User>> {
     const normalized = normalizeEmail(String(email ?? ''));
     const { maxAttempts, decaySeconds } = this.deps.config.throttle;
     const source = ip === null ? null : ipBucket(ip);
     const pairKey = await Throttle.key('login', normalized, source);
-    // One source spraying many addresses, and one address hit from many sources, are capped too.
     const ipKey = source === null ? null : await Throttle.key('login-ip', source);
-    const accountKey = await Throttle.key('login-account', normalized);
     const wide = maxAttempts * 10;
 
-    // Count FIRST, atomically, then decide (SEC-006): N concurrent guesses cannot all read
-    // "0 attempts" and all reach the hasher. Unknown e-mails are counted exactly the same.
     if ((await this.throttle.hit(pairKey)) > maxAttempts) return this.lockedOut(pairKey);
     if (ipKey !== null && (await this.throttle.hit(ipKey)) > wide) return this.lockedOut(ipKey);
-    if ((await this.throttle.hit(accountKey)) > wide) return this.lockedOut(accountKey);
+
+    const row = normalized === '' ? null : await this.findByEmail(normalized);
+    const trustKey = row && looksLikeSecret(device) ? await deviceTrustKey(row, device) : null;
+    const trusted = trustKey !== null && (await this.throttle.live(trustKey));
+    // The account-wide counter for strangers; a known device spends its own budget.
+    const budgetKey = trusted ? await Throttle.key('login-device', trustKey) : await Throttle.key('login-account', normalized);
+    if ((await this.throttle.hit(budgetKey)) > (trusted ? maxAttempts : wide)) return this.lockedOut(budgetKey);
 
     const dummy = await this.dummy(); // resolved for every caller, so the first one is not an outlier
-    const row = normalized === '' ? null : await this.findByEmail(normalized);
     const plain = typeof password === 'string' ? password : '';
     const valid = await this.deps.hasher.verify(plain, row ? row.password_hash : dummy);
 
@@ -172,7 +195,8 @@ export class DatabaseAccountService implements AccountService {
 
     // A success only spends budget it already proved it deserved.
     await this.throttle.clear(pairKey);
-    await this.throttle.clear(accountKey);
+    await this.throttle.clear(budgetKey);
+    if (!trusted) await this.throttle.clear(await Throttle.key('login-account', normalized));
     if (ipKey !== null) await this.throttle.release(ipKey);
     if (this.deps.hasher.needsRehash(row.password_hash)) {
       const rehashed = await this.deps.hasher.hash(plain);
@@ -181,6 +205,24 @@ export class DatabaseAccountService implements AccountService {
     const user = toUser(row);
     await this.emit(accountEvents.login, { userId: user.id });
     return ok(user);
+  }
+
+  /**
+   * Issues a fresh known-device token after a successful login (rotating the
+   * previous one). Only its digest is stored, bound to the current password hash:
+   * a reset or password change untrusts every device at once.
+   */
+  async trustDevice(userId: number, previous: string | null = null): Promise<string> {
+    const row = await this.findById(userId);
+    if (!row) throw new AppError('not_found', 'auth.user_not_found');
+    if (looksLikeSecret(previous)) await this.throttle.clear(await deviceTrustKey(row, previous));
+    const plain = randomToken();
+    const expires = new Date(this.deps.clock.now().getTime() + DEVICE_TTL_DAYS * 86_400_000).toISOString();
+    await this.deps.db.execute(
+      'INSERT INTO auth_attempts (key, attempts, reset_at) VALUES (?, 0, ?) ON CONFLICT(key) DO UPDATE SET attempts = 0, reset_at = excluded.reset_at',
+      [await deviceTrustKey(row, plain), expires],
+    );
+    return plain;
   }
 
   // ── verification ─────────────────────────────────────────────────────

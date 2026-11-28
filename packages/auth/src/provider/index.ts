@@ -9,7 +9,8 @@ import { DatabaseSessionManager, SessionGuard, createSessionManager } from '../s
 import { createTokenGuard, createTokenManager, tokenMessages } from '../tokens/index.js';
 import { createGate } from '../gate/index.js';
 import { resolveAuthConfig, type AuthConfigInput } from './config.js';
-import { kernelRegistry } from '@solobrand/http';
+import { kernelRegistry, readTestPrincipal } from '@solobrand/http';
+import type { TestPrincipalReader } from '../sessions/guard.js';
 import { authCookies, authCsrf, authGuardMiddleware, authMiddleware, type AuthKernelOptions } from './middleware.js';
 import { authRoutes, authRoutesMounted } from './routes.js';
 import { authGuards, authMiddlewareToken, authTokens } from './tokens.js';
@@ -27,16 +28,39 @@ export interface AuthParts {
   mailer(config: AuthConfig, c: Container, app: Application): Mailer;
 }
 
+/**
+ * Whether the `actingAs()` test hook may reach the guards at all (SEC-013): the
+ * flag must be exactly '1' AND the key must look random — at least 32 bytes as
+ * hex (what `generateTestKey()` makes) or base64url, with no visible repetition.
+ * Anything else and the guards are built without the reader: they never consult
+ * it, whatever headers a request carries.
+ */
+export function testHookAllowed(env: Readonly<Record<string, unknown>>): boolean {
+  if (env.SOLOBRAND_TESTING !== '1') return false;
+  const key = env.SOLOBRAND_TEST_KEY;
+  if (typeof key !== 'string') return false;
+  const hex = /^[0-9a-f]+$/i.test(key);
+  if (hex ? key.length < 64 : !/^[A-Za-z0-9_-]{43,}$/.test(key)) return false;
+  const counts = new Map<string, number>();
+  for (const ch of key) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  return counts.size >= 10 && Math.max(...counts.values()) <= key.length / 4;
+}
+
+/** The hook's reader, re-checked against the request's env on every call. */
+const guardedTestReader: TestPrincipalReader = (request, env) => (testHookAllowed(env) ? readTestPrincipal(request, env) : null);
+
 export const defaultAuthParts: AuthParts = {
   hasher: (config) => new Pbkdf2PasswordHasher({ iterations: config.passwords.iterations }),
   sessions: (config, c, app) => createSessionManager({ db: c.make(dbTokens.database), config: config.session, clock: app.clock }),
-  sessionGuard: (_config, c) => {
+  sessionGuard: (_config, c, app) => {
     const sessions = c.make(authTokens.sessions);
     if (!(sessions instanceof DatabaseSessionManager)) return notImplemented('F3 auth: a custom SessionManager needs its own sessionGuard part');
-    return new SessionGuard(sessions);
+    return new SessionGuard(sessions, testHookAllowed(app.env) ? { readTestPrincipal: guardedTestReader } : {});
   },
   tokens: (config, c, app) => createTokenManager({ db: c.make(dbTokens.database), config, clock: app.clock }),
-  tokenGuard: (config, c, app) => createTokenGuard({ db: c.make(dbTokens.database), config, clock: app.clock }),
+  // `false`, not undefined: the token guard would otherwise read the hook by default.
+  tokenGuard: (config, c, app) =>
+    createTokenGuard({ db: c.make(dbTokens.database), config, clock: app.clock, readTestPrincipal: testHookAllowed(app.env) ? guardedTestReader : false }),
   accounts: (config, c, app) =>
     new DatabaseAccountService({
       db: c.make(dbTokens.database),

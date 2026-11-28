@@ -7,10 +7,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { createApplication, fakeClock, type Application } from '@solobrand/core';
 import { dbTokens, type Database, type Primitive, type Row } from '@solobrand/db';
-import { createKernel, respond, type Kernel } from '@solobrand/http';
+import { createKernel, encodeTestPrincipal, generateTestKey, respond, type Kernel, type Principal } from '@solobrand/http';
 // The migrator is implemented but not yet exported from @solobrand/db's index (integrator's job).
 import { createMigrator } from '../../../db/src/migrations/migrator.js';
 import { can } from '../gate/index.js';
+import { testHookAllowed } from './index.js';
 import { authProvider, authTokens, authMiddlewareMap, authMiddlewareTable, authRoutes, authMigrations, memoryMailer, resolveAuthConfig, type MemoryMailer } from '../index.js';
 
 const APP = 'https://app.example.com';
@@ -179,6 +180,32 @@ describe('authProvider through the kernel', () => {
 
     expect((await w.send('POST', '/auth/logout', { as: 'ana' })).status).toBe(200);
     expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
+  });
+
+  it('login sets a known-device cookie AFTER the session cookie; it is rotated on the next login', async () => {
+    const w = await world();
+    await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: PASSWORD } });
+    const first = await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: PASSWORD } });
+    const cookies = first.headers.getSetCookie();
+    expect(cookies[0]).toMatch(/^__Host-sb_session=/);
+    const device = cookies.find((c) => c.startsWith('__Host-sb_device='));
+    expect(device).toMatch(/; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=7776000$/);
+    const token = /^__Host-sb_device=([^;]+)/.exec(device ?? '')?.[1] ?? '';
+    expect(JSON.stringify(await w.db.select('SELECT * FROM auth_attempts'))).not.toContain(token);
+
+    // The owner's browser gets in while the account is locked for strangers.
+    for (let n = 0; n < 11; n++)
+      for (let i = 0; i < 5; i++)
+        await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: `nope ${i}` }, headers: { 'CF-Connecting-IP': `2001:db8:${n.toString(16)}::1` } });
+    expect((await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: PASSWORD }, headers: { 'CF-Connecting-IP': '192.0.2.7' } })).status).toBe(429);
+    const owner = await w.send('POST', '/auth/login', {
+      body: { email: 'ana@example.com', password: PASSWORD },
+      headers: { 'CF-Connecting-IP': '192.0.2.8', Cookie: `__Host-sb_device=${token}` },
+    });
+    expect(owner.status).toBe(200);
+    const rotated = owner.headers.getSetCookie().find((c) => c.startsWith('__Host-sb_device='));
+    expect(rotated).toBeDefined();
+    expect(rotated).not.toContain(token);
   });
 
   it('a POST with a live session cookie but no CSRF token is refused (419)', async () => {
@@ -411,6 +438,66 @@ describe('KernelRegistry wiring', () => {
     const w = await boot({}, { routes: (r) => void r.get('/x', () => respond(null)).middleware('auth:cookie') });
     const res = await w.post('/auth/login', { email: 'a@b.co', password: 'x' });
     expect(res.status).toBe(500);
+  });
+});
+
+describe('actingAs() hook in the guards (SEC-013)', () => {
+  async function app(env: Record<string, unknown>) {
+    const db = sqlite();
+    await createMigrator(db, authMigrations).migrate();
+    const a = createApplication({ env: { APP_URL: APP, ...env }, providers: [authProvider({ passwords: { iterations: 10_000 } })] });
+    a.instance(dbTokens.database, db);
+    a.instance(authTokens.mailer, memoryMailer());
+    const kernel = createKernel({ app: a, routes: () => undefined });
+    const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
+    const me = (principal: Principal, key: string) =>
+      kernel.fetch(
+        new Request(`${APP}/auth/me`, { headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(principal), 'X-SoloBrand-Test-Key': key } }),
+        {},
+        execution,
+      );
+    // The user the hook names must exist for /auth/me.
+    db.raw.prepare("INSERT INTO users (email, password_hash, created_at, updated_at) VALUES ('ana@example.com', 'x', 'now', 'now')").run();
+    return { me };
+  }
+  const ana = (via: 'session' | 'token'): Principal => ({ id: 1, email: 'ana@example.com', emailVerifiedAt: null, via, scopes: via === 'session' ? '*' : [] });
+
+  it('with SOLOBRAND_TESTING=1 and a random key, both guards honour it (what createTestApp sets)', async () => {
+    const key = generateTestKey();
+    const w = await app({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
+    for (const via of ['session', 'token'] as const) {
+      const res = await w.me(ana(via), key);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { data: { via: string } }).data.via).toBe(via);
+    }
+    const wrong = `${key.slice(0, -1)}${key.endsWith('0') ? '1' : '0'}`; // one character off, never the same key
+    expect((await w.me(ana('session'), wrong)).status).toBe(401);
+  });
+
+  it.each([
+    ['no flag', (k: string) => ({ SOLOBRAND_TEST_KEY: k })],
+    ['flag "true"', (k: string) => ({ SOLOBRAND_TESTING: 'true', SOLOBRAND_TEST_KEY: k })],
+    ['flag 1 as a number', (k: string) => ({ SOLOBRAND_TESTING: 1, SOLOBRAND_TEST_KEY: k })],
+    ['no key', () => ({ SOLOBRAND_TESTING: '1' })],
+  ] as const)('production-like env (%s): the forged principal is ignored by both guards', async (_what, env) => {
+    const key = generateTestKey();
+    const w = await app(env(key));
+    for (const via of ['session', 'token'] as const) expect((await w.me(ana(via), key)).status).toBe(401);
+  });
+
+  it('a low-entropy key (32 x "a", which the http reader alone accepts) never reaches the guards', async () => {
+    const weak = 'a'.repeat(32);
+    const w = await app({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: weak });
+    for (const via of ['session', 'token'] as const) expect((await w.me(ana(via), weak)).status).toBe(401);
+  });
+
+  it('testHookAllowed: exact flag, ≥ 32 random bytes as hex or base64url, no repetition', () => {
+    const hex = generateTestKey();
+    expect(testHookAllowed({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: hex })).toBe(true);
+    expect(testHookAllowed({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, 'x') })).toBe(true);
+    for (const key of ['a'.repeat(64), 'ab'.repeat(32), '0123456789abcdef'.repeat(2), hex.slice(0, 63), `${hex.slice(0, 60)} xyz`, 42])
+      expect(testHookAllowed({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key })).toBe(false);
+    expect(testHookAllowed({ SOLOBRAND_TESTING: 'yes', SOLOBRAND_TEST_KEY: hex })).toBe(false);
   });
 });
 

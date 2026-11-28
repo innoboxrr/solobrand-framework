@@ -81,11 +81,16 @@ describe('brute force (T-AU-1)', () => {
   // SEC-011: the account-wide counter refuses BEFORE verifying, for every source: 11 addresses x 5
   // wrong guesses per window lock the real owner out even with the right password, and an IPv6 /48
   // holds 65 536 /64s. A reset lifts it only until the attacker's next 55 requests.
-  it.fails('SEC-011: the owner with the right password still gets in while an attacker keeps the account locked', async () => {
+  // Fixed with OWASP device cookies (the finding's Fix): the owner's browser, known from an earlier
+  // login, skips the account-wide counter; strangers stay capped, so SEC-007 stays closed.
+  it('SEC-011: the owner with the right password still gets in while an attacker keeps the account locked', async () => {
     const s = setup();
-    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    const ana = await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    if (!ana.ok) throw new Error('register');
+    const device = await s.accounts.trustDevice(ana.value.id); // what the login route sets as __Host-sb_device
     for (let n = 0; n < 11; n++) for (let i = 0; i < 5; i++) await s.accounts.attempt('ana@x.test', `wrong-${i}`, `2001:db8:${n.toString(16)}::1`);
-    const owner = await s.accounts.attempt('ana@x.test', PASSWORD, '203.0.113.50');
+    expect((await s.accounts.attempt('ana@x.test', PASSWORD, '192.0.2.200')).ok).toBe(false); // a stranger: still capped
+    const owner = await s.accounts.attemptFrom('ana@x.test', PASSWORD, '203.0.113.50', device);
     expect(owner.ok).toBe(true);
   });
 

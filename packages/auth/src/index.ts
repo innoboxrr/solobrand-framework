@@ -29,6 +29,7 @@ export {
   authMiddlewareTable,
   authGuardMiddleware,
   registerAuthKernel,
+  testHookAllowed,
   authRoutesMounted,
   type AuthProviderOptions,
   type AuthKernelOptions,

@@ -46,6 +46,11 @@ export class Throttle {
     return row ? row.attempts : 0;
   }
 
+  /** True while a row for `key` exists and has not decayed (used for known-device trust rows). */
+  async live(key: string): Promise<boolean> {
+    return (await this.row(key)) !== null;
+  }
+
   async tooManyAttempts(key: string, maxAttempts = this.options.maxAttempts): Promise<boolean> {
     const row = await this.row(key);
     return row !== null && row.attempts >= maxAttempts;

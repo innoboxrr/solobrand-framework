@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Pbkdf2PasswordHasher } from '../passwords/index.js';
 import { sha256Hex } from '../crypto/index.js';
@@ -106,25 +106,25 @@ describe('attack: account enumeration', () => {
     expect(work2).toBe(1);
   });
 
-  it('login timing: unknown e-mail and wrong password fall in the same bucket (real PBKDF2)', async () => {
-    const h = harness({ hasher: new Pbkdf2PasswordHasher({ iterations: 20_000 }) });
+  it('login work: unknown e-mail and wrong password run the same number of PBKDF2 derivations (real hasher)', async () => {
+    // Counts work, not milliseconds: independent of the machine and of coverage instrumentation.
+    const h = harness({ hasher: new Pbkdf2PasswordHasher({ iterations: 10_000 }) });
     await registered(h);
-    const time = async (email: string) => {
-      const t0 = performance.now();
-      await h.accounts.attempt(email, 'wrong password!', null);
-      return performance.now() - t0;
-    };
-    await time('warm@example.com'); // first call builds the dummy hash
-    const known: number[] = [];
-    const unknown: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      known.push(await time('ana@example.com'));
-      unknown.push(await time(`nobody${i}@example.com`));
+    await h.accounts.attempt('warm@example.com', 'wrong password!', null); // builds the dummy hash once
+    const spy = vi.spyOn(crypto.subtle, 'deriveBits');
+    try {
+      const work = async (email: string) => {
+        spy.mockClear();
+        await h.accounts.attempt(email, 'wrong password!', null);
+        return spy.mock.calls.map((c) => (c[0] as Pbkdf2Params).iterations);
+      };
+      const known = await work('ana@example.com');
+      const unknown = await work('nobody@example.com');
+      expect(known).toEqual([10_000]);
+      expect(unknown).toEqual(known);
+    } finally {
+      spy.mockRestore();
     }
-    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] as number;
-    const ratio = median(known) / median(unknown);
-    expect(ratio).toBeGreaterThan(0.5);
-    expect(ratio).toBeLessThan(2);
   });
 
   it('forgot-password: nothing observable differs (void, no throw); only the owner gets mail', async () => {
@@ -531,5 +531,70 @@ describe('throttle hardening (SEC-006, SEC-007)', () => {
     hasher.verifies = 0;
     await Promise.all(Array.from({ length: 30 }, (_, i) => h.accounts.changePassword(user.id, `wrong ${i}`, 'new good passphrase!')));
     expect(hasher.verifies).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('known devices (SEC-011)', () => {
+  /** 11 sources x 5 wrong guesses: the account-wide counter passes its budget (50). */
+  async function attacked(h: Harness, wave = 0) {
+    for (let n = 0; n < 11; n++) for (let i = 0; i < 5; i++) await h.accounts.attempt('ana@example.com', `nope ${i}`, `2001:db8:${wave}:${n.toString(16)}::1`);
+  }
+
+  it('the owner from a known device gets in from a new address while strangers stay capped', async () => {
+    const h = harness();
+    const user = await registered(h);
+    const device = await h.accounts.trustDevice(user.id);
+    await attacked(h);
+    expect(errorOf(await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '192.0.2.1')).code).toBe('rate_limited');
+    expect((await h.accounts.attemptFrom('ana@example.com', GOOD_PASSWORD, '203.0.113.99', device)).ok).toBe(true);
+  });
+
+  it('a known device has its own budget: wrong guesses with it lock only it', async () => {
+    const hasher = new CountingHasher();
+    const h = harness({ hasher });
+    const user = await registered(h);
+    const device = await h.accounts.trustDevice(user.id);
+    hasher.verifies = 0;
+    for (let i = 0; i < 20; i++) await h.accounts.attemptFrom('ana@example.com', `nope ${i}`, `2001:db8:${i.toString(16)}::1`, device);
+    expect(hasher.verifies).toBe(5);
+  });
+
+  it('a forged, foreign or stale device token is a stranger', async () => {
+    const h = harness();
+    const ana = await registered(h);
+    const bob = await registered(h, 'bob@example.com');
+    const anaDevice = await h.accounts.trustDevice(ana.id);
+    const bobDevice = await h.accounts.trustDevice(bob.id);
+    await attacked(h);
+    for (const token of ['A'.repeat(43), bobDevice, 'not a token'])
+      expect(errorOf(await h.accounts.attemptFrom('ana@example.com', GOOD_PASSWORD, '203.0.113.99', token)).code).toBe('rate_limited');
+
+    // A reset untrusts every device (the key is bound to the password hash).
+    await h.accounts.requestPasswordReset('ana@example.com');
+    await h.accounts.resetPassword(tokenFromMail(h.mailer, 'ana@example.com'), 'brand new passphrase');
+    await attacked(h, 1);
+    expect(errorOf(await h.accounts.attemptFrom('ana@example.com', 'brand new passphrase', '203.0.113.98', anaDevice)).code).toBe('rate_limited');
+  });
+
+  it('trustDevice rotates: the previous token stops working; only a digest is stored', async () => {
+    const h = harness();
+    const user = await registered(h);
+    const first = await h.accounts.trustDevice(user.id);
+    const second = await h.accounts.trustDevice(user.id, first);
+    expect(JSON.stringify(h.db.raw.prepare('SELECT * FROM auth_attempts').all())).not.toContain(second);
+    await attacked(h);
+    expect((await h.accounts.attemptFrom('ana@example.com', GOOD_PASSWORD, '203.0.113.99', first)).ok).toBe(false);
+    expect((await h.accounts.attemptFrom('ana@example.com', GOOD_PASSWORD, '203.0.113.99', second)).ok).toBe(true);
+    await expect(h.accounts.trustDevice(999)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('a device expires after DEVICE_TTL_DAYS', async () => {
+    const { DEVICE_TTL_DAYS } = await import('./service.js');
+    const h = harness();
+    const user = await registered(h);
+    const device = await h.accounts.trustDevice(user.id);
+    h.clock.advance(DEVICE_TTL_DAYS * 86_400_000);
+    await attacked(h);
+    expect((await h.accounts.attemptFrom('ana@example.com', GOOD_PASSWORD, '203.0.113.99', device)).ok).toBe(false);
   });
 });

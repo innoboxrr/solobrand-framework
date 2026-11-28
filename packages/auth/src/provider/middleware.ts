@@ -1,5 +1,5 @@
 import { AppError } from '@solobrand/core';
-import { csrf, hasBearerToken, type HttpContext, type Middleware, type Principal } from '@solobrand/http';
+import { TEST_PRINCIPAL_HEADER, csrf, hasBearerToken, type HttpContext, type Middleware, type Principal } from '@solobrand/http';
 import type { AuthConfig, AuthMiddleware } from '../contracts.js';
 import { applySessionCookies } from '../sessions/index.js';
 import { principalHasScope } from '../tokens/index.js';
@@ -14,8 +14,12 @@ const PENDING_COOKIES = Symbol.for('solobrand.auth.session.cookies');
  */
 export async function resolvePrincipal(ctx: HttpContext): Promise<Principal | null> {
   if (ctx.user) return ctx.user;
-  const guard = ctx.container.make(hasBearerToken(ctx.request) ? authGuards.token : authGuards.session);
-  return guard.authenticate(ctx);
+  if (hasBearerToken(ctx.request)) return ctx.container.make(authGuards.token).authenticate(ctx);
+  const user = await ctx.container.make(authGuards.session).authenticate(ctx);
+  // An actingAs() principal `via: 'token'` (test mode only): without a Bearer header the token
+  // guard can return nothing but that hook principal, so the cookie rule above still holds.
+  if (user === null && ctx.request.headers.has(TEST_PRINCIPAL_HEADER)) return ctx.container.make(authGuards.token).authenticate(ctx);
+  return user;
 }
 
 const unauthenticated = (): AppError => new AppError('unauthenticated', 'auth.unauthenticated');
@@ -71,10 +75,23 @@ export const authMiddleware: AuthMiddleware = { auth, session, token: tokenOnly,
  */
 export const authCookies: Middleware = async (ctx, next) => {
   const res = await next();
-  const out = applySessionCookies(ctx, res);
+  let out = applySessionCookies(ctx, res);
   ctx.locals.set(PENDING_COOKIES, []);
+  const device = ctx.locals.get(PENDING_DEVICE);
+  if (typeof device === 'string') {
+    out = new Response(out.body, out);
+    out.headers.append('Set-Cookie', device);
+    ctx.locals.delete(PENDING_DEVICE);
+  }
   return out;
 };
+
+const PENDING_DEVICE = Symbol('solobrand.auth.device.cookie');
+
+/** Queues the known-device Set-Cookie line; `auth.cookies` writes it after the session's. */
+export function queueDeviceCookie(ctx: HttpContext, line: string): void {
+  ctx.locals.set(PENDING_DEVICE, line);
+}
 
 /**
  * CSRF bound to the session: http's `csrf` with the session's token, required
@@ -83,18 +100,19 @@ export const authCookies: Middleware = async (ctx, next) => {
  */
 export function authCsrf(options: { readonly trustedOrigins?: readonly string[] } = {}): Middleware {
   return async (ctx, next) => {
-    const hasSession = !hasBearerToken(ctx.request) && (await ctx.container.make(authGuards.session).authenticate(ctx)) !== null;
+    // A live COOKIE session (its CSRF token exists), not "the session guard found someone":
+    // the actingAs() test hook is a header, not ambient authority, and must not count here.
+    let expected: string | null = null;
+    if (!hasBearerToken(ctx.request)) {
+      try {
+        expected = await ctx.container.make(authTokens.sessions).csrfToken(ctx);
+      } catch {
+        expected = null;
+      }
+    }
     const mw = csrf({
-      tokens: {
-        token: async (c) => {
-          try {
-            return await c.container.make(authTokens.sessions).csrfToken(c);
-          } catch {
-            return null;
-          }
-        },
-      },
-      isCookieAuthenticated: () => hasSession,
+      tokens: { token: () => expected },
+      isCookieAuthenticated: () => expected !== null,
       ...(options.trustedOrigins ? { trustedOrigins: options.trustedOrigins } : {}),
     });
     return mw(ctx, next);

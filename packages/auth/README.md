@@ -65,7 +65,9 @@ crypto work on every failure path), `?token=` / cookie ignored, once-per-minute 
   e-mail"), `attempt` (three counters — e-mail+IP, IP, account — counted atomically BEFORE the password
   is verified, so concurrent guesses cannot slip past the lockout (SEC-006); the IP and account budgets
   are 10× `maxAttempts`, IPv6 is bucketed by /64, a success gives the shared IP budget back and a reset
-  lifts the account lockout (SEC-007); a dummy hash is verified for unknown e-mails; re-hash on
+  lifts the account lockout (SEC-007); a known device (`__Host-sb_device`, set after
+  each login, only a digest stored, bound to the password hash) skips the account counter with its own
+  budget, so a targeted lockout does not lock out the owner's browser (SEC-011); a dummy hash is verified for unknown e-mails; re-hash on
   `needsRehash`),
   verification and reset links (32 random bytes, only SHA-256 stored, single use by an atomic
   `used_at` compare-and-set, expiring, a new link spends the older ones), `resetPassword` (one D1
@@ -91,9 +93,9 @@ crypto work on every failure path), `?token=` / cookie ignored, once-per-minute 
   forgot-password and resend run in `waitUntil` (timing says nothing); login answers the same body for
   unknown e-mail and wrong password, and does one hash verification either way.
 
-**Tested** (accounts 49 + provider 33, real SQLite via `node:sqlite` behind `Database`, the real
+**Tested** (accounts 54 + provider 41, real SQLite via `node:sqlite` behind `Database`, the real
 core Application, http Kernel and db Migrator): enumeration (status, body bytes, hash-work count,
-PBKDF2 timing bucket, deferred mail), brute force (lockout, decay, other IP unaffected, IP spray cap, concurrent
+PBKDF2 work counted with a `deriveBits` spy — not milliseconds, deferred mail), brute force (lockout, decay, other IP unaffected, IP spray cap, concurrent
 guesses, account cap across /64s, NAT budget, 429 + Retry-After), the gate through `can()`, reset token reuse, concurrent reuse, reset link after password change, older
 link after newer used, reset revokes sessions + API tokens, another user's verification link (not
 spent, not burned), bearer + cookie on CSRF-exempt requests, token cannot mint tokens, another user's
@@ -105,9 +107,11 @@ check: removing the bearer rule or the verification-owner rule turns those tests
 - **F5 (template/golden), whose owner is active:** `templates/app/app/kernel.ts` can drop the
   `authRoutes(...)` call, the `...authMiddlewareMap(auth)` spread and `auth.cookies`/`auth.csrf` from
   `global` (keep them there only to fix their order). Nothing breaks if it waits: both are now no-ops.
-- `actingAs()` hook (accepted): blocked on F1 http exporting `readTestPrincipal` and on the tokens
-  sub-front's guard accepting it; then `defaultAuthParts.sessionGuard`/`tokenGuard` pass it. Golden's
-  `test:generated` (12/14 → 401) waits on this.
+- `actingAs()` hook: wired — the guards get `readTestPrincipal` only under `testHookAllowed(env)`
+  (SEC-013, provider part); `auth.csrf` asks for the token only for a real cookie session, never for a
+  hook principal. Open for others: http's length-only key check, the token guard's default.
+- SEC-011: the owner on a NEW device during an attack is still capped (no mailed one-time login link
+  yet); a password reset lifts it.
 - `register` hashes in both branches, but a new account does two more writes than a taken one; the
   answer is identical, the timing is close, not equal. With `verification.required` off, a caller who
   just registered can learn whether the address pre-existed by trying to log in with their password.

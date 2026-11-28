@@ -23,7 +23,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-008 | Low | F1 http kernel | Fixed | Errors raised by global middleware are rendered without the security headers |
 | SEC-009 | **High** | F4 generator | Fixed | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
 | SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
-| SEC-011 | Medium | F3 accounts | Open | The account-wide login counter locks the owner out too (targeted lockout DoS) |
+| SEC-011 | Medium | F3 accounts | Fixed | The account-wide login counter locks the owner out too (targeted lockout DoS) |
 | SEC-012 | Low | F5 app template | Fixed | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
 | SEC-013 | Low | F1 http (+ F3 auth) | Fixed | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
 | SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
@@ -301,6 +301,14 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   email+IP budget); for unknown sources over the account budget, add a step-up (e-mailed one-time
   login link) or a progressive delay instead of a flat refusal. Test both: the attacker stays
   capped (SEC-007) and the owner from a known device gets in (SEC-011).
+- **Status**: **Fixed** — OWASP device cookies. Each successful login through `/auth/login` sets
+  `__Host-sb_device` (opaque 32 random bytes, HttpOnly, Secure, SameSite=Strict, 90 days, rotated on
+  every login); only `SHA-256(email, current password hash, token)` is stored (`auth_attempts`), so a
+  reset or password change untrusts every device. A known device skips the account-wide counter and
+  has its own `maxAttempts` budget; unknown sources keep the SEC-007 cap. The test now follows the
+  Fix's acceptance ("the owner from a known device gets in", from an address never seen) and also
+  asserts a stranger stays capped. A step-up for the owner on a NEW device during an attack (mailed
+  one-time login link) is not built: that owner can still reset the password.
 
 ## SEC-012 — The `.dev.vars.example` APP_KEY placeholder passes the 32-character check
 
@@ -352,6 +360,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   (boot warning), and this file's test is a plain `it`. Auth's own hook tests now use a
   generated-shape key. Fix (1) (off by default in the token guard) stays with F3 auth as
   defence in depth; the env gate plus an unguessable key is what the integrator chose.
+  F3 provider (defence in depth, done): `authProvider` hands the reader to the session and token
+  guards only under `testHookAllowed(env)` and builds the token guard with `readTestPrincipal: false`
+  otherwise, so production guards never consult the hook
+  (`packages/auth/src/provider/provider.test.ts` → «actingAs() hook in the guards (SEC-013)»).
 
 ## SEC-014 — `parseSpec` throws on a top-level `__proto__` / `constructor` key
 
