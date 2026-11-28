@@ -7,6 +7,7 @@ import { unconfiguredMailer } from '../accounts/mailers.js';
 import { Pbkdf2PasswordHasher, passwordMessages } from '../passwords/index.js';
 import { DatabaseSessionManager, SessionGuard, createSessionManager } from '../sessions/index.js';
 import { createTokenGuard, createTokenManager, tokenMessages } from '../tokens/index.js';
+import { createGate } from '../gate/index.js';
 import { resolveAuthConfig, type AuthConfigInput } from './config.js';
 import { authMiddleware } from './middleware.js';
 import { authGuards, authMiddlewareToken, authTokens } from './tokens.js';
@@ -45,7 +46,17 @@ export const defaultAuthParts: AuthParts = {
       logger: app.logger,
       events: app.events,
     }),
-  gate: () => notImplemented('F3 auth gate'),
+  // Deny by default. A policy that throws is denied and reported to the app's log (ids only).
+  gate: (_config, _c, app) =>
+    createGate({
+      report: (f) =>
+        app.logger.error('auth.gate_check_failed', {
+          ability: f.ability,
+          subject: f.subject,
+          userId: f.userId,
+          error: f.error instanceof Error ? f.error.message : String(f.error),
+        }),
+    }),
   mailer: (_config, _c, app) => unconfiguredMailer(app.logger),
 };
 

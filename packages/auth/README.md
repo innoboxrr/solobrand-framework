@@ -47,7 +47,8 @@ forgot-password · reset-password · password · email/verify · email/resend`, 
   lists all six auth tables in order.
 - `authProvider(config)` / `createAuthProvider(config, parts)`: config validated at boot (defaults ←
   app config `auth` ← argument, section-partial, https `appUrl` except localhost); binds every
-  `authTokens` entry (gate pending, see below), the session/token guards (`authGuards`) and
+  `authTokens` entry (the gate: one deny-by-default `createGate()` per app, policy errors logged with
+  ids only), the session/token guards (`authGuards`) and
   `authMiddlewareToken`; es/en messages of every auth piece.
 - Middleware: a request with `Authorization: Bearer` is judged by the token ONLY (http's `csrf`
   exempts bearer requests, so a cookie riding along never counts); `auth:session` refuses bearer
@@ -67,8 +68,6 @@ token id → 404, CSRF 419 without token or with foreign Origin, config refusals
 check: removing the bearer rule or the verification-owner rule turns those tests red.
 
 **Left**
-- `authTokens.gate` is bound to a `notImplemented('F3 auth gate')` factory until the gate sub-front
-  lands: swap `defaultAuthParts.gate`.
 - Routes and middleware are plugged in by the app (`authRoutes`, `authMiddlewareMap`): the kernel
   owns its router and middleware map, so a provider cannot add them — see CONTRACT-CHANGES.md.
 - The `actingAs()` test hook in the guards (CONTRACT-CHANGES, testing) is not wired: pending decision.

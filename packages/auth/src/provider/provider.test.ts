@@ -10,6 +10,7 @@ import { dbTokens, type Database, type Primitive, type Row } from '@solobrand/db
 import { createKernel, respond, type Kernel } from '@solobrand/http';
 // The migrator is implemented but not yet exported from @solobrand/db's index (integrator's job).
 import { createMigrator } from '../../../db/src/migrations/migrator.js';
+import { can } from '../gate/index.js';
 import { authProvider, authTokens, authMiddlewareMap, authRoutes, authMigrations, memoryMailer, resolveAuthConfig, type MemoryMailer } from '../index.js';
 
 const APP = 'https://app.example.com';
@@ -78,8 +79,9 @@ async function world(options: { verificationRequired?: boolean } = {}): Promise<
       authRoutes(r, { verificationRequired: resolved.verification.required });
       r.get('/secret', () => respond({ ok: true })).middleware('auth', 'verified');
       r.get('/posts', () => respond({ ok: true })).middleware('auth', 'scope:posts:read');
+      r.post('/publish', () => respond({ ok: true })).middleware('auth', 'can:posts.publish');
     },
-    middleware: authMiddlewareMap(resolved),
+    middleware: { ...authMiddlewareMap(resolved), 'can:posts.publish': can('posts.publish') },
     global: ['auth.cookies', 'auth.csrf'],
   });
   const deferred: Promise<unknown>[] = [];
@@ -149,10 +151,21 @@ describe('authProvider through the kernel', () => {
     for (const t of ['users', 'sessions', 'api_tokens', 'email_verifications', 'password_resets', 'auth_attempts']) expect(tables).toContain(t);
   });
 
-  it('binds every authTokens entry except the gate (another sub-front)', async () => {
+  it('binds every authTokens entry, the gate included (one per app, deny by default)', async () => {
     const w = await world();
     await w.app.boot();
-    for (const key of ['config', 'hasher', 'sessions', 'tokens', 'accounts', 'mailer'] as const) expect(() => w.app.make(authTokens[key])).not.toThrow();
+    for (const key of Object.keys(authTokens) as (keyof typeof authTokens)[]) expect(() => w.app.make(authTokens[key])).not.toThrow();
+    const gate = w.app.make(authTokens.gate);
+    expect(w.app.make(authTokens.gate)).toBe(gate);
+    const ana = { id: 1, email: 'a@x.test', emailVerifiedAt: null, via: 'session' as const, scopes: '*' as const };
+    expect(await gate.allows(ana, 'posts.publish')).toBe(false);
+    gate.define('posts.publish', (u) => u.id === 1);
+    expect(await gate.allows(ana, 'posts.publish')).toBe(true);
+    expect(await gate.allows(null, 'posts.publish')).toBe(false);
+    gate.define('boom', () => {
+      throw new Error('policy bug');
+    });
+    expect(await gate.allows(ana, 'boom')).toBe(false);
     expect(w.app.make(authTokens.mailer)).toBe(w.mailer);
     expect(w.app.make(authTokens.config).appUrl).toBe(APP);
   });
@@ -314,6 +327,15 @@ describe('authProvider through the kernel', () => {
     expect(ok.status).toBe(200);
     expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(200);
     expect((await w.send('GET', '/auth/me', { as: 'laptop' })).status).toBe(401);
+  });
+
+  it("the container's gate guards routes through can(): closed until a policy allows", async () => {
+    const w = await world();
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    expect((await w.send('POST', '/publish', { as: 'ana' })).status).toBe(403);
+    w.app.make(authTokens.gate).define('posts.publish', (u) => u.email === 'ana@example.com');
+    expect((await w.send('POST', '/publish', { as: 'ana' })).status).toBe(200);
+    expect((await w.send('POST', '/publish')).status).toBe(401);
   });
 
   it('GET /auth/csrf hands the token in the header; 401 for guests', async () => {
