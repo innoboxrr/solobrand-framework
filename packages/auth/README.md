@@ -135,8 +135,7 @@ when given one), `createSessionsTable`.
 tossed cookies, CSRF across sessions / tampered / rotated, timing-safe compare reads every byte,
 OpenSSL PBKDF2 vector, planted high-iteration hash, test hook off outside `SOLOBRAND_TESTING=1`.
 
-**Left** (for the provider sub-front): pass http's `readTestPrincipal` to `SessionGuard` in the
-`sessionGuard` part, and have `auth.cookies` call `clearPendingSessionCookies(ctx)` instead of
-writing the sessions' private locals key. No open finding in `security/FINDINGS.md` is ours.
+**Left**: nothing. The provider wired the test hook into `SessionGuard` and `auth.cookies` uses
+`clearPendingSessionCookies` (30a719e). No open finding in `security/FINDINGS.md` is ours.
 
 TERMINADO 2026-11-28
