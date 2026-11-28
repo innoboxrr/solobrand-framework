@@ -2,7 +2,8 @@
  * @solobrand/storage — public contracts (FROZEN by F0) + stubs. Implemented by F8 (P24-63).
  * Files live in the app's own R2 bucket (binding `FILES`).
  */
-import { notImplemented, token, type Result, type Token } from '@solobrand/core';
+import { token, type Result, type Token } from '@solobrand/core';
+import { createStorageWith } from './storage.js';
 
 export interface StoredFile {
   readonly key: string;
@@ -30,6 +31,15 @@ export interface Storage {
 
 export const storageToken: Token<Storage> = token<Storage>('storage');
 
-export function createStorage(_bucket: R2Bucket, _secret: string): Storage {
-  return notImplemented('F8 storage');
+/** Throws `internal` (`storage.errors.app_key_missing`) for a weak secret. */
+export function createStorage(bucket: R2Bucket, secret: string): Storage {
+  return createStorageWith(bucket, secret);
 }
+
+export { createStorageWith, isStrongSecret, DEFAULT_MAX_BYTES, HARD_MAX_BYTES, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type StorageOptions } from './storage.js';
+export { normalizeKey, normalizePrefix, assertKey, userKey, userPrefix, encodeKeyPath, decodeKeyPath, MAX_KEY_LENGTH } from './keys.js';
+export { DEFAULT_ACCEPT, ACTIVE_TYPES, INLINE_TYPES, normalizeMime, isAccepted, sniff, looksLikeMarkup, checkContent } from './mime.js';
+export { signUrl, verifySignedUrl, MAX_TTL_SECONDS, DEFAULT_BASE_PATH, type SignOptions } from './signing.js';
+export { serveSigned, signedFileHandler, contentDisposition, type ServeOptions, type SignedFileContext } from './serve.js';
+export { storageProvider, isR2Bucket, type StorageProviderOptions } from './provider.js';
+export { storageMessages } from './messages.js';

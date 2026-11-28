@@ -1,0 +1,33 @@
+/** The messages @solobrand/storage ships, in es and en. `storageProvider()` adds them. */
+export const storageMessages: Readonly<Record<'es' | 'en', Readonly<Record<string, string>>>> = {
+  en: {
+    'storage.errors.invalid_key': 'The file name is not valid.',
+    'storage.errors.invalid_prefix': 'The folder is not valid.',
+    'storage.errors.too_large': 'The file is too large (maximum {max} bytes).',
+    'storage.errors.type_not_allowed': 'This type of file is not allowed.',
+    'storage.errors.content_mismatch': 'The file contents do not match its type.',
+    'storage.errors.invalid_signature': 'This link is not valid.',
+    'storage.errors.link_expired': 'This link has expired.',
+    'storage.errors.not_found': 'The file does not exist.',
+    'storage.errors.invalid_ttl': 'Invalid link lifetime: {ttl} (1 to {max} seconds).',
+    'storage.errors.invalid_base_path': 'Invalid storage base path "{basePath}".',
+    'storage.errors.invalid_max_bytes': 'Invalid maxBytes: {maxBytes}.',
+    'storage.errors.binding_missing': 'The R2 binding "{binding}" is not configured.',
+    'storage.errors.app_key_missing': 'APP_KEY is missing or too weak (at least 32 random characters).',
+  },
+  es: {
+    'storage.errors.invalid_key': 'El nombre del archivo no es válido.',
+    'storage.errors.invalid_prefix': 'La carpeta no es válida.',
+    'storage.errors.too_large': 'El archivo es demasiado grande (máximo {max} bytes).',
+    'storage.errors.type_not_allowed': 'Este tipo de archivo no está permitido.',
+    'storage.errors.content_mismatch': 'El contenido del archivo no corresponde a su tipo.',
+    'storage.errors.invalid_signature': 'Este enlace no es válido.',
+    'storage.errors.link_expired': 'Este enlace ha caducado.',
+    'storage.errors.not_found': 'El archivo no existe.',
+    'storage.errors.invalid_ttl': 'Duración de enlace no válida: {ttl} (de 1 a {max} segundos).',
+    'storage.errors.invalid_base_path': 'Ruta base de almacenamiento no válida: "{basePath}".',
+    'storage.errors.invalid_max_bytes': 'maxBytes no válido: {maxBytes}.',
+    'storage.errors.binding_missing': 'El binding de R2 "{binding}" no está configurado.',
+    'storage.errors.app_key_missing': 'Falta APP_KEY o es débil (al menos 32 caracteres aleatorios).',
+  },
+};
