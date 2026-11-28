@@ -334,9 +334,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   e.g. decode as base64url and demand ≥ 32 random bytes, which a sentence never is. Make the
   example value invalid on purpose (`APP_KEY=` empty) so `sb dev` must write a random one.
 - **Status**: Fixed (F5 template). `.dev.vars.example` holds `APP_KEY=CHANGE_ME`;
-  `templates/app/app/support/appKey.ts` `isStrongAppKey` requires base64url/base64 of ≥ 32 bytes
-  (≥ 43 chars), ≥ 16 distinct characters and no placeholder words, and the provider refuses
-  anything else (`app.errors.app_key_missing`). `generateAppKey()` (WebCrypto) is what `sb new` /
+  the template registers `storageProvider()` of @solobrand/storage, whose `isStrongSecret` refuses
+  the placeholder, `change-me…` sentences and repeated characters (`storage.errors.app_key_missing`);
+  `templates/app/app/support/appKey.ts` `isStrongAppKey` is the stricter check (base64url of ≥ 32
+  bytes, ≥ 16 distinct characters, no placeholder words) for `sb new` / `sb dev`. `generateAppKey()` (WebCrypto) is what `sb new` /
   `sb dev` should write into `.dev.vars` (F5 cli, not built yet). Test flipped from `it.fails` to `it`,
   plus a random key accepted.
 - **Verified (red team)**: `CHANGE_ME`, the old sentence, `your-app-key…`, repeated and periodic keys are refused. *Info*: the check is a heuristic — a 43-char alphabet or pangram still passes; only `sb new`/`sb dev` generating the key closes that.
