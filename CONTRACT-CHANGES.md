@@ -124,8 +124,8 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 |---|---|---|
 | auth `passwords.iterations` 100 000 | Aceptada — Aplicado — bb988e2 | F3 auth (sesiones y contraseñas) |
 | testing: hook de `actingAs()` | Aceptada, opción «mover a http»: `readTestPrincipal` vive en `@solobrand/http` (export nuevo), testing lo re-exporta, los guards de sesión y token lo leen primero | F1 http kernel (mover) + F3 auth sesiones y tokens (leerlo) + F2 testing (re-exportar) |
-| testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing |
-| testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing |
+| testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing — Aplicado — 4d5809f |
+| testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing — Aplicado — 4d5809f |
 | CSRF: dónde se entrega | Aceptada: cabecera `X-CSRF-Token` en la respuesta del login y de `GET /auth/csrf`; el cliente de test y el kit de react leen SÓLO ahí | F3 auth sesiones (+ F2 testing y F6 react lo leen) |
 | validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta)  F1 validation: Aplicado — 031c763 (falta el re-export en http) |
 | db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) · Aplicado — 7acd39d | F2 db migraciones |
