@@ -26,7 +26,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-011 | Medium | F3 accounts | Open | The account-wide login counter locks the owner out too (targeted lockout DoS) |
 | SEC-012 | Low | F5 app template | Open | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
 | SEC-013 | Low | F1 http (+ F3 auth) | Open | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
-| SEC-014 | Low | F4 generator | Open | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
+| SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
 
 ---
 
@@ -341,6 +341,9 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Test**: `security/tests/generator/parse-spec.test.ts` → `SEC-014: a top-level __proto__ / constructor key is reported as a Result, never thrown`.
 - **Fix**: `const errors: Record<string, string[]> = Object.create(null)` (and copy to a plain object
   with `Object.defineProperty` if one is needed downstream), as `@solobrand/validation` does.
+- **Status**: **Fixed** (F4 core). `specError()` groups issues in a `Map` and defines each path as an own property
+  (`Object.defineProperty`); the security test is `it`, plus
+  `packages/generator/src/spec/security.test.ts` → `SEC-014: a top-level … key is an err Result`.
 
 ---
 

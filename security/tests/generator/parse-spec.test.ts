@@ -46,9 +46,9 @@ describe('parseSpec refuses what would reach code or paths (T-GE-2, T-GE-3)', ()
     expect(({} as Record<string, unknown>)['policy']).toBeUndefined();
   });
 
-  // SEC-014: specError() collects errors in a plain object keyed by JSON path; a top-level
-  // `__proto__` or `constructor` key makes `errors[path]` the prototype / Object, and `.push` throws.
-  it.fails.each(['__proto__', 'constructor'])('SEC-014: a top-level %s key is reported as a Result, never thrown', (k) => {
+  // SEC-014 (fixed): specError() collects errors in a Map and defines them as own keys, so a top-level
+  // `__proto__` or `constructor` key is reported as a Result.
+  it.each(['__proto__', 'constructor'])('SEC-014: a top-level %s key is reported as a Result, never thrown', (k) => {
     const r = parseSpec(JSON.parse(`{"app":"demo","${k}":{"x":1},"models":{"Nota":{"fields":{"a":"string"}}}}`));
     expect(r.ok).toBe(false);
   });

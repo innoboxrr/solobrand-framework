@@ -254,8 +254,15 @@ export function validateSpec(json: unknown): SpecIssue[] {
 
 /** The `validation_failed` error parseSpec returns: `errors` maps each JSON path to message keys. */
 export function specError(issues: readonly SpecIssue[]): AppError {
+  // SEC-014: paths such as `__proto__` or `constructor` must be own keys, never the prototype or Object.
+  const byPath = new Map<string, string[]>();
+  for (const i of issues) {
+    const list = byPath.get(i.path);
+    if (list) list.push(i.key);
+    else byPath.set(i.path, [i.key]);
+  }
   const errors: Record<string, string[]> = {};
-  for (const i of issues) (errors[i.path] ??= []).push(i.key);
+  for (const [path, keys] of byPath) Object.defineProperty(errors, path, { value: keys, enumerable: true, writable: true, configurable: true });
   const error = new AppError('validation_failed', 'generator.spec_invalid', { params: { count: issues.length }, errors });
   error.message = [renderMessage('generator.spec_invalid', { count: issues.length }), ...issues.map((i) => `  - ${i.message}`)].join('\n');
   return error;

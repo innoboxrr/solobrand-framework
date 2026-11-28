@@ -72,6 +72,16 @@ describe('SEC-009: parseSpec is a strict gate', () => {
     expect(validateSpec(JSON.parse('{"__proto__":{"x":1},"app":"notas","models":{}}')).map((i) => i.path)).toEqual(['__proto__']);
   });
 
+  it.each(['__proto__', 'constructor', 'prototype'])('SEC-014: a top-level %s key is an err Result with its path, never a throw', (k) => {
+    const r = parseSpec(`{"app":"notas","${k}":{"x":1},"models":{"Nota":{"fields":{"t":"string"}}}}`);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(Object.keys(r.error.errors ?? {})).toEqual([k]);
+    expect(Object.getOwnPropertyDescriptor(r.error.errors, k)?.value).toEqual(['generator.spec.reserved_name']);
+    expect(Object.getPrototypeOf(r.error.errors)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>)['x']).toBeUndefined();
+  });
+
   it('refuses app names that are not short kebab-case', () => {
     for (const app of ['../x', 'a/b', 'A', `a${'b'.repeat(64)}`]) expect(validateSpec({ app, models: { Nota: { fields: { t: 'string' } } } }).map((i) => i.path)).toEqual(['app']);
   });

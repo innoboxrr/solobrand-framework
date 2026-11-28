@@ -61,6 +61,10 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   `generate()` re-validates the spec before any piece runs, and refuses piece paths that are absolute,
   contain `..`, `.`, a backslash or NUL, or point at the manifest/orphans (`security.test.ts`). The
   `modelInfo()` defense-in-depth check named in SEC-009 is the backend sub-front's (`src/pieces/backend`).
+- **SEC-014 fixed**: a top-level `__proto__` / `constructor` / `prototype` key is returned as an `err`
+  Result with its JSON path (errors are own properties), never thrown.
+- **Frontend pieces**: not on main as of 2026-11-28; `pieces/registry.ts` keeps the guarded import
+  (integrator: make it static when `src/pieces/frontend` lands).
 
 - **Implemented**: `parseSpec`, `validateSpec`, `parseFieldSpec`, `specFields`, JSON Schema, engine
   `generate`/`generateWith`, hueco scan/restore, orphans, manifest, `verify`, `guard`, `audit`, `fix`,
