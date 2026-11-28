@@ -44,7 +44,8 @@ export interface StartOptions {
 /** Loads the knowledge and serves over stdio (or the given transport). */
 export async function startServer(options: StartOptions = {}): Promise<Server> {
   const knowledge = await loadKnowledge(options.knowledgeDirs);
-  const ctx: ToolContext = { cwd: options.cwd ?? process.cwd(), fs: nodeFileSystem(), knowledge, ...(options.locale ? { locale: options.locale } : {}) };
+  const fs = nodeFileSystem();
+  const ctx: ToolContext = { cwd: options.cwd ?? process.cwd(), fs, realpath: (p) => fs.realpath(p), knowledge, ...(options.locale ? { locale: options.locale } : {}) };
   const server = createServer(ctx);
   await server.connect(options.transport ?? new StdioServerTransport());
   return server;
