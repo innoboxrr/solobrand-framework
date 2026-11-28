@@ -33,7 +33,7 @@ export function apiFile(m: UiModel): GeneratedFile {
   const url = `${q(m.apiPath)}`;
   const row = `\`${m.apiPath}/\${id}\``;
   const methods: Lines = [
-    m.has('index') ? `  list: (query: PageQuery = {}): Promise<Page<${m.name}>> => getPage<${m.name}>(${url}, query),` : null,
+    m.has('index') ? `  list: (query: PageQuery = {}): Promise<Page<${m.name}>> => api.get<Page<${m.name}>>(${url}, { ...query }),` : null,
     m.has('show') ? `  show: (id: number): Promise<${m.name}> => api.get<${m.name}>(${row}),` : null,
     m.has('store') ? `  create: (input: ${inputName(m)}): Promise<${m.name}> => api.post<${m.name}>(${url}, input),` : null,
     m.has('update') ? `  update: (id: number, input: Partial<${inputName(m)}>): Promise<${m.name}> => api.patch<${m.name}>(${row}, input),` : null,
@@ -41,7 +41,7 @@ export function apiFile(m: UiModel): GeneratedFile {
     '  // @hueco api.methods',
     '  // @fin-hueco',
   ];
-  const values = [...(['show', 'store', 'update', 'destroy'] as const).some((a) => m.has(a)) ? ['api'] : [], ...(m.has('index') ? ['getPage'] : [])];
+  const values = ['api'];
   const types = m.has('index') ? ['Page', 'PageQuery'] : [];
   const lines: Lines = [
     GENERATED_HEADER,

@@ -31,6 +31,7 @@
   "web.crud.save": "Guardar",
   "web.crud.saving": "Guardando…",
   "web.crud.search": "Buscar",
+  "web.crud.search_options": "Buscar en {field}",
   "web.crud.total": "{total} en total",
   "web.crud.yes": "Sí"
 }

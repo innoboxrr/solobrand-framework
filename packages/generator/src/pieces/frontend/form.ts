@@ -21,8 +21,15 @@ export const hasForm = (m: UiModel): boolean => m.has('store') || canEdit(m);
 const optionsName = (f: UiField): string => `${f.name.toUpperCase()}_OPTIONS`;
 const relationOptions = (f: UiField): string => `${camel(f.name)}Options`;
 
-/** Native controls (textarea, select, checkbox) go through the local `Field` wrapper; the rest are kit `Input`s. */
-const isNative = (f: UiField): boolean => f.kind === 'textarea' || f.kind === 'json' || f.kind === 'enum' || f.kind === 'checkbox' || (f.kind === 'relation' && f.relation?.loadable === true);
+const loadable = (f: UiField): boolean => f.kind === 'relation' && f.relation?.loadable === true;
+
+/** Which kit control a field renders as. */
+function controlOf(f: UiField): 'Checkbox' | 'Select' | 'Textarea' | 'Input' {
+  if (f.kind === 'checkbox') return 'Checkbox';
+  if (f.kind === 'enum' || loadable(f)) return 'Select';
+  if (f.kind === 'textarea' || f.kind === 'json') return 'Textarea';
+  return 'Input';
+}
 
 function reader(f: UiField): { fn: string; call: string } {
   const n = q(f.name);
@@ -97,83 +104,90 @@ const INPUT_TYPE: Partial<Record<UiField['kind'], string>> = {
   datetime: 'datetime-local',
 };
 
-const CONTROL = 'border-line bg-raised w-full rounded-md border px-3 py-2';
+const searchState = (f: UiField): string => `${camel(f.name)}Search`;
+const setSearch = (f: UiField): string => `set${camel(f.name).charAt(0).toUpperCase()}${camel(f.name).slice(1)}Search`;
 
+/** Kit controls only: Input / Textarea / Select / Checkbox, each labelled through the kit's Field. */
 function control(m: UiModel, f: UiField): Lines {
   const n = f.name;
   const value = `values[${q(n)}] ?? ''`;
   const label = `t(${q(fieldKey(m, n))})`;
-  const req = f.required ? ' required' : '';
-  const invalid = `aria-invalid={errors[${q(n)}] !== undefined}`;
-  if (!isNative(f)) {
-    const attrs: string[] = [];
-    if (f.kind === 'integer') {
-      attrs.push('step={1}', 'inputMode="numeric"');
-      if (f.min !== null) attrs.push(`min={${f.min}}`);
-      if (f.max !== null) attrs.push(`max={${f.max}}`);
-    } else if (f.kind === 'relation') {
-      attrs.push('step={1}', 'min={1}', 'inputMode="numeric"');
-    } else if (f.kind === 'money') {
-      attrs.push('step="0.01"', 'inputMode="decimal"');
-    } else if (f.kind === 'text' || f.kind === 'email' || f.kind === 'url' || f.kind === 'tel') {
-      if (f.min !== null) attrs.push(`minLength={${f.min}}`);
-      if (f.max !== null) attrs.push(`maxLength={${f.max}}`);
-    }
-    return [
-      '<Input',
-      `  label={${label}}`,
-      `  name=${JSON.stringify(n)}`,
-      `  type=${JSON.stringify(INPUT_TYPE[f.kind] ?? 'text')}`,
-      `  value={${value}}`,
-      `  onChange={(e) => set(${q(n)}, e.target.value)}`,
-      `  error={problem(${q(n)})}`,
-      ...attrs.map((a) => `  ${a}`),
-      f.required ? '  required' : null,
-      '/>',
-    ];
-  }
-  const open = `<Field label={${label}} error={problem(${q(n)})}>`;
+  const common = [`  name=${JSON.stringify(n)}`, `  value={${value}}`, `  onChange={(e) => set(${q(n)}, e.target.value)}`, `  error={problem(${q(n)})}`];
+  const req = f.required ? '  required' : null;
   switch (f.kind) {
     case 'checkbox':
       return [
-        `<label className="flex items-center gap-2 text-sm">`,
-        `  <input type="checkbox" name=${JSON.stringify(n)} checked={values[${q(n)}] === 'true'} onChange={(e) => set(${q(n)}, e.target.checked ? 'true' : 'false')} />`,
-        `  <span className="font-medium">{${label}}</span>`,
-        '</label>',
+        '<Checkbox',
+        `  label={${label}}`,
+        `  name=${JSON.stringify(n)}`,
+        `  checked={values[${q(n)}] === 'true'}`,
+        `  onChange={(e) => set(${q(n)}, e.target.checked ? 'true' : 'false')}`,
+        `  error={problem(${q(n)})}`,
+        '/>',
       ];
     case 'enum':
       return [
-        open,
-        `  <select name=${JSON.stringify(n)} className="${CONTROL}" value={${value}} onChange={(e) => set(${q(n)}, e.target.value)} ${invalid}${req}>`,
-        `    <option value="">{t(${q(f.required ? 'web.crud.choose' : 'web.crud.none')})}</option>`,
-        `    {${optionsName(f)}.map((o) => (`,
-        '      <option key={o} value={o}>',
-        `        {t(\`${key(m, `enum.${n}`)}.\${o}\`)}`,
-        '      </option>',
-        '    ))}',
-        '  </select>',
-        '</Field>',
+        '<Select',
+        `  label={${label}}`,
+        ...common,
+        `  placeholder={t(${q(f.required ? 'web.crud.choose' : 'web.crud.none')})}`,
+        `  options={${optionsName(f)}.map((o) => ({ value: o, label: t(\`${key(m, `enum.${n}`)}.\${o}\`) }))}`,
+        req,
+        '/>',
       ];
-    case 'relation':
+    case 'textarea':
+    case 'json':
       return [
-        open,
-        `  <select name=${JSON.stringify(n)} className="${CONTROL}" value={${value}} onChange={(e) => set(${q(n)}, e.target.value)} ${invalid}${req}>`,
-        "    <option value=\"\">{t('web.crud.choose')}</option>",
-        `    {${relationOptions(f)}.map((o) => (`,
-        '      <option key={o.value} value={String(o.value)}>',
-        '        {o.label}',
-        '      </option>',
-        '    ))}',
-        '  </select>',
-        '</Field>',
+        '<Textarea',
+        `  label={${label}}`,
+        ...common,
+        `  rows={${f.kind === 'json' ? 6 : 4}}`,
+        f.kind === 'json' ? '  className="font-mono"' : null,
+        f.kind === 'textarea' && f.max !== null ? `  maxLength={${f.max}}` : null,
+        req,
+        '/>',
       ];
-    default: // textarea, json
-      return [
-        open,
-        `  <textarea name=${JSON.stringify(n)} className="${CONTROL}${f.kind === 'json' ? ' font-mono' : ''}" rows={${f.kind === 'json' ? 6 : 4}} value={${value}} onChange={(e) => set(${q(n)}, e.target.value)} ${invalid}${req}${f.kind === 'textarea' && f.max !== null ? ` maxLength={${f.max}}` : ''} />`,
-        '</Field>',
-      ];
+    default:
+      break;
   }
+  if (f.kind === 'relation' && f.relation?.loadable === true) {
+    return [
+      f.relation.search === null
+        ? null
+        : [
+            '<Input',
+            `  label={t('web.crud.search_options', { field: ${label} })}`,
+            `  name=${JSON.stringify(`${n}_search`)}`,
+            '  type="search"',
+            `  value={${searchState(f)}}`,
+            `  onChange={(e) => ${setSearch(f)}(e.target.value)}`,
+            '/>',
+          ],
+      '<Select',
+      `  label={${label}}`,
+      ...common,
+      "  placeholder={t('web.crud.choose')}",
+      `  options={${relationOptions(f)}}`,
+      req,
+      '/>',
+    ];
+  }
+  const attrs: string[] = [];
+  if (f.kind === 'integer') {
+    attrs.push('step={1}', 'inputMode="numeric"');
+    if (f.min !== null) attrs.push(`min={${f.min}}`);
+    if (f.max !== null) attrs.push(`max={${f.max}}`);
+  } else if (f.kind === 'relation') {
+    attrs.push('step={1}', 'min={1}', 'inputMode="numeric"');
+  } else if (f.kind === 'money') {
+    attrs.push('step="0.01"', 'inputMode="decimal"');
+  } else if (f.kind === 'datetime') {
+    attrs.push('step={1}'); // seconds stay: an untouched form saves the same instant
+  } else if (f.kind === 'text' || f.kind === 'email' || f.kind === 'url' || f.kind === 'tel') {
+    if (f.min !== null) attrs.push(`minLength={${f.min}}`);
+    if (f.max !== null) attrs.push(`maxLength={${f.max}}`);
+  }
+  return ['<Input', `  label={${label}}`, `  name=${JSON.stringify(n)}`, `  type=${JSON.stringify(INPUT_TYPE[f.kind] ?? 'text')}`, ...common.slice(1), ...attrs.map((a) => `  ${a}`), req, '/>'];
 }
 
 function indentBy(lines: Lines, pad: string): Lines {
@@ -189,19 +203,18 @@ export function formFile(m: UiModel): GeneratedFile {
   const edit = canEdit(m);
   const hidden = m.fields.filter((f) => f.hidden);
   const editing = hidden.length > 0;
-  const natives = m.fields.some(isNative);
-  const inputs = m.fields.some((f) => !isNative(f));
-  const relations = m.fields.filter((f) => f.kind === 'relation' && f.relation?.loadable === true);
+  const relations = m.fields.filter(loadable);
+  const searched = relations.filter((f) => f.relation?.search !== null);
+  const controls = [...m.fields.map(controlOf), ...(searched.length > 0 ? ['Input'] : [])];
   const enums = m.fields.filter((f) => f.kind === 'enum');
   const after = m.has('show') ? (r: string): string => `navigate(\`\${${path}}/\${${r}.id}\`)` : (): string => `navigate(${path})`;
 
   const readers = [...new Set(m.fields.map((f) => reader(f).fn))];
   const formatValues = [...readers, ...(m.fields.some((f) => f.kind === 'money') && edit ? ['fromCents'] : []), ...(m.fields.some((f) => f.kind === 'datetime') && edit ? ['toDateTimeLocal'] : [])];
-  const kit = ['Button', ...(create || edit ? ['Card'] : []), ...(edit ? ['EmptyState'] : []), ...(inputs ? ['Input'] : [])];
+  const kit = ['Alert', 'Button', ...controls, ...(create || edit ? ['Card'] : []), ...(edit ? ['EmptyState'] : [])];
   const reactValues = ['useState', ...(edit ? ['useEffect'] : [])];
-  const reactTypes = ['FormEvent', ...(natives ? ['ReactNode'] : [])];
   const router = ['useNavigate', ...(edit ? ['useParams'] : [])];
-  const support = ['errorsOf', 'failure', 't', 'translate', ...(relations.length > 0 ? ['useOptions'] : [])];
+  const support = ['errorsOf', 't', 'translate', 'useFailure', ...(relations.length > 0 ? ['useOptions'] : [])];
 
   const valuesLines: Lines = m.fields.map((f) => {
     const init = q(initial(f));
@@ -220,7 +233,7 @@ export function formFile(m: UiModel): GeneratedFile {
   const lines: Lines = [
     GENERATED_HEADER,
     importLine('@solobrand/react', kit),
-    importLine('react', reactValues, reactTypes),
+    importLine('react', reactValues, ['FormEvent']),
     importLine('react-router-dom', router),
     importLine('../format.js', formatValues, ['Values']),
     importLine('../support.js', support, ['Errors']),
@@ -228,24 +241,13 @@ export function formFile(m: UiModel): GeneratedFile {
     '',
     ...enums.map((f) => `const ${optionsName(f)} = [${f.values.map((v) => q(v)).join(', ')}] as const;`),
     enums.length > 0 ? '' : null,
-    natives
-      ? [
-          'function Field({ label, error, children }: { readonly label: string; readonly error: string | undefined; readonly children: ReactNode }) {',
-          '  return (',
-          '    <label className="block space-y-1 text-sm">',
-          '      <span className="font-medium">{label}</span>',
-          '      {children}',
-          '      {error === undefined ? null : (',
-          '        <span role="alert" className="text-danger block">',
-          '          {error}',
-          '        </span>',
-          '      )}',
-          '    </label>',
-          '  );',
-          '}',
-          '',
-        ]
-      : null,
+    '/** Fields this form shows: a server error on any other goes to the form-level alert. */',
+    'const SHOWN: readonly string[] = [',
+    ...m.fields.map((f) => `  ${q(f.name)},`),
+    '  // @hueco form.shown',
+    '  // @fin-hueco',
+    '];',
+    '',
     `/** The strings the inputs start with: the record's values, or the spec defaults. */`,
     `function valuesOf(${edit ? '' : '_'}record: ${m.name} | undefined): Values {`,
     '  return {',
@@ -276,9 +278,14 @@ export function formFile(m: UiModel): GeneratedFile {
     `export function ${form}({ record, submit, onSaved, onCancel }: ${form}Props) {`,
     '  const [values, setValues] = useState<Values>(() => valuesOf(record));',
     '  const [errors, setErrors] = useState<Errors>({});',
-    '  const [failed, setFailed] = useState<string | null>(null);',
+    '  const [failed, setFailed] = useState<readonly string[]>([]);',
     '  const [busy, setBusy] = useState(false);',
-    ...relations.map((f) => `  const ${relationOptions(f)} = useOptions(${q(f.relation?.path ?? '')}, ${lit(f.relation?.labelField ?? null)});`),
+    '  const fail = useFailure();',
+    ...searched.map((f) => `  const [${searchState(f)}, ${setSearch(f)}] = useState('');`),
+    ...relations.map(
+      (f) =>
+        `  const ${relationOptions(f)} = useOptions(${q(f.relation?.path ?? '')}, ${lit(f.relation?.labelField ?? null)}, ${f.relation?.search === null ? "''" : searchState(f)}, values[${q(f.name)}] ?? '');`,
+    ),
     '',
     '  const set = (name: string, value: string): void => setValues((v) => ({ ...v, [name]: value }));',
     '  const problem = (name: string): string | undefined => {',
@@ -290,15 +297,26 @@ export function formFile(m: UiModel): GeneratedFile {
     '    e.preventDefault();',
     `    const { input, problems } = toInput(values${editing ? ', record !== undefined' : ''});`,
     '    setErrors(problems);',
-    '    setFailed(null);',
+    '    setFailed([]);',
     '    if (Object.keys(problems).length > 0) return;',
     '    setBusy(true);',
     '    try {',
     '      onSaved(await submit(input));',
     '    } catch (err: unknown) {',
     '      const fields = errorsOf(err);',
-    '      setErrors(fields);',
-    '      if (Object.keys(fields).length === 0) setFailed(failure(err));',
+    '      if (Object.keys(fields).length === 0) {',
+    '        const message = fail(err);',
+    '        setFailed(message === null ? [] : [message]);',
+    '        return;',
+    '      }',
+    '      const shown: Record<string, string> = {};',
+    '      const others: string[] = [];',
+    '      for (const [name, message] of Object.entries(fields)) {',
+    '        if (SHOWN.includes(name)) shown[name] = message;',
+    '        else others.push(translate(message));',
+    '      }',
+    '      setErrors(shown);',
+    '      setFailed(others);',
     '    } finally {',
     '      setBusy(false);',
     '    }',
@@ -306,10 +324,18 @@ export function formFile(m: UiModel): GeneratedFile {
     '',
     '  return (',
     '    <form className="space-y-4" noValidate onSubmit={(e) => void onSubmit(e)}>',
-    '      {failed === null ? null : (',
-    '        <p role="alert" className="text-danger text-sm">',
-    '          {failed}',
-    '        </p>',
+    '      {failed.length === 0 ? null : (',
+    '        <Alert tone="danger">',
+    '          {failed.length === 1 ? (',
+    '            failed[0]',
+    '          ) : (',
+    '            <ul className="list-disc pl-4">',
+    '              {failed.map((message) => (',
+    '                <li key={message}>{message}</li>',
+    '              ))}',
+    '            </ul>',
+    '          )}',
+    '        </Alert>',
     '      )}',
     ...fieldLines,
     '      {/* @hueco form.fields */}',
@@ -318,7 +344,7 @@ export function formFile(m: UiModel): GeneratedFile {
     '        <Button type="button" variant="secondary" onClick={onCancel}>',
     "          {t('web.crud.cancel')}",
     '        </Button>',
-    '        <Button type="submit" disabled={busy}>',
+    '        <Button type="submit" loading={busy}>',
     "          {busy ? t('web.crud.saving') : t('web.crud.save')}",
     '        </Button>',
     '      </div>',
@@ -349,6 +375,7 @@ export function formFile(m: UiModel): GeneratedFile {
           '  const navigate = useNavigate();',
           `  const [record, setRecord] = useState<${m.name} | null>(null);`,
           '  const [error, setError] = useState<string | null>(null);',
+          '  const fail = useFailure();',
           '',
           '  useEffect(() => {',
           '    let alive = true;',
@@ -360,7 +387,9 @@ export function formFile(m: UiModel): GeneratedFile {
           '        if (alive) setRecord(r);',
           '      })',
           '      .catch((e: unknown) => {',
-          '        if (alive) setError(failure(e));',
+          '        if (!alive) return;',
+          '        const message = fail(e);',
+          '        if (message !== null) setError(message);',
           '      });',
           '    return () => {',
           '      alive = false;',

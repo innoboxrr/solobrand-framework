@@ -9,12 +9,12 @@ Every piece is pure: same `app.json`, same bytes. All files are `kind: 'generate
 | Piece | Files (`web/src/modules/…`) |
 |---|---|
 | `react-api` | `<module>/api.ts`: `<Name>` (what the API returns), `<Name>Input` (what store/update accept), `<name>Api` with only the declared actions, `<module>Path` |
-| `react-list` | `<module>/List<Name>Page.tsx`: paginated `Table`, `?q` search when `searchable`, `EmptyState`, delete with a `Modal` (if `index`) |
+| `react-list` | `<module>/List<Name>Page.tsx`: the kit's `Table` (data mode) + `Pagination`, `?q` search when `searchable`, `EmptyState` only when `total === 0`, delete in an `alertdialog` (if `index`) |
 | `react-show` | `<module>/Show<Name>Page.tsx`: the record in a `Card`, edit, delete (if `show`) |
 | `react-form` | `<module>/<Name>Form.tsx`: `<Name>Form`, `toInput`, `Create<Name>Page` (if `store`), `Edit<Name>Page` (if `update` and `show`) |
 | `react-routes` | `<module>/routes.tsx`: `<module>Module: AppModule`, every page wrapped in `RequireAuth` |
 | `react-i18n` | `<module>/i18n.{es,en}.json`: title, singular, field and enum labels (one file per app locale) |
-| `react` (app level) | `index.ts` (the `modules` list, byte-identical to the template's with no UI models), `messages.ts` (catalogs merged per locale), `support.ts` (client, `t`, `getPage`, `errorsOf`, `useOptions`), `format.ts` (pure conversions), `i18n.{es,en}.json` (`web.crud.*`) |
+| `react` (app level) | `index.ts` (the `modules` list, byte-identical to the template's with no UI models), `messages.ts` (catalogs merged per locale), `support.ts` (the client, `t`, `translate`, `errorsOf`, `useFailure`, `useOptions`), `format.ts` (pure conversions), `i18n.{es,en}.json` (`web.crud.*`) |
 
 `<module>` is the resource (`reservas`), the same name `AppModule.name` and the URL use.
 
@@ -23,18 +23,21 @@ Every piece is pure: same `app.json`, same bytes. All files are `kind: 'generate
 | Spec type | Input | Sent as |
 |---|---|---|
 | `string`, `uuid` / `email` / `url` / `phone` | `Input` text / email / url / tel, `minLength`/`maxLength` from `min`/`max` | string |
-| `text` / `json` | `<textarea>` (json in monospace, parsed before sending) | string / parsed JSON |
+| `text` / `json` | `Textarea` (json in monospace, parsed before sending) | string / parsed JSON |
 | `integer`, `bigint` | `Input type="number" step={1}`, `min`/`max` | integer (`/^-?\d+$/`) |
 | `money` | `Input type="number" step="0.01"`, typed in **major units** (`12.50`, `12,5`) | **integer cents**, parsed from the string without float math (`19.99` → `1999`) |
-| `datetime` | `Input type="datetime-local"` (local time) | UTC ISO (`toISOString`) |
+| `datetime` | `Input type="datetime-local" step={1}` (local time, **seconds kept**) | UTC ISO (`toISOString`) |
 | `date` | `Input type="date"` | `YYYY-MM-DD` |
-| `boolean` | checkbox | boolean |
-| `enum:a,b` | `<select>` with translated options | one of the values |
-| `belongs_to` | `<select>` loaded from the related index (first 100 rows, label = its first `searchable` or text field), or a number input when the related model has no `index` | integer id |
+| `boolean` | `Checkbox` | boolean |
+| `enum:a,b` | `Select` with translated options | one of the values |
+| `belongs_to` | `Select` loaded from the related index (100 rows matching a search `Input` when the related model is `searchable`; the chosen row stays listed), or a number `Input` when the related model has no `index` | integer id |
 
-`nullable` fields send `null` when empty; others are required (a spec `default` prefills the
-input). Problems found in the browser and the server's 422 errors are shown per field as
-translation keys (`translate()` understands `validation.max?max=20`).
+Every control is the kit's, labelled, hinted and described through its `Field` (`aria-invalid`,
+`aria-describedby` to the error). `nullable` fields send `null` when empty; others are required
+(a spec `default` prefills the input). Problems found in the browser and the server's 422 errors
+are shown on their field; a 422 on a field the form does not show (`SHOWN` + the `form.shown`
+hueco) goes to the form-level `Alert`. `translate()` translates keys (`validation.max?max=20`)
+and leaves a sentence the server already translated whole.
 
 ## Guarantees (each has a test)
 
@@ -44,11 +47,15 @@ translation keys (`translate()` understands `validation.max?max=20`).
   (read-only), not in `<Name>Input`, not in `toInput`.
 - **Hidden fields are write-only.** They are not in the record type, list or detail; on edit,
   leaving one empty keeps the stored value (it is not sent).
-- **404 reads the same as "not yours".** `failure()` shows `web.crud.not_found` for any 404,
-  matching the backend (another user's row is 404, never 403).
+- **404 reads the same as "not yours".** `useFailure()` shows `web.crud.not_found` for any 404,
+  matching the backend (another user's row is 404, never 403). **A 401** (the session ended)
+  goes to `/login`, which brings the user back.
 - **Only declared actions exist** in the API object, the pages and the routes.
-- **Same origin only.** The client is `createApiClient()` (base `''`, so its CSRF endpoint stays
-  `/auth/csrf`); `getPage` uses `credentials: 'same-origin'` and only app-relative paths.
+- **One client, same origin.** Every call goes through `createApiClient('', { locale })` (base
+  `''`, so its CSRF endpoint stays `/auth/csrf`; `Accept-Language` from the app locale): the
+  session cookie, the CSRF header on writes, app-relative paths only.
+- **One DELETE per confirmation.** The confirm button is `loading` while the request runs and
+  the handler ignores a second call; the dialog is `role="alertdialog"`.
 - **Names are checked before they reach code or paths (SEC-009):** the pieces go through the
   backend's `modelInfo`/`assertSafeModel`; every path must match `web/src/modules/…` without
   `..` (`UnsafePathError`).
@@ -60,59 +67,53 @@ translation keys (`translate()` understands `validation.max?max=20`).
 | File | Huecos |
 |---|---|
 | `api.ts` | `api.record` (extra columns in the type), `api.input`, `api.methods` (extra endpoints) |
-| `List<Name>Page.tsx` | `list.columns` (custom columns), `list.actions` (page actions), `list.row-actions` |
+| `List<Name>Page.tsx` | `list.columns` (custom `TableColumn`s), `list.row-actions`, `list.actions` (page actions) |
 | `Show<Name>Page.tsx` | `show.fields`, `show.actions` |
-| `<Name>Form.tsx` | `form.values` (initial values of extra fields), `form.fields` (extra inputs, JSX), `form.payload` (add them to the input) |
+| `<Name>Form.tsx` | `form.shown` (names of extra fields, so their 422s show on them), `form.values` (their initial values), `form.payload` (add them to the input), `form.fields` (extra inputs, JSX) |
 | `routes.tsx` | `routes.extra` |
 
 The JSON catalogs have no huecos: they are regenerated. The app's own keys go in
-`lang/{es,en}.json` — the module `t` falls back to the app's `t` for any key it does not have.
+`lang/{es,en}.json`, and they win: the module `t` asks the app's `t` first, so a generated
+label is reworded there.
 
-## Kit props the modules use (what F6's kit must accept)
-
-`typecheck.test.ts` compiles the generated modules (real React and react-router-dom types, F6's real client and `RequireAuth`, the template's `web/src/i18n.ts`,
-`modules/types.ts` and web `tsconfig.json`, plus `noUnusedLocals`) against kit declarations with
-exactly these props:
-
-- `Button`: `children`, `type?: 'button' | 'submit' | 'reset'`, `variant?: 'primary' | 'secondary' | 'danger'`, `disabled?`, `onClick?: () => void`
-- `Input`: `label`, `name`, `type?`, `value: string`, `onChange(e: ChangeEvent<HTMLInputElement>)`, `error?: string | undefined`, `required?`, `min?`, `max?`, `step?: number | string`, `minLength?`, `maxLength?`, `inputMode?`
-- `Card`, `Table`, `Badge`: `children` (`Table` wraps the generated `<thead>`/`<tbody>`)
-- `Modal`: `open`, `title`, `onClose`, `children`
-- `EmptyState`: `title`, `description?`, `action?: ReactNode`
-- `RequireAuth`: `children`; `createApiClient(base?)`
-
-## Status
+## Status — TERMINADO (2026-11-28)
 
 **Implemented:** every piece above; field kinds `string text email url phone uuid integer bigint
 boolean date datetime json money enum` + belongs_to; search, pagination, empty state, delete
-confirmation; es/en catalogs; app-level index, messages, support and format.
+confirmation; es/en catalogs; app-level index, messages, support and format. The audit rows of
+this sub-front (security/AUDIT-2026-11-28.md): AUD-14, 15, 17, 18, 21 fixed; the F4 parts of
+AUD-16 (the client sends the app locale) and AUD-20 (kit `Field`/`Select`/`Textarea`) fixed.
 
-**Tested** (`frontend.test.ts`, `typecheck.test.ts`, `engine.test.ts`): file snapshots of everything
-generated from `fixtures/reservas.app.json` (`__snapshots__/reservas/**.snap`); determinism;
-formatting; `ui: false`; byte-identical empty `modules/index.ts`; RequireAuth on every route;
-kit-only imports; API paths; declared actions only (a kitchen-sink spec in `__fixtures__/`
-with every field type, partial actions, hidden fields, relations to `User` and to a model
-without index, one locale); owner and hidden fields; hostile names; huecos well formed and
-named; catalogs complete in es and en; `format.ts` **run as generated** (cents without float
-error, round trips, datetime-local ↔ UTC, every reader's problem key); `tsc` of the generated
-modules for the fixture, the kitchen sink and an app without UI, with `@ts-expect-error`
-sentinels; through the real engine: registered, written, a JSX hueco kept on regenerate, and
-`guard` flags an edit outside it.
+**Tested:**
+- `pages.test.ts` — **behaviour**: the pages generated from `fixtures/reservas.app.json` are
+  written next to the template's real web files and rendered (jsdom) with the real React,
+  react-router-dom and `@solobrand/react`; only `fetch` is a fake server. Money in cents, UTC
+  datetimes, the empty state, past-the-last-page (AUD-14), rows gone mid-request, a 422 on an
+  unshown field (AUD-15), a translated server sentence with `?` (AUD-17), double-click delete
+  from the list and the detail, `alertdialog` (AUD-18), 401 → login, the shared client with
+  `Accept-Language`, seconds kept on edit, related options searched and the chosen one kept
+  (AUD-21), kit controls wired through `Field` (AUD-20), `lang/*.json` wins over module labels,
+  404 reads as not found, every module route behind `RequireAuth`. Each fix was checked to be
+  load-bearing: undoing it (13 mutations of the generator) makes its test fail.
+- `frontend.test.ts`: file snapshots (`__snapshots__/reservas/**.snap`); determinism; formatting;
+  `ui: false`; byte-identical empty `modules/index.ts`; imports only what `@solobrand/react`
+  exports; API paths; declared actions only (kitchen-sink spec in `__fixtures__/`: every field
+  type, partial actions, hidden fields, relations to `User` and to a model without index, one
+  locale); owner and hidden fields; hostile names (SEC-009); huecos well formed and named;
+  catalogs complete in es and en; `format.ts` run as generated (cents without float error,
+  round trips, datetime-local with seconds and browser-normalized milliseconds ↔ UTC, every
+  reader's problem key).
+- `typecheck.test.ts`: `tsc` of the generated modules (fixture, kitchen sink, no-UI app) with the
+  template's web config + `noUnusedLocals`, against the real React, router and `@solobrand/react`
+  source, with `@ts-expect-error` sentinels. Paths written POSIX; runs `node tsc` (no npm), so it
+  runs on Windows too.
+- `engine.test.ts`: registered in the real engine, written, a JSX hueco kept on regenerate,
+  `guard` flags an edit outside it. `npm run golden` passes `web` and `web:build` with them.
 
-**Left / known limits:**
-- The kit (`Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState`, `Badge`) is not exported by
-  `@solobrand/react` yet; the props above are the proposal (CONTRACT-CHANGES.md).
-- Lists use `getPage` (plain same-origin `fetch`) because F6's client returns only `data` and
-  drops `meta`. Accepted in CONTRACT-CHANGES.md but not implemented yet (2026-11-28,
-  `packages/react/src/api/client.ts` still unwraps on `'data' in json`); switch to `api.get` when it lands.
-- The tests run on Windows too: `typecheck.test.ts` spawns `node tsc` (no npm) and writes paths
-  into the stubs with forward slashes.
-- Menu labels: the template's `AppLayout` translates `AppModule.label` with the app's `t`,
-  which does not read `modules/messages.ts`, so the menu shows the key until F5 merges it
-  (CONTRACT-CHANGES.md). Inside the modules every text is translated.
-- The modules make their own client (not AuthProvider's): it fetches its CSRF token before its
-  first write, and if the session changed since (logout and login again) the write gets 419 and
-  F6's client refreshes the token and retries once.
-- belongs_to selects load the first 100 related rows; the list and detail show the related id
-  (`#3`), not its label.
-- Search uses the first `searchable` field only (the backend's `?q`).
+**Left (other fronts):**
+- F5: the template's shipped copies of `web/src/modules/{support,format}.ts` and
+  `i18n.{es,en}.json` predate this output (`sb generate` overwrites them; refresh them so a
+  fresh `sb new` app matches byte for byte). AUD-16's template and kit parts (one locale source,
+  `<html lang>`) are F5/F6's.
+- Limits by design: the list and detail show a related row's id (`#3`), not its label; search
+  uses the backend's `?q` (first `searchable` field only).
