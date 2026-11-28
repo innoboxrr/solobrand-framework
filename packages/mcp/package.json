@@ -26,8 +26,10 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@solobrand/core": "0.0.0",
-    "@solobrand/generator": "0.0.0"
+    "@solobrand/generator": "0.0.0",
+    "zod": "^3.25.76"
   },
   "repository": {
     "type": "git",
@@ -36,5 +38,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
   }
 }
