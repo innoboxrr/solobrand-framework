@@ -6,6 +6,7 @@ import {
   RateLimitError,
   rateLimit,
   rateLimitKey,
+  ipRateLimitSubject,
   type D1Like,
   type D1StatementLike,
   type RateLimitStore,
@@ -144,5 +145,36 @@ describe('rateLimit (store-independent)', () => {
     for (let i = 0; i < 10; i++) await store.hit('k', 60, T0 + 60_005);
     const late = await store.hit('k', 60, T0 + 59_997); // 8 ms behind, previous window
     expect(late).toEqual({ count: 11, resetAt: T0 + 120_000 });
+  });
+});
+
+describe('AUD-34: IPv6 counts by its /64, IPv4 by itself', () => {
+  it('rotating addresses inside one /64 lands in one bucket', async () => {
+    const store = new MemoryRateLimitStore();
+    const mw = rateLimit({ max: 3, perSeconds: 60 }, store, { name: 'login', now: () => T0 });
+    const rotated = ['2001:db8:1:2::1', '2001:db8:1:2::dead:beef', '2001:0DB8:0001:0002:ffff:ffff:ffff:ffff', '[2001:db8:1:2:abcd::7]'];
+    for (const ip of rotated.slice(0, 3)) expect((await mw(ctxFor(ip), ok)).status).toBe(200);
+    await expect(mw(ctxFor(rotated[3]!), ok)).rejects.toBeInstanceOf(RateLimitError);
+    // The neighbouring /64 is someone else.
+    expect((await mw(ctxFor('2001:db8:1:3::1'), ok)).status).toBe(200);
+  });
+
+  it('an IPv4-mapped IPv6 address is the IPv4 it maps', async () => {
+    const store = new MemoryRateLimitStore();
+    const mw = rateLimit({ max: 2, perSeconds: 60 }, store, { name: 'login', now: () => T0 });
+    expect((await mw(ctxFor('203.0.113.9'), ok)).status).toBe(200);
+    expect((await mw(ctxFor('::ffff:203.0.113.9'), ok)).status).toBe(200);
+    await expect(mw(ctxFor('::ffff:cb00:7109'), ok)).rejects.toBeInstanceOf(RateLimitError);
+    // IPv4 stays /32: the next address is its own bucket.
+    expect((await mw(ctxFor('203.0.113.10'), ok)).status).toBe(200);
+  });
+
+  it('ipRateLimitSubject normalises spellings and leaves junk alone', () => {
+    expect(ipRateLimitSubject('2001:DB8:0:0:1::5')).toBe('2001:db8:0:0::/64');
+    expect(ipRateLimitSubject('::1')).toBe('0:0:0:0::/64');
+    expect(ipRateLimitSubject('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(ipRateLimitSubject('::ffff:1.2.3.4')).toBe('1.2.3.4');
+    expect(ipRateLimitSubject('198.51.100.1')).toBe('198.51.100.1');
+    expect(ipRateLimitSubject('not:an::ip::')).toBe('not:an::ip::');
   });
 });

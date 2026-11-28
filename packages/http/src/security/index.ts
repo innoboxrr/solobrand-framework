@@ -12,6 +12,7 @@ export {
   rateLimit,
   rateLimitKey,
   defaultRateLimitKey,
+  ipRateLimitSubject,
   windowStart,
   MemoryRateLimitStore,
   D1RateLimitStore,

@@ -109,10 +109,54 @@ export interface RateLimitOptions {
   readonly now?: () => number;
 }
 
-/** Default key: the user when authenticated, else the Cloudflare client IP. */
+const HEX_GROUP = /^[0-9a-f]{1,4}$/;
+const IPV4_TAIL = /(?:^|:)((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))$/;
+
+/** The eight 16-bit groups of an IPv6 address, or `null` when it is not one. */
+function ipv6Groups(address: string): number[] | null {
+  let text = address;
+  const tail: number[] = [];
+  const v4 = IPV4_TAIL.exec(text);
+  if (v4) {
+    const [a, b, c, d] = [v4[2], v4[3], v4[4], v4[5]].map(Number) as [number, number, number, number];
+    tail.push((a << 8) | b, (c << 8) | d);
+    text = text.slice(0, text.length - (v4[1] as string).length);
+    if (text.endsWith(':') && !text.endsWith('::')) text = text.slice(0, -1);
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const split = (part: string | undefined): string[] => (part === undefined || part === '' ? [] : part.split(':'));
+  const head = split(halves[0]);
+  const rest = split(halves[1]);
+  if (![...head, ...rest].every((g) => HEX_GROUP.test(g))) return null;
+  const given = head.length + rest.length + tail.length;
+  if (halves.length === 1 ? given !== 8 : given > 7) return null;
+  const zeros = new Array<number>(8 - given).fill(0);
+  return [...head.map((g) => parseInt(g, 16)), ...zeros, ...rest.map((g) => parseInt(g, 16)), ...tail];
+}
+
+/**
+ * The bucket a client address counts in (AUD-34). IPv4 is its own /32; IPv6 counts by
+ * its /64, the block one subscriber gets (rotating the low 64 bits — trivial for anyone
+ * with a /64 — must not mint fresh buckets); an IPv4-mapped IPv6 (`::ffff:a.b.c.d`)
+ * counts as that IPv4. Anything unparseable is used as is.
+ */
+export function ipRateLimitSubject(ip: string): string {
+  const address = (ip.trim().toLowerCase().replace(/^\[(.*)\]$/, '$1').split('%')[0] ?? '').trim();
+  if (!address.includes(':')) return address;
+  const groups = ipv6Groups(address);
+  if (!groups) return address;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    const [hi, lo] = [groups[6] as number, groups[7] as number];
+    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`;
+}
+
+/** Default key: the user when authenticated, else the Cloudflare client IP (IPv6 by its /64). */
 export function defaultRateLimitKey(ctx: HttpContext): string {
   if (ctx.user) return `user:${ctx.user.id}`;
-  return `ip:${ctx.ip ?? 'unknown'}`;
+  return `ip:${ctx.ip ? ipRateLimitSubject(ctx.ip) : 'unknown'}`;
 }
 
 /**
