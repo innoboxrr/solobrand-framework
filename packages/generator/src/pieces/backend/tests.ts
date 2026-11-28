@@ -1,5 +1,5 @@
 import type { ActionName, AppSpec, GeneratedFile } from '../../contracts.js';
-import { GENERATED_HEADER, key, q, render, type Lines } from './code.js';
+import { GENERATED_HEADER, importLine, key, q, render, type Lines } from './code.js';
 import { allModels, isGranted, isOwned, isPublic, ROW_ACTIONS, type ModelInfo } from './info.js';
 import { API_PREFIX } from './routes.js';
 import { invalidLiteral, sampleLiteral } from './samples.js';
@@ -96,14 +96,14 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
   if (publicActions.length > 0) {
     it('a guest may call the public actions', [
       'const { t, alice, payload } = await setup();',
-      ...(viaStore ? createAs('t.actingAs(alice)') : createAs('t')),
+      ...(viaStore ? ['const as = await signIn(t, alice);', ...createAs('as')] : createAs('t')),
       ...(publicActions.includes('index') ? ['expect((await t.anotherClient().request(PATH)).status).toBe(200);'] : []),
       ...(publicActions.includes('show') ? ['expect((await t.anotherClient().request(`${PATH}/${id}`)).status).toBe(200);'] : []),
     ]);
   }
 
   // CRUD happy path
-  const crud: string[] = ['const { t, alice, payload } = await setup();', 'const as = t.actingAs(alice);', ...createAs('as')];
+  const crud: string[] = ['const { t, alice, payload } = await setup();', 'const as = await signIn(t, alice);', ...createAs('as')];
   if (sessionCan(m, 'show')) {
     crud.push('const shown = await as.request(`${PATH}/${id}`);', 'expect(shown.status).toBe(200);', 'expect((await shown.json<{ data: { id: number } }>()).data.id).toBe(id);');
   }
@@ -136,7 +136,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
       ...m.belongsTo.filter((b) => b.foreignKey !== m.owner).map((b) => b.foreignKey),
       ...m.fields.filter((f) => !f.nullable && f.default === undefined).map((f) => f.name),
     ];
-    const body: string[] = ['const { t, alice, payload } = await setup();', 'const as = t.actingAs(alice);'];
+    const body: string[] = ['const { t, alice, payload } = await setup();', 'const as = await signIn(t, alice);'];
     if (required.length > 0) {
       body.push(
         "const empty = await as.request(PATH, { method: 'POST', json: {} });",
@@ -159,7 +159,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
   // ownership
   if (m.owner !== null) {
     const owned = m.actions.filter((a) => isOwned(m, a));
-    const lines: string[] = ['const { t, alice, bob, payload } = await setup();', ...createAs('t.actingAs(alice)'), 'const other = t.anotherClient().actingAs(bob);'];
+    const lines: string[] = ['const { t, alice, bob, payload } = await setup();', 'const as = await signIn(t, alice);', ...createAs('as'), 'const other = await signIn(t.anotherClient(), bob);'];
     if (owned.includes('show')) lines.push('expect((await other.request(`${PATH}/${id}`)).status).toBe(404);');
     if (owned.includes('update')) lines.push("expect((await other.request(`${PATH}/${id}`, { method: 'PATCH', json: {} })).status).toBe(404);");
     if (owned.includes('destroy')) lines.push("expect((await other.request(`${PATH}/${id}`, { method: 'DELETE' })).status).toBe(404);");
@@ -175,13 +175,43 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
     if (viaStore) {
       it(`${m.owner} comes from the session, never from the input`, [
         'const { t, alice, bob, payload } = await setup();',
-        `const created = await t.actingAs(alice).request(PATH, { method: 'POST', json: { ...payload, ${key(m.owner)}: bob.id } });`,
+        `const created = await (await signIn(t, alice)).request(PATH, { method: 'POST', json: { ...payload, ${key(m.owner)}: bob.id } });`,
         'expect(created.status).toBe(201);',
         'const { data } = await created.json<{ data: { id: number } }>();',
         `const row = await t.db.first<{ ${key(m.owner)}: number }>(${q(`select ${m.owner} from ${m.table} where id = ?`)}, [data.id]);`,
         `expect(row?.${m.owner}).toBe(alice.id);`,
       ]);
     }
+  }
+
+  // ?q= searches every searchable field, never outside the owner scope (SEC-004)
+  if (m.owner !== null && sessionCan(m, 'index') && isOwned(m, 'index') && m.searchable.length > 0) {
+    const rowFor = (who: 'alice' | 'bob', values: Record<string, string>): string => {
+      const o: string[] = [`${key(m.owner ?? '')}: ${who}.id`];
+      for (const b of m.belongsTo) {
+        if (b.foreignKey === m.owner) continue;
+        const parent = b.hasModel ? c.models.get(b.model) : undefined;
+        if (!b.hasModel) o.push(`${key(b.foreignKey)}: ${who}.id`);
+        else if (parent) o.push(`${key(b.foreignKey)}: ${createChain(c, parent, who, setup, made)}.id`);
+      }
+      for (const [f, v] of Object.entries(values)) o.push(`${key(f)}: ${q(v)}`);
+      return `await ${factoryName(m)}.create(t.db, { ${o.join(', ')} })`;
+    };
+    c.factories.add(m.name);
+    const first = m.searchable[0] ?? '';
+    const last = m.searchable[m.searchable.length - 1] ?? '';
+    const body = [
+      `const mine = ${rowFor('alice', { [first]: 'needle-a' })};`,
+      ...(last !== first ? [`const mineToo = ${rowFor('alice', { [last]: 'needle-b' })};`] : []),
+      `const theirs = ${rowFor('bob', { [first]: 'needle-c', [last]: 'needle-d' })};`,
+      "const res = await (await signIn(t, alice)).request(`${PATH}?q=needle`);",
+      'expect(res.status).toBe(200);',
+      'const ids = (await res.json<{ data: { id: number }[] }>()).data.map((r) => r.id);',
+      'expect(ids).toContain(mine.id);',
+      ...(last !== first ? ['expect(ids).toContain(mineToo.id);'] : []),
+      'expect(ids).not.toContain(theirs.id);',
+    ];
+    it(`?q= searches ${m.searchable.join(', ')} and never returns another user's rows`, body);
   }
 
   // a foreign key must point at a row the user owns
@@ -192,21 +222,30 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
     const bobVar = createChain(c, parent, 'bob', setup, made);
     it(`${b.foreignKey} must be a ${b.model} of the same user`, [
       `const { t, alice, payload, ${bobVar} } = await setup();`,
-      `const res = await t.actingAs(alice).request(PATH, { method: 'POST', json: { ...payload, ${key(b.foreignKey)}: ${bobVar}.id } });`,
+      `const res = await (await signIn(t, alice)).request(PATH, { method: 'POST', json: { ...payload, ${key(b.foreignKey)}: ${bobVar}.id } });`,
       'expect(res.status).toBe(422);',
       `expect(Object.keys((await res.json<{ errors: Record<string, string[]> }>()).errors)).toContain(${q(b.foreignKey)});`,
     ]);
   }
 
-  // token scopes
+  // token scopes: a real token with the scope passes; one with another declared scope gets 403
+  const declared = app.auth?.api_tokens ? app.auth.api_tokens.scopes : [];
   for (const a of m.actions) {
     const scope = m.scopes[a];
     if (scope === undefined || isPublic(m, a) || ROW_ACTIONS.includes(a)) continue;
-    const init = a === 'store' ? ", { method: 'POST', json: payload }" : '';
+    const init = a === 'store' ? "method: 'POST', json: payload, " : '';
+    const okStatus = a === 'store' ? 201 : 200;
+    const other = declared.find((d) => d !== scope);
     it(`${a} needs the ${scope} scope on an API token`, [
       'const { t, alice, payload } = await setup();',
-      `const res = await t.actingAs(alice, { via: 'token', scopes: [] }).request(PATH${init});`,
-      'expect(res.status).toBe(403);',
+      `const allowed = await tokenFor(t, alice, [${q(scope)}]);`,
+      `expect((await t.anotherClient().request(PATH, { ${init}headers: { authorization: \`Bearer \${allowed}\` } })).status).toBe(${okStatus});`,
+      ...(other === undefined
+        ? []
+        : [
+            `const without = await tokenFor(t, alice, [${q(other)}]);`,
+            `expect((await t.anotherClient().request(PATH, { ${init}headers: { authorization: \`Bearer \${without}\` } })).status).toBe(403);`,
+          ]),
     ]);
   }
 
@@ -215,7 +254,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
   if (denied.length > 0) {
     it('actions app.json does not grant are denied', [
       'const { t, alice, payload } = await setup();',
-      'const as = t.actingAs(alice);',
+      'const as = await signIn(t, alice);',
       ...denied.map((a) => `expect((await as.request(PATH${a === 'store' ? ", { method: 'POST', json: payload }" : ''})).status).toBe(403); // ${a}`),
     ]);
   }
@@ -235,7 +274,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
     GENERATED_HEADER,
     "import { describe, expect, it } from 'vitest';",
     ...imports,
-    "import { createUser, makeApp } from './support.js';",
+    importLine('./support.js', ['createUser', 'makeApp', ...['signIn', 'tokenFor'].filter((h) => blocks.some((b) => JSON.stringify(b).includes(`${h}(`)))]),
     '',
     `const PATH = ${q(path)};`,
     '',

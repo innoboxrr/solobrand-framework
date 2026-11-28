@@ -3,7 +3,7 @@
   "app": "reservas",
   "framework": "^0.1.0",
   "locales": ["es", "en"],
-  "auth": { "sessions": true, "api_tokens": { "scopes": ["mesas:write"] }, "verify_email": false, "registration": "open" },
+  "auth": { "sessions": true, "api_tokens": { "scopes": ["mesas:read", "mesas:write"] }, "verify_email": false, "registration": "open" },
   "models": {
     "Cliente": {
       "fields": {
@@ -13,7 +13,7 @@
       },
       "has_many": ["Reserva"],
       "policy": { "owner": "user_id" },
-      "searchable": ["nombre"]
+      "searchable": ["nombre", "email"]
     },
     "Reserva": {
       "fields": {

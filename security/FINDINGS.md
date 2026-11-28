@@ -16,7 +16,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-001 | Medium | F1 validation | Fixed | `exists` on a list passes with a missing value when the column is not unique |
 | SEC-002 | Low | F1 core | Fixed | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
 | SEC-003 | Medium | F1 core | Fixed | Logger writes secrets verbatim (no default redaction) |
-| SEC-004 | **High** | F2 db (+ F4 generator) | Fixed (db; generator to adopt `ownedBy`) | Owner scope is escapable with `orWhere`; no way to group conditions |
+| SEC-004 | **High** | F2 db (+ F4 generator) | Fixed | Owner scope is escapable with `orWhere`; no way to group conditions |
 | SEC-005 | Medium | F2 db | Fixed | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
 | SEC-006 | **High** | F3 accounts | Fixed | Login lockout is check-then-act: concurrent guesses bypass it |
 | SEC-007 | Low | F3 accounts | Fixed | No per-account login cap: rotating IPs resets the budget |
@@ -139,6 +139,12 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `CONTRACT-CHANGES.md`. **F4 generator**: emit the owner filter as `.ownedBy('<owner>', user.id)` and
   search every `searchable` field inside one group (`where(q => q.where(a, 'like', s).orWhere(b, 'like', s))`).
   Tests: this suite's SEC-004 (now `it`), `packages/db/test/scopes.test.ts`.
+- **Generator: Fixed (F4 backend pieces, 2026-11-28).** Every owned query is emitted as
+  `.ownedBy('<owner>', user.id)` (index, update, destroy); `?q` searches every `searchable` field in
+  one `where((g) => g.where(a, 'like', s).orWhere(b, 'like', s))` group inside that scope. Tests:
+  `security/tests/generator/pieces.test.ts` (owner scope + orWhere only inside the group), the
+  generated `?q= … never returns another user's rows` test, run end to end against real SQLite in
+  `packages/generator/src/pieces/backend/e2e.test.ts` (removing `ownedBy` makes it fail).
 
 ## SEC-005 — `hidden` is not applied to `Model.query()` results
 

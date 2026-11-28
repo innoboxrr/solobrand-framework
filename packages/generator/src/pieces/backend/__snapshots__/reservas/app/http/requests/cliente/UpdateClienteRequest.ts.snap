@@ -27,7 +27,7 @@ export class UpdateClienteRequest extends FormRequest {
     // @hueco update.before
     // @fin-hueco
     // @hueco update.handle
-    await Cliente.query<ClienteAttrs>(db).where('id', current.id).where('user_id', user.id).update({ ...data, updated_at: now(ctx) });
+    await Cliente.query<ClienteAttrs>(db).where('id', current.id).ownedBy('user_id', user.id).update({ ...data, updated_at: now(ctx) });
     const row = await Cliente.query<ClienteAttrs>(db).where('id', current.id).firstOrFail();
     result = new Cliente(row).toJSON();
     // @fin-hueco

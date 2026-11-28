@@ -55,7 +55,9 @@ export function requestFile(_app: AppSpec, m: ModelInfo, action: ActionName): Ge
   const isRow = ROW_ACTIONS.includes(action);
   const owned = isOwned(m, action);
   const event = m.events[action];
-  const ownerWhere = owned ? `.where(${q(m.owner ?? '')}, user.id)` : '';
+  // The owner filter is a db scope (SEC-004): ANDed outside every other condition, so no
+  // orWhere or group in a hueco can widen it.
+  const ownerWhere = owned ? `.ownedBy(${q(m.owner ?? '')}, user.id)` : '';
   const Attrs = `${m.name}Attrs`;
 
   // ── authorize(): one line ──────────────────────────────────────────
@@ -106,10 +108,15 @@ export function requestFile(_app: AppSpec, m: ModelInfo, action: ActionName): Ge
       pre = ['let result: Response;'];
       main = [`let query = ${m.name}.query<${Attrs}>(db)${ownerWhere};`];
       if (m.softDeletes) main.push("query = query.whereNull('deleted_at');");
-      const search = m.searchable[0];
-      if (search !== undefined) {
+      const [first, ...rest] = m.searchable;
+      if (first !== undefined) {
         support.add('searchOf');
-        main.push('const search = searchOf(ctx);', `if (search !== null) query = query.where(${q(search)}, 'like', search);`);
+        // every searchable field, in ONE group, inside the owner scope
+        const cond =
+          rest.length === 0
+            ? `query.where(${q(first)}, 'like', search)`
+            : `query.where((g) => g.where(${q(first)}, 'like', search)${rest.map((f) => `.orWhere(${q(f)}, 'like', search)`).join('')})`;
+        main.push('const search = searchOf(ctx);', `if (search !== null) query = ${cond};`);
       }
       main.push(
         'const { page, perPage } = pageOf(ctx);',

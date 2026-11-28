@@ -30,7 +30,7 @@ export class UpdateReservaRequest extends FormRequest {
     // @hueco update.before
     // @fin-hueco
     // @hueco update.handle
-    await Reserva.query<ReservaAttrs>(db).where('id', current.id).where('user_id', user.id).update({ ...data, updated_at: now(ctx) });
+    await Reserva.query<ReservaAttrs>(db).where('id', current.id).ownedBy('user_id', user.id).update({ ...data, updated_at: now(ctx) });
     const row = await Reserva.query<ReservaAttrs>(db).where('id', current.id).firstOrFail();
     result = new Reserva(row).toJSON();
     // @fin-hueco

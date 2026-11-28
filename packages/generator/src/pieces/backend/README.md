@@ -25,8 +25,12 @@ that and sorts by path (used by the tests).
 - **Deny by default.** A policy lists an ability only when `app.json` grants it: `public`,
   an `owner` (signed-in users, rows scoped to their owner column) or a token `scope`.
 - **Another user gets 404, never 403.** Row actions (`show`, `update`, `destroy`) load the
-  row and ask the gate with `{ hide: true }`; every owned query also filters by the owner
-  column (defense in depth). Soft-deleted rows do not exist.
+  row and ask the gate with `{ hide: true }`; every owned query also carries the db owner
+  scope `.ownedBy(owner, user.id)` (defense in depth, SEC-004): it is ANDed outside every other
+  condition, so no `orWhere` or group in a hueco can widen it. Soft-deleted rows do not exist.
+- **Search never leaves the owner scope.** `?q` searches every `searchable` field in one
+  `where((g) => …orWhere…)` group inside `ownedBy`; a generated test proves another user's
+  matching rows never come back.
 - **The owner comes from the session.** The owner column is never fillable nor in the rules;
   declaring it as a field is refused (`ModelSpecError`).
 - **No IDOR through a foreign key.** A `belongs_to` pointing at an owned model is validated
@@ -54,7 +58,7 @@ implementation) and `.after`; `authorize()` is one line.
 
 - Resources live under `/api/<resource>` (`r.resource('<kebab plural>', …)`), row routes use
   `:id`, update is `PATCH`, destroy answers `204`. Index answers `{ data, meta }` with
-  `?page`, `?per_page` (≤ 100) and `?q` (first `searchable` field).
+  `?page`, `?per_page` (≤ 100) and `?q` (every `searchable` field).
 - Table names: snake plural of the model, plural by the app's first locale (`es`: Cliente →
   `clientes`, Profesional → `profesionales`; `en`: Category → `categories`).
 - Gate subjects are the model names: `registerPolicies(gate)` in `app/policies/index.ts`
@@ -81,19 +85,22 @@ paths; plurals; and `tsc --noEmit` of the generated app (fixture + a kitchen-sin
 every field type) against the contracts with the repo's strict config plus `noUnusedLocals`,
 with `@ts-expect-error` sentinels proving the contracts resolved.
 
-`e2e.test.ts` generates the fixture app, wires it like the template's kernel would (real
-`createKernel`, router, validator, query builder, migrator, `authProvider` with its `auth`
-middleware, in-memory D1 via `@solobrand/testing`) and runs the 16 generated tests with vitest:
-all pass, and breaking the owner check in the policy makes "another user gets 404" fail.
+`e2e.test.ts` generates the fixture app, wires it like the template's kernel (real
+`createKernel`, router, validator, query builder with `ownedBy`, migrator, `authProvider` with its
+gate, guards, CSRF and middleware through the kernel registry, in-memory D1 via
+`@solobrand/testing`) and runs the 17 generated tests with vitest. No stand-ins: users register
+and log in through `/auth` (real session cookie + CSRF), tokens come from `/auth/tokens`.
+Removing `ownedBy` from the index makes the ownership and search tests fail.
 
 **Left / known limits:**
-- The e2e run uses three stand-ins until their fronts land: a minimal Gate (F3's
-  `defaultAuthParts.gate` is still `notImplemented`), the `actingAs` hook as a global
-  middleware (the guards do not read it yet; see CONTRACT-CHANGES.md), and db's real
-  `createMigrator` re-exported, because `packages/db/src/index.ts` still exports the stub.
-- `?q` searches the first `searchable` field only: the query builder has no grouped
-  `orWhere`, and an ungrouped one would escape the owner scope.
+- `actingAs()` does not cover writes: its session principal has no real session, so CSRF answers
+  419 (correctly), and `defaultAuthParts.sessionGuard` does not pass the hook reader (the token
+  guard does). Generated tests therefore sign in for real (`tests/support.ts`); the e2e kernel
+  builds the session guard with its own `readTestPrincipal` option for reads. F3/testing to
+  decide whether `actingAs` should mint a real session.
 - `unique` is checked on store only (the rule has no "ignore this row"); the DB constraint
   still holds on update.
 - A token missing a scope gets 404 (not 403) on row actions, because the row check hides.
 - Adding a model that an existing one comes to depend on renumbers later migrations.
+
+**TERMINADO 2026-11-28.**

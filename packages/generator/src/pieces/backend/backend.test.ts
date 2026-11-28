@@ -81,6 +81,8 @@ describe('output', () => {
   });
 });
 
+const base1 = (): AppSpec => ({ app: 'x', models: { Nota: { fields: { titulo: 'string' }, policy: { owner: 'user_id' }, searchable: ['titulo'] } } });
+
 describe('security rules in the generated code', () => {
   it('the owner column is never fillable nor in the rules; it comes from the session', () => {
     const spec = fixture();
@@ -97,12 +99,26 @@ describe('security rules in the generated code', () => {
 
   it('owned queries are scoped by the owner, and row actions 404 through the gate (hide)', () => {
     const spec = fixture();
-    expect(file(spec, 'app/http/requests/reserva/IndexReservaRequest.ts')).toContain(".where('user_id', user.id)");
-    expect(file(spec, 'app/http/requests/reserva/UpdateReservaRequest.ts')).toContain(".where('id', current.id).where('user_id', user.id).update(");
-    expect(file(spec, 'app/http/requests/reserva/DestroyReservaRequest.ts')).toContain(".where('user_id', user.id).update({ deleted_at: now(ctx) })");
+    expect(file(spec, 'app/http/requests/reserva/IndexReservaRequest.ts')).toContain(".ownedBy('user_id', user.id)");
+    expect(file(spec, 'app/http/requests/reserva/UpdateReservaRequest.ts')).toContain(".where('id', current.id).ownedBy('user_id', user.id).update(");
+    expect(file(spec, 'app/http/requests/reserva/DestroyReservaRequest.ts')).toContain(".ownedBy('user_id', user.id).update({ deleted_at: now(ctx) })");
     const support = file(spec, 'app/http/support.ts');
     expect(support).toContain('{ hide: true }');
     expect(support).toContain("throw new AppError('not_found')");
+  });
+
+  it('?q= searches every searchable field in ONE group, inside the owner scope (SEC-004)', () => {
+    const index = file(fixture(), 'app/http/requests/cliente/IndexClienteRequest.ts');
+    expect(index).toContain("let query = Cliente.query<ClienteAttrs>(db).ownedBy('user_id', user.id);");
+    expect(index).toContain("if (search !== null) query = query.where((g) => g.where('nombre', 'like', search).orWhere('email', 'like', search));");
+    for (const f of generateBackend(fixture()).filter((x) => x.path.includes('/requests/'))) {
+      // the only orWhere is inside the group; the owner filter is never a plain where
+      expect(f.contents.replace(/where\(\(g\) => [^;]*\)\);/g, ''), f.path).not.toMatch(/orWhere/);
+      expect(f.contents, f.path).not.toMatch(/\.where\('user_id', user\.id\)/);
+    }
+    const single = file(base1(), 'app/http/requests/nota/IndexNotaRequest.ts');
+    expect(single).toContain("if (search !== null) query = query.where('titulo', 'like', search);");
+    expect(file(fixture(), 'tests/cliente.test.ts')).toContain("?q= searches nombre, email and never returns another user");
   });
 
   it('a foreign key to an owned model must belong to the same user (no IDOR through the FK)', () => {
@@ -138,7 +154,8 @@ describe('security rules in the generated code', () => {
   it('scopes are checked in the policy, and the token test expects 403', () => {
     const spec = fixture();
     expect(file(spec, 'app/policies/MesaPolicy.ts')).toContain("store: (user) => hasScope(user, 'mesas:write')");
-    expect(file(spec, 'tests/mesa.test.ts')).toContain("actingAs(alice, { via: 'token', scopes: [] })");
+    expect(file(spec, 'tests/mesa.test.ts')).toContain("const allowed = await tokenFor(t, alice, ['mesas:write']);");
+    expect(file(spec, 'tests/mesa.test.ts')).toContain("const without = await tokenFor(t, alice, ['mesas:read']);");
   });
 
   it('routes put every non-public action behind auth', () => {

@@ -16,7 +16,7 @@ export class DestroyReservaRequest extends FormRequest {
     // @hueco destroy.before
     // @fin-hueco
     // @hueco destroy.handle
-    await Reserva.query<ReservaAttrs>(db).where('id', current.id).where('user_id', user.id).update({ deleted_at: now(ctx) });
+    await Reserva.query<ReservaAttrs>(db).where('id', current.id).ownedBy('user_id', user.id).update({ deleted_at: now(ctx) });
     // @fin-hueco
     // @hueco destroy.after
     // @fin-hueco

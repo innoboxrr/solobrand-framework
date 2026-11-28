@@ -16,9 +16,9 @@ export class IndexClienteRequest extends FormRequest {
     // @hueco index.before
     // @fin-hueco
     // @hueco index.handle
-    let query = Cliente.query<ClienteAttrs>(db).where('user_id', user.id);
+    let query = Cliente.query<ClienteAttrs>(db).ownedBy('user_id', user.id);
     const search = searchOf(ctx);
-    if (search !== null) query = query.where('nombre', 'like', search);
+    if (search !== null) query = query.where((g) => g.where('nombre', 'like', search).orWhere('email', 'like', search));
     const { page, perPage } = pageOf(ctx);
     const found = await query.orderBy('id', 'desc').paginate(page, perPage);
     result = respond(found.data.map((row) => new Cliente(row).toJSON()), 200, { meta: found.meta });

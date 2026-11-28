@@ -47,10 +47,12 @@ describe('safe defaults in generated code (T-GE-1)', () => {
     expect(errors.length > 0 || f.length === 0).toBe(true);
   });
 
-  it('every owned query starts from the owner filter; no generated orWhere (see SEC-004)', () => {
+  it('every owned query carries the owner scope (ownedBy); orWhere only inside one where(fn) group (SEC-004)', () => {
     const requests = byPath(/requests\//);
-    expect(requests).not.toMatch(/orWhere/);
-    expect(requests).toMatch(/\.where\('user_id', user\.id\)/);
+    expect(requests).toMatch(/\.ownedBy\('user_id', user\.id\)/);
+    expect(requests).not.toMatch(/\.where\('user_id', user\.id\)/);
+    expect(byPath(/IndexNotaRequest/)).toContain("query.where((g) => g.where('titulo', 'like', search).orWhere('cuerpo', 'like', search))");
+    expect(requests.replace(/where\(\(g\) => [^;]*\)\);/g, '')).not.toMatch(/orWhere/);
   });
 
   it('index serializes through the model (hidden applied, see SEC-005)', () => {
