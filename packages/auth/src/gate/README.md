@@ -41,8 +41,8 @@ class UpdatePost extends FormRequest {
   exported from `@solobrand/auth`.
 - **Tested:** 45 tests — deny-by-default, guests, before hooks, throwing/async policies,
   hidden 404s, the scope × policy matrix, owner policy edge cases, middleware and helper.
-- **Left (provider sub-front / integrator):** `defaultAuthParts.gate` in
-  `provider/index.ts` still calls `notImplemented`; it should become
-  `gate: () => createGate()` (optionally scopes from config) and the provider test
-  "binds every authTokens entry except the gate" updated. Generated apps resolve
-  `authTokens.gate` (`generator/.../support.ts`), so this wiring is needed for them to run.
+- **Wired:** `defaultAuthParts.gate` builds a `createGate()` singleton bound to
+  `authTokens.gate` (provider sub-front, dd02761); checks that throw are reported to
+  `app.logger.error('auth.gate_check_failed')`. Register policies in a provider's `boot()`;
+  `before`/`requireScope` via `app.make(authTokens.gate) as PolicyGate` or a custom `gate` part.
+- **Left:** nothing in this sub-front.
