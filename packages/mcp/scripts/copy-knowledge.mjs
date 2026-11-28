@@ -14,7 +14,9 @@ let copied = 0;
 function walk(dir) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
-    if (statSync(full).isDirectory()) walk(full);
+    if (statSync(full).isDirectory()) {
+      if (name !== '.vitepress' && name !== 'node_modules') walk(full);
+    }
     else if (name.toLowerCase().endsWith('.md')) {
       const out = join(dest, relative(src, full));
       mkdirSync(dirname(out), { recursive: true });

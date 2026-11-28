@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { defaultKnowledgeDirs, inLocale, loadKnowledge, PACKAGE_ROOT, parseEntry, splitFrontMatter } from './knowledge.js';
+import { defaultKnowledgeDirs, expandSections, inLocale, loadKnowledge, PACKAGE_ROOT, parseEntry, splitFrontMatter, splitSections } from './knowledge.js';
 
 function tree(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'sb-mcp-'));
@@ -73,5 +73,40 @@ describe('inLocale', () => {
   it('keeps the asked locale and fills in pages that exist only in the other', () => {
     const e = (id: string, locale: 'es' | 'en') => ({ id, locale, title: id, body: '', tags: [] });
     expect(inLocale([e('a', 'es'), e('a', 'en'), e('b', 'en')], 'es').map((x) => `${x.id}:${x.locale}`)).toEqual(['a:es', 'b:en']);
+  });
+});
+
+describe('sectioned pages (docs/<locale>/recipes.md, pitfalls.md)', () => {
+  const es = '# Recetas\n\nIntro.\n\n## Limitar una ruta <Badge type="warning" text="x" />\n\nUsa throttle.\n\n```bash\n## not a heading\n```\n\n## Otra {#otra}\n\nDos.';
+  const en = '# Recipes\n\n## Rate-limit a route\n\nUse throttle.\n\n## Another\n\nTwo.';
+
+  it('splitSections skips the intro and headings inside code fences, and cleans badges and anchors', () => {
+    const s = splitSections(es);
+    expect(s.map((x) => x.heading)).toEqual(['Limitar una ruta', 'Otra']);
+    expect(s[0]?.body).toContain('## not a heading');
+    expect(splitSections('~~~\n## no\n~~~\n## Yes\nok')).toEqual([{ heading: 'Yes', body: '## Yes\nok' }]);
+  });
+
+  it('expandSections gives one entry per section, ids from the English heading in both locales', () => {
+    const entries = expandSections([
+      { id: 'recipes', title: 'Recetas', locale: 'es', body: es, tags: [] },
+      { id: 'recipes', title: 'Recipes', locale: 'en', body: en, tags: [] },
+      { id: 'routing', title: 'Rutas', locale: 'es', body: '## A', tags: [] },
+      { id: 'pitfalls', title: 'T', locale: 'es', body: '## ¡¡!!\nx', tags: [] },
+    ]);
+    expect(entries.map((e) => `${e.id}:${e.locale}:${e.title}`)).toEqual([
+      'recipes/rate-limit-a-route:es:Limitar una ruta',
+      'recipes/another:es:Otra',
+      'recipes/rate-limit-a-route:en:Rate-limit a route',
+      'recipes/another:en:Another',
+      'routing:es:Rutas',
+      'pitfalls/1:es:¡¡!!',
+    ]);
+  });
+
+  it('loadKnowledge expands them and skips STRUCTURE.md and .vitepress', async () => {
+    const docs = tree({ 'es/recipes.md': es, 'STRUCTURE.md': '# meta', '.vitepress/theme/x.md': '# theme' });
+    const all = await loadKnowledge([docs]);
+    expect(all.map((e) => e.id)).toEqual(['recipes/limitar-una-ruta', 'recipes/otra']);
   });
 });

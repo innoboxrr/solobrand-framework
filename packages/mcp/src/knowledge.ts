@@ -87,14 +87,83 @@ export function parseEntry(relPath: string, text: string): KnowledgeEntry {
   return { id, title, locale, body: body.trim(), tags };
 }
 
+/** Files that are about the docs, not the framework. */
+const SKIPPED_FILES = /(^|\/)(STRUCTURE\.md|CHANGELOG\.md)$|(^|\/)\.vitepress\//i;
+
+/** Pages written as one page of `##` sections, served one section per entry. */
+export const SECTIONED_PAGES: ReadonlySet<string> = new Set(['recipes', 'pitfalls', 'recetas', 'trampas']);
+
+interface Section {
+  readonly heading: string;
+  readonly body: string;
+}
+
+/** Cleans a heading for a title: no VitePress badges or anchors. */
+function cleanHeading(text: string): string {
+  return text
+    .replace(/<Badge\b[^>]*\/?>(?:<\/Badge>)?/g, '')
+    .replace(/\s*\{#[^}]*\}\s*$/, '')
+    .trim();
+}
+
+/** The `## ` sections of a Markdown body (headings inside code fences don't count). */
+export function splitSections(body: string): Section[] {
+  const out: { heading: string; lines: string[] }[] = [];
+  let fence: string | null = null;
+  for (const line of body.split('\n')) {
+    const f = /^\s*(```+|~~~+)/.exec(line);
+    if (f) fence = fence === null ? (f[1] as string).slice(0, 3) : line.trim().startsWith(fence) ? null : fence;
+    const h = fence === null ? /^##\s+(.+)$/.exec(line) : null;
+    if (h) out.push({ heading: cleanHeading(h[1] as string), lines: [line] });
+    else out[out.length - 1]?.lines.push(line);
+  }
+  return out.map((s) => ({ heading: s.heading, body: s.lines.join('\n').trim() }));
+}
+
+function slugOf(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+/**
+ * Replaces each sectioned page by one entry per `##` section, id
+ * `<page>/<slug>`. Both locales keep the same headings in the same order
+ * (docs/STRUCTURE.md), so section i takes its slug from the English heading
+ * when there is one: `recipes/rate-limit-a-route` in es and en alike.
+ */
+export function expandSections(entries: readonly KnowledgeEntry[]): KnowledgeEntry[] {
+  const out: KnowledgeEntry[] = [];
+  for (const entry of entries) {
+    const page = entry.id.split('/').pop() as string;
+    if (!SECTIONED_PAGES.has(page)) {
+      out.push(entry);
+      continue;
+    }
+    const en = entries.find((e) => e.id === entry.id && e.locale === 'en');
+    const enHeadings = en ? splitSections(en.body).map((s) => s.heading) : [];
+    splitSections(entry.body).forEach((section, i) => {
+      const slug = slugOf(enHeadings[i] ?? section.heading) || String(i + 1);
+      out.push({ id: `${entry.id}/${slug}`, title: section.heading, locale: entry.locale, body: section.body, tags: entry.tags });
+    });
+  }
+  return out;
+}
+
 /** Reads every `*.md` under the given dirs. Earlier dirs win on (id, locale). */
 export async function loadKnowledge(dirs: readonly string[] = defaultKnowledgeDirs()): Promise<KnowledgeEntry[]> {
   const fs = nodeFileSystem();
   const seen = new Map<string, KnowledgeEntry>();
   for (const dir of dirs) {
+    const fromDir: KnowledgeEntry[] = [];
     for (const rel of await fs.list(dir)) {
-      if (!/\.md$/i.test(rel)) continue;
-      const entry = parseEntry(rel, await readFile(join(dir, rel), 'utf8'));
+      if (!/\.md$/i.test(rel) || SKIPPED_FILES.test(rel)) continue;
+      fromDir.push(parseEntry(rel, await readFile(join(dir, rel), 'utf8')));
+    }
+    for (const entry of expandSections(fromDir)) {
       const key = `${entry.locale}:${entry.id}`;
       if (!seen.has(key)) seen.set(key, entry);
     }

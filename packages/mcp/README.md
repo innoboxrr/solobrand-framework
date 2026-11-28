@@ -114,6 +114,10 @@ or commit `.mcp.json` at the app root:
   (`recipes/add-model`). Recipes live under `recipes/` (or `recetas/`, `guides/`, `guias/`),
   pitfalls under `pitfalls/` (or `trampas/`, `errores/`). Front matter `title:` and
   `tags: [a, b]` are optional (the title defaults to the first `#` heading).
+- The docs' single-page `recipes.md` and `pitfalls.md` are split into one entry per `##`
+  section (`recipes/rate-limit-a-route`). Both locales share headings in the same order
+  (`docs/STRUCTURE.md`), so section *i* takes its id from the English heading in es and en.
+  `STRUCTURE.md` and `.vitepress/` are skipped.
 
 ## Reusing the tool table (SoloBrand's remote MCP)
 
@@ -135,13 +139,14 @@ MCP `annotations` (only `generate` is not read-only) and `handler(args, ctx) →
 - stdio server on the official `@modelcontextprotocol/sdk` (low-level `Server`), binary
   `solobrand-mcp`, server instructions with the rules.
 - The 11 tools of `TOOL_NAMES`, exported as `TOOLS` / `TOOLS_BY_NAME` / `callTool`.
-- Knowledge loader (front matter, locale detection, docs-over-seed precedence), copy script,
+- Knowledge loader (front matter, locale detection, docs-over-seed precedence, sectioned
+  recipes/pitfalls pages split per `##`), copy script,
   seed (4 recipes, 3 pitfall areas, es + en), BM25 search with accent folding and es/en
   stopwords.
 - Node `FileSystem` adapter (`nodeFileSystem`) for the generator's port.
 - es/en messages for every answer.
 
-**Tested** (55 tests, ~99 % lines): every tool handler with fixtures (the `reservas`
+**Tested** (58 tests, ~99 % lines): every tool handler with fixtures (the `reservas`
 spec, an in-memory app), argument validation and unknown tools, path traversal refused in
 `spec_validate`, `__proto__` spec refused without crashing, dry run writes nothing,
 generate → verify/guard/audit clean, guard catches an edit outside a hueco, audit catches an

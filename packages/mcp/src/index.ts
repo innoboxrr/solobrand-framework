@@ -46,7 +46,7 @@ export {
   type JsonSchemaObject,
   type InstalledPackage,
 } from './tools.js';
-export { loadKnowledge, parseEntry, splitFrontMatter, inLocale, defaultKnowledgeDirs, PACKAGE_ROOT, LOCALES, type Locale } from './knowledge.js';
+export { loadKnowledge, parseEntry, splitSections, expandSections, SECTIONED_PAGES, splitFrontMatter, inLocale, defaultKnowledgeDirs, PACKAGE_ROOT, LOCALES, type Locale } from './knowledge.js';
 export { Bm25Index, tokenize, snippet, type SearchHit } from './search.js';
 export { mcpMessages, t, type McpMessageKey } from './messages.js';
 export { nodeFileSystem, SKIPPED_DIRS } from './node-fs.js';
