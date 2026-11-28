@@ -1,0 +1,12 @@
+{
+  "name": "@solobrand/security-suite",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Red-team suite: threat model, findings and black-box attack tests against the public APIs of @solobrand/*. Never published.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}
