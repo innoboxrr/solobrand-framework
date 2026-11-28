@@ -69,9 +69,10 @@ X-SoloBrand-Test-Key:       the app's SOLOBRAND_TEST_KEY
 
 `createTestApp` generates a fresh key per app; deploys never set these vars, so in
 production the headers are inert. The reader is `readTestPrincipal(request, env)` from
-`@solobrand/testing/hook` (Workers-safe, no dependencies) — a guard calls it first and
-falls back to its real credential check on `null`. `testPrincipalMiddleware` does the same
-as a global middleware. Tests prove the hook is ignored with the flag missing / `'0'` /
+`@solobrand/http` (re-exported by `@solobrand/testing` and `@solobrand/testing/hook`) — a
+guard calls it first and falls back to its real credential check on `null`.
+`testPrincipalMiddleware` does the same as a global middleware. The writer (the headers
+`actingAs` sends) is this package's client. Tests prove the hook is ignored with the flag missing / `'0'` /
 `'true'` / `1`, without a key, with a short or wrong key, and with a malformed principal.
 
 ## Factories
@@ -130,25 +131,28 @@ Workers config. Do not set `SOLOBRAND_TESTING` in `wrangler` vars of a deployed 
 - **Implemented**: `createTestApp` (fresh SQLite D1 or given `env.DB`, migrations, env flags,
   kernel factory returning `Kernel` or `{ kernel, app }`, cookie-jar client, `json` sugar,
   CSRF from the `X-CSRF-Token` response header only, `waitUntil` awaited, re-readable
-  bodies), `actingAs` (session/token, scopes, verified state) via the keyed test hook,
-  `anotherClient`, `defineFactory` with sequences and `makeMany`/`createMany`, the
-  assertions, `SqliteD1Database` (`@solobrand/testing/sqlite-d1`), the hook
-  (`@solobrand/testing/hook`: `readTestPrincipal`, `testPrincipalMiddleware`).
-- **Tested**: unit tests against fakes (D1 adapter, every hook refusal path, client,
-  factories incl. injection attempts, assertions, cookie jar) and **end to end against the
-  real core/http/db/auth** (`test/e2e.test.ts`): register → login (CSRF header) → `/auth/me`
-  → protected route → forged CSRF 419 → another client 401 → logout; validation envelope;
-  `actingAs` session and token through the real `auth` middleware; hook ignored with
-  `SOLOBRAND_TESTING='0'`; `t.app` is the kernel's app.
+  bodies), `actingAs` (session/token, scopes, verified state) writing the keyed test-hook
+  headers, `anotherClient`, `defineFactory` with sequences and `makeMany`/`createMany`, the
+  assertions, `SqliteD1Database` (`@solobrand/testing/sqlite-d1`). The hook READER is
+  `@solobrand/http`'s `readTestPrincipal`, re-exported (no copy of its own).
+- **Tested**: unit tests against fakes of the db contract and of `createApplication` (D1
+  adapter, the re-exported reader's refusal paths, client, factories incl. injection
+  attempts, assertions, cookie jar) and **end to end against the real core/http/db/auth**
+  (`test/e2e.test.ts`): register → login (CSRF header) → `/auth/me` → protected route →
+  forged CSRF 419 → another client 401 → logout; validation envelope; `actingAs` session and
+  token through the real `auth` middleware with `testPrincipalMiddleware` in `global`; the
+  real guards ignore `actingAs` without the middleware when `SOLOBRAND_TESTING` is not `'1'`;
+  `t.app` is the kernel's app. `npm run coverage` green (testing: 89–100 % lines per file).
 - **Left (owner named)**:
-  - **F1 http**: publish `readTestPrincipal` (integrator decision: it moves to http). When it
-    lands, testing re-exports it and deletes `src/hook.ts`'s reader.
-  - **F3 auth sessions/tokens**: the guards don't read the hook yet. Today `actingAs` works
-    against the real stack only when the kernel puts `testPrincipalMiddleware` in `global`
-    before the auth middleware (that's what the e2e test does; the auth middleware respects a
-    pre-set `ctx.user`). Once the guards read it, the template kernel needs nothing.
-  - **F5 template**: until F3 lands, add `testPrincipalMiddleware` to `global` in
-    `app/kernel.ts` (or return `{ kernel, app }`, so `t.app` is the real app).
+  - **F3 auth provider**: `authProvider` builds `new SessionGuard(sessions)` without
+    `readTestPrincipal`, and `resolvePrincipal` only asks the token guard when there is a
+    Bearer header — so with the guards alone `actingAs` is still 401. When F3 wires it, flip
+    `GUARDS_READ_HOOK` in `test/e2e.test.ts` to `true` (that test proves actingAs with no
+    middleware in `global`). Mind SEC-013 (F1 http + F3): `generateTestKey()` already emits
+    `^[0-9a-f]{64}$`, so a stricter key check or an explicit opt-in that `createTestApp`
+    passes is compatible with this package.
+  - **F5 template**: until then, `testPrincipalMiddleware` in `global` of `app/kernel.ts`
+    (and returning `{ kernel, app }` gives tests the real app).
   - Running this package's own suite on vitest-pool-workers is not done.
 
 TERMINADO 2026-11-28

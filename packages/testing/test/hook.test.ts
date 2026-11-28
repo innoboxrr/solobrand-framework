@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as http from '@solobrand/http';
 import type { Principal } from '@solobrand/http';
+import * as hook from '../src/hook.js';
 import { encodeTestPrincipal, generateTestKey, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER, testHookEnabled, testPrincipalMiddleware } from '../src/hook.js';
 
 const principal: Principal = { id: 7, email: 'ana@x.test', emailVerifiedAt: null, via: 'session', scopes: '*' };
@@ -13,6 +15,12 @@ const hooked = (p: unknown = principal, k = key) =>
   req({ [TEST_PRINCIPAL_HEADER]: typeof p === 'string' ? p : encodeTestPrincipal(p as Principal), [TEST_KEY_HEADER]: k });
 
 describe('actingAs hook — only with SOLOBRAND_TESTING=1 and the matching key', () => {
+  it('is @solobrand/http\'s reader, re-exported (no second copy)', () => {
+    expect(hook.readTestPrincipal).toBe(http.readTestPrincipal);
+    expect(hook.testPrincipalMiddleware).toBe(http.testPrincipalMiddleware);
+    expect(hook.encodeTestPrincipal).toBe(http.encodeTestPrincipal);
+  });
+
   it('reads the principal when enabled', () => {
     expect(readTestPrincipal(hooked(), enabled)).toEqual(principal);
     const token: Principal = { ...principal, via: 'token', scopes: ['posts:read'] };

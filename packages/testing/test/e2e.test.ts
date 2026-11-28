@@ -2,7 +2,8 @@
  * End to end against the REAL implementations: core's createApplication, http's
  * createKernel + security middleware, db's createDatabase/createMigrator, and
  * auth's provider, middleware, routes and migrations. Same wiring as the app
- * template's app/kernel.ts, plus `testPrincipalMiddleware` for actingAs.
+ * template's app/kernel.ts. Both paths are proven: actingAs read by the real guards
+ * (no extra middleware), and with `testPrincipalMiddleware` in `global`.
  */
 import { authMiddlewareMap, authMigrations, authProvider, authRoutes, resolveAuthConfig } from '@solobrand/auth';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
@@ -41,6 +42,13 @@ function kernel(withHook: boolean) {
 }
 
 const PASSWORD = 'correct horse battery staple';
+
+/**
+ * Flip to true when F3's authProvider passes http's `readTestPrincipal` to the
+ * SessionGuard (the accounts console is wiring it). Until then actingAs needs
+ * `testPrincipalMiddleware` in `global`; both paths are tested here.
+ */
+const GUARDS_READ_HOOK = false;
 const boot = (withHook = true, env: Record<string, unknown> = {}) =>
   createTestApp({ kernel: kernel(withHook), migrations: authMigrations, env: { APP_URL: 'https://app.test', ...env } });
 
@@ -88,6 +96,26 @@ describe('createTestApp end to end (real core/http/db/auth)', () => {
     await assertJsonPath(await t.actingAs(user).request('/api/whoami'), 'data', { id: user.id, via: 'session' });
     assertStatus(await t.request('/api/notes', { method: 'POST' }), 201);
     await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami'), 'data.via', 'token');
+  });
+
+  it.runIf(GUARDS_READ_HOOK)('actingAs() works with NO testPrincipalMiddleware in global: the real guards read the hook', async () => {
+    const t = await boot(false);
+    const users = defineFactory('users', (n) => ({ email: `g${n}@example.test`, name: null, password_hash: 'x', email_verified_at: null, created_at: '2026-11-28T00:00:00Z', updated_at: '2026-11-28T00:00:00Z' }));
+    const user = await users.create(t.db);
+    await assertJsonPath(await t.actingAs(user).request('/api/whoami'), 'data', { id: user.id, via: 'session' });
+    assertStatus(await t.request('/api/notes', { method: 'POST' }), 201);
+    await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami'), 'data', { id: user.id, via: 'token' });
+    assertStatus(await t.anotherClient().request('/api/whoami'), 401);
+  });
+
+  it('SECURITY: without the hook middleware, the real guards ignore actingAs() when SOLOBRAND_TESTING is not "1"', async () => {
+    for (const flag of ['0', 'true', '']) {
+      const t = await boot(false, { SOLOBRAND_TESTING: flag });
+      t.actingAs({ id: 1, email: 'ana@example.com' });
+      assertStatus(await t.request('/api/whoami'), 401);
+      t.actingAs({ id: 1, email: 'ana@example.com' }, { via: 'token', scopes: [] });
+      assertStatus(await t.request('/api/whoami'), 401);
+    }
   });
 
   it('SECURITY: actingAs() is ignored by the real stack when SOLOBRAND_TESTING is not "1"', async () => {

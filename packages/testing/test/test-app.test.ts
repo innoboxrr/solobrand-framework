@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-// The real db / core are being written by other fronts: test against fakes of their contracts.
+// Unit level: fakes of the db contract and of createApplication (test/e2e.test.ts runs the real ones).
 vi.mock('@solobrand/db', async () => {
   const fakes = await import('./fakes.js');
   return { createDatabase: fakes.fakeDatabase, createMigrator: fakes.fakeMigrator, dbTokens: { database: Symbol('db.database'), migrator: Symbol('db.migrator') } };
 });
-vi.mock('@solobrand/core', () => ({
+vi.mock('@solobrand/core', async (importOriginal) => ({
+  // Keep the real module (http needs `token`, `AppError`…); fake only createApplication.
+  ...(await importOriginal<typeof import('@solobrand/core')>()),
   createApplication: ({ env }: { env: Record<string, unknown> }) => {
     const bound = new Map<symbol, unknown>();
     return { env, instance: (t: symbol, v: unknown) => bound.set(t, v), make: (t: symbol) => bound.get(t) };
