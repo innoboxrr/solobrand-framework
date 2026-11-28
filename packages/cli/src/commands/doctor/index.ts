@@ -54,7 +54,7 @@ export async function runChecks(ctx: CommandContext, deps: DoctorDeps = {}): Pro
 
   const node = deps.nodeVersion ?? process.versions.node;
   const major = Number(node.split('.')[0]);
-  add('node', major >= 20 ? 'ok' : 'fail', major >= 20 ? 'cli.doctor.node_ok' : 'cli.doctor.node_old', { version: node });
+  add('node', major >= 22 ? 'ok' : 'fail', major >= 22 ? 'cli.doctor.node_ok' : 'cli.doctor.node_old', { version: node });
 
   const pkg = await readJson(join(ctx.cwd, 'package.json'));
   if (pkg === null) {

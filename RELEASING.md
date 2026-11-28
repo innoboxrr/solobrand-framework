@@ -212,7 +212,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
 |---|---|
 | `.changeset/config.json` | fixed group `@solobrand/*`, public access, base `main` |
 | `.github/workflows/release.yml` | `version-pr` / `pack` / `publish` (see the lock-down table) |
-| `.github/workflows/ci.yml` | actionlint, LF check, build + test on Node 20/22 (+ Windows), a job per package, golden (allowed to fail), release readiness |
+| `.github/workflows/ci.yml` | actionlint, LF check, build + test on Node 22 (+ Windows), a job per package, golden (allowed to fail), release readiness |
 | `scripts/release/version.mjs` | `changeset version` + lockfile refresh |
 | `scripts/release/pack.mjs` | gate → `npm pack` of every version not on npm → `plan.json` |
 | `scripts/release/publish.mjs` | `--plan`: publish those tarballs with `npm publish --provenance --access public`; without it: gate + publish package dirs (manual) |
@@ -228,7 +228,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
   tag on `main`); every action pinned by SHA, `npm ci --ignore-scripts`,
   `persist-credentials: false`, released commit must be on `main`, clean green skip without
   `NPM_TOKEN`, optional reviewer gate via the `npm` environment, tags + GitHub releases;
-  hardened CI (actionlint, CRLF guard, Node 20 + 22, npm cache, one job per package, golden
+  hardened CI (actionlint, CRLF guard, Node 22, npm cache, one job per package, golden
   allowed to fail behind `GOLDEN_REQUIRED`, informational release readiness); pre-publish
   gate; `version.mjs`, `pack.mjs`, `publish.mjs`; reference codemod runner with ledger, dry
   run, atomic writes and path confinement; `.gitattributes`; this policy; `SECURITY.md`.

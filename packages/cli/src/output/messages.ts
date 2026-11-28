@@ -14,7 +14,7 @@ export const cliMessages = {
     'cli.unexpected': '`sb {command}` falló de forma inesperada: {detail}',
     'cli.app.no_package_json': 'Aquí no hay package.json: corre el comando dentro de la app.',
     'cli.tool.missing': '{tool} no está instalado en la app. Instálalo con: {install}',
-    'cli.tool.no_npx': 'No encuentro npx: instala Node.js 20 o superior.',
+    'cli.tool.no_npx': 'No encuentro npx: instala Node.js 22 o superior.',
 
     'cli.new.description': 'Crea una app que funciona desde la plantilla (con autenticación).',
     'cli.new.bad_name': '«{name}» no sirve como nombre de app: usa kebab-case (minúsculas, dígitos y guiones), como «mi-tienda».',
@@ -113,7 +113,7 @@ export const cliMessages = {
 
     'cli.doctor.description': 'Revisa Node, wrangler, versiones, el manifiesto y los secretos.',
     'cli.doctor.node_ok': 'Node {version}',
-    'cli.doctor.node_old': 'Node {version} es viejo: SoloBrand necesita Node 20 o superior.',
+    'cli.doctor.node_old': 'Node {version} es viejo: SoloBrand necesita Node 22 o superior.',
     'cli.doctor.wrangler_ok': 'wrangler instalado',
     'cli.doctor.wrangler_missing': 'wrangler no está instalado (lo necesitan `sb dev` y `sb migrate`): npm install -D wrangler',
     'cli.doctor.no_framework': 'La app no usa paquetes @solobrand/*.',
@@ -143,7 +143,7 @@ export const cliMessages = {
     'cli.unexpected': '`sb {command}` failed unexpectedly: {detail}',
     'cli.app.no_package_json': 'No package.json here: run the command inside the app.',
     'cli.tool.missing': '{tool} is not installed in the app. Install it with: {install}',
-    'cli.tool.no_npx': 'Cannot find npx: install Node.js 20 or newer.',
+    'cli.tool.no_npx': 'Cannot find npx: install Node.js 22 or newer.',
 
     'cli.new.description': 'Creates a working app from the template (auth included).',
     'cli.new.bad_name': '"{name}" is not a valid app name: use kebab-case (lowercase letters, digits and dashes), like "my-shop".',
@@ -242,7 +242,7 @@ export const cliMessages = {
 
     'cli.doctor.description': 'Checks Node, wrangler, versions, the manifest and secrets.',
     'cli.doctor.node_ok': 'Node {version}',
-    'cli.doctor.node_old': 'Node {version} is too old: SoloBrand needs Node 20 or newer.',
+    'cli.doctor.node_old': 'Node {version} is too old: SoloBrand needs Node 22 or newer.',
     'cli.doctor.wrangler_ok': 'wrangler installed',
     'cli.doctor.wrangler_missing': 'wrangler is not installed (`sb dev` and `sb migrate` need it): npm install -D wrangler',
     'cli.doctor.no_framework': 'The app uses no @solobrand/* packages.',

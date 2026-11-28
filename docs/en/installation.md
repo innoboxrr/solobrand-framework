@@ -9,7 +9,7 @@ database, and you deploy it to SoloBrand, which creates the app's own D1 databas
 
 ## Requirements
 
-- **Node.js 20** or newer (the template's `engines` field is `>=20`).
+- **Node.js 22** or newer (the template's `engines` field is `>=22`; the test helpers use `node:sqlite`, which Node 20 does not have).
 - **npm**.
 - **Wrangler** comes as a dev dependency of every app; you do not install it globally.
 

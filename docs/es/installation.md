@@ -11,7 +11,7 @@ autenticación, su base de datos local, un frontend React y pruebas que pasan.
 
 | Herramienta | Versión | Para qué |
 |---|---|---|
-| Node.js | 20 o superior | El CLI `sb`, el generador, Vite y las pruebas |
+| Node.js | 22 o superior (las pruebas usan `node:sqlite`, que Node 20 no tiene) | El CLI `sb`, el generador, Vite y las pruebas |
 | npm | el que trae Node | Instalar dependencias |
 | Wrangler | 3.95 o superior (viene en las dependencias de la app) | Correr el Worker con D1 y R2 locales |
 

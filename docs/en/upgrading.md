@@ -75,7 +75,7 @@ Your code outside generated files, and the code inside your huecos, is rewritten
 
 ## Codemods
 
-A codemod is a small script a package ships to rewrite app code for one breaking change. The runner applies every codemod whose version lies between the one you had and the one you installed. Until `sb upgrade` calls it, run it from a checkout of the framework repository (`codemods/runner.mjs`, Node 20+, no dependencies) against your app. No package ships a codemod yet.
+A codemod is a small script a package ships to rewrite app code for one breaking change. The runner applies every codemod whose version lies between the one you had and the one you installed. Until `sb upgrade` calls it, run it from a checkout of the framework repository (`codemods/runner.mjs`, Node 22+, no dependencies) against your app. No package ships a codemod yet.
 
 ```bash
 node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd ../my-app --dry-run

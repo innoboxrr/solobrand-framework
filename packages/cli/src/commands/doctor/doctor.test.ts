@@ -35,6 +35,7 @@ describe('sb doctor', () => {
 
   it('old node, mixed versions, uninstalled packages fail', async () => {
     expect((await status(app(), { ...deps, nodeVersion: '18.19.0' }))['node']).toBe('fail');
+    expect((await status(app(), { ...deps, nodeVersion: '20.19.0' }))['node']).toBe('fail');
     expect((await status(app({ 'node_modules/@solobrand/db/package.json': '{"version":"0.9.0"}' })))['versions']).toBe('fail');
     expect((await status(app({ 'node_modules/@solobrand/db/package.json': '{}' })))['versions']).toBe('fail');
     const none = tempDir();
@@ -68,7 +69,7 @@ describe('sb doctor', () => {
   it('warnings do not fail: no wrangler, no token, no app.json', async () => {
     const cwd = app();
     const ctx = makeCtx(cwd);
-    expect(await makeDoctorCommand({ nodeVersion: '20.0.0', env: {}, resolve: () => null }).run(ctx)).toBe(0);
+    expect(await makeDoctorCommand({ nodeVersion: '22.0.0', env: {}, resolve: () => null }).run(ctx)).toBe(0);
     expect(ctx.out.messages.filter((m) => m.level === 'warn')).toHaveLength(3);
   });
 

@@ -59,7 +59,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        # Node >= 22 only (package.json engines): node:sqlite, which the suite and
+        # @solobrand/testing use, does not exist on Node 20, end-of-life since April 2026.
+        node: [22]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
@@ -117,8 +119,10 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ env.CI_CACHE_FILES }}
       - run: npm ci --ignore-scripts
-      - name: build (with its project references)
-        run: npx tsc -b "packages/${{ matrix.package }}"
+      # The whole workspace, not only the package's project references: its tests import other
+      # packages (devDependencies, fixture apps bundled with esbuild/Vite) through their dist/.
+      - name: build (the whole workspace)
+        run: npm run build
       - name: test
         run: npx vitest run "packages/${{ matrix.package }}" --passWithNoTests
 
