@@ -714,3 +714,33 @@ describe('kernel: validator token', () => {
     expect(validatorToken).toBe(validationTokens.validator);
   });
 });
+
+describe('kernel: actingAs() flag warning at boot (SEC-013)', () => {
+  it('warns once when SOLOBRAND_TESTING is on outside a local origin, without the key', async () => {
+    const { generateTestKey } = await import('../context/test-principal.js');
+    const key = generateTestKey();
+    const app = fakeApp();
+    (app as { env: Record<string, unknown> }).env = { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key };
+    const k = createKernel({ app, routes: (r) => void r.get('/', () => new Response('ok')) });
+    await k.fetch(new Request('https://reservas.example.com/'), {}, execution);
+    await k.fetch(new Request('https://reservas.example.com/'), {}, execution);
+    const warns = app.logs.filter((l) => l.message === 'http.test_hook_enabled');
+    expect(warns).toHaveLength(1);
+    expect(warns[0]?.level).toBe('warn');
+    expect(JSON.stringify(app.logs)).not.toContain(key);
+  });
+
+  it('stays quiet on a local origin with a good key, and when the flag is off', async () => {
+    const { generateTestKey } = await import('../context/test-principal.js');
+    for (const [env, url] of [
+      [{ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: generateTestKey() }, 'https://app.test/'],
+      [{}, 'https://reservas.example.com/'],
+    ] as const) {
+      const app = fakeApp();
+      (app as { env: Record<string, unknown> }).env = env;
+      const k = createKernel({ app, routes: (r) => void r.get('/', () => new Response('ok')) });
+      await k.fetch(new Request(url), {}, execution);
+      expect(app.logs.filter((l) => l.message === 'http.test_hook_enabled')).toHaveLength(0);
+    }
+  });
+});

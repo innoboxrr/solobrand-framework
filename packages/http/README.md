@@ -73,8 +73,11 @@ export default createKernel({
 - `createContext({ request, app, … })` builds a context without a kernel (middleware tests).
 - **actingAs hook**: `readTestPrincipal(request, env)` (+ `testPrincipalMiddleware`,
   `encodeTestPrincipal`, `generateTestKey`, `testHookEnabled`, header/env names) moved here
-  from `@solobrand/testing`; honoured only with `SOLOBRAND_TESTING === '1'` and a ≥32-char
-  `SOLOBRAND_TEST_KEY` matched in constant time. Auth guards read it first.
+  from `@solobrand/testing`; honoured only with `SOLOBRAND_TESTING === '1'` and a
+  `SOLOBRAND_TEST_KEY` that looks like ≥ 32 random bytes (`testKeyAcceptable`: 64 hex or
+  ≥ 43 base64url chars, not repeated / patterned / a placeholder), matched in constant time.
+  The kernel warns once at boot (`http.test_hook_enabled`) when the flag is on outside a
+  local origin (SEC-013). Auth guards read it first.
 - Defaults for `errors.*`, `validation.*` and `security.*` keys (es/en) are added only where
   the app has no translation of its own.
 
@@ -82,7 +85,8 @@ export default createKernel({
 
 - **Implemented**: everything above (`src/router`, `src/kernel`, `src/context`, `src/index.ts`,
   which also re-exports `src/security`). Integrator decisions applied: KernelRegistry,
-  `readTestPrincipal` moved, `validatorToken` = `validationTokens.validator`, SEC-008 fixed.
+  `readTestPrincipal` moved, `validatorToken` = `validationTokens.validator`, SEC-008 and
+  SEC-013 fixed.
 - **Tested**: `src/**/*.test.ts` — path matching/constraints/escaping/decoding, specificity,
   groups/resources/names/url, duplicates and late registration; body parsing, `__proto__`
   keys, Content-Length and streamed caps, `CF-Connecting-IP` vs spoofed `X-Forwarded-For`;
@@ -94,11 +98,14 @@ export default createKernel({
   `security/tests/http/kernel.test.ts`), configuration errors → 500 at boot; registry:
   provider routes/middleware/globals/limiters, `scope:*` factories, ordering, duplicate
   owners, bad names, sealing, foreign binding; the actingAs hook (flag, key, malformed
-  principal); one run on the real `createApplication`.
+  principal), SEC-013 (weak/patterned/placeholder keys refused, generated keys accepted,
+  never authenticates outside testing, boot warning without the key); one run on the real
+  `createApplication`.
 - **Left** (owned by others): `@solobrand/testing` still has its own copy of the hook in
   `src/hook.ts` — its owner switches it to a re-export of `@solobrand/http` (its
   `test-app.test.ts` mocks `@solobrand/core` wholesale, so the switch needs that mock to
-  keep `token`); the auth guards read `readTestPrincipal` first; a DB `lookup` for
+  keep `token`, and its copy still checks the key by length only); the token guard reading
+  the hook by default is F3 auth's to turn off (defence in depth); a DB `lookup` for
   `unique`/`exists` comes from whoever binds the validator; locale from the user's profile
   (only `Accept-Language` today).
 

@@ -20,6 +20,7 @@ import { registerHttpMessages } from './messages.js';
 import { runPipeline } from './pipeline.js';
 import { runAction } from './form-request.js';
 import { readContributions, type MiddlewareFactory } from './registry.js';
+import { testHookWarning } from '../context/test-principal.js';
 
 interface Built {
   readonly router: RouterImpl;
@@ -137,6 +138,19 @@ export function createKernel(options: KernelOptions): Kernel {
     return built.value;
   };
 
+  // SEC-013: say it loudly, once, when the actingAs() flag is on outside a local origin.
+  let checkedTestHook = false;
+  const warnTestHook = (request: Request): void => {
+    if (checkedTestHook) return;
+    checkedTestHook = true;
+    try {
+      const warning = testHookWarning(app.env, request.url);
+      if (warning) app.logger.warn(warning.message, warning.context);
+    } catch {
+      /* a warning must never fail a request */
+    }
+  };
+
   const dispatch = async (ctx: Context, kernel: Built): Promise<Response> => {
     const match = kernel.router.match(ctx.method, ctx.url.pathname);
     if (match.kind === 'not_found') throw new AppError('not_found');
@@ -162,6 +176,7 @@ export function createKernel(options: KernelOptions): Kernel {
       try {
         await boot();
         kernel = ready();
+        warnTestHook(request);
       } catch (error) {
         return finish(render(error));
       }

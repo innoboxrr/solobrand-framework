@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '../contracts.js';
-import { encodeTestPrincipal, generateTestKey, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER, testHookEnabled, testPrincipalMiddleware } from './test-principal.js';
+import { encodeTestPrincipal, generateTestKey, isLocalOrigin, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER, testHookEnabled, testHookWarning, testKeyAcceptable, testPrincipalMiddleware } from './test-principal.js';
 
 const principal: Principal = { id: 7, email: 'ana@x.test', emailVerifiedAt: null, via: 'session', scopes: '*' };
 const key = generateTestKey();
@@ -56,5 +56,78 @@ describe('actingAs hook — only with SOLOBRAND_TESTING=1 and the matching key',
     };
     expect(await run(enabled)).toEqual(principal);
     expect(await run({ SOLOBRAND_TEST_KEY: key })).toBeNull();
+  });
+
+  // SEC-013: the key used to be checked by LENGTH only; a typed "debug" key opened an auth bypass.
+  it('SEC-013: weak, patterned or placeholder keys never enable the hook, whatever their length', () => {
+    const weak = [
+      'a'.repeat(32),
+      'a'.repeat(64),
+      'k'.repeat(40),
+      '0123456789abcdef'.repeat(4),
+      'abc'.repeat(30),
+      'ab'.repeat(40),
+      `changeme${'0f1e2d3c4b5a6978'.repeat(4)}`,
+      `${'9a8b7c6d5e4f3a2b'.repeat(3)}password`,
+      'x1y2'.repeat(16),
+      'deadbeef'.repeat(8),
+      'aabbccdd'.repeat(8),
+      generateTestKey().slice(0, 63), // 31.5 bytes of hex
+      'Ab1-'.repeat(11), // base64url-shaped, 44 chars, period 4
+      'not base64url!'.padEnd(64, '#'),
+      '',
+    ];
+    for (const k of weak) {
+      expect(testKeyAcceptable(k), k).toBe(false);
+      expect(readTestPrincipal(hooked(principal, k), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: k }), k).toBeNull();
+    }
+    expect(testKeyAcceptable(12345678901234567890)).toBe(false);
+    expect(testKeyAcceptable(null)).toBe(false);
+  });
+
+  it('SEC-013: 1000 generated keys are all accepted (no false positives on real keys)', () => {
+    for (let i = 0; i < 1000; i++) expect(testKeyAcceptable(generateTestKey())).toBe(true);
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const b64 = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    expect(b64).toHaveLength(43);
+    expect(testKeyAcceptable(b64)).toBe(true);
+  });
+
+  it('SEC-013: outside testing the hook never authenticates, for any env shape', () => {
+    const envs: Record<string, unknown>[] = [
+      {},
+      { SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: '0', SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: 'true', SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: 1, SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: true, SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: ' 1', SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: ['1'], SOLOBRAND_TEST_KEY: key },
+      { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: [key] },
+      { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: { toString: () => key } },
+    ];
+    for (const env of envs) {
+      expect(readTestPrincipal(hooked(), env)).toBeNull();
+      expect(readTestPrincipal(hooked(principal, String(env['SOLOBRAND_TEST_KEY'] ?? '')), env)).toBeNull();
+    }
+  });
+
+  it('SEC-013: isLocalOrigin knows localhost, loopback and .test only', () => {
+    for (const u of ['http://localhost:8787/', 'http://api.localhost/', 'http://127.0.0.1/', 'http://[::1]/', 'https://app.test/x']) expect(isLocalOrigin(u), u).toBe(true);
+    for (const u of ['https://reservas.example.com/', 'https://localhost.evil.com/', 'https://app.test.evil.com/', 'https://10.0.0.1/', 'nonsense']) expect(isLocalOrigin(u), u).toBe(false);
+  });
+
+  it('SEC-013: testHookWarning fires when the flag is on off-localhost, or with a weak key, and never leaks the key', () => {
+    expect(testHookWarning({}, 'https://reservas.example.com/')).toBeNull();
+    expect(testHookWarning(enabled, 'https://app.test/')).toBeNull();
+    const remote = testHookWarning(enabled, 'https://reservas.example.com/');
+    expect(remote?.message).toBe('http.test_hook_enabled');
+    expect(remote?.context).toMatchObject({ local: false, hookActive: true });
+    expect(JSON.stringify(remote)).not.toContain(key);
+    const weak = testHookWarning({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: 'changeme' }, 'http://localhost/');
+    expect(weak?.context).toMatchObject({ local: true, keyAcceptable: false, hookActive: false });
+    expect(JSON.stringify(weak)).not.toContain('changeme');
+    // APP_URL pointing at production wins over a local-looking request.
+    expect(testHookWarning({ ...enabled, APP_URL: 'https://reservas.example.com' }, 'http://localhost/')?.context).toMatchObject({ local: false });
   });
 });

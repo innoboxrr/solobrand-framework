@@ -9,11 +9,16 @@
  *
  * A guard honours them ONLY when BOTH hold:
  *   1. `env.SOLOBRAND_TESTING === '1'` (exactly the string '1'), and
- *   2. `env.SOLOBRAND_TEST_KEY` is a string of ≥ 32 chars equal (constant time)
- *      to the key header. `createTestApp` generates a fresh random key per app.
- * Anything else — flag missing or different, key missing, short or wrong,
+ *   2. `env.SOLOBRAND_TEST_KEY` looks like ≥ 32 random bytes (`generateTestKey()`:
+ *      64 hex chars; or ≥ 43 base64url chars) and is not trivial (one repeated
+ *      character, a short repeating pattern, few distinct characters, a known
+ *      placeholder such as «changeme»), and the key header equals it in
+ *      constant time. `createTestApp` generates a fresh random key per app.
+ * Anything else — flag missing or different, key missing, short, weak or wrong,
  * malformed principal — and the hook returns null: the request is anonymous.
- * Deploys never set these vars, so in production the headers are inert noise.
+ * Deploys never set these vars, so in production the headers are inert noise;
+ * the kernel logs a warning at boot when the flag is on outside a local origin
+ * (SEC-013).
  */
 import type { Middleware, Principal } from '../contracts.js';
 
@@ -21,7 +26,12 @@ export const TEST_PRINCIPAL_HEADER = 'x-solobrand-test-principal';
 export const TEST_KEY_HEADER = 'x-solobrand-test-key';
 export const TESTING_FLAG = 'SOLOBRAND_TESTING';
 export const TESTING_KEY = 'SOLOBRAND_TEST_KEY';
-const MIN_KEY_LENGTH = 32;
+/** 32 bytes: 64 hex chars, or 43 base64url chars. */
+const MIN_HEX_LENGTH = 64;
+const MIN_BASE64URL_LENGTH = 43;
+const MIN_DISTINCT_CHARS = 8;
+const MAX_PATTERN_PERIOD = 16;
+const PLACEHOLDERS = ['changeme', 'password', 'secret', 'letmein', 'qwerty', 'solobrand', 'testkey', 'example', 'default', '123456', 'abcdef'];
 
 function base64UrlEncode(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -82,10 +92,70 @@ function parsePrincipal(json: string): Principal | null {
   return { id, email, emailVerifiedAt, via, scopes: parsedScopes };
 }
 
-/** True only when the env enables the hook: flag exactly '1' and a long-enough key. */
+/**
+ * True when `key` can gate the hook: the shape of ≥ 32 random bytes and not a
+ * memorable or patterned value. A random `generateTestKey()` always passes
+ * (P(< 8 distinct hex digits in 64) is negligible).
+ */
+export function testKeyAcceptable(key: unknown): key is string {
+  if (typeof key !== 'string') return false;
+  const hex = /^[0-9a-f]+$/i.test(key);
+  if (hex ? key.length < MIN_HEX_LENGTH : !/^[A-Za-z0-9_-]+$/.test(key) || key.length < MIN_BASE64URL_LENGTH) return false;
+  if (new Set(key.toLowerCase()).size < MIN_DISTINCT_CHARS) return false;
+  // Periodic keys ("abcabc…", "0123456789abcdef" × 4) are typed, not generated.
+  for (let period = 1; period <= MAX_PATTERN_PERIOD; period++) {
+    let periodic = true;
+    for (let i = period; i < key.length && periodic; i++) if (key[i] !== key[i - period]) periodic = false;
+    if (periodic) return false;
+  }
+  const lower = key.toLowerCase();
+  return !PLACEHOLDERS.some((word) => lower.includes(word));
+}
+
+/** True only when the env enables the hook: flag exactly '1' and an acceptable key. */
 export function testHookEnabled(env: Readonly<Record<string, unknown>>): boolean {
-  const key = env[TESTING_KEY];
-  return env[TESTING_FLAG] === '1' && typeof key === 'string' && key.length >= MIN_KEY_LENGTH;
+  return env[TESTING_FLAG] === '1' && testKeyAcceptable(env[TESTING_KEY]);
+}
+
+/** localhost, loopback, `*.localhost` and the reserved `.test` TLD (createTestApp's origin). */
+export function isLocalOrigin(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]' || host === 'test' || host.endsWith('.test');
+}
+
+/**
+ * What the kernel says at boot about the hook (null: nothing to say). The flag
+ * on outside a local origin is a warning even when the key is weak (the hook
+ * then stays off, which is also worth knowing).
+ */
+export function testHookWarning(env: Readonly<Record<string, unknown>>, requestUrl: string): { message: string; context: Record<string, unknown> } | null {
+  if (env[TESTING_FLAG] !== '1') return null;
+  const appUrl = typeof env.APP_URL === 'string' ? env.APP_URL : null;
+  const local = isLocalOrigin(requestUrl) && (appUrl === null || isLocalOrigin(appUrl));
+  const keyOk = testKeyAcceptable(env[TESTING_KEY]);
+  if (local && keyOk) return null;
+  return {
+    message: 'http.test_hook_enabled',
+    context: {
+      flag: TESTING_FLAG,
+      local,
+      // Never the key itself: only whether it is usable.
+      keyAcceptable: keyOk,
+      hookActive: keyOk,
+      origin: (() => {
+        try {
+          return new URL(requestUrl).origin;
+        } catch {
+          return null;
+        }
+      })(),
+    },
+  };
 }
 
 /**

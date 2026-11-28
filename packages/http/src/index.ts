@@ -19,6 +19,9 @@ export {
   generateTestKey,
   encodeTestPrincipal,
   testHookEnabled,
+  testKeyAcceptable,
+  isLocalOrigin,
+  testHookWarning,
   readTestPrincipal,
   testPrincipalMiddleware,
 } from './context/test-principal.js';
