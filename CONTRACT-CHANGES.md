@@ -131,3 +131,14 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 | db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) · Aplicado — 7acd39d | F2 db migraciones |
 | http: los proveedores aportan rutas y middleware | Aceptada: `KernelRegistry` en el contenedor (`routes(fn)`, `middleware(name, mw)`, `middlewareFactory(prefix, fn)` para `scope:*`, `global(name)`), leído por `createKernel` al arrancar | F1 http kernel (+ F3 auth provider lo usa) |
 | validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react)  F1 validation: Aplicado — dfb0b25 (formato y helpers; falta el comentario en core) |
+
+## db: grouping and the owner scope on `QueryBuilder` (F2 db, for SEC-004)
+
+- **Qué**: add to the frozen `QueryBuilder<T>` interface what `Builder` already has:
+  `where(group: (q: QueryBuilder<T>) => void)`, `orWhere(group: (q: QueryBuilder<T>) => void)`,
+  `ownedBy(column: string, value: Primitive)` and `withHidden()`. Also document in the contract that
+  `orWhere` ORs with the condition right before it (`where(A).where(B).orWhere(C)` = `A AND (B OR C)`).
+- **Por qué**: SEC-004 (High). The fix lives in `Builder` (and `Model.query()` returns it), but
+  `db.table()` is typed as the frozen `QueryBuilder`, so code holding only that type can't group or scope.
+- **Quién lo necesita**: F4 generator (owner filter through `ownedBy`, multi-field search in a group),
+  huecos, F2 testing factories. Nothing breaks: only additions.

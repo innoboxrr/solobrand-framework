@@ -71,9 +71,9 @@ describe('values (T-IN-1)', () => {
 });
 
 describe('owner scope (T-AC-1, T-AC-2)', () => {
-  // SEC-004: the owner filter is an ordinary AND clause; an orWhere added later binds looser
-  // than it (`user_id = ? AND title LIKE ? OR body LIKE ?`), and the contract has no grouping.
-  it.fails('SEC-004: a search orWhere after the owner filter never returns another user’s rows', async () => {
+  // SEC-004 (Fixed): orWhere ORs only with the condition right before it, so this compiles to
+  // `user_id = ? AND (title LIKE ? OR body LIKE ?)`; `ownedBy()` and `where(fn)` cover the rest.
+  it('SEC-004: a search orWhere after the owner filter never returns another user’s rows', async () => {
     const d = db();
     const q = '%diary%';
     const rows = await Note.query(d).where('user_id', 1).where('title', 'like', q).orWhere('body', 'like', '%secret%').get();
@@ -87,9 +87,9 @@ describe('hidden attributes (T-IN-4)', () => {
     expect(JSON.stringify(u)).not.toContain('pbkdf2');
   });
 
-  // SEC-005: hidden is applied only by instance toJSON(); Model.query(db).get()/first()/paginate()
-  // — the documented way to list rows — returns plain rows that serialize every column.
-  it.fails('SEC-005: Model.query(db).paginate() never serializes hidden columns', async () => {
+  // SEC-005 (Fixed): Model.query(db) rows (get/first/paginate, relation queries) drop `hidden`
+  // columns; `withHidden()` is the explicit opt-in for internal code.
+  it('SEC-005: Model.query(db).paginate() never serializes hidden columns', async () => {
     const page = await User.query(db()).paginate(1);
     const json = JSON.stringify({ data: page.data });
     expect(json).not.toContain('pbkdf2');

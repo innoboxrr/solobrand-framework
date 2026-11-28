@@ -90,8 +90,9 @@ export function pivotKeys(parent: ModelMeta, related: ModelMeta, o: BelongsToMan
 
 // ── Builders ───────────────────────────────────────────────────────────
 
-function modelOptions<T extends Row>(meta: ModelMeta, db: Database): BuilderOptions<T> {
+function modelOptions<T extends Row>(meta: ModelMeta, db: Database, stripHidden: boolean): BuilderOptions<T> {
   return {
+    hidden: stripHidden ? meta.hidden : [],
     softDeleteColumn: meta.softDeletes ? DELETED_AT : null,
     touchColumn: meta.timestamps ? UPDATED_AT : null,
     decode: (row) => decodeRow(meta.casts, row) as T,
@@ -104,9 +105,17 @@ function modelOptions<T extends Row>(meta: ModelMeta, db: Database): BuilderOpti
   };
 }
 
-/** The model builder: casts, soft-delete scope, `updated_at` touch and `with()`. */
+/**
+ * The internal model builder: casts, soft-delete scope, `updated_at` touch and `with()`, hidden columns
+ * KEPT — its rows only ever become instances (whose `toJSON` hides them).
+ */
 export function builderFor<T extends Row>(meta: ModelMeta, db: Database): Builder<T> {
-  return new Builder<T>(db, meta.table, modelOptions<T>(meta, db));
+  return new Builder<T>(db, meta.table, modelOptions<T>(meta, db, false));
+}
+
+/** The builder handed to app code (`Model.query`, relations): rows come back WITHOUT `hidden` columns. */
+export function publicBuilderFor<T extends Row>(meta: ModelMeta, db: Database): Builder<T> {
+  return new Builder<T>(db, meta.table, modelOptions<T>(meta, db, true));
 }
 
 function isKey(v: unknown): v is string | number {
@@ -257,7 +266,7 @@ export class BelongsToManyBuilder<T extends Row = Row> extends Builder<T> {
     private readonly keys: PivotKeys,
     private readonly parentValue: string | number,
   ) {
-    super(database, related.table, modelOptions<T>(related, database));
+    super(database, related.table, modelOptions<T>(related, database, true));
     this.pivotTable = quoteIdentifier(keys.table);
     this.fpk = quoteIdentifier(keys.foreignPivotKey);
     this.rpk = quoteIdentifier(keys.relatedPivotKey);

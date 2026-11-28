@@ -20,6 +20,8 @@ export interface BuilderOptions<T extends Row> {
   /** Values → bindable primitives on the way in (model casts). Defaults to {@link encodeValue} per column. */
   readonly encode?: (values: Readonly<Record<string, unknown>>) => Record<string, Primitive>;
   readonly now?: () => Date;
+  /** Columns removed from every row read (the model's `hidden`) unless `withHidden()`. */
+  readonly hidden?: readonly string[];
   /** Eager loading (`with()`), provided by the model layer. A plain table builder has none. */
   readonly eager?: EagerLoader;
 }
@@ -31,11 +33,13 @@ export interface EagerLoader {
   load(rows: Record<string, unknown>[], names: readonly string[]): Promise<void>;
 }
 
-interface Clause {
-  readonly boolean: 'AND' | 'OR';
+interface Condition {
   readonly sql: string;
   readonly params: readonly Primitive[];
 }
+
+/** A `where(q => …)` group callback. */
+export type WhereGroup<T extends Row> = (query: Builder<T>) => void;
 
 /** A value without a cast: primitives as-is, booleans 1/0, Dates as UTC ISO; everything else is refused. */
 export function encodeValue(value: unknown): Primitive {
@@ -72,7 +76,15 @@ function assertNonNegativeInteger(n: unknown): number {
  */
 export class Builder<T extends Row = Row> implements QueryBuilder<T> {
   private columns: string[] = ['*'];
-  private readonly wheres: Clause[] = [];
+  /**
+   * The user's conditions in conjunctive form: groups joined by AND, each group's conditions by OR.
+   * `where` opens a group, `orWhere` joins the previous one, so `where(A).where(B).orWhere(C)` is
+   * `A AND (B OR C)` — an `orWhere` can never widen the conditions written before it.
+   */
+  private readonly groups: Condition[][] = [];
+  /** `ownedBy()` scopes: always ANDed outside the user's conditions; nothing lifts them. */
+  private readonly scopes: Condition[] = [];
+  private includeHidden = false;
   private readonly orders: string[] = [];
   private limitValue: number | null = null;
   private offsetValue: number | null = null;
@@ -107,22 +119,65 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
 
   where(column: string, value: Primitive): this;
   where(column: string, operator: Operator, value: Primitive | readonly Primitive[]): this;
-  where(column: string, operatorOrValue: Primitive | Operator, value?: Primitive | readonly Primitive[]): this {
+  /** A parenthesised group: `where(q => q.where('a', 1).orWhere('b', '=', 2))`. */
+  where(group: WhereGroup<T>): this;
+  where(column: string | WhereGroup<T>, operatorOrValue?: Primitive | Operator, value?: Primitive | readonly Primitive[]): this {
+    if (typeof column === 'function') return this.addGroup('AND', column);
     if (arguments.length < 3) return this.addWhere('AND', column, '=', operatorOrValue);
     return this.addWhere('AND', column, operatorOrValue, value);
   }
 
-  orWhere(column: string, operator: Operator, value: Primitive | readonly Primitive[]): this {
+  /** ORs with the condition right before it (see `groups`), never with everything before it. */
+  orWhere(column: string, operator: Operator, value: Primitive | readonly Primitive[]): this;
+  orWhere(group: WhereGroup<T>): this;
+  orWhere(column: string | WhereGroup<T>, operator?: Operator, value?: Primitive | readonly Primitive[]): this {
+    if (typeof column === 'function') return this.addGroup('OR', column);
     return this.addWhere('OR', column, operator, value);
   }
 
   whereNull(column: string): this {
-    this.wheres.push({ boolean: 'AND', sql: `${quoteIdentifier(column)} IS NULL`, params: [] });
+    this.push('AND', { sql: `${quoteIdentifier(column)} IS NULL`, params: [] });
     return this;
   }
 
   whereNotNull(column: string): this {
-    this.wheres.push({ boolean: 'AND', sql: `${quoteIdentifier(column)} IS NOT NULL`, params: [] });
+    this.push('AND', { sql: `${quoteIdentifier(column)} IS NOT NULL`, params: [] });
+    return this;
+  }
+
+  /**
+   * The owner scope: `column = value` ANDed outside every user condition (like the soft-delete scope),
+   * so no `orWhere`, group or `withTrashed()` can widen it. Reads, counts, pages, updates and deletes all
+   * carry it. Use it for `user_id = ctx.user.id`.
+   */
+  ownedBy(column: string, value: Primitive): this {
+    const col = quoteIdentifier(column);
+    const param = encodeValue(value);
+    // A null owner would match nothing with `=`; refuse it instead of silently returning no rows.
+    if (param === null) throw new AppError('internal', 'db.errors.invalid_value');
+    this.scopes.push({ sql: `${col} = ?`, params: [param] });
+    return this;
+  }
+
+  /** Keep the model's `hidden` columns in the rows read (internal code only: never serialise these rows). */
+  withHidden(): this {
+    this.includeHidden = true;
+    return this;
+  }
+
+  private push(boolean: 'AND' | 'OR', condition: Condition): void {
+    const last = this.groups[this.groups.length - 1];
+    if (boolean === 'OR' && last) last.push(condition);
+    else this.groups.push([condition]);
+  }
+
+  private addGroup(boolean: 'AND' | 'OR', build: WhereGroup<T>): this {
+    if (typeof build !== 'function') throw new AppError('internal', 'db.errors.invalid_value');
+    const sub = new Builder<T>(this.db, this.tableName);
+    build(sub);
+    if (sub.scopes.length > 0) throw new AppError('internal', 'db.errors.invalid_value');
+    const { sql, params } = sub.compileUserWhere();
+    if (sql) this.push(boolean, { sql: `(${sql})`, params });
     return this;
   }
 
@@ -177,7 +232,7 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
     const col = quoteIdentifier(column);
     if (!(sub instanceof Builder)) throw new AppError('internal', 'db.errors.invalid_value');
     const { sql, params } = sub.toSql();
-    this.wheres.push({ boolean: 'AND', sql: `${col} IN (${sql})`, params });
+    this.push('AND', { sql: `${col} IN (${sql})`, params });
     return this;
   }
 
@@ -191,10 +246,10 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
       const params = (value as readonly unknown[]).map(encodeValue);
       if (params.length === 0) {
         // `x IN ()` matches nothing, `x NOT IN ()` matches everything.
-        this.wheres.push({ boolean, sql: op === 'in' ? '0 = 1' : '1 = 1', params: [] });
+        this.push(boolean, { sql: op === 'in' ? '0 = 1' : '1 = 1', params: [] });
       } else {
         const marks = params.map(() => '?').join(', ');
-        this.wheres.push({ boolean, sql: `${col} ${op === 'in' ? 'IN' : 'NOT IN'} (${marks})`, params });
+        this.push(boolean, { sql: `${col} ${op === 'in' ? 'IN' : 'NOT IN'} (${marks})`, params });
       }
       return this;
     }
@@ -202,29 +257,36 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
     if (Array.isArray(value)) throw new AppError('internal', 'db.errors.invalid_value');
     const param = encodeValue(value);
     if (param === null && (op === '=' || op === 'is')) {
-      this.wheres.push({ boolean, sql: `${col} IS NULL`, params: [] });
+      this.push(boolean, { sql: `${col} IS NULL`, params: [] });
     } else if (param === null && (op === '!=' || op === 'is not')) {
-      this.wheres.push({ boolean, sql: `${col} IS NOT NULL`, params: [] });
+      this.push(boolean, { sql: `${col} IS NOT NULL`, params: [] });
     } else {
-      this.wheres.push({ boolean, sql: `${col} ${op.toUpperCase()} ?`, params: [param] });
+      this.push(boolean, { sql: `${col} ${op.toUpperCase()} ?`, params: [param] });
     }
     return this;
   }
 
   // ── Compiling ──────────────────────────────────────────────────────
 
-  private compileWhere(): { sql: string; params: Primitive[] } {
+  /** The user's conditions only (no scopes), AND of parenthesised OR groups. */
+  private compileUserWhere(): { sql: string; params: Primitive[] } {
     const params: Primitive[] = [];
-    const parts: string[] = [];
-    if (this.wheres.length > 0) {
-      const user = this.wheres
-        .map((c, i) => {
-          params.push(...c.params);
-          return i === 0 ? c.sql : `${c.boolean} ${c.sql}`;
-        })
-        .join(' ');
-      // Parenthesised so an orWhere can never escape the soft-delete scope.
-      parts.push(this.options.softDeleteColumn && this.trashed !== 'with' ? `(${user})` : user);
+    const parts = this.groups.map((group) => {
+      for (const c of group) params.push(...c.params);
+      return group.length === 1 ? (group[0] as Condition).sql : `(${group.map((c) => c.sql).join(' OR ')})`;
+    });
+    return { sql: parts.join(' AND '), params };
+  }
+
+  private compileWhere(): { sql: string; params: Primitive[] } {
+    // No top-level OR exists (see `groups`), so ANDing the scopes after the user's conditions
+    // can never be escaped.
+    const user = this.compileUserWhere();
+    const parts: string[] = user.sql ? [user.sql] : [];
+    const params: Primitive[] = [...user.params];
+    for (const scope of this.scopes) {
+      parts.push(scope.sql);
+      params.push(...scope.params);
     }
     const sd = this.options.softDeleteColumn;
     if (sd && this.trashed !== 'with') {
@@ -269,7 +331,12 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
   }
 
   private decode(row: Row): T {
-    return this.options.decode ? this.options.decode(row) : (row as T);
+    const decoded = this.options.decode ? this.options.decode(row) : (row as T);
+    const hidden = this.options.hidden;
+    if (!hidden || hidden.length === 0 || this.includeHidden) return decoded;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(decoded)) if (!hidden.includes(key)) out[key] = value;
+    return out as T;
   }
 
   private encode(values: Readonly<Record<string, unknown>>): Record<string, Primitive> {

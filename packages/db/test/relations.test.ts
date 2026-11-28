@@ -197,7 +197,7 @@ describe('belongsToMany · query and pivot writes', () => {
     await p1.belongsToMany(Tag).attach([1, 3]);
     const q = p1.belongsToMany(Tag);
     expect(q.toSql()).toEqual({
-      sql: 'SELECT * FROM "tags" WHERE ("id" IN (SELECT "tag_id" FROM "post_tag" WHERE "post_id" = ?)) AND "deleted_at" IS NULL',
+      sql: 'SELECT * FROM "tags" WHERE "id" IN (SELECT "tag_id" FROM "post_tag" WHERE "post_id" = ?) AND "deleted_at" IS NULL',
       params: [1],
     });
     expect((await q.orderBy('id').get()).map((t) => t['nombre'])).toEqual(['rojo', 'azul']);
