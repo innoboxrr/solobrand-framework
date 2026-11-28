@@ -70,3 +70,18 @@ describe('path patterns', () => {
     expect(() => buildPath(p, 'r', { id: 1, slug: '' })).toThrow();
   });
 });
+
+describe('AUD-38: buildPath never produces a protocol-relative path', () => {
+  it('a catch-all value with an empty segment is refused', () => {
+    const p = compilePath('/:rest(.+)');
+    expect(() => buildPath(p, 'r', { rest: '/evil.com' })).toThrow();
+    expect(() => buildPath(p, 'r', { rest: '/evil.com/x' })).toThrow();
+    expect(() => buildPath(compilePath('/files/:rest(.+)'), 'r', { rest: 'a//b' })).toThrow();
+    expect(() => buildPath(compilePath('/files/:rest(.+)'), 'r', { rest: 'a/' })).toThrow();
+  });
+
+  it('ordinary catch-all values keep their slashes', () => {
+    expect(buildPath(compilePath('/files/:rest(.+)'), 'r', { rest: 'a b/c' })).toBe('/files/a%20b/c');
+    expect(buildPath(compilePath('/:rest(.+)'), 'r', { rest: 'docs/intro' })).toBe('/docs/intro');
+  });
+});

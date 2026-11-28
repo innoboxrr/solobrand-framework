@@ -183,7 +183,15 @@ export function buildPath(compiled: CompiledPath, name: string, params: Readonly
       throw new AppError('internal', 'errors.route_param_invalid', { params: { route: name, param: t.name } });
     }
     used.add(t.name);
-    path += constraint && text.includes('/') ? text.split('/').map(encodeURIComponent).join('/') : encodeURIComponent(text);
+    if (constraint && text.includes('/')) {
+      // A catch-all value keeps its slashes, but never an empty segment: '/evil.com' after a
+      // leading '/' would make '//evil.com', a protocol-relative URL to another host (AUD-38).
+      const segments = text.split('/');
+      if (segments.some((s) => s === '')) throw new AppError('internal', 'errors.route_param_invalid', { params: { route: name, param: t.name } });
+      path += segments.map(encodeURIComponent).join('/');
+    } else {
+      path += encodeURIComponent(text);
+    }
   }
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (!used.has(k)) query.append(k, String(v));
