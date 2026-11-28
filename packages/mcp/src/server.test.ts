@@ -43,6 +43,9 @@ describe('the MCP server', () => {
     expect(JSON.stringify(r.content)).toContain('@fin-hueco');
     const none = await client.callTool({ name: 'package_list', arguments: {} });
     expect(JSON.stringify(none.content)).toContain('No hay paquetes');
+    // spec_validate goes through the server's realpath (a missing file reads as missing).
+    const missing = await client.callTool({ name: 'spec_validate', arguments: {} });
+    expect(JSON.stringify(missing.content)).toContain('No hay app.json');
     await client.close();
     const plain = await startServer({ transport: InMemoryTransport.createLinkedPair()[1] });
     await plain.close();

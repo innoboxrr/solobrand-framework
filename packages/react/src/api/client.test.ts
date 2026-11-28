@@ -16,7 +16,7 @@ async function caught(p: Promise<unknown>): Promise<ApiClientError> {
 
 describe('createApiClient', () => {
   it('GET: same-origin credentials, Accept JSON, query string without undefined, unwraps { data }', async () => {
-    const { fetch, calls } = fakeFetch(() => json({ data: { ok: 1 }, meta: { x: 1 } }));
+    const { fetch, calls } = fakeFetch(() => json({ data: { ok: 1 }, message: 'm' }));
     const api = createApiClient('/api', { fetch });
     await expect(api.get('/posts', { page: 2, q: 'a b', draft: false, skip: undefined })).resolves.toEqual({ ok: 1 });
     expect(calls).toHaveLength(1);
@@ -230,6 +230,17 @@ describe('createApiClient', () => {
       globalThis.fetch = original;
     }
     expect(seen[0]?.url).toBe('/x');
+  });
+});
+
+describe('unwrap — pagination keeps meta', () => {
+  it('a paginated index comes back whole; a plain { data } (even with message) is unwrapped', async () => {
+    const page = { data: [{ id: 1 }], meta: { page: 1, perPage: 15, total: 1, lastPage: 1 } };
+    const bodies = [page, { data: { user: { id: 1 } }, message: 'Signed in.' }];
+    const { fetch } = fakeFetch(() => json(bodies.shift()));
+    const api = createApiClient('', { fetch });
+    await expect(api.get('/api/posts')).resolves.toEqual(page);
+    await expect(api.get('/auth/me')).resolves.toEqual({ user: { id: 1 } });
   });
 });
 

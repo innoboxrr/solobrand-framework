@@ -135,28 +135,34 @@ MCP `annotations` (only `generate` is not read-only) and `handler(args, ctx) →
 
 ## Status
 
-**Implemented** (F7, 2026-11-28)
+**TERMINADO** (F7, 2026-11-28)
+
+**Implemented**
 - stdio server on the official `@modelcontextprotocol/sdk` (low-level `Server`), binary
   `solobrand-mcp`, server instructions with the rules.
 - The 11 tools of `TOOL_NAMES`, exported as `TOOLS` / `TOOLS_BY_NAME` / `callTool`.
 - Knowledge loader (front matter, locale detection, docs-over-seed precedence, sectioned
-  recipes/pitfalls pages split per `##`), copy script,
-  seed (4 recipes, 3 pitfall areas, es + en), BM25 search with accent folding and es/en
-  stopwords.
-- Node `FileSystem` adapter (`nodeFileSystem`) for the generator's port.
+  recipes/pitfalls pages split per `##`), copy script, seed (4 recipes, 3 pitfall areas,
+  es + en), BM25 search with accent folding and es/en stopwords.
+- Node `FileSystem` adapter (`nodeFileSystem`, with `realpath`) for the generator's port.
 - es/en messages for every answer.
+- Windows: paths go through `node:path`, with `win32` or `posix` chosen from the app root
+  (`pathApi`): a `C:\…` / UNC / backslash root gets Windows rules (drives, case, `\`), a
+  POSIX root (in-memory or remote app) behaves the same on every host.
+- Paths the tools read (`spec_validate`'s `path`) must stay inside the app dir both
+  lexically (`insideRoot`) and after resolving symlinks (`resolveInside`, realpath of the
+  file and of the root): a link inside the app pointing outside is refused.
 
-**Tested** (58 tests, ~99 % lines): every tool handler with fixtures (the `reservas`
+**Tested** (67 tests, ~99 % lines): every tool handler with fixtures (the `reservas`
 spec, an in-memory app), argument validation and unknown tools, path traversal refused in
-`spec_validate`, `__proto__` spec refused without crashing, dry run writes nothing,
-generate → verify/guard/audit clean, guard catches an edit outside a hueco, audit catches an
-unmarked hand-rolled route, orphan/obsolete reporting, errors from the file system become error
-results; the server over an in-memory MCP client; the built binary end to end over real stdio.
+`spec_validate` on POSIX and win32 roots (parent dirs, other drives, drive-relative, rooted,
+UNC), symlink/junction escapes refused on the real file system, an app root reached through a
+link, win32 `package_list`, `__proto__` spec refused, dry run writes nothing, generate →
+verify/guard/audit clean, guard catches an edit outside a hueco, audit catches an unmarked
+hand-rolled route, orphan/obsolete reporting, file-system errors become error results; the
+server over an in-memory MCP client; the built binary end to end over real stdio.
 
-**Left / notes**
-- `generate` calls the generator directly (no `fix` tool: not in `TOOL_NAMES`).
-- `spec_validate` calls `validateSpec` before `parseSpec`, because `parseSpec` currently throws
-  on a top-level `__proto__` (SEC-014, generator's front). Once fixed, nothing changes here.
-- `insideRoot` is lexical; a symlink inside the app pointing outside is followed.
+**Notes**
+- No `fix` tool (not in `TOOL_NAMES`).
 - The root `npm run build` runs `tsc -b` only; run `npm run build -w @solobrand/mcp` (or
   publish, via `prepack`) to refresh `knowledge/docs/`.

@@ -37,6 +37,9 @@ export {
   callTool,
   installedPackages,
   insideRoot,
+  isInside,
+  pathApi,
+  resolveInside,
   schemaPath,
   slug,
   LIST_LIMIT,
@@ -49,5 +52,5 @@ export {
 export { loadKnowledge, parseEntry, splitSections, expandSections, SECTIONED_PAGES, splitFrontMatter, inLocale, defaultKnowledgeDirs, PACKAGE_ROOT, LOCALES, type Locale } from './knowledge.js';
 export { Bm25Index, tokenize, snippet, type SearchHit } from './search.js';
 export { mcpMessages, t, type McpMessageKey } from './messages.js';
-export { nodeFileSystem, SKIPPED_DIRS } from './node-fs.js';
+export { nodeFileSystem, SKIPPED_DIRS, type NodeFileSystem } from './node-fs.js';
 export { createServer, startServer, SERVER_NAME, SERVER_VERSION, SERVER_INSTRUCTIONS, type StartOptions } from './server.js';

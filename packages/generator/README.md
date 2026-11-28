@@ -32,7 +32,7 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   owner/reserved/foreign-key columns not declared as fields, scopes declared in `auth.api_tokens`, events
   and policy actions among the model's actions, searchable fields that exist. Every problem has its path.
   Editors and AIs: `schema/app.schema.json` (`"$schema"` in app.json).
-- **Engine** — pieces from `src/pieces/registry.ts` (backend, frontend; a folder not landed yet is skipped)
+- **Engine** — pieces from `src/pieces/registry.ts` (backend, then frontend; static imports)
   run once with `model = null` and once per model; files sorted by path; duplicate or unsafe paths
   (`../`, absolute, the manifest, orphans) are refused. `once` files are written only if missing.
   Huecos (`// @hueco name` … `// @fin-hueco`; also `{/* */}`, `/* */`, `#`, `<!-- -->` markers) are put back by
@@ -65,8 +65,11 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   `modelInfo()` defense-in-depth check named in SEC-009 is the backend sub-front's (`src/pieces/backend`).
 - **SEC-014 fixed**: a top-level `__proto__` / `constructor` / `prototype` key is returned as an `err`
   Result with its JSON path (errors are own properties), never thrown.
-- **Frontend pieces**: not on main as of 2026-11-28; `pieces/registry.ts` keeps the guarded import
-  (integrator: make it static when `src/pieces/frontend` lands).
+- **Pieces registry**: static imports of `backendPieces` then `frontendPieces` (`pieces/registry.ts`, tested);
+  duplicate piece names are refused at load.
+- **Decision (2026-11-28, without the owner, as the integrator asked)**: no reply was sent to the integrator
+  session from here — that needs the owner's trusted-device approval, which stays the owner's call; this
+  Status is the report.
 
 - **Implemented**: `parseSpec`, `validateSpec`, `parseFieldSpec`, `specFields`, JSON Schema, engine
   `generate`/`generateWith`, hueco scan/restore, orphans, manifest, `verify`, `guard`, `audit`, `fix`,
@@ -77,6 +80,5 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   duplicate/unsafe piece paths refused; guard catches an `authorize` edit outside a hueco with its line and a
   smuggled hueco, fix undoes it and keeps hueco code; renamed field → stale; audit flags unmarked hand-rolled
   requests/policies; field parser agrees with the backend pieces' `parseField`; es/en keys match.
-- **Left**: the integrator turns the guarded frontend import in `pieces/registry.ts` into a static one once
-  `src/pieces/frontend` lands; a Node `FileSystem` lives in the CLI (this package's build has no `@types/node`);
+- **Left**: a Node `FileSystem` lives in the CLI (this package's build has no `@types/node`);
   `generate` leaves obsolete files on disk (reported in `obsolete`) for the CLI to delete after the user agrees.

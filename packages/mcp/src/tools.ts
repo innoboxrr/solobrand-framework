@@ -5,7 +5,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { z } from 'zod';
 import {
   audit,
@@ -30,6 +30,11 @@ export interface ToolContext {
   readonly knowledge: readonly KnowledgeEntry[];
   /** Locale used when a call does not pass one. */
   readonly locale?: Locale;
+  /**
+   * Canonical path of an existing file (`null` if missing). When given, paths
+   * the tools read are re-checked after resolving symlinks.
+   */
+  readonly realpath?: (path: string) => Promise<string | null>;
 }
 
 export interface ToolResult {
@@ -135,13 +140,44 @@ function render(entry: KnowledgeEntry): string {
 
 // ── Path safety ────────────────────────────────────────────────────────
 
-/** Resolves `path` inside `root`; `null` when it would escape it. */
+type PathApi = typeof posix;
+
+/**
+ * The path semantics of an app root: win32 for `C:\…`, `\\server\share` or any
+ * backslash, POSIX otherwise. Chosen from the root, not the host OS, so a
+ * POSIX root (an in-memory app, a remote R2 app) behaves the same everywhere
+ * and a real Windows cwd gets Windows rules (drives, case, `\\`).
+ */
+export function pathApi(root: string): PathApi {
+  return /^[A-Za-z]:/.test(root) || root.includes('\\') ? win32 : posix;
+}
+
+/** Whether `abs` is `root` or below it (both absolute, same flavor). */
+export function isInside(root: string, abs: string, p: PathApi = pathApi(root)): boolean {
+  const rel = p.relative(p.resolve(root), p.resolve(abs));
+  return rel === '' || (!p.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${p.sep}`));
+}
+
+/** Resolves `path` inside `root`; `null` when it would escape it (lexically). */
 export function insideRoot(root: string, path: string): string | null {
   if (path.includes('\0')) return null;
-  const abs = resolve(root, path);
-  const rel = relative(resolve(root), abs);
-  if (rel === '' || (rel.split(sep)[0] !== '..' && !isAbsolute(rel))) return abs;
-  return null;
+  const p = pathApi(root);
+  const abs = p.resolve(p.resolve(root), path);
+  return isInside(root, abs, p) ? abs : null;
+}
+
+/**
+ * `insideRoot`, then the same check on real paths (symlinks resolved) when the
+ * context can resolve them: a link inside the app pointing outside is refused.
+ * A missing file passes (reading it gives "missing", nothing leaks).
+ */
+export async function resolveInside(ctx: ToolContext, path: string): Promise<string | null> {
+  const abs = insideRoot(ctx.cwd, path);
+  if (abs === null || ctx.realpath === undefined) return abs;
+  const real = await ctx.realpath(abs);
+  if (real === null) return abs;
+  const realRoot = (await ctx.realpath(ctx.cwd)) ?? ctx.cwd;
+  return isInside(realRoot, real, pathApi(realRoot)) ? real : null;
 }
 
 // ── Checks ─────────────────────────────────────────────────────────────
@@ -191,6 +227,7 @@ export interface InstalledPackage {
 /** `@solobrand/*` packages visible from `cwd` (its node_modules and its ancestors', nearest wins). */
 export async function installedPackages(fs: FileSystem, cwd: string): Promise<InstalledPackage[]> {
   const found = new Map<string, InstalledPackage>();
+  const { join, resolve, dirname } = pathApi(cwd);
   let dir = resolve(cwd);
   for (;;) {
     const scope = join(dir, 'node_modules', '@solobrand');
@@ -212,7 +249,7 @@ export async function installedPackages(fs: FileSystem, cwd: string): Promise<In
         found.set(full, { name: full, version: '?', description: '' });
       }
     }
-    const parent = resolve(dir, '..');
+    const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -325,7 +362,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       let value: unknown = spec;
       if (value === undefined) {
         const rel = path ?? 'app.json';
-        const abs = insideRoot(ctx.cwd, rel);
+        const abs = await resolveInside(ctx, rel);
         if (abs === null) return { text: t(locale, 'mcp.path.outside', { path: rel }), isError: true };
         const text = await ctx.fs.read(abs);
         if (text === null) return { text: t(locale, 'mcp.spec.missing', { path: rel }), isError: true };
@@ -338,11 +375,11 @@ export const TOOLS: readonly ToolDefinition[] = [
           return { text: t(locale, 'mcp.spec.not_json'), isError: true };
         }
       }
-      // validateSpec first: it lists every issue and never throws (parseSpec only runs on a clean spec).
+      const parsed = parseSpec(value);
+      if (parsed.ok) return { text: t(locale, 'mcp.spec.valid', { app: parsed.value.app, models: Object.keys(parsed.value.models).length }) };
+      // The error carries keys only; validateSpec gives each issue's path and English message.
       const issues = validateSpec(value);
-      const parsed = issues.length === 0 ? parseSpec(value) : null;
-      if (parsed?.ok === true) return { text: t(locale, 'mcp.spec.valid', { app: parsed.value.app, models: Object.keys(parsed.value.models).length }) };
-      const lines = issues.length > 0 ? issues.map((i) => `${i.path}: ${i.message} [${i.key}]`) : [parsed?.error.messageKey ?? 'generator.spec_invalid'];
+      const lines = issues.length > 0 ? issues.map((i) => `${i.path}: ${i.message} [${i.key}]`) : [parsed.error.messageKey];
       return { text: [t(locale, 'mcp.spec.invalid', { count: lines.length }), ...list(locale, lines)].join('\n'), isError: true };
     },
   }),

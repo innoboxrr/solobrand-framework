@@ -1,5 +1,5 @@
 /** The generator's FileSystem port over node:fs, rooted wherever the caller says. */
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import type { FileSystem } from '@solobrand/generator';
 
@@ -29,8 +29,22 @@ async function walk(dir: string, base: string, out: string[]): Promise<void> {
   }
 }
 
-export function nodeFileSystem(): FileSystem {
+/** The port plus `realpath`, so callers can refuse symlinks that leave the app. */
+export interface NodeFileSystem extends FileSystem {
+  /** The canonical path (symlinks resolved); `null` when it does not exist. */
+  realpath(path: string): Promise<string | null>;
+}
+
+export function nodeFileSystem(): NodeFileSystem {
   return {
+    async realpath(path) {
+      try {
+        return await realpath(path);
+      } catch (e) {
+        if (isMissing(e)) return null;
+        throw e;
+      }
+    },
     async read(path) {
       try {
         return await readFile(path, 'utf8');

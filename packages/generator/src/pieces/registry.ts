@@ -1,10 +1,11 @@
 /**
- * Where the engine finds the piece generators. Each pieces folder exports a
- * `PieceGenerator[]` from its index.ts. A folder that has not landed yet is
- * skipped (the import is guarded), so the package builds and generates with
- * whatever pieces exist; the integrator turns these into static imports.
+ * Where the engine finds the piece generators: each pieces folder exports a
+ * `PieceGenerator[]` from its index.ts, imported here statically. Order is
+ * the order they run (backend, then frontend); the engine sorts files by path.
  */
 import type { PieceGenerator } from '../contracts.js';
+import { backendPieces } from './backend/index.js';
+import { frontendPieces } from './frontend/index.js';
 
 /** Pieces folders, in the order their generators run. */
 export const PIECE_MODULES = ['./backend/index.js', './frontend/index.js'] as const;
@@ -13,7 +14,7 @@ function isPiece(v: unknown): v is PieceGenerator {
   return typeof v === 'object' && v !== null && typeof (v as { name?: unknown }).name === 'string' && typeof (v as { generate?: unknown }).generate === 'function';
 }
 
-/** Every `PieceGenerator[]` a module exports, in export-name order. */
+/** Every `PieceGenerator[]` a module exports, in export-name order (for plugins loaded at runtime). */
 export function piecesOf(mod: Readonly<Record<string, unknown>>): PieceGenerator[] {
   const out: PieceGenerator[] = [];
   for (const key of Object.keys(mod).sort()) {
@@ -23,29 +24,14 @@ export function piecesOf(mod: Readonly<Record<string, unknown>>): PieceGenerator
   return out;
 }
 
-function isMissingModule(e: unknown, spec: string): boolean {
-  if (!(e instanceof Error)) return false;
-  const folder = spec.replace(/^\.\//, '').replace(/\.js$/, '');
-  if (!e.message.includes(folder)) return false;
-  const code = (e as { code?: unknown }).code;
-  return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND' || /Cannot find module|Failed to load url|Does the file exist/i.test(e.message);
-}
+const REGISTERED: readonly PieceGenerator[] = [...backendPieces, ...frontendPieces];
 
-let loaded: Promise<PieceGenerator[]> | null = null;
-
-/** The registered pieces (loaded once). A missing folder is skipped; any other import error surfaces. */
+/** The registered pieces: backend, then frontend. Two pieces with one name is a bug, caught at load. */
 export function registeredPieces(): Promise<PieceGenerator[]> {
-  loaded ??= (async () => {
-    const all: PieceGenerator[] = [];
-    for (const spec of PIECE_MODULES) {
-      const specifier: string = spec; // a plain string: TypeScript does not require the folder to exist yet
-      try {
-        all.push(...piecesOf((await import(/* @vite-ignore */ specifier)) as Record<string, unknown>));
-      } catch (e) {
-        if (!isMissingModule(e, spec)) throw e;
-      }
-    }
-    return all;
-  })();
-  return loaded;
+  const names = new Set<string>();
+  for (const p of REGISTERED) {
+    if (names.has(p.name)) return Promise.reject(new Error(`duplicate piece name "${p.name}"`));
+    names.add(p.name);
+  }
+  return Promise.resolve([...REGISTERED]);
 }

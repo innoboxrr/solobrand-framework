@@ -12,7 +12,10 @@ export interface ApiError {
   readonly errors?: Readonly<Record<string, readonly string[]>>;
 }
 
-/** Same-origin fetch that sends the CSRF header and unwraps `{ data }`. */
+/**
+ * Same-origin fetch that sends the CSRF header and unwraps `{ data }`. A body that also
+ * carries `meta` (paginated index: `{ data, meta }`) is returned whole, so pagination survives.
+ */
 export interface ApiClient {
   get<T>(path: string, query?: Record<string, string | number | boolean | undefined>): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
@@ -32,7 +35,7 @@ export interface AuthState {
 }
 
 // ── F6 implementation (client + auth screens) ──────────────────────────
-export { createApiClient, ApiClientError, isApiError, codeForStatus, CSRF_HEADER } from './api/client.js';
+export { createApiClient, ApiClientError, isApiError, codeForStatus, CSRF_HEADER, unwrap } from './api/client.js';
 export type { ApiClientOptions, ApiErrorCode, SoloApiClient } from './api/client.js';
 export { AuthProvider, useAuth } from './auth/AuthProvider.js';
 export type { AuthContextValue, AuthProviderProps, AuthUser } from './auth/AuthProvider.js';
@@ -42,3 +45,6 @@ export { RequireAuth, GuestOnly, safeRedirect, intendedPath } from './routing/in
 export type { RequireAuthProps, GuestOnlyProps } from './routing/index.js';
 export { I18nProvider, useT, useI18n, detectLocale, createT, interpolate, LOCALES, DEFAULT_LOCALE, messages } from './i18n/index.js';
 export type { Locale, Translate, TranslateParams, Catalog, I18nProviderProps, MessageKey } from './i18n/index.js';
+
+// ── the component kit (other F6 sub-front) ─────────────────────────────
+export * from './kit/index.js';
