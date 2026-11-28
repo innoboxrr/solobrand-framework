@@ -30,3 +30,15 @@ export interface AuthState {
   requestPasswordReset(email: string): Promise<void>;
   resetPassword(token: string, password: string): Promise<void>;
 }
+
+// ── F6 implementation (client + auth screens) ──────────────────────────
+export { createApiClient, ApiClientError, isApiError, codeForStatus, CSRF_HEADER } from './api/client.js';
+export type { ApiClientOptions, ApiErrorCode, SoloApiClient } from './api/client.js';
+export { AuthProvider, useAuth } from './auth/AuthProvider.js';
+export type { AuthContextValue, AuthProviderProps, AuthUser } from './auth/AuthProvider.js';
+export { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './auth/pages.js';
+export type { AuthPaths, LoginPageProps, RegisterPageProps, VerifyEmailPageProps } from './auth/pages.js';
+export { RequireAuth, GuestOnly, safeRedirect, intendedPath } from './routing/index.js';
+export type { RequireAuthProps, GuestOnlyProps } from './routing/index.js';
+export { I18nProvider, useT, useI18n, detectLocale, createT, interpolate, LOCALES, DEFAULT_LOCALE, messages } from './i18n/index.js';
+export type { Locale, Translate, TranslateParams, Catalog, I18nProviderProps, MessageKey } from './i18n/index.js';
