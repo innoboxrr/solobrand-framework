@@ -269,10 +269,35 @@ describe('Gate — token scopes × policy', () => {
     });
   }
 
-  it('an ability without a required scope is decided by the policy alone', async () => {
+  it('AUD-28: an ability that declares no scope denies a token, whatever the policy or a before hook says', async () => {
     const gate = createGate({ scopes: { 'Post.update': 'posts:write' }, report: () => {} });
-    gate.policy<Post>('Post', { show: () => true });
-    expect(await gate.allows(token([]), 'show', post(1))).toBe(true);
+    gate.policy<Post>('Post', { show: () => true, destroy: (u, p) => p.user_id === u.id });
+    gate.define('profile.edit', () => true);
+    // Sessions behave as before: the policy alone decides.
+    expect(await gate.allows(session(1), 'show', post(1))).toBe(true);
+    expect(await gate.allows(session(1), 'destroy', post(1))).toBe(true);
+    expect(await gate.allows(session(1), 'profile.edit')).toBe(true);
+    // A token — with no scope, an unrelated one, or the owner's — does not ride along.
+    expect(await gate.allows(token([]), 'show', post(1))).toBe(false);
+    expect(await gate.allows(token(['posts:read']), 'destroy', post(1))).toBe(false);
+    expect(await gate.allows(token(['posts:read']), 'profile.edit')).toBe(false);
+    const stop = gate.before(() => true);
+    expect(await gate.allows(token(['posts:read']), 'profile.edit')).toBe(false);
+    stop();
+    // `*` is every scope.
+    expect(await gate.allows(token(['*']), 'show', post(1))).toBe(true);
+  });
+
+  it('AUD-28: a policy that checks the token scopes itself admits a token that holds them (generated policies)', async () => {
+    const gate = createGate({ report: () => {} });
+    const hasScope = (u: Principal, scope: string): boolean => u.scopes === '*' || u.scopes.includes(scope);
+    gate.policy<Post>('Post', { index: (u) => hasScope(u, 'posts:read') });
+    expect(await gate.allows(token(['posts:read']), 'index', post(1))).toBe(true);
+    expect(await gate.allows(token(['posts:write']), 'index', post(1))).toBe(false);
+    expect(await gate.allows(session(1), 'index', post(1))).toBe(true);
+    // A before hook may still deny it.
+    gate.before(() => false);
+    expect(await gate.allows(token(['posts:read']), 'index', post(1))).toBe(false);
   });
 
   it('the scope check runs before before-hooks: an admin token without the scope is denied', async () => {

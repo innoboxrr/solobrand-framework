@@ -70,6 +70,9 @@ function subjectName(subject: object | undefined): string | null {
  * - a subject whose `__subject` has no policy is denied (never falls back to `define`);
  * - a null user is denied unless the check is wrapped in `guest()`;
  * - a token principal without an ability's required scope is denied, whatever the policy or a `before` hook says;
+ * - a token principal is denied an ability that declares NO scope (AUD-28), unless it holds `*` or the
+ *   check itself looks at the token's scopes (a policy written as `hasScope(user, 'posts:write')`);
+ *   a `before` hook cannot admit it either. Sessions are untouched: they carry `*`;
  * - a check that throws is denied and reported.
  */
 export class PolicyGate implements Gate {
@@ -126,7 +129,8 @@ export class PolicyGate implements Gate {
     const check = this.lookup(ability, name);
     if (check === undefined) return false;
 
-    if (user !== null && !this.scopeAllows(user, ability, name)) return false;
+    const scoped = user === null ? 'none' : this.scopeAllows(user, ability, name);
+    if (scoped === 'denied') return false;
 
     if (user === null) {
       const guestCheck = (check as MarkedCheck<unknown>)[GUEST];
@@ -139,6 +143,18 @@ export class PolicyGate implements Gate {
     }
 
     try {
+      if (scoped === 'undeclared') {
+        // A token on an ability that declares no scope: only a check that reads the token's scopes may admit it.
+        for (const hook of this.hooks) if ((await hook(user, ability, subject)) === false) return false;
+        let read = false;
+        const watched = new Proxy(user, {
+          get(target, prop, receiver) {
+            if (prop === 'scopes') read = true;
+            return Reflect.get(target, prop, receiver) as unknown;
+          },
+        });
+        return (await check(watched, subject)) === true && read;
+      }
       for (const hook of this.hooks) {
         const verdict = await hook(user, ability, subject);
         if (verdict === true) return true;
@@ -170,10 +186,18 @@ export class PolicyGate implements Gate {
     return this.abilities.get(ability);
   }
 
-  private scopeAllows(user: Principal, ability: Ability, name: string | null): boolean {
-    const scopes = [this.requiredScopes.get(ability), name === null ? undefined : this.requiredScopes.get(`${name}.${ability}`)];
-    for (const scope of scopes) if (scope !== undefined && !principalHasScope(user, scope)) return false;
-    return true;
+  /**
+   * `denied`: a declared scope is missing. `undeclared`: a token (without `*`) on
+   * an ability that declares no scope — the policy must look at its scopes itself
+   * (AUD-28). `ok`: every declared scope is held, or the principal holds `*`.
+   */
+  private scopeAllows(user: Principal, ability: Ability, name: string | null): 'ok' | 'denied' | 'undeclared' {
+    const declared = [this.requiredScopes.get(ability), name === null ? undefined : this.requiredScopes.get(`${name}.${ability}`)].filter(
+      (s): s is string => s !== undefined,
+    );
+    for (const scope of declared) if (!principalHasScope(user, scope)) return 'denied';
+    const everything = user.scopes === '*' || user.scopes.includes('*');
+    return declared.length === 0 && user.via === 'token' && !everything ? 'undeclared' : 'ok';
   }
 }
 

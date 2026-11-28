@@ -24,6 +24,8 @@ class UpdatePost extends FormRequest {
 3. **Scopes before everything.** An ability may require a scope (`scopes` option or
    `requireScope(ability, scope, subject?)`). A token principal without it is denied even
    if the policy or a `before` hook would allow. Sessions carry `'*'`.
+   **A token on an ability that declares no scope is denied** (AUD-28) unless it holds `*` or the
+   check itself reads its `scopes` (`hasScope(user, 'x')`); a `before` hook cannot admit it.
 4. **`before` hooks** are opt-in, run for signed-in users after the scope check:
    `true` allows, `false` denies, `undefined` defers. They cannot invent an ability
    nobody defined.
