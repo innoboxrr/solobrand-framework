@@ -123,16 +123,20 @@ TERMINADO 2026-11-28
   (Origin / `Sec-Fetch-Site` check, `X-CSRF-Token` or `_token` form field compared in
   constant time against a `CsrfTokenSource`, Bearer exempt, 419), `rateLimit()` with
   `MemoryRateLimitStore` and `D1RateLimitStore` (fixed window, one atomic upsert,
-  `X-RateLimit-*`, `Retry-After`, 429), `bodyLimit()` / `readLimited()` (Content-Length
+  `X-RateLimit-*`, `Retry-After`, 429), `slidingRateLimit()` with
+  `MemorySlidingRateLimitStore` / `D1SlidingRateLimitStore` (weighted two-window counter,
+  no 2 × max boundary burst), `bodyLimit()` / `readLimited()` (Content-Length
   and streamed counting, 413), `securityMessages` (es/en, `{param}` as core interpolates).
-- **Tested**: `src/security/*.test.ts`, 71 threat-oriented tests — cross-origin and
+- **Tested**: `src/security/*.test.ts`, 94 threat-oriented tests — cross-origin and
   look-alike origins, `null` origin, missing/empty/wrong token, token replay across
   sessions, duplicated headers and repeated `_token` fields, Bearer scheme case, CORS
   wildcard+credentials refused at boot, handler-added CORS grants stripped, CSP
   injection, oversized chunked and lying-length bodies, limiter key collisions,
-  50 concurrent hits counted atomically on real SQLite, messages through core's
+  50 concurrent hits counted atomically on real SQLite, sliding window closing the
+  boundary burst with an exact `Retry-After`, lagging isolate clocks never resetting a
+  window, messages through core's
   translator. No red-team finding in `security/FINDINGS.md` is open against this
   sub-front (SEC-008 belongs to the kernel).
-- **Left**: a sliding-window limiter (fixed window only).
+- **Left**: nothing here; `throttle()` (kernel) still uses the fixed window.
 
 TERMINADO 2026-11-28

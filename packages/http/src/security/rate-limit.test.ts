@@ -138,4 +138,11 @@ describe('rateLimit (store-independent)', () => {
     expect(() => rateLimit({ max: 0, perSeconds: 60 }, s)).toThrow(TypeError);
     expect(() => rateLimit({ max: 1, perSeconds: 0.5 }, s)).toThrow(TypeError);
   });
+
+  it.each(['memory', 'd1'])('a lagging isolate clock never resets the %s fixed window', async (kind) => {
+    const store = (await stores()).find(([k]) => k === kind)![1];
+    for (let i = 0; i < 10; i++) await store.hit('k', 60, T0 + 60_005);
+    const late = await store.hit('k', 60, T0 + 59_997); // 8 ms behind, previous window
+    expect(late).toEqual({ count: 11, resetAt: T0 + 120_000 });
+  });
 });

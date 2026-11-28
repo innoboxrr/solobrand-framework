@@ -26,9 +26,11 @@ export class MemoryRateLimitStore implements RateLimitStore {
   async hit(key: string, windowSeconds: number, nowMs: number): Promise<RateLimitHit> {
     const start = windowStart(nowMs, windowSeconds);
     const bucket = this.buckets.get(key);
-    const next = bucket && bucket.start === start ? { start, count: bucket.count + 1 } : { start, count: 1 };
+    // A hit stamped before the stored window (a lagging isolate clock) counts in
+    // that window instead of resetting it.
+    const next = bucket && start <= bucket.start ? { start: bucket.start, count: bucket.count + 1 } : { start, count: 1 };
     this.buckets.set(key, next);
-    return { count: next.count, resetAt: start + windowSeconds * 1000 };
+    return { count: next.count, resetAt: next.start + windowSeconds * 1000 };
   }
 
   clear(): void {
@@ -58,6 +60,8 @@ export const RATE_LIMIT_MIGRATION = `CREATE TABLE IF NOT EXISTS ${RATE_LIMIT_TAB
 /**
  * D1-backed fixed window. One statement upserts and returns the count, so two
  * concurrent hits cannot both read the same value (SQLite runs it atomically).
+ * A hit stamped before the stored window (isolate clocks differ by a few ms)
+ * counts in the stored window; it never moves the window back and resets it.
  */
 export class D1RateLimitStore implements RateLimitStore {
   constructor(private readonly db: D1Like) {}
@@ -72,8 +76,8 @@ export class D1RateLimitStore implements RateLimitStore {
       .prepare(
         `INSERT INTO ${RATE_LIMIT_TABLE} (key, window_start, count) VALUES (?, ?, 1)
          ON CONFLICT(key) DO UPDATE SET
-           count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
-           window_start = excluded.window_start
+           count = CASE WHEN excluded.window_start <= window_start THEN count + 1 ELSE 1 END,
+           window_start = MAX(window_start, excluded.window_start)
          RETURNING count, window_start`,
       )
       .bind(key, start)
@@ -117,51 +121,76 @@ export function defaultRateLimitKey(ctx: HttpContext): string {
  * containing "|" or ":") can never land in another limiter's or user's bucket.
  * Custom keys are prefixed so they cannot impersonate `user:`/`ip:` keys.
  */
-export function rateLimitKey(name: string, index: number, limit: RateLimit, subject: string, custom: boolean): string {
-  return ['rl', name, String(index), `${limit.max}/${limit.perSeconds}`, custom ? 'custom' : 'default', subject]
+export function rateLimitKey(
+  name: string,
+  index: number,
+  limit: RateLimit,
+  subject: string,
+  custom: boolean,
+  algorithm: 'fixed' | 'sliding' = 'fixed',
+): string {
+  return [algorithm === 'fixed' ? 'rl' : 'rls', name, String(index), `${limit.max}/${limit.perSeconds}`, custom ? 'custom' : 'default', subject]
     .map(encodeURIComponent)
     .join('|');
 }
 
-/**
- * Fixed-window rate limiting with one or more limits (all must pass; every
- * limit counts the hit). Sends `X-RateLimit-Limit/Remaining/Reset` for the
- * tightest limit and, when exceeded, raises RateLimitError (429) with `Retry-After`.
- */
-export function rateLimit(limits: RateLimit | readonly RateLimit[], store: RateLimitStore, options: RateLimitOptions = {}): Middleware {
+/** What one limit says about one request. Internal to the limiters. */
+export interface LimitVerdict {
+  readonly exceeded: boolean;
+  readonly remaining: number;
+  /** `X-RateLimit-Reset`, epoch ms. */
+  readonly resetAt: number;
+  /** When a retry would be admitted, epoch ms (used for `Retry-After`). */
+  readonly retryAt: number;
+}
+
+export function validateLimits(fn: string, limits: RateLimit | readonly RateLimit[]): readonly RateLimit[] {
   const list: readonly RateLimit[] = Array.isArray(limits) ? limits : [limits as RateLimit];
-  if (list.length === 0) throw new TypeError('rateLimit: at least one limit');
+  if (list.length === 0) throw new TypeError(`${fn}: at least one limit`);
   for (const l of list) {
     if (!Number.isSafeInteger(l.max) || l.max < 1 || !Number.isSafeInteger(l.perSeconds) || l.perSeconds < 1) {
-      throw new TypeError('rateLimit: max and perSeconds must be positive integers');
+      throw new TypeError(`${fn}: max and perSeconds must be positive integers`);
     }
   }
+  return list;
+}
+
+/**
+ * The middleware both limiters share: every limit counts the hit; the request
+ * passes only if none is exceeded. Headers show the exceeded limit that frees
+ * up last, else the tightest one.
+ */
+export function limiterMiddleware(
+  list: readonly RateLimit[],
+  algorithm: 'fixed' | 'sliding',
+  options: RateLimitOptions,
+  check: (key: string, limit: RateLimit, at: number) => Promise<LimitVerdict>,
+): Middleware {
   const name = options.name ?? 'default';
   const now = options.now ?? (() => Date.now());
 
   return async (ctx, next) => {
     const at = now();
-    type Shown = { limit: RateLimit; hit: RateLimitHit; remaining: number };
-    let tightest: Shown | null = null;
-    let exceeded: { limit: RateLimit; hit: RateLimitHit } | null = null;
+    let shown: { limit: RateLimit; verdict: LimitVerdict } | null = null;
+    let exceeded: { limit: RateLimit; verdict: LimitVerdict } | null = null;
 
     for (const [index, limit] of list.entries()) {
       const subject = limit.key ? limit.key(ctx) : defaultRateLimitKey(ctx);
-      const hit = await store.hit(rateLimitKey(name, index, limit, subject, limit.key !== undefined), limit.perSeconds, at);
-      const remaining = Math.max(0, limit.max - hit.count);
-      if (!tightest || remaining < tightest.remaining) tightest = { limit, hit, remaining };
-      if (hit.count > limit.max && (!exceeded || hit.resetAt > exceeded.hit.resetAt)) exceeded = { limit, hit };
+      const key = rateLimitKey(name, index, limit, subject, limit.key !== undefined, algorithm);
+      const verdict = await check(key, limit, at);
+      if (!shown || verdict.remaining < shown.verdict.remaining) shown = { limit, verdict };
+      if (verdict.exceeded && (!exceeded || verdict.retryAt > exceeded.verdict.retryAt)) exceeded = { limit, verdict };
     }
-
-    const shown: Shown | null = exceeded ? { limit: exceeded.limit, hit: exceeded.hit, remaining: 0 } : tightest;
+    if (exceeded) shown = exceeded;
     if (!shown) return next();
+
     const headers: Record<string, string> = {
       'X-RateLimit-Limit': String(shown.limit.max),
-      'X-RateLimit-Remaining': String(shown.remaining),
-      'X-RateLimit-Reset': String(Math.ceil(shown.hit.resetAt / 1000)),
+      'X-RateLimit-Remaining': String(exceeded ? 0 : shown.verdict.remaining),
+      'X-RateLimit-Reset': String(Math.ceil(shown.verdict.resetAt / 1000)),
     };
     if (exceeded) {
-      const retryAfter = Math.max(1, Math.ceil((exceeded.hit.resetAt - at) / 1000));
+      const retryAfter = Math.max(1, Math.ceil((exceeded.verdict.retryAt - at) / 1000));
       throw new RateLimitError(retryAfter, { ...headers, 'Retry-After': String(retryAfter) });
     }
 
@@ -171,4 +200,24 @@ export function rateLimit(limits: RateLimit | readonly RateLimit[], store: RateL
     }
     return response;
   };
+}
+
+/**
+ * Fixed-window rate limiting with one or more limits (all must pass; every
+ * limit counts the hit). Sends `X-RateLimit-Limit/Remaining/Reset` for the
+ * tightest limit and, when exceeded, raises RateLimitError (429) with `Retry-After`.
+ * A client can send up to 2 × max around a window boundary; use
+ * `slidingRateLimit()` where that burst matters (login, password reset).
+ */
+export function rateLimit(limits: RateLimit | readonly RateLimit[], store: RateLimitStore, options: RateLimitOptions = {}): Middleware {
+  const list = validateLimits('rateLimit', limits);
+  return limiterMiddleware(list, 'fixed', options, async (key, limit, at) => {
+    const hit = await store.hit(key, limit.perSeconds, at);
+    return {
+      exceeded: hit.count > limit.max,
+      remaining: Math.max(0, limit.max - hit.count),
+      resetAt: hit.resetAt,
+      retryAt: hit.resetAt,
+    };
+  });
 }

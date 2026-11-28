@@ -19,7 +19,16 @@ export {
   RATE_LIMIT_MIGRATION,
   RATE_LIMIT_TABLE,
 } from './rate-limit.js';
-export type { RateLimitStore, RateLimitHit, RateLimitOptions, D1Like, D1StatementLike } from './rate-limit.js';
+export type { RateLimitStore, RateLimitHit, RateLimitOptions, D1Like, D1StatementLike, LimitVerdict } from './rate-limit.js';
+export {
+  slidingRateLimit,
+  slidingVerdict,
+  MemorySlidingRateLimitStore,
+  D1SlidingRateLimitStore,
+  SLIDING_RATE_LIMIT_MIGRATION,
+  SLIDING_RATE_LIMIT_TABLE,
+} from './sliding-window.js';
+export type { SlidingRateLimitStore, SlidingWindowHit } from './sliding-window.js';
 export { bodyLimit, readLimited } from './body-limit.js';
 export { securityMessages } from './messages.js';
 export type { SecurityMessageKey } from './messages.js';
