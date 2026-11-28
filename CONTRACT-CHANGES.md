@@ -206,7 +206,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 
 | Propuesta | Decisión | Lo aplica |
 |---|---|---|
-| react: el cliente conserva `meta` (paginación) | Aceptada | F6 react cliente (+ F4 frontend pasa de `getPage` a `api.get`) |
+| react: el cliente conserva `meta` (paginación) | Aceptada | F6 react cliente (+ F4 frontend pasa de `getPage` a `api.get`)  F6 react cliente: Aplicado — 062a440 |
 | react: props del kit (`Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState`, `Badge`) tal como las propone F4 frontend | Aceptada: el kit exporta esos nombres con esas props | F6 react kit |
 | plantilla: `t` lee los catálogos de los módulos generados | Aceptada | F5 plantilla |
 | platform: `events.sale` en `PlatformClient` | Aceptada | F8 platform |
