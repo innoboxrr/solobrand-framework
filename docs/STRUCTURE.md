@@ -97,3 +97,15 @@ Home pages (not in the sidebar): `docs/index.md` (language picker, F7), `docs/es
 ## Proposed changes
 
 (append here; F7 docs merges them into the tables above)
+
+- **(en console, 2026-11-28) — notes for `docs/es/`, no structure change.** The en
+  `recipes`/`pitfalls` mirror the es `##` lists 1:1. While writing them we found three
+  things the es pages may want to fix: (1) «Limitar una ruta»: `.throttle('x')` needs a
+  middleware named `throttle` (`throttle(new D1RateLimitStore(env.DB))`, table via
+  `ensureTable()`/`RATE_LIMIT_MIGRATION`) — neither the template nor the auth provider
+  registers one, so the route fails the kernel build without it; (2) the CSRF pitfall
+  says the React kit sends the header, but `@solobrand/react` is still a stub (today the
+  test client does); (3) «Abrir la API a tu frontend en otro dominio»: cookie sessions
+  from another origin also need `authProvider(config, { trustedOrigins: [...] })` for
+  `auth.csrf`, besides CORS.
+

@@ -26,3 +26,20 @@ home page is [`index.md`](./index).
 - Anything still `notImplemented('F…')` carries `<Badge type="warning" text="under construction" />`
   next to its heading and one sentence on what is pending.
 - Code identifiers are never translated.
+
+## Status
+
+- **Implemented**: every page in `docs/STRUCTURE.md` (33) plus the home page, with the
+  `##` headings of STRUCTURE.md in order; Recipes and Known pitfalls carry the same `##`
+  list as `docs/es/`. Written against `main` as of 2026-11-28, including the security
+  fixes (SEC-001…SEC-014; only SEC-011 is open and badged).
+- **Checked**: headings vs STRUCTURE.md by script; code blocks all have a language; links
+  are locale-local without `.md`; claims about behaviour taken from the code and the package
+  READMEs, SQL and outputs in the database pages run against the built packages.
+- **Under construction** (badged): `@solobrand/storage`, `@solobrand/platform` (CRM events,
+  services, mail, measurement), `@solobrand/react`, `@solobrand/mcp`, and every `sb` command
+  except `build` and `deploy`.
+- **Left**: update the badged pages as those packages land; `docs/upgrade/<major>.md` guides
+  start with the first breaking release.
+
+Status: TERMINADO 2026-11-28 (en).

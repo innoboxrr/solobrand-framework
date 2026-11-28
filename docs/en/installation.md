@@ -64,7 +64,8 @@ Non-secret settings are Worker **vars**, kept in `wrangler.jsonc` for local deve
 ```
 
 Secrets never go there. Locally they go in `.dev.vars` (copy `.dev.vars.example`; never commit
-it). The one every app needs is `APP_KEY`: 32 or more random characters, used to sign file URLs.
+it). The one every app needs is `APP_KEY`: 32 random bytes in base64url (43+ characters), used to sign file URLs. A placeholder
+or a typed sentence is refused.
 
 ```bash
 cp .dev.vars.example .dev.vars
