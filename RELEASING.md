@@ -125,7 +125,13 @@ export default async function (api) {
   for the exact API rename it exists for.
 - Applied codemods are recorded in the app's `.solobrand/codemods.json` and never run twice.
 
-The runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by hand with
+> **Pending decision (integrator):** `sb upgrade` (`packages/cli/src/commands/upgrade/`)
+> already reads the same `solobrand.codemods` field, but runs each codemod as
+> `fn({ cwd, out, from, to, version })` with direct disk access — no ledger, no buffered
+> writes, no path confinement. Until one contract is chosen, a package must not ship a
+> codemod: it would run differently under `sb upgrade` and under the reference runner.
+
+The reference runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by hand with
 `node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd my-app --dry-run`. See
 `codemods/README.md`.
 
@@ -154,7 +160,67 @@ The runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by h
 
 - `dist/` is missing, or any built `.js` still **calls `notImplemented(`** (an F0 stub left in
   place — the definition `@solobrand/core` exports is allowed);
-- `README.md` is missing or has **no `## Status
+- `README.md` is missing or has **no `## Status` section** with content (implemented / tested
+  / left);
+- `main`, `types` or `bin` point at files the build did not produce, `files` lacks `dist`,
+  or `license` / `repository` (needed for provenance) is missing;
+- the packages are not all on one version, or an internal dependency is not on it.
+
+`--only @solobrand/core` checks one package; `--json` for machines.
+
+## One-time setup (repository owner)
+
+1. **npm**: create the npm organization **`solobrand`** (free, public packages). Create a
+   granular **automation** access token with *Read and write* on the `@solobrand` scope
+   (or a classic *Automation* token).
+2. **GitHub → Settings → Secrets and variables → Actions → New repository secret**:
+   `NPM_TOKEN` = that token. Until it exists, the release workflow stays green, keeps the
+   Version Packages PR up to date and, on a publish run, prints “npm publish skipped”.
+3. **GitHub → Settings → Actions → General → Workflow permissions**: enable *“Allow GitHub
+   Actions to create and approve pull requests”* (the workflow opens the Version Packages
+   PR with `GITHUB_TOKEN`).
+4. Provenance needs the repository to be **public** (npm only accepts provenance from public
+   source) — it already links each package to the exact commit and workflow run.
+5. Optional: repository variable `GOLDEN_REQUIRED=true` makes the golden-app job blocking in
+   CI. Flip it when `golden/` passes (that is also the gate for 1.0).
+
+Note: PRs opened with `GITHUB_TOKEN` do not trigger other workflows, so CI does not start by
+itself on the Version Packages PR. Run **ci** on its branch (`changeset-release/main`) from
+the Actions tab (*Run workflow*) before merging; it only changes versions, changelogs and the
+lockfile.
+
+## Manual / emergency publish
+
+Only if the workflow cannot run (and with the same gate):
+
+```bash
+npm ci && npm run build
+node scripts/release/prepublish-check.mjs
+npm login --scope=@solobrand
+node scripts/release/publish.mjs --no-provenance --dry-run          # look first
+node scripts/release/publish.mjs --no-provenance --git-tag
+git push origin --tags
+```
+
+A half-failed publish is safe to re-run: versions already on npm are skipped. A broken
+release is never unpublished; it is fixed forward with a new patch and, if harmful,
+`npm deprecate @solobrand/<pkg>@<version> "<reason>"`.
+
+## Files
+
+| Path | What |
+|---|---|
+| `.changeset/config.json` | fixed group `@solobrand/*`, public access, base `main` |
+| `.github/workflows/release.yml` | `version-pr` / `pack` / `publish` (see the lock-down table) |
+| `.github/workflows/ci.yml` | actionlint, LF check, build + test on Node 20/22 (+ Windows), a job per package, golden (allowed to fail), release readiness |
+| `scripts/release/version.mjs` | `changeset version` + lockfile refresh |
+| `scripts/release/pack.mjs` | gate → `npm pack` of every version not on npm → `plan.json` |
+| `scripts/release/publish.mjs` | `--plan`: publish those tarballs with `npm publish --provenance --access public`; without it: gate + publish package dirs (manual) |
+| `scripts/release/prepublish-check.mjs` | the gate |
+| `codemods/runner.mjs` | codemod runner and format reference |
+| `.gitattributes` | LF everywhere |
+
+## Status
 
 - **Implemented**: fixed-version Changesets config; release workflow split by privilege
   (`version-pr` without npm credentials; `pack` read-only with no secrets; `publish` that
@@ -164,8 +230,8 @@ The runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by h
   `NPM_TOKEN`, optional reviewer gate via the `npm` environment, tags + GitHub releases;
   hardened CI (actionlint, CRLF guard, Node 20 + 22, npm cache, one job per package, golden
   allowed to fail behind `GOLDEN_REQUIRED`, informational release readiness); pre-publish
-  gate; `version.mjs`, `pack.mjs`, `publish.mjs`; codemod runner with ledger, dry run,
-  atomic writes and path confinement; `.gitattributes`; this policy; `SECURITY.md`.
+  gate; `version.mjs`, `pack.mjs`, `publish.mjs`; reference codemod runner with ledger, dry
+  run, atomic writes and path confinement; `.gitattributes`; this policy; `SECURITY.md`.
   **SEC-010: Fixed.**
 - **Tested** (`node --test scripts/release/*.test.mjs codemods/*.test.mjs`, 50 tests, in
   CI; plus `security/tests/ci/supply-chain.test.ts` in `npm test`): the gate refuses stub
@@ -179,9 +245,19 @@ The runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by h
   notice. Codemods: semver order incl. pre-releases, range selection, downgrade refusal,
   path escape refusal, idempotent ledger, dry run, atomic failure, skipped dirs. Both
   workflows pass `actionlint` 1.7.
-- **Not verified on GitHub**: Actions does not start on this account today (billing), so no
-  workflow has run end to end yet.
-- **Left**: `sb upgrade` must call `runCodemods()` (CLI front / integrator); `docs/upgrade/`
-  starts at the first breaking release; the first publish waits for the npm org, the
-  `NPM_TOKEN` secret, a public repository (npm provenance), every package passing the gate,
-  and the owner's explicit run.
+- **Not verified on GitHub**: as of 2026-11-28 every Actions job on this account dies in
+  2–3 s before its first step, with no logs (account-level block, most likely billing on a
+  private repository). GitHub does accept and parse both workflows (it creates their jobs).
+- **Gate today** (fresh `npm ci && npm run build`, 2026-11-28): 11 of 12 packages pass.
+  `@solobrand/auth` is refused: `packages/auth/src/provider/index.ts` calls
+  `notImplemented(...)` on purpose to reject a custom `SessionManager` without its own
+  `sessionGuard`. That is a real error, not an F0 stub: F3 auth should throw an `AppError` /
+  `internalError` with a translation key there instead. The gate stays strict.
+- **Left**:
+  - Owner: create the npm org `solobrand`, add the `NPM_TOKEN` secret, allow Actions to open
+    PRs, make the repository public (npm provenance; also frees Actions minutes), unblock
+    Actions billing, then run the first publish explicitly.
+  - F3 auth: replace the `notImplemented` above.
+  - Integrator: choose one codemod contract — `sb upgrade`'s own loop or
+    `codemods/runner.mjs` (see the note under “Codemod format”) — and delete the other.
+  - `docs/upgrade/` starts at the first breaking release.
