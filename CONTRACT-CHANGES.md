@@ -122,7 +122,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 
 | Propuesta | Decisión | Lo aplica |
 |---|---|---|
-| auth `passwords.iterations` 100 000 | Aceptada — Aplicado — f1c9141 | F3 auth (sesiones y contraseñas) |
+| auth `passwords.iterations` 100 000 | Aceptada — Aplicado — ea9dc42 | F3 auth (sesiones y contraseñas) |
 | testing: hook de `actingAs()` | Aceptada, opción «mover a http»: `readTestPrincipal` vive en `@solobrand/http` (export nuevo), testing lo re-exporta, los guards de sesión y token lo leen primero | F1 http kernel (mover) + F3 auth sesiones y tokens (leerlo) + F2 testing (re-exportar) |
 | testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing |
 | testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing |
