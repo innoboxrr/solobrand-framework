@@ -11,7 +11,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BundleError, collectMigrations, compileMigrations, loadMigrationsModule, MIGRATIONS_FILE, resolveSchemaFactory, type MigrationLike, type SchemaFactory } from '../../bundle/index.js';
+import { BundleError, collectMigrations, compileMigrations, loadMigrationsModule, MIGRATIONS_FILES, resolveSchemaFactory, type MigrationLike, type SchemaFactory } from '../../bundle/index.js';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { t } from '../../output/messages.js';
@@ -20,7 +20,6 @@ import { nodeRunner } from '../support/process.js';
 import { requireTool, runTool, type ToolDeps } from '../support/tools.js';
 
 export const MIGRATIONS_DIR = '.solobrand/migrations';
-export const DATABASE_INDEX = 'database/index.ts';
 
 export interface LoadedMigrations {
   readonly list: readonly MigrationLike[];
@@ -31,9 +30,9 @@ export interface MigrateDeps extends ToolDeps {
   readonly load?: (cwd: string) => Promise<LoadedMigrations>;
 }
 
-/** database/index.ts (auth + app, what the tests run) or, failing that, database/migrations/index.ts. */
+/** The same file `sb build` reads: database/index.ts (auth + app, what the tests run), else database/migrations/index.ts. */
 export async function loadAppMigrations(cwd: string): Promise<LoadedMigrations> {
-  const file = [DATABASE_INDEX, MIGRATIONS_FILE].find((f) => existsSync(join(cwd, f)));
+  const file = MIGRATIONS_FILES.find((f) => existsSync(join(cwd, f)));
   if (file === undefined) return { list: [], createSchema: null };
   const mod = await loadMigrationsModule(cwd, file, join(cwd, '.solobrand', 'tmp'));
   const list = collectMigrations(mod, file);
