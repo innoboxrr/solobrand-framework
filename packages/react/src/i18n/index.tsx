@@ -3,7 +3,7 @@
  * the browser's language by default. Apps add or override strings through
  * `<I18nProvider messages={{ es: {...}, en: {...} }}>`.
  */
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { messages as builtIn } from './messages.js';
 
 export { en, es, messages } from './messages.js';
@@ -62,12 +62,21 @@ export interface I18nProviderProps {
   readonly locale?: Locale;
   /** Extra or overriding strings per locale. */
   readonly messages?: Catalog;
+  /**
+   * Keep `<html lang>` equal to the active locale (default true), so a screen reader reads the
+   * page in the language it is written in (WCAG 3.1.1). Turn it off for a nested provider that
+   * only covers part of the page.
+   */
+  readonly documentLang?: boolean;
   readonly children?: ReactNode;
 }
 
-export function I18nProvider({ locale, messages, children }: I18nProviderProps): JSX.Element {
+export function I18nProvider({ locale, messages, documentLang = true, children }: I18nProviderProps): JSX.Element {
   const [current, setCurrent] = useState<Locale>(() => locale ?? detectLocale());
   const active = locale ?? current;
+  useEffect(() => {
+    if (documentLang && typeof document !== 'undefined') document.documentElement.lang = active;
+  }, [active, documentLang]);
   const setLocale = useCallback((l: Locale) => setCurrent(l), []);
   const value = useMemo<I18nValue>(() => ({ locale: active, setLocale, t: createT(active, messages) }), [active, setLocale, messages]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

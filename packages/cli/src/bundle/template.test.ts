@@ -29,7 +29,7 @@ let app: string;
 let bundle: DeployBundle;
 
 /** Names templates/app/web imports from @solobrand/react. */
-const REACT_IMPORTS = ['AuthProvider', 'ForgotPasswordPage', 'LoginPage', 'RegisterPage', 'RequireAuth', 'ResetPasswordPage', 'VerifyEmailPage', 'useAuth'];
+const REACT_IMPORTS = ['Alert', 'AuthProvider', 'ForgotPasswordPage', 'I18nProvider', 'LoginPage', 'RegisterPage', 'RequireAuth', 'ResetPasswordPage', 'VerifyEmailPage', 'useAuth'];
 
 /**
  * Until F6 lands @solobrand/react's components, its dist does not export what the
@@ -44,6 +44,8 @@ async function reactAlias(dir: string): Promise<Record<string, string>> {
     "import type { ReactNode } from 'react';",
     'export const useAuth = () => ({ user: null, logout: async () => {} });',
     'export const AuthProvider = ({ children }: { children?: ReactNode }) => <>{children}</>;',
+    'export const I18nProvider = ({ children }: { children?: ReactNode }) => <>{children}</>;',
+    'export const Alert = ({ children }: { children?: ReactNode }) => <div role="alert">{children}</div>;',
     'export const RequireAuth = ({ children }: { children?: ReactNode }) => <>{children}</>;',
     ...['ForgotPasswordPage', 'LoginPage', 'RegisterPage', 'ResetPasswordPage', 'VerifyEmailPage'].map((n) => `export const ${n} = () => <main>${n}</main>;`),
   ].join('\n'));
@@ -102,6 +104,24 @@ describe('sb build over templates/app', () => {
     }
     const html = await readFile(join(app, BUILD_DIR, 'assets', 'index.html'), 'utf8');
     expect(html).toContain('<title>Reservas</title>');
+  });
+
+  it('the built CSS carries the kit (tokens and every component class) and ONE dark switch: data-theme (AUD-11)', async () => {
+    const manifest = bundle.assets?.manifest ?? {};
+    const css = (
+      await Promise.all(Object.keys(manifest).filter((p) => p.endsWith('.css')).map((p) => readFile(join(app, BUILD_DIR, 'assets', p.slice(1)), 'utf8')))
+    ).join('\n');
+    // Kit tokens and component styles, including classes the kit builds at runtime (`sb-btn--${variant}`).
+    for (const token of ['--sb-primary:', '--sb-surface:', '--sb-border-strong:']) expect(css).toContain(token);
+    const kit = await readFile(join(REPO, 'packages', 'react', 'styles', 'kit.css'), 'utf8');
+    const classes = new Set([...kit.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.(sb-[\w-]+)/g)].map((m) => m[1] as string));
+    expect(classes.size).toBeGreaterThan(40);
+    const missing = [...classes].filter((c) => !css.includes(`.${c}`));
+    expect(missing).toEqual([]);
+    // The app's own tokens never shadow the kit's, and dark mode is data-theme, not a .dark class.
+    expect(css).toMatch(/--app-surface:/);
+    expect(css).toMatch(/\[data-theme=(['"]?)dark\1\]/);
+    expect(css).not.toMatch(/(^|[\s,}])\.dark[\s,{:]/);
   });
 
   it('migrations: the auth tables from database/index.ts allMigrations, as SQL, in name order', () => {

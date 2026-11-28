@@ -1,7 +1,14 @@
-/** Light/dark: follows the system until the user picks one (remembered per browser). */
+/**
+ * Light/dark: follows the system until the user picks one (remembered per browser).
+ * ONE switch for the whole page: `data-theme` on <html>, the attribute the @solobrand/react kit
+ * reads (its tokens resolve through `color-scheme`), the app's --app-* tokens and Tailwind's
+ * `dark:` variant (tailwind.config.ts).
+ */
 const KEY = 'sb-theme';
 
-function stored(): 'light' | 'dark' | null {
+export type Theme = 'light' | 'dark';
+
+function stored(): Theme | null {
   try {
     const v = localStorage.getItem(KEY);
     return v === 'light' || v === 'dark' ? v : null;
@@ -10,17 +17,20 @@ function stored(): 'light' | 'dark' | null {
   }
 }
 
+export function currentTheme(): Theme {
+  return stored() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+}
+
 export function applyTheme(): void {
-  const dark = (stored() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
-  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.dataset['theme'] = currentTheme();
 }
 
 export function toggleTheme(): void {
-  const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+  const next: Theme = document.documentElement.dataset['theme'] === 'dark' ? 'light' : 'dark';
   try {
     localStorage.setItem(KEY, next);
   } catch {
     // Private mode: the choice lasts for this page only.
   }
-  applyTheme();
+  document.documentElement.dataset['theme'] = next;
 }

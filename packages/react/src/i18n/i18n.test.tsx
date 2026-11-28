@@ -102,4 +102,40 @@ describe('I18nProvider / useT', () => {
     );
     expect(screen.getByRole('button').textContent).toBe('es:Inicia sesión');
   });
+
+  it('keeps <html lang> equal to the active locale, also after setLocale (AUD-16, WCAG 3.1.1)', () => {
+    document.documentElement.lang = 'xx';
+    const { rerender } = render(
+      <I18nProvider locale="es">
+        <Probe />
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe('es');
+    rerender(
+      <I18nProvider locale="en">
+        <Probe />
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe('en');
+    cleanup();
+    render(
+      <I18nProvider>
+        <Probe />
+      </I18nProvider>,
+    );
+    const before = document.documentElement.lang;
+    act(() => screen.getByRole('button').click());
+    expect(document.documentElement.lang).not.toBe(before);
+    expect(['es', 'en']).toContain(document.documentElement.lang);
+  });
+
+  it('documentLang={false} leaves <html lang> alone', () => {
+    document.documentElement.lang = 'xx';
+    render(
+      <I18nProvider locale="es" documentLang={false}>
+        <Probe />
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe('xx');
+  });
 });

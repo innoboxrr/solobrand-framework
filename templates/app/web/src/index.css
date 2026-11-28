@@ -1,24 +1,36 @@
+/*
+ * The @solobrand/react kit's tokens (--sb-*) and component styles (.sb-*): the account screens
+ * and every generated page are built from them (AUD-11). Imported here and not from main.tsx:
+ * Tailwind v3 refuses a stylesheet with `@layer components` that is not its own, so Vite inlines
+ * these two first and Tailwind puts the kit in its components layer (kept whole by the `sb-`
+ * safelist in tailwind.config.ts, after base, under the utilities).
+ */
+@import '@solobrand/react/styles/theme.css';
+@import '@solobrand/react/styles/kit.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Theme tokens (RGB channels). Change --sb-brand for your brand. */
+/*
+ * The app's own tokens (RGB channels, for Tailwind's `bg-brand/10`): --app-*, never --sb-*, so
+ * they never shadow the kit's. Change --app-brand for your brand (and --sb-primary in the kit).
+ * Dark mode is ONE switch, the kit's: `data-theme` on <html> (src/theme.ts sets it).
+ */
 :root {
-  --sb-surface: 248 250 252;
-  --sb-raised: 255 255 255;
-  --sb-ink: 15 23 42;
-  --sb-muted: 100 116 139;
-  --sb-line: 226 232 240;
-  --sb-brand: 79 70 229;
-  color-scheme: light;
+  --app-surface: 248 250 252;
+  --app-raised: 255 255 255;
+  --app-ink: 15 23 42;
+  --app-muted: 100 116 139;
+  --app-line: 226 232 240;
+  --app-brand: 79 70 229;
 }
 
-:root.dark {
-  --sb-surface: 2 6 23;
-  --sb-raised: 15 23 42;
-  --sb-ink: 241 245 249;
-  --sb-muted: 148 163 184;
-  --sb-line: 30 41 59;
-  --sb-brand: 129 140 248;
-  color-scheme: dark;
+:root[data-theme='dark'] {
+  --app-surface: 2 6 23;
+  --app-raised: 15 23 42;
+  --app-ink: 241 245 249;
+  --app-muted: 148 163 184;
+  --app-line: 30 41 59;
+  --app-brand: 129 140 248;
 }
