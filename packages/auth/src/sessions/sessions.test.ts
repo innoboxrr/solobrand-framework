@@ -491,7 +491,7 @@ describe('sessions migration', () => {
 });
 
 describe('actingAs() test hook in the session guard', () => {
-  const key = 'k'.repeat(40);
+  const key = '78156f336689806ca973066670ea3757b93d42e3a8137ff07d9446a85ffc4987'; // SEC-013: a generateTestKey()-shaped key; trivial keys no longer enable the hook
   const acting = { id: 7, email: 'eve@example.com', emailVerifiedAt: null, via: 'session' as const, scopes: '*' as const };
   const withEnv = (ctx: HttpContext, env: Record<string, unknown>): HttpContext => Object.assign(ctx, { app: { env } });
   const hookHeaders = (k = key): Record<string, string> => ({ [TEST_PRINCIPAL_HEADER]: encodeTestPrincipal(acting), [TEST_KEY_HEADER]: k });

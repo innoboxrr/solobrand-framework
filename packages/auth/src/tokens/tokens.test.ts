@@ -463,7 +463,7 @@ describe('messages', () => {
 
 describe('actingAs() test hook (readTestPrincipal from @solobrand/http)', async () => {
   const { encodeTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER } = await import('@solobrand/http');
-  const KEY = 'k'.repeat(40);
+  const KEY = '78156f336689806ca973066670ea3757b93d42e3a8137ff07d9446a85ffc4987'; // SEC-013: a generateTestKey()-shaped key; trivial keys no longer enable the hook
   const enabled = { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: KEY };
   const tokenUser: Principal = { id: 7, email: 't@example.com', emailVerifiedAt: null, via: 'token', scopes: ['posts:read', 'admin'] };
   const acting = (p: Principal, env: Record<string, unknown>, key = KEY, extra: Record<string, string> = {}) =>
