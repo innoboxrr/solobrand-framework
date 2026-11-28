@@ -19,18 +19,38 @@ export function windowStart(nowMs: number, windowSeconds: number): number {
   return Math.floor(nowMs / size) * size;
 }
 
-/** In-memory store, for tests and local dev. Not shared between isolates. */
+/**
+ * In-memory store, for tests and local dev. Not shared between isolates. Bounded (AUD-38):
+ * past `maxKeys` buckets it drops the ones whose window ended (at most once a second), so
+ * a stream of distinct clients cannot grow it forever; `prune(now)` does it on demand.
+ */
 export class MemoryRateLimitStore implements RateLimitStore {
-  private readonly buckets = new Map<string, { start: number; count: number }>();
+  private readonly buckets = new Map<string, { start: number; count: number; end: number }>();
+  private lastPrune = Number.NEGATIVE_INFINITY;
+
+  constructor(private readonly maxKeys = 10_000) {}
 
   async hit(key: string, windowSeconds: number, nowMs: number): Promise<RateLimitHit> {
     const start = windowStart(nowMs, windowSeconds);
     const bucket = this.buckets.get(key);
     // A hit stamped before the stored window (a lagging isolate clock) counts in
     // that window instead of resetting it.
-    const next = bucket && start <= bucket.start ? { start: bucket.start, count: bucket.count + 1 } : { start, count: 1 };
+    const kept = bucket && start <= bucket.start ? bucket : null;
+    const next = kept ? { ...kept, count: kept.count + 1 } : { start, count: 1, end: start + windowSeconds * 1000 };
     this.buckets.set(key, next);
-    return { count: next.count, resetAt: next.start + windowSeconds * 1000 };
+    if (this.buckets.size > this.maxKeys && nowMs - this.lastPrune >= 1000) this.prune(nowMs);
+    return { count: next.count, resetAt: next.end };
+  }
+
+  /** Drops every bucket whose window ended at or before `nowMs`. */
+  prune(nowMs: number): void {
+    this.lastPrune = nowMs;
+    for (const [key, bucket] of this.buckets) if (bucket.end <= nowMs) this.buckets.delete(key);
+  }
+
+  /** Buckets held right now. */
+  get size(): number {
+    return this.buckets.size;
   }
 
   clear(): void {

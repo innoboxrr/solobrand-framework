@@ -3,6 +3,7 @@ import type { HttpContext, RateLimit } from '../contracts.js';
 import {
   D1RateLimitStore,
   MemoryRateLimitStore,
+  MemorySlidingRateLimitStore,
   RateLimitError,
   rateLimit,
   rateLimitKey,
@@ -176,5 +177,29 @@ describe('AUD-34: IPv6 counts by its /64, IPv4 by itself', () => {
     expect(ipRateLimitSubject('::ffff:1.2.3.4')).toBe('1.2.3.4');
     expect(ipRateLimitSubject('198.51.100.1')).toBe('198.51.100.1');
     expect(ipRateLimitSubject('not:an::ip::')).toBe('not:an::ip::');
+  });
+});
+
+describe('AUD-38: the memory stores are bounded', () => {
+  it('MemoryRateLimitStore drops ended windows past maxKeys, keeps live ones', async () => {
+    const store = new MemoryRateLimitStore(100);
+    for (let i = 0; i < 100; i++) await store.hit(`old-${i}`, 60, T0);
+    expect(store.size).toBe(100);
+    await store.hit('live', 60, T0 + 120_000); // 101 keys, the 100 old windows have ended
+    expect(store.size).toBe(1);
+    expect((await store.hit('live', 60, T0 + 120_001)).count).toBe(2);
+    store.prune(T0 + 10 * 60_000);
+    expect(store.size).toBe(0);
+  });
+
+  it('MemorySlidingRateLimitStore keeps a bucket while the next window still reads it', async () => {
+    const store = new MemorySlidingRateLimitStore(1);
+    await store.hit('a', 60, T0);
+    store.prune(T0 + 60_000); // the next window weighs it: kept
+    expect(store.size).toBe(1);
+    expect((await store.hit('a', 60, T0 + 60_000)).previous).toBe(1);
+    await store.hit('b', 60, T0 + 60_000);
+    await store.hit('c', 60, T0 + 5 * 60_000); // past maxKeys: a and b are two windows old
+    expect(store.size).toBe(1);
   });
 });
