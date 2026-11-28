@@ -177,7 +177,8 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
     build(sub);
     if (sub.scopes.length > 0) throw new AppError('internal', 'db.errors.invalid_value');
     const { sql, params } = sub.compileUserWhere();
-    if (sql) this.push(boolean, { sql: `(${sql})`, params });
+    // One AND-part is already atomic (a condition, or an OR list compiled in parentheses).
+    if (sql) this.push(boolean, { sql: sub.groups.length > 1 ? `(${sql})` : sql, params });
     return this;
   }
 

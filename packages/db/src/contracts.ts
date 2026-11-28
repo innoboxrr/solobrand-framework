@@ -31,7 +31,21 @@ export interface QueryBuilder<T extends Row> {
   select(...columns: string[]): QueryBuilder<T>;
   where(column: string, value: Primitive): QueryBuilder<T>;
   where(column: string, operator: Operator, value: Primitive | readonly Primitive[]): QueryBuilder<T>;
+  /** A parenthesised group: `where(q => q.where('a', 1).orWhere('b', '=', 2))`. */
+  where(group: (query: QueryBuilder<T>) => void): QueryBuilder<T>;
+  /**
+   * ORs with the condition RIGHT BEFORE it, never with everything before it (SEC-004):
+   * `where(A).where(B).orWhere(C)` is `A AND (B OR C)` — unlike Laravel's `(A AND B) OR C`.
+   */
   orWhere(column: string, operator: Operator, value: Primitive | readonly Primitive[]): QueryBuilder<T>;
+  orWhere(group: (query: QueryBuilder<T>) => void): QueryBuilder<T>;
+  /**
+   * Owner scope (`user_id = ctx.user.id`): ANDed outside every user condition; no `orWhere`, group or
+   * `withTrashed()` lifts it, and reads, counts, pages, updates and deletes all carry it. Null is refused.
+   */
+  ownedBy(column: string, value: Primitive): QueryBuilder<T>;
+  /** Keep a model's `hidden` columns in the rows read (internal code only; SEC-005). No-op on `db.table()`. */
+  withHidden(): QueryBuilder<T>;
   whereNull(column: string): QueryBuilder<T>;
   whereNotNull(column: string): QueryBuilder<T>;
   orderBy(column: string, direction?: 'asc' | 'desc'): QueryBuilder<T>;

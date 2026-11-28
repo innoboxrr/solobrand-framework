@@ -102,9 +102,11 @@ other sub-front (`src/schema`, `src/migrations`), see below; the real `createMig
 - **`hidden` on reads** (SEC-005): rows from `Model.query(db)`, `hasMany` and `belongsToMany` come back without the
   model's `hidden` columns; `.withHidden()` keeps them for internal code. Instances (`find`, `create`, eager-loaded
   relations) keep the attributes and hide them in `toJSON()`. `db.table()` knows no model and hides nothing.
+- Contract: `where(fn)` / `orWhere(fn)` / `ownedBy` / `withHidden` and the `orWhere` rule are part of the frozen
+  `QueryBuilder` type (accepted in `CONTRACT-CHANGES.md`), so `db.table()` has them too.
 - Note: `Model.query` returns `Builder<T>` (a subtype of the frozen `QueryBuilder<T>`), so `withTrashed()` chains.
 
-**Tested** (`test/`, 113 tests, fake D1 over Node's built-in `node:sqlite` — no extra dependency): every builder
+**Tested** (`test/`, 115 tests, fake D1 over Node's built-in `node:sqlite` — no extra dependency): every builder
 method; identifier injection in every position (where/orWhere/whereNull/orderBy/select/table/insert/update keys,
 relation keys); unknown operators/directions; hostile values stored literally; soft-delete scope vs `orWhere`;
 batch rollback; conflict mapping; mass-assignment drops (id, flags, timestamps) and the dev report; every cast
@@ -122,8 +124,6 @@ belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hos
 - A relation name that equals a column overwrites that attribute on load: name relations apart from columns.
 - `refresh()` drops loaded relations; call `load()` again.
 - Tests use `node:sqlite` (Node ≥ 22.5); the testing front may move them onto Miniflare's D1.
-- `where(fn)` / `orWhere(fn)` / `ownedBy` / `withHidden` are on `Builder` (what `Model.query()` returns), not yet on the
-  frozen `QueryBuilder` type that `db.table()` returns: proposed in `CONTRACT-CHANGES.md`.
 - F4 generator still has to emit the owner filter through `ownedBy()` and search all `searchable` fields in one group
   (noted in `security/FINDINGS.md`, SEC-004).
 

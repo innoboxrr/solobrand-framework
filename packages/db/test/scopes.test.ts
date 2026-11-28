@@ -75,7 +75,10 @@ describe('SEC-004 · where(fn) groups', () => {
   it('nested groups and empty groups', () => {
     const db = setup();
     const q = new Builder(db, 'notes').where((g) => g.where('a', 1).orWhere((h) => h.where('b', 2).where('c', 3))).where(() => undefined);
-    expect(q.toSql().sql).toBe('SELECT * FROM "notes" WHERE (("a" = ? OR ("b" = ? AND "c" = ?)))');
+    expect(q.toSql().sql).toBe('SELECT * FROM "notes" WHERE ("a" = ? OR ("b" = ? AND "c" = ?))');
+    expect(new Builder(db, 'notes').where('x', 0).orWhere((h) => h.where('y', 1)).toSql().sql).toBe(
+      'SELECT * FROM "notes" WHERE ("x" = ? OR "y" = ?)',
+    );
   });
 
   it('identifiers inside a group are validated too; a scope inside a group is refused', () => {
@@ -159,5 +162,22 @@ describe('SEC-005 · hidden is applied to Model.query reads', () => {
   it('a plain db.table() builder has no model, so nothing is hidden', async () => {
     const db = setup();
     expect(await db.table('users').where('id', 1).first()).toMatchObject({ password_hash: 'pbkdf2$ana' });
+  });
+});
+
+describe('contract · db.table() (typed as the frozen QueryBuilder) has groups, ownedBy and withHidden', () => {
+  it('works through the QueryBuilder type', async () => {
+    const db = setup();
+    const q = db
+      .table('notes')
+      .ownedBy('user_id', 1)
+      .where((g) => g.where('title', 'like', '%diary%').orWhere('body', 'like', '%secret%'))
+      .withHidden();
+    expect(q.toSql()).toEqual({
+      sql: 'SELECT * FROM "notes" WHERE ("title" LIKE ? OR "body" LIKE ?) AND "user_id" = ?',
+      params: ['%diary%', '%secret%', 1],
+    });
+    expect(ids(await q.orderBy('id').get())).toEqual([1, 4]);
+    expect(ids(await db.table('notes').where('id', 2).orWhere((g) => g.where('id', 3)).orderBy('id').get())).toEqual([2, 3]);
   });
 });
