@@ -7,5 +7,6 @@
   "web.theme.toggle": "Toggle theme",
   "web.dashboard.title": "Hello",
   "web.dashboard.empty": "Nothing here yet. Describe your models in app.json and run sb generate.",
-  "web.not_found": "This page does not exist."
+  "web.not_found": "This page does not exist.",
+  "app.errors.app_key_missing": "APP_KEY is missing or not random: use 32 random bytes in base64url (sb dev writes one)."
 }
