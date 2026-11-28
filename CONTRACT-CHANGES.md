@@ -126,7 +126,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 | testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing |
 | testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing |
 | CSRF: dónde se entrega | Aceptada: cabecera `X-CSRF-Token` en la respuesta del login y de `GET /auth/csrf`; el cliente de test y el kit de react leen SÓLO ahí | F3 auth sesiones (+ F2 testing y F6 react lo leen) |
-| validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta) |
+| validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta)  F1 validation: Aplicado — 031c763 (falta el re-export en http) |
 | db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) | F2 db migraciones |
 | http: los proveedores aportan rutas y middleware | Aceptada: `KernelRegistry` en el contenedor (`routes(fn)`, `middleware(name, mw)`, `middlewareFactory(prefix, fn)` para `scope:*`, `global(name)`), leído por `createKernel` al arrancar | F1 http kernel (+ F3 auth provider lo usa) |
-| validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react) |
+| validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react)  F1 validation: Aplicado — dfb0b25 (formato y helpers; falta el comentario en core) |
