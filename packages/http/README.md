@@ -78,3 +78,29 @@ export default createKernel({
   `unique`/`exists` comes from whoever binds the validator; `security.*` messages use
   `:param` while core interpolates `{param}` (security sub-front to align); locale from
   the user's profile (only `Accept-Language` today).
+
+## Security middleware (F1 http, security sub-front)
+
+`src/security/` — details and integration notes in [`src/security/README.md`](src/security/README.md).
+
+### Status
+
+- **Implemented**: `secureHeaders()` + `cspNonce()` (nonce CSP, HSTS, nosniff,
+  Referrer-Policy, Permissions-Policy, COOP/CORP, frame-ancestors none), `cors()`
+  (exact allowlist, credentials only with explicit origins, preflight), `csrf()`
+  (Origin / `Sec-Fetch-Site` check, `X-CSRF-Token` or `_token` form field compared in
+  constant time against a `CsrfTokenSource`, Bearer exempt, 419), `rateLimit()` with
+  `MemoryRateLimitStore` and `D1RateLimitStore` (fixed window, one atomic upsert,
+  `X-RateLimit-*`, `Retry-After`, 429), `bodyLimit()` / `readLimited()` (Content-Length
+  and streamed counting, 413), `securityMessages` (es/en, `{param}` as core interpolates).
+- **Tested**: `src/security/*.test.ts`, 71 threat-oriented tests — cross-origin and
+  look-alike origins, `null` origin, missing/empty/wrong token, token replay across
+  sessions, duplicated headers and repeated `_token` fields, Bearer scheme case, CORS
+  wildcard+credentials refused at boot, handler-added CORS grants stripped, CSP
+  injection, oversized chunked and lying-length bodies, limiter key collisions,
+  50 concurrent hits counted atomically on real SQLite, messages through core's
+  translator. No red-team finding in `security/FINDINGS.md` is open against this
+  sub-front (SEC-008 belongs to the kernel).
+- **Left**: a sliding-window limiter (fixed window only).
+
+TERMINADO 2026-11-28

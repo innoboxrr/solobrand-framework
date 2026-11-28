@@ -11,7 +11,7 @@ from the package index.
 | `csrf({ tokens, trustedOrigins?, header?, field?, maxFormBytes?, isCookieAuthenticated? })` | Unsafe methods only. `Authorization: Bearer …` exempt. `Origin` must be the app's own or trusted (`null` refused); `Sec-Fetch-Site` cross-site/same-site refused unless the origin is trusted. Cookie-authenticated requests must send `X-CSRF-Token` equal (constant time) to `tokens.token(ctx)`; without the header, the `_token` field of an urlencoded/multipart form is read from a clone (at most `maxFormBytes`, default 1 MiB, else 413; exactly one string value; the header wins when present; `field: false` turns it off). Failure → `AppError('csrf_mismatch')` 419. `generateCsrfToken()` makes a 256-bit token. |
 | `rateLimit(limits, store, { name?, now? })` | Fixed window, one or several limits. Key = user id, else `CF-Connecting-IP` (`ctx.ip`), namespaced by limiter name / index / limit and percent-encoded (no collisions). Sends `X-RateLimit-Limit/Remaining/Reset`; exceeded → `RateLimitError` (`AppError('rate_limited')` 429) with `.headers` incl. `Retry-After`. Stores: `MemoryRateLimitStore` (tests/dev), `D1RateLimitStore` (single atomic `INSERT … ON CONFLICT DO UPDATE … RETURNING`; `RATE_LIMIT_MIGRATION`, `ensureTable()`, `prune()`). |
 | `bodyLimit(bytes)` + `readLimited(stream, max)` | Refuses by `Content-Length` before reading, and counts the real stream (chunked or lying length) on a clone, stopping at the limit; the handler can still read the body. → `AppError('payload_too_large')` 413. |
-| `securityMessages` | `es` / `en` texts for every `security.*` key raised here. |
+| `securityMessages` | `es` / `en` texts for every `security.*` key raised here; params use `{param}`, as core's translator interpolates. |
 
 ## Notes for the integrator (kernel / auth)
 
@@ -29,7 +29,7 @@ from the package index.
 ## Status
 
 - **Implemented**: everything in the table above.
-- **Tested** (`*.test.ts`, 69 tests, threat-oriented): CSRF from another origin
+- **Tested** (`*.test.ts`, 71 tests, threat-oriented): CSRF from another origin
   / look-alike origins / `null` origin / `Sec-Fetch-Site` (any case), missing /
   empty / wrong token, token replay across sessions, session without token,
   duplicated header values, every unsafe method, `_token` fallback (urlencoded
@@ -42,4 +42,6 @@ from the package index.
   `Content-Length`; limiter key collisions (user 1 vs IP 1, crafted names and
   custom keys), missing IP shares a bucket, several limits, window reset,
   50 concurrent hits counted atomically on real SQLite (node:sqlite).
-- **Left**: wiring into the kernel (integrator); a sliding-window limiter.
+- **Left**: a sliding-window limiter.
+
+TERMINADO 2026-11-28
