@@ -71,9 +71,8 @@ describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
     'Nota\nglobalThis.pwned = 1',
   ];
 
-  // SEC-009: model names reach `export class ${name}`, import specifiers and file paths unvalidated;
-  // parseSpec (the documented gate) is not implemented and the pieces trust their input.
-  it.fails.each(hostileModels)('SEC-009: model name %j is refused or never reaches code or paths', (name) => {
+  // SEC-009 (fixed): the backend pieces refuse non-identifier model names (assertSafeModel) and unsafe paths.
+  it.each(hostileModels)('SEC-009: model name %j is refused or never reaches code or paths', (name) => {
     const { files } = generateAll(spec({ [name]: owned({ titulo: 'string' }) }));
     for (const f of files) {
       expect(f.path.split('/'), f.path).not.toContain('..');

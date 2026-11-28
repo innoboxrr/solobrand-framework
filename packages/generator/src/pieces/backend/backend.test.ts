@@ -214,3 +214,57 @@ describe('naming and order', () => {
     expect(file(spec, 'database/migrations/2026_01_01_100001_create_perfils.ts')).toContain("t.foreignId('user_id').constrained('users').index();");
   });
 });
+
+describe('SEC-009: names that reach code, SQL or paths are refused by the pieces themselves', () => {
+  const base = (models: AppSpec['models']): AppSpec => ({ app: 'x', models });
+  const owned = { fields: { titulo: 'string' }, policy: { owner: 'user_id' } } as const;
+
+  it.each([
+    'X {} ; globalThis.pwned = 1; export class Y',
+    "X'); globalThis.pwned = 1; ('",
+    '../../../../tmp/Pwned',
+    'Nota/../../Escape',
+    'Nota\nglobalThis.pwned = 1',
+    'nota',
+    '',
+  ])('model name %j', (name) => {
+    const spec = base({ [name]: owned });
+    for (const p of backendPieces) {
+      // Each piece either refuses or emits nothing: the app-level piece reads every model on
+      // `null`; per-model pieces read the model they are given.
+      if (p.name === 'backend') {
+        expect(() => p.generate(spec, null)).toThrow(ModelSpecError);
+        expect(p.generate(spec, { name, spec: owned })).toEqual([]);
+      } else {
+        expect(p.generate(spec, null)).toEqual([]);
+        expect(() => p.generate(spec, { name, spec: owned })).toThrow(ModelSpecError);
+      }
+    }
+  });
+
+  it('a model passed to a piece must belong to the app', () => {
+    expect(() => backendPieces[0]!.generate(base({ Nota: owned }), { name: 'Otra', spec: owned })).toThrow(/not a model of this app/);
+  });
+
+  it.each<[string, AppSpec['models']]>([
+    ['field', { Nota: { fields: { "titulo'); x('": 'string' } } }],
+    ['field (upper case)', { Nota: { fields: { Titulo: 'string' } } }],
+    ['reserved column', { Nota: { fields: { created_at: 'datetime' } } }],
+    ['FK declared as field', { Cat: { fields: {} }, Nota: { fields: { cat_id: 'integer' }, belongs_to: ['Cat'] } }],
+    ['owner', { Nota: { fields: {}, policy: { owner: 'user_id; drop table users' } } }],
+    ['searchable', { Nota: { fields: { titulo: 'string' }, searchable: ['titulo) or 1=1 --'] } }],
+    ['relation', { Nota: { fields: {}, belongs_to: ['../User'] } }],
+    ['event', { Nota: { fields: {}, events: { store: "x'); globalThis.pwned = 1; ('" } } }],
+    ['scope', { Nota: { fields: {}, policy: { scopes: { store: "a'b" } } } }],
+    ['action', { Nota: { fields: {}, policy: { public: ['index', 'constructor' as never] } } }],
+    ['enum value', { Nota: { fields: { estado: "enum:a,b');x('" } } }],
+  ])('a hostile %s is refused with its path', (_what, models) => {
+    expect(() => generateBackend(base(models))).toThrow(ModelSpecError);
+  });
+
+  it('every generated path stays inside the app', () => {
+    for (const f of generateBackend(fixture())) {
+      expect(f.path.startsWith('/') || f.path.split('/').includes('..') || f.path.includes('\\'), f.path).toBe(false);
+    }
+  });
+});

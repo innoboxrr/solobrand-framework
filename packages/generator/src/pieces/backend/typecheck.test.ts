@@ -105,7 +105,7 @@ describe('generated backend type-checks against the contracts', () => {
             at: 'datetime|nullable',
             meta: 'json|nullable',
             price: 'money|min:0',
-            kind: "enum:a,b,it's",
+            kind: 'enum:a,b,señal',
             secret: 'string|hidden|nullable',
           },
           belongs_to: ['Category'],

@@ -36,6 +36,14 @@ that and sorts by path (used by the tests).
 - **Every non-public action sits behind `auth`.** Public ones get their own group.
 - **Events after success only**, after the `.after` hueco; a failure to emit never fails
   the request.
+- **Names are checked before they reach code, SQL or paths (SEC-009).** `parseSpec` is the
+  gate, but every piece refuses on its own (`assertSafeModel`, `ModelSpecError` with the JSON
+  path): model and relation names `^[A-Z][A-Za-z0-9]{0,63}$`; field, owner and searchable
+  names `^[a-z][a-z0-9_]{0,63}$` (not `id`/timestamps, not a belongs_to key); events
+  `^[a-z0-9]+(\.[a-z0-9_]+)+$`; scopes `^[a-z0-9_]+(:[a-z0-9_*]+)?$`; actions from the five;
+  enum values letters, digits, `_ . -` and spaces. A model passed to a piece must be one of the
+  app's. Every `GeneratedFile.path` is checked relative, without `..` or backslashes
+  (`UnsafePathError`). Literals are still emitted through `q()`.
 - Money is `t.money()` + the `money` rule (integer minor units). Raw SQL in `ownedBy` uses
   bound parameters and checked identifiers.
 
@@ -67,7 +75,8 @@ rules), naming/plurals, migration order with cycle detection, and every piece li
 `fixtures/reservas.app.json` (`__snapshots__/reservas/**.snap`); determinism; formatting
 (2-space, single quotes, no trailing spaces); huecos well formed in every request; one-line
 `authorize()` through the gate; one test per security rule above (owner not fillable, owner
-scoping + hide, FK ownership, deny by default, scopes, auth middleware); field errors with
+scoping + hide, FK ownership, deny by default, scopes, auth middleware, SEC-009 hostile names
+and paths, also in `security/tests/generator/pieces.test.ts`); field errors with
 paths; plurals; and `tsc --noEmit` of the generated app (fixture + a kitchen-sink spec with
 every field type) against the contracts with the repo's strict config plus `noUnusedLocals`,
 with `@ts-expect-error` sentinels proving the contracts resolved.

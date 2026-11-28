@@ -73,10 +73,64 @@ export class ModelSpecError extends Error {
   }
 }
 
+// ── Names that reach code and paths (SEC-009) ─────────────────────────
+// parseSpec is the documented gate, but the pieces are public: they refuse on their own any
+// name that would be interpolated without matching these patterns.
+export const MODEL_NAME = /^[A-Z][A-Za-z0-9]{0,63}$/;
+export const COLUMN_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+export const EVENT_NAME = /^[a-z0-9]+(\.[a-z0-9_]+)+$/;
+export const SCOPE_NAME = /^[a-z0-9_]+(:[a-z0-9_*]+)?$/;
+export const ENUM_VALUE = /^[\p{L}\p{N}_.\- ]{1,64}$/u;
+const RESERVED_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted_at'];
+
+function checkName(path: string, value: unknown, pattern: RegExp, what: string): void {
+  if (typeof value !== 'string' || !pattern.test(value)) {
+    throw new ModelSpecError(path, `${what} ${JSON.stringify(value)} must match ${String(pattern)}`);
+  }
+}
+
+function checkAction(path: string, value: unknown): void {
+  if (!ALL_ACTIONS.includes(value as ActionName)) throw new ModelSpecError(path, `unknown action ${JSON.stringify(value)}`);
+}
+
+/** Every name of the model that the pieces interpolate into code, SQL or file paths. */
+export function assertSafeModel(app: AppSpec, name: string, spec: ModelSpec): void {
+  const at = `models.${name}`;
+  checkName('models', name, MODEL_NAME, 'model name');
+  if (!Object.prototype.hasOwnProperty.call(app.models, name)) throw new ModelSpecError(at, 'not a model of this app');
+  if (typeof spec !== 'object' || spec === null || typeof spec.fields !== 'object' || spec.fields === null) {
+    throw new ModelSpecError(`${at}.fields`, 'must be an object');
+  }
+  for (const f of Object.keys(spec.fields)) {
+    checkName(`${at}.fields`, f, COLUMN_NAME, 'field name');
+    if (RESERVED_COLUMNS.includes(f)) throw new ModelSpecError(`${at}.fields.${f}`, 'is written by the framework; do not declare it');
+  }
+  for (const rel of [...(spec.belongs_to ?? []), ...(spec.has_many ?? [])]) checkName(`${at}.relations`, rel, MODEL_NAME, 'related model');
+  for (const a of spec.actions ?? []) checkAction(`${at}.actions`, a);
+  const policy = spec.policy ?? {};
+  if (policy.owner !== undefined) checkName(`${at}.policy.owner`, policy.owner, COLUMN_NAME, 'owner column');
+  for (const a of policy.public ?? []) checkAction(`${at}.policy.public`, a);
+  for (const [a, scope] of Object.entries(policy.scopes ?? {})) {
+    checkAction(`${at}.policy.scopes`, a);
+    checkName(`${at}.policy.scopes.${a}`, scope, SCOPE_NAME, 'scope');
+  }
+  for (const [a, event] of Object.entries(spec.events ?? {})) {
+    checkAction(`${at}.events`, a);
+    checkName(`${at}.events.${a}`, event, EVENT_NAME, 'event');
+  }
+  for (const s of spec.searchable ?? []) checkName(`${at}.searchable`, s, COLUMN_NAME, 'searchable field');
+}
+
 export function modelInfo(app: AppSpec, name: string, spec: ModelSpec): ModelInfo {
+  assertSafeModel(app, name, spec);
   const locale = localeOf(app);
   const owner = spec.policy?.owner ?? null;
   const fields = Object.entries(spec.fields).map(([f, s]) => parseField(name, f, s));
+  for (const f of fields) for (const v of f.values) checkName(`models.${name}.fields.${f.name}`, v, ENUM_VALUE, 'enum value');
+  const fks = (spec.belongs_to ?? []).map((rel) => foreignKey(rel)).filter((fk) => fk !== owner);
+  for (const f of fields) {
+    if (fks.includes(f.name)) throw new ModelSpecError(`models.${name}.fields.${f.name}`, 'is the foreign key of a belongs_to; do not declare it');
+  }
   if (owner !== null && fields.some((f) => f.name === owner)) {
     throw new ModelSpecError(`models.${name}.fields.${owner}`, 'the owner column is set from the session; do not declare it as a field');
   }

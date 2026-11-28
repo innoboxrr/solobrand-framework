@@ -18,12 +18,27 @@ import { testFile } from './tests.js';
 
 type ModelArg = { name: string; spec: ModelSpec } | null;
 
+/** POSIX, relative, no `..`, no backslash, no absolute path: a file can only land inside the app. */
+const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
+
+export class UnsafePathError extends Error {
+  constructor(path: string) {
+    super(`refusing to generate a file outside the app: ${JSON.stringify(path)}`);
+    this.name = 'UnsafePathError';
+  }
+}
+
+function checked(files: GeneratedFile[]): GeneratedFile[] {
+  for (const f of files) if (!SAFE_PATH.test(f.path)) throw new UnsafePathError(f.path);
+  return files;
+}
+
 function perModel(name: string, build: (app: AppSpec, m: ModelInfo) => GeneratedFile[]): PieceGenerator {
   return {
     name,
     generate(app: AppSpec, model: ModelArg): GeneratedFile[] {
       if (model === null) return [];
-      return build(app, modelInfo(app, model.name, model.spec));
+      return checked(build(app, modelInfo(app, model.name, model.spec)));
     },
   };
 }
@@ -32,7 +47,7 @@ function perApp(name: string, build: (app: AppSpec) => GeneratedFile[]): PieceGe
   return {
     name,
     generate(app: AppSpec, model: ModelArg): GeneratedFile[] {
-      return model === null ? build(app) : [];
+      return model === null ? checked(build(app)) : [];
     },
   };
 }
@@ -59,4 +74,4 @@ export function generateBackend(app: AppSpec): GeneratedFile[] {
 }
 
 export { FieldSpecError, parseField } from './fields.js';
-export { ModelSpecError } from './info.js';
+export { assertSafeModel, ModelSpecError } from './info.js';
