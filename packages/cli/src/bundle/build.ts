@@ -15,9 +15,15 @@ export const BUILD_DIR = '.solobrand/build';
 /** Sidecar next to bundle.json: what the build was made from (not part of DeployBundle). */
 export const BUILD_INFO = 'build-info.json';
 
+/**
+ * `/auth/*` is the API, but the two pages an e-mail links to (reset password, verify
+ * e-mail) are SPA routes: they must reach the static `index.html`, or every link in a
+ * reset or verification mail answers 404/405 once deployed. Same list as the
+ * template's `wrangler.jsonc` (a test keeps them equal).
+ */
 export const DEFAULT_ASSETS_CONFIG = {
   not_found_handling: 'single-page-application',
-  run_worker_first: ['/api/*', '/auth/*'],
+  run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'],
 } as const satisfies NonNullable<DeployBundle['assetsConfig']>;
 
 export const ENTRY_CANDIDATES = ['src/worker.ts', 'app/worker.ts', 'worker.ts', 'src/index.ts'] as const;

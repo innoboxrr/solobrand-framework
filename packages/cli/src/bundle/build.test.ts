@@ -72,7 +72,7 @@ describe('sb build over the fixture app (real esbuild + Vite)', () => {
     expect(bundle.app).toBe('reservas');
     expect(bundle.main).toBe('index.js');
     expect(bundle.framework).toMatch(/^@solobrand\/core@\d+\.\d+\.\d+/);
-    expect(bundle.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*'] });
+    expect(bundle.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] });
   });
 
   it('bundles the Worker as minified ESM chunks with source maps in modules/', async () => {
