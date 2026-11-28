@@ -1,0 +1,55 @@
+/*
+ * Tailwind v4: maps the kit tokens to utilities (bg-surface, text-fg-muted, bg-primary,
+ * text-primary-fg, border-border, rounded-sb-md, shadow-sb-md…). Use after theme.css:
+ *
+ *   @import 'tailwindcss';
+ *   @import '@solobrand/react/styles/theme.css';
+ *   @import '@solobrand/react/styles/kit.css';
+ *   @import '@solobrand/react/styles/tailwind.css';
+ *
+ * `inline` keeps the var() references, so light/dark and data-theme keep working.
+ */
+@theme inline {
+  --color-bg: var(--sb-bg);
+  --color-surface: var(--sb-surface);
+  --color-surface-muted: var(--sb-surface-muted);
+  --color-surface-hover: var(--sb-surface-hover);
+  --color-fg: var(--sb-fg);
+  --color-fg-muted: var(--sb-fg-muted);
+  --color-fg-subtle: var(--sb-fg-subtle);
+  --color-border: var(--sb-border);
+  --color-border-strong: var(--sb-border-strong);
+  --color-primary: var(--sb-primary);
+  --color-primary-hover: var(--sb-primary-hover);
+  --color-primary-fg: var(--sb-primary-fg);
+  --color-primary-soft: var(--sb-primary-soft);
+  --color-danger: var(--sb-danger);
+  --color-danger-fg: var(--sb-danger-fg);
+  --color-danger-soft: var(--sb-danger-soft);
+  --color-success: var(--sb-success);
+  --color-success-soft: var(--sb-success-soft);
+  --color-warning: var(--sb-warning);
+  --color-warning-soft: var(--sb-warning-soft);
+  --color-info: var(--sb-info);
+  --color-info-soft: var(--sb-info-soft);
+  --radius-sb-sm: var(--sb-radius-sm);
+  --radius-sb-md: var(--sb-radius-md);
+  --radius-sb-lg: var(--sb-radius-lg);
+  --shadow-sb-sm: var(--sb-shadow-sm);
+  --shadow-sb-md: var(--sb-shadow-md);
+  --shadow-sb-lg: var(--sb-shadow-lg);
+  --font-sans: var(--sb-font-sans);
+  --font-mono: var(--sb-font-mono);
+}
+
+/* `dark:` follows the OS unless data-theme says otherwise, matching the tokens. */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme='light'], [data-theme='light'] *)) {
+      @slot;
+    }
+  }
+}

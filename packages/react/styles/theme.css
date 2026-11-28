@@ -1,0 +1,89 @@
+/*
+ * @solobrand/react — theme tokens.
+ *
+ * One set of tokens, two schemes: every color is `light-dark(light, dark)`, resolved by the
+ * element's `color-scheme`. By default that follows the OS (prefers-color-scheme); set
+ * `data-theme="light"` or `data-theme="dark"` on <html> (or any subtree) to force one.
+ *
+ * Re-brand by overriding tokens after this file, e.g.
+ *   :root { --sb-primary: light-dark(oklch(0.55 0.2 150), oklch(0.72 0.16 150)); }
+ * Components never hard-code colors: they only read these variables.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces & text */
+  --sb-bg: light-dark(oklch(0.985 0.002 260), oklch(0.16 0.01 260));
+  --sb-surface: light-dark(oklch(1 0 0), oklch(0.2 0.012 260));
+  --sb-surface-muted: light-dark(oklch(0.965 0.004 260), oklch(0.24 0.012 260));
+  --sb-surface-hover: light-dark(oklch(0.945 0.006 260), oklch(0.28 0.014 260));
+  --sb-fg: light-dark(oklch(0.22 0.02 260), oklch(0.95 0.005 260));
+  --sb-fg-muted: light-dark(oklch(0.48 0.02 260), oklch(0.72 0.015 260));
+  --sb-fg-subtle: light-dark(oklch(0.62 0.015 260), oklch(0.58 0.015 260));
+  --sb-border: light-dark(oklch(0.91 0.006 260), oklch(0.3 0.012 260));
+  --sb-border-strong: light-dark(oklch(0.84 0.01 260), oklch(0.4 0.014 260));
+
+  /* Brand */
+  --sb-primary: light-dark(oklch(0.52 0.2 266), oklch(0.7 0.15 266));
+  --sb-primary-hover: light-dark(oklch(0.46 0.2 266), oklch(0.76 0.13 266));
+  --sb-primary-fg: light-dark(oklch(0.99 0 0), oklch(0.18 0.03 266));
+  --sb-primary-soft: light-dark(oklch(0.95 0.03 266), oklch(0.3 0.06 266));
+  --sb-primary-soft-fg: light-dark(oklch(0.42 0.17 266), oklch(0.85 0.08 266));
+
+  /* Status */
+  --sb-danger: light-dark(oklch(0.55 0.21 27), oklch(0.68 0.18 25));
+  --sb-danger-hover: light-dark(oklch(0.49 0.2 27), oklch(0.74 0.16 25));
+  --sb-danger-fg: light-dark(oklch(0.99 0 0), oklch(0.18 0.04 25));
+  --sb-danger-soft: light-dark(oklch(0.96 0.025 25), oklch(0.29 0.07 25));
+  --sb-danger-soft-fg: light-dark(oklch(0.45 0.18 27), oklch(0.86 0.08 25));
+  --sb-success: light-dark(oklch(0.55 0.14 150), oklch(0.72 0.14 150));
+  --sb-success-soft: light-dark(oklch(0.96 0.03 150), oklch(0.29 0.05 150));
+  --sb-success-soft-fg: light-dark(oklch(0.4 0.11 150), oklch(0.86 0.09 150));
+  --sb-warning: light-dark(oklch(0.7 0.15 75), oklch(0.8 0.14 80));
+  --sb-warning-soft: light-dark(oklch(0.97 0.04 85), oklch(0.31 0.05 75));
+  --sb-warning-soft-fg: light-dark(oklch(0.45 0.1 60), oklch(0.88 0.09 85));
+  --sb-info: light-dark(oklch(0.58 0.13 235), oklch(0.74 0.12 235));
+  --sb-info-soft: light-dark(oklch(0.96 0.025 235), oklch(0.29 0.05 235));
+  --sb-info-soft-fg: light-dark(oklch(0.42 0.11 240), oklch(0.86 0.07 235));
+
+  /* Interaction */
+  --sb-focus-ring: light-dark(oklch(0.6 0.2 266 / 0.55), oklch(0.75 0.15 266 / 0.6));
+  --sb-overlay: light-dark(oklch(0.2 0.02 260 / 0.45), oklch(0.05 0 0 / 0.65));
+
+  /* Shape, depth, type, motion */
+  --sb-radius-sm: 0.375rem;
+  --sb-radius-md: 0.5rem;
+  --sb-radius-lg: 0.75rem;
+  --sb-radius-full: 9999px;
+  --sb-shadow-sm: 0 1px 2px light-dark(oklch(0 0 0 / 0.06), oklch(0 0 0 / 0.4));
+  --sb-shadow-md: 0 4px 12px -2px light-dark(oklch(0 0 0 / 0.1), oklch(0 0 0 / 0.5));
+  --sb-shadow-lg: 0 16px 40px -8px light-dark(oklch(0 0 0 / 0.2), oklch(0 0 0 / 0.6));
+  --sb-font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --sb-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sb-text-xs: 0.75rem;
+  --sb-text-sm: 0.875rem;
+  --sb-text-md: 1rem;
+  --sb-text-lg: 1.125rem;
+  --sb-text-xl: 1.375rem;
+  --sb-duration: 150ms;
+  --sb-ease: cubic-bezier(0.2, 0, 0, 1);
+  --sb-sidebar-width: 16rem;
+  --sb-topbar-height: 3.5rem;
+  --sb-z-drawer: 40;
+  --sb-z-modal: 50;
+  --sb-z-toast: 60;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --sb-duration: 0ms;
+  }
+}
