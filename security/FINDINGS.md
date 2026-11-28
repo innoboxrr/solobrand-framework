@@ -340,6 +340,9 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   with `script-src 'self'` and `frame-ancestors 'none'`, `.dev.vars`/`.env` ignored, no secret in
   `wrangler.jsonc`. Finding SEC-012. *Info*: `_headers` has no `Strict-Transport-Security` (the API
   responses set it, so browsers still pin the host) and allows `style-src 'unsafe-inline'`.
+- **kernel registry** @ `3c3d70a`: a provider cannot take over a named middleware the app defined
+  (`auth`, `csrf`…) nor re-register an app route — the kernel fails closed (500, handler never runs);
+  provider globals run after the app's (secure headers stay first); exact names beat factories.
 - **CI / release** @ `deb5cd4`: read-only default permissions, no `pull_request_target`,
   expressions via `env:`, release restricted to the canonical repo, scripts spawn without a
   shell. Finding SEC-010. *Info*: `ci.yml` interpolates `${{ matrix.package }}` (directory

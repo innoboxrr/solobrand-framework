@@ -159,3 +159,53 @@ describe('SEC-008 (verify): every global-middleware error carries the headers', 
     expect(limited.headers.get('Retry-After')).toBeTruthy();
   });
 });
+
+describe('providers extending the kernel cannot weaken it (T-SE-3)', () => {
+  const mk = () => createApplication({ env: {}, logger: { debug() {}, info() {}, warn() {}, error() {} } });
+  const noop = async (_c: unknown, n: () => Promise<Response>) => n();
+
+  it('a provider cannot replace a named middleware the app defined (auth, csrf…)', async () => {
+    const { kernelRegistry } = await import('@solobrand/http');
+    const app = mk();
+    kernelRegistry(app).middleware('auth', noop);
+    const { respond } = await import('@solobrand/http');
+    const deny = async () => { throw new (await import('@solobrand/core')).AppError('unauthenticated'); };
+    const k = createKernel({ app, routes: (r) => r.get('/s', () => respond({ secret: 1 })).middleware('auth'), middleware: { auth: deny } });
+    // Assembled at the first request (after providers boot): it fails closed, never with the provider's no-op.
+    const res = await k.fetch(new Request(`${APP}/s`), {}, exec);
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('secret');
+  });
+
+  it('a provider cannot re-register an app route, and its globals run after the app’s (secure headers first)', async () => {
+    const { kernelRegistry, respond } = await import('@solobrand/http');
+    const app = mk();
+    kernelRegistry(app).routes((r) => r.get('/api/x', () => respond({ from: 'provider' })));
+    const k1 = createKernel({ app, routes: (r) => r.get('/api/x', () => respond({ from: 'app' })) });
+    const r1 = await k1.fetch(new Request(`${APP}/api/x`), {}, exec);
+    expect(r1.status).toBe(500);
+    expect(await r1.text()).not.toContain('provider');
+
+    const app2 = mk();
+    const order: string[] = [];
+    kernelRegistry(app2).middleware('late', async (_c, n) => { order.push('provider'); return n(); });
+    kernelRegistry(app2).global('late');
+    const k = createKernel({
+      app: app2,
+      routes: (r) => r.get('/api/y', () => respond({})),
+      middleware: { headers: async (_c, n) => { order.push('app'); return n(); } },
+      global: ['headers'],
+    });
+    await k.fetch(new Request(`${APP}/api/y`), {}, exec);
+    expect(order).toEqual(['app', 'provider']);
+  });
+
+  it('an exact name beats a provider factory with the same prefix', async () => {
+    const { kernelRegistry, respond } = await import('@solobrand/http');
+    const app = mk();
+    kernelRegistry(app).middlewareFactory('scope', () => noop);
+    const deny = async () => { throw new (await import('@solobrand/core')).AppError('forbidden'); };
+    const k = createKernel({ app, routes: (r) => r.get('/api/z', () => respond({ ok: true })).middleware('scope:admin'), middleware: { 'scope:admin': deny } });
+    expect((await k.fetch(new Request(`${APP}/api/z`), {}, exec)).status).toBe(403);
+  });
+});
