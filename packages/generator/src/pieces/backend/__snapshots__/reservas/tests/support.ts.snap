@@ -1,0 +1,18 @@
+// Written once by @solobrand/generator; from here on it is yours.
+import { createTestApp, type TestApp } from '@solobrand/testing';
+import { kernel } from '../app/kernel.js';
+import { migrations } from '../database/migrations/index.js';
+
+export async function makeApp(): Promise<TestApp> {
+  return createTestApp({ kernel, migrations });
+}
+
+/** A user row the session/token guards can resolve. */
+export async function createUser(t: TestApp, email: string): Promise<{ id: number; email: string }> {
+  const now = new Date().toISOString();
+  const { lastRowId } = await t.db.execute(
+    'insert into users (email, name, password_hash, email_verified_at, created_at, updated_at) values (?, ?, ?, ?, ?, ?)',
+    [email, null, 'not-a-real-hash', now, now, now],
+  );
+  return { id: lastRowId ?? 0, email };
+}

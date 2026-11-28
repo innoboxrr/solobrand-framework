@@ -1,0 +1,216 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import type { AppSpec } from '../../contracts.js';
+import { backendPieces, FieldSpecError, generateBackend, ModelSpecError, parseField } from './index.js';
+import { migrationOrder, modelInfo } from './info.js';
+import { pluralWord, resourceName, tableName } from './naming.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixture = (): AppSpec => JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+
+const byPath = (spec: AppSpec): Map<string, string> => new Map(generateBackend(spec).map((f) => [f.path, f.contents]));
+const file = (spec: AppSpec, path: string): string => {
+  const c = byPath(spec).get(path);
+  if (c === undefined) throw new Error(`not generated: ${path}`);
+  return c;
+};
+
+describe('snapshots over fixtures/reservas.app.json', () => {
+  const files = generateBackend(fixture());
+  it('generates the expected set of files', () => {
+    expect(files.map((f) => `${f.kind} ${f.generator} ${f.path}`)).toMatchSnapshot();
+  });
+  for (const f of files) {
+    it(f.path, async () => {
+      await expect(f.contents).toMatchFileSnapshot(join(here, '__snapshots__/reservas', `${f.path}.snap`));
+    });
+  }
+});
+
+describe('output', () => {
+  it('is deterministic: same spec, same bytes', () => {
+    const a = generateBackend(fixture());
+    const b = generateBackend(JSON.parse(JSON.stringify(fixture())) as AppSpec);
+    expect(b).toEqual(a);
+  });
+
+  it('is pretty: 2-space indent, single quotes, no tabs, no trailing spaces, one final newline', () => {
+    for (const f of generateBackend(fixture())) {
+      expect(f.contents.endsWith('\n') && !f.contents.endsWith('\n\n'), f.path).toBe(true);
+      for (const [i, line] of f.contents.split('\n').entries()) {
+        const where = `${f.path}:${i + 1}`;
+        expect(line, where).not.toMatch(/\t|\s+$/);
+        if (!/^\s+\*/.test(line)) expect((/^ */.exec(line)?.[0].length ?? 0) % 2, where).toBe(0); // JSDoc continuation lines aside
+        expect(line.replace(/\/\/.*$/, ''), where).not.toContain('"');
+      }
+    }
+  });
+
+  it('each piece answers only its own call (null = app level, else per model)', () => {
+    const spec = fixture();
+    const reserva = { name: 'Reserva', spec: spec.models['Reserva']! };
+    for (const p of backendPieces) {
+      if (p.name === 'backend') expect(p.generate(spec, reserva)).toEqual([]);
+      else expect(p.generate(spec, null)).toEqual([]);
+    }
+  });
+
+  it('every FormRequest has before/handle/after huecos, well formed and in order', () => {
+    const requests = generateBackend(fixture()).filter((f) => f.generator === 'request' && f.path.includes('/requests/'));
+    expect(requests).toHaveLength(14);
+    for (const f of requests) {
+      const action = /\/(Index|Show|Store|Update|Destroy)/.exec(f.path)?.[1]?.toLowerCase() ?? '';
+      const opens = [...f.contents.matchAll(/\/\/ @hueco (\S+)/g)].map((m) => m[1]);
+      expect(opens, f.path).toEqual([`${action}.before`, `${action}.handle`, `${action}.after`]);
+      expect(f.contents.match(/\/\/ @fin-hueco/g)?.length, f.path).toBe(3);
+      // the handle hueco ships with a working default
+      expect(/@hueco \w+\.handle\n([\s\S]*?)\/\/ @fin-hueco/.exec(f.contents)?.[1]?.trim().length ?? 0, f.path).toBeGreaterThan(0);
+    }
+  });
+
+  it('authorize() is one line and goes through the gate unless the action is public', () => {
+    const spec = fixture();
+    for (const f of generateBackend(spec).filter((x) => x.path.includes('/requests/'))) {
+      const body = /authorize\([^)]*\)[^{]*\{\n([\s\S]*?)\n {2}\}/.exec(f.contents)?.[1] ?? '';
+      expect(body.split('\n'), f.path).toHaveLength(1);
+      const isPublicMesa = /mesa\/(Index|Show)Mesa/.test(f.path);
+      expect(body.trim(), f.path).toMatch(isPublicMesa ? /^return true; \/\/ public/ : /^return (allows|authorizeRecord)\(ctx, '/);
+    }
+  });
+});
+
+describe('security rules in the generated code', () => {
+  it('the owner column is never fillable nor in the rules; it comes from the session', () => {
+    const spec = fixture();
+    expect(file(spec, 'app/models/Reserva.ts')).toContain("fillable: readonly string[] = ['cliente_id', 'fecha', 'personas', 'total', 'estado', 'notas']");
+    for (const a of ['Store', 'Update']) expect(file(spec, `app/http/requests/reserva/${a}ReservaRequest.ts`)).not.toMatch(/^\s+user_id:/m);
+    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toContain('user_id: userOf(ctx).id');
+  });
+
+  it('declaring the owner column as a field is refused', () => {
+    const spec = fixture();
+    const bad: AppSpec = { ...spec, models: { X: { fields: { user_id: 'integer' }, policy: { owner: 'user_id' } } } };
+    expect(() => generateBackend(bad)).toThrow(ModelSpecError);
+  });
+
+  it('owned queries are scoped by the owner, and row actions 404 through the gate (hide)', () => {
+    const spec = fixture();
+    expect(file(spec, 'app/http/requests/reserva/IndexReservaRequest.ts')).toContain(".where('user_id', user.id)");
+    expect(file(spec, 'app/http/requests/reserva/UpdateReservaRequest.ts')).toContain(".where('id', current.id).where('user_id', user.id).update(");
+    expect(file(spec, 'app/http/requests/reserva/DestroyReservaRequest.ts')).toContain(".where('user_id', user.id).update({ deleted_at: now(ctx) })");
+    const support = file(spec, 'app/http/support.ts');
+    expect(support).toContain('{ hide: true }');
+    expect(support).toContain("throw new AppError('not_found')");
+  });
+
+  it('a foreign key to an owned model must belong to the same user (no IDOR through the FK)', () => {
+    const spec = fixture();
+    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toContain("ownedBy(ctx, 'clientes', 'user_id')");
+    expect(file(spec, 'tests/reserva.test.ts')).toContain('cliente_id must be a Cliente of the same user');
+  });
+
+  it('a foreign key to a model without owner uses exists', () => {
+    const spec: AppSpec = {
+      app: 'x',
+      models: { Categoria: { fields: { nombre: 'string' } }, Producto: { fields: { nombre: 'string' }, belongs_to: ['Categoria'], policy: { owner: 'user_id' } } },
+    };
+    expect(file(spec, 'app/http/requests/producto/StoreProductoRequest.ts')).toContain("categoria_id: 'required|integer|exists:categorias,id'");
+  });
+
+  it('policies deny by default: an action nobody is granted is not listed', () => {
+    const spec: AppSpec = { app: 'x', models: { Nota: { fields: { texto: 'text' }, policy: { public: ['index'] } } } };
+    const policy = file(spec, 'app/policies/NotaPolicy.ts');
+    expect(policy).toContain('index: () => true, // public');
+    for (const a of ['show', 'store', 'update', 'destroy']) {
+      expect(policy).toContain(`// ${a}: not granted by app.json, so it is denied.`);
+      expect(policy).not.toMatch(new RegExp(`^\\s+${a}:`, 'm'));
+    }
+    expect(file(spec, 'tests/nota.test.ts')).toContain('actions app.json does not grant are denied');
+  });
+
+  it('a model with no policy at all grants nothing', () => {
+    const spec: AppSpec = { app: 'x', models: { Log: { fields: { linea: 'text' } } } };
+    expect(file(spec, 'app/policies/LogPolicy.ts')).not.toMatch(/^\s+(index|show|store|update|destroy):/m);
+  });
+
+  it('scopes are checked in the policy, and the token test expects 403', () => {
+    const spec = fixture();
+    expect(file(spec, 'app/policies/MesaPolicy.ts')).toContain("store: (user) => hasScope(user, 'mesas:write')");
+    expect(file(spec, 'tests/mesa.test.ts')).toContain("actingAs(alice, { via: 'token', scopes: [] })");
+  });
+
+  it('routes put every non-public action behind auth', () => {
+    const routes = file(fixture(), 'app/routes/mesa.ts');
+    expect(routes).toContain("router.group({ prefix: '/api' }, (r) => {\n    r.resource('mesas', { index: IndexMesaRequest, show: ShowMesaRequest });");
+    expect(routes).toContain("middleware: ['auth'] }, (r) => {\n    r.resource('mesas', { store: StoreMesaRequest, update: UpdateMesaRequest });");
+    expect(file(fixture(), 'app/routes/reserva.ts')).not.toContain("prefix: '/api' }");
+  });
+
+  it('generated tests cover guest 401, happy path, 422, and another user 404', () => {
+    const t = file(fixture(), 'tests/reserva.test.ts');
+    for (const s of ['a guest gets 401', 'signed-in happy path', 'invalid input gets 422', 'another user gets 404', 'comes from the session']) expect(t).toContain(s);
+  });
+
+  it('identifiers in the raw SQL of ownedBy are checked', () => {
+    expect(file(fixture(), 'app/http/support.ts')).toContain('${ident(table)} where id = ? and ${ident(ownerColumn)} = ?');
+  });
+});
+
+describe('events', () => {
+  it('emit after success only for declared actions', () => {
+    const spec = fixture();
+    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toMatch(/@hueco store\.after\n\s+\/\/ @fin-hueco\n\s+await emit\(ctx, 'reserva\.creada', result\);\n\s+return result;/);
+    expect(file(spec, 'app/http/requests/reserva/ShowReservaRequest.ts')).not.toContain('emit');
+    expect(file(spec, 'app/http/requests/cliente/StoreClienteRequest.ts')).not.toContain('emit');
+  });
+});
+
+describe('fields', () => {
+  it('parses types and modifiers', () => {
+    expect(parseField('M', 'a', 'string|max:120|nullable|unique')).toMatchObject({ type: 'string', max: 120, nullable: true, unique: true });
+    expect(parseField('M', 'b', 'enum:a, b ,c')).toMatchObject({ type: 'enum', values: ['a', 'b', 'c'] });
+    expect(parseField('M', 'c', 'boolean|default:true')).toMatchObject({ default: true });
+    expect(parseField('M', 'd', 'integer|min:1|starts_with:x')).toMatchObject({ min: 1, rules: ['starts_with:x'] });
+  });
+  it('says what is wrong, with the path', () => {
+    expect(() => parseField('M', 'a', 'decimal')).toThrow(new FieldSpecError('M', 'a', 'unknown type "decimal"'));
+    expect(() => parseField('M', 'a', 'enum')).toThrow(FieldSpecError);
+    expect(() => parseField('M', 'a', 'string|max:lots')).toThrow(/models\.M\.fields\.a: max must be a number/);
+  });
+  it('money is an integer money() column and a money rule', () => {
+    const spec = fixture();
+    expect(file(spec, 'database/migrations/2026_01_01_100002_create_reservas.ts')).toContain("t.money('total');");
+    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toContain("total: 'required|money',");
+  });
+  it('a field with a default may be left out on store', () => {
+    expect(file(fixture(), 'app/http/requests/mesa/StoreMesaRequest.ts')).toContain("activa: 'sometimes|required|boolean',");
+  });
+});
+
+describe('naming and order', () => {
+  it('plurals follow the first locale', () => {
+    expect(['reserva', 'cliente', 'profesional', 'luz', 'lunes'].map((w) => pluralWord(w, 'es'))).toEqual(['reservas', 'clientes', 'profesionales', 'luces', 'lunes']);
+    expect(['booking', 'category', 'box', 'day'].map((w) => pluralWord(w, 'en'))).toEqual(['bookings', 'categories', 'boxes', 'days']);
+    expect(tableName('ServicioExtra', 'es')).toBe('servicio_extras');
+    expect(resourceName('ServicioExtra', 'es')).toBe('servicio-extras');
+  });
+  it('migrations run parents first', () => {
+    const spec: AppSpec = { app: 'x', models: { B: { fields: {}, belongs_to: ['A'] }, A: { fields: {} } } };
+    expect(migrationOrder(spec).map((m) => m.name)).toEqual(['A', 'B']);
+    expect(Object.keys(Object.fromEntries(byPath(spec))).filter((p) => p.startsWith('database/migrations/2'))).toEqual([
+      'database/migrations/2026_01_01_100001_create_as.ts',
+      'database/migrations/2026_01_01_100002_create_bs.ts',
+    ]);
+  });
+  it('refuses unknown relations and circular belongs_to', () => {
+    expect(() => modelInfo({ app: 'x', models: { A: { fields: {}, belongs_to: ['Nope'] } } }, 'A', { fields: {}, belongs_to: ['Nope'] })).toThrow(ModelSpecError);
+    const circular: AppSpec = { app: 'x', models: { A: { fields: {}, belongs_to: ['B'] }, B: { fields: {}, belongs_to: ['A'] } } };
+    expect(() => migrationOrder(circular)).toThrow(/circular/);
+  });
+  it('belongs_to User points at the auth users table', () => {
+    const spec: AppSpec = { app: 'x', models: { Perfil: { fields: { bio: 'text' }, belongs_to: ['User'] } } };
+    expect(file(spec, 'database/migrations/2026_01_01_100001_create_perfils.ts')).toContain("t.foreignId('user_id').constrained('users').index();");
+  });
+});
