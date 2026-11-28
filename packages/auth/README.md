@@ -27,6 +27,31 @@ forgot-password · reset-password · password · email/verify · email/resend`, 
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`. Middleware names: `auth`, `auth:session`,
 `auth:token`, `verified`, `guest`, `scope:<s>` (one per declared scope), `auth.cookies`, `auth.csrf`.
 
+## Status — API tokens sub-front
+
+Details and the full rule list: [`src/tokens/README.md`](src/tokens/README.md).
+
+**Implemented**
+- `api_tokens` migration (`0001_01_01_000003_…`, after `users`); `DbTokenManager` (`issue` / `revoke` /
+  `revokeAll` / `list`), `TokenGuard`, `tokenAuthMiddleware` (`auth:token`), `scopeMiddleware`
+  (`scope:<name>`), `principalHasScope`, es/en `tokenMessages`.
+- Tokens `sb_<id>_<secret>` (32 random bytes) shown once, only SHA-256(secret) stored; lookup by id then
+  `timingSafeEqual` against the stored or a dummy hash; `Authorization: Bearer` only (query string and
+  cookies ignored); scopes declared in config (undeclared refuses `issue`, `*` only if declared) and
+  re-filtered against the config on every request; revocation and expiry immediate (unreadable expiry
+  fails closed); deleted user refused; `last_used_at` at most once per minute (conditional UPDATE).
+
+**Tested** (tokens 50, real SQLite via `node:sqlite` behind `Database`): guessed id + wrong secret,
+secret moved to another id, stolen hash, revoked, expired at the instant, deleted user (with and without
+the FK cascade), scope escalation (tampered column, narrowed config, missing scope → 403), timing (same
+crypto work on every failure path), `?token=` / cookie ignored, once-per-minute touch. Security review
+@ `af511ed`: no finding (security/FINDINGS.md, "Reviewed, no finding").
+
+**Left**
+- The `actingAs()` hook in the token guard: waits for `readTestPrincipal` to be exported by
+  `@solobrand/http` (CONTRACT-CHANGES, accepted "move to http").
+- Pruning old revoked/expired rows (a scheduled job, not specified yet).
+
 ## Status — accounts + provider sub-front
 
 **Implemented**
