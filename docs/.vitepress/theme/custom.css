@@ -1,0 +1,67 @@
+/* SoloBrand brand on top of the default theme (light + dark). */
+:root {
+  --vp-c-brand-1: #4338ca;
+  --vp-c-brand-2: #4f46e5;
+  --vp-c-brand-3: #6366f1;
+  --vp-c-brand-soft: rgba(79, 70, 229, 0.14);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #4f46e5 20%, #f97316);
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, #4f46e5 50%, #f97316 50%);
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-c-brand-1: #a5b4fc;
+  --vp-c-brand-2: #6366f1;
+  --vp-c-brand-3: #4f46e5;
+  --vp-c-brand-soft: rgba(129, 140, 248, 0.16);
+}
+
+/* Laravel-docs feel: roomier reading column, calmer headings. */
+.vp-doc h2 {
+  margin-top: 56px;
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+}
+
+.vp-doc td code,
+.vp-doc th code {
+  white-space: nowrap;
+}
+
+/* The language picker on docs/index.md. */
+.lang-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: center;
+  margin: 48px auto;
+}
+
+.lang-picker a {
+  min-width: 220px;
+  padding: 24px 32px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--vp-c-text-1);
+  transition: border-color 0.2s;
+}
+
+.lang-picker a:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.lang-picker small {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--vp-c-text-2);
+}

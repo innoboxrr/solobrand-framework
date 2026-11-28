@@ -1,0 +1,15 @@
+{
+  "name": "solobrand-docs",
+  "private": true,
+  "type": "module",
+  "description": "SoloBrand Framework documentation site (VitePress). Not a workspace: install here with `npm ci`.",
+  "scripts": {
+    "dev": "vitepress dev .",
+    "build": "vitepress build .",
+    "preview": "vitepress preview .",
+    "check": "node .vitepress/check-structure.mjs"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}
