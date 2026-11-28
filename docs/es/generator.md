@@ -1,0 +1,413 @@
+---
+title: El generador y app.json
+outline: deep
+---
+
+# El generador y `app.json`
+
+En una app de SoloBrand casi todo el esqueleto **se genera**: describes tus modelos en
+`app.json` y `sb generate` escribe la migración, el modelo, los FormRequests, la política,
+las rutas, las factories y las pruebas. Tu lógica de negocio va **sólo dentro de los huecos**
+que deja el generador, así que puedes cambiar `app.json` y regenerar las veces que quieras sin
+perder tu código.
+
+El generador es determinista: el mismo `app.json` produce siempre los mismos bytes. Vive en
+`@solobrand/generator` y lo usan la CLI, el [MCP](./mcp) y tus pruebas.
+
+## `app.json`
+
+`app.json` es **la fuente de verdad** de la app. Un ejemplo real (la app de reservas con la que
+se prueba el framework de punta a punta):
+
+```json
+{
+  "$schema": "./node_modules/@solobrand/generator/schema/app.schema.json",
+  "app": "reservas",
+  "locales": ["es", "en"],
+  "auth": {
+    "sessions": true,
+    "api_tokens": { "scopes": ["reservas:read", "reservas:write"] },
+    "verify_email": false,
+    "registration": "open"
+  },
+  "models": {
+    "Servicio": {
+      "fields": {
+        "nombre": "string|max:120",
+        "duracion_minutos": "integer|min:5|max:480",
+        "precio": "money",
+        "activo": "boolean"
+      },
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id", "public": ["index", "show"] },
+      "has_many": ["Reserva"],
+      "searchable": ["nombre"]
+    },
+    "Reserva": {
+      "fields": {
+        "cliente_nombre": "string|max:120",
+        "cliente_email": "email",
+        "inicia_en": "datetime",
+        "estado": "enum:pendiente,confirmada,cancelada",
+        "notas": "text|nullable"
+      },
+      "belongs_to": ["Servicio"],
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": {
+        "owner": "user_id",
+        "scopes": {
+          "index": "reservas:read",
+          "show": "reservas:read",
+          "store": "reservas:write",
+          "update": "reservas:write",
+          "destroy": "reservas:write"
+        }
+      },
+      "events": { "store": "reserva.creada", "update": "reserva.actualizada" },
+      "soft_deletes": true
+    }
+  }
+}
+```
+
+::: tip Autocompletado
+Apunta `"$schema"` a `schema/app.schema.json` del paquete `@solobrand/generator`: tu editor (y
+cualquier IA) valida y autocompleta `app.json` mientras escribes.
+:::
+
+### Claves de primer nivel
+
+| Clave | Tipo | Qué es |
+|---|---|---|
+| `$schema` | `string` | Opcional. Ruta al JSON Schema. |
+| `app` | `string` | Nombre en kebab-case; se vuelve el nombre del paquete. |
+| `framework` | `string` | Opcional. Rango semver de `@solobrand/*` para el que se escribió. |
+| `locales` | `("es" \| "en")[]` | Idiomas de la app. El primero decide los plurales de las tablas. |
+| `auth` | objeto | Qué partes de la autenticación se encienden (abajo). |
+| `models` | objeto | Un modelo por clave, en PascalCase singular (`Reserva`, `Cliente`). |
+
+La validación es **estricta**: una clave desconocida es un error, no se ignora.
+
+### `auth`
+
+| Clave | Valores | Qué hace |
+|---|---|---|
+| `sessions` | `boolean` | Sesiones con cookie para el navegador. |
+| `api_tokens` | `false` \| `{ "scopes": [...] }` | Tokens de API y los alcances que existen (`recurso[:verbo]`, p. ej. `reservas:read`). |
+| `verify_email` | `boolean` | Exige verificar el correo. |
+| `registration` | `"open"` \| `"invite"` \| `"closed"` | Quién puede registrarse. |
+
+Más en [Autenticación](./auth/) y [Tokens de API y alcances](./auth/tokens).
+
+### Un modelo
+
+| Clave | Tipo | Qué es |
+|---|---|---|
+| `fields` | `{ campo: FieldSpec }` | Columnas, en snake_case. Ver «Tipos de campo». |
+| `belongs_to` | `string[]` | Modelos padre (crea `<padre>_id`). `User` apunta a la tabla de usuarios de auth sin declararla. |
+| `has_many` | `string[]` | Modelos hijos. |
+| `actions` | `("index" \| "show" \| "store" \| "update" \| "destroy")[]` | Qué endpoints existen. |
+| `policy.owner` | `string` | La columna con el id del usuario dueño. Sólo el dueño ve y cambia la fila; otro usuario recibe **404, nunca 403**. |
+| `policy.public` | acciones | Acciones que cualquiera puede llamar, sin sesión. |
+| `policy.scopes` | `{ acción: alcance }` | El alcance que necesita un token de API para cada acción. |
+| `events` | `{ acción: evento }` | Evento del CRM emitido **después** de que la acción sale bien (`reserva.creada`). Ver [Eventos y el CRM](./events-crm). |
+| `soft_deletes` | `boolean` | Borrado suave (`deleted_at`): las filas borradas no existen para la API. |
+| `searchable` | `string[]` | Campos para `?q=` en el `index` (hoy se busca en el primero). |
+| `ui` | `boolean` | Por defecto `true`: genera también el módulo de React. |
+
+::: warning Cerrado por defecto
+Lo que `policy` no concede, se niega. No hay forma de «abrir todo»: cada acción pública,
+de dueño o por alcance se declara aquí.
+:::
+
+### Tipos de campo
+
+Un `FieldSpec` es un texto: el **tipo** primero y luego **modificadores** y **reglas**
+separados por `|`: `"string|max:120"`, `"integer|min:1"`, `"money"`, `"enum:a,b,c"`,
+`"datetime|nullable"`.
+
+| Tipo | Alias | Notas |
+|---|---|---|
+| `string` | | Texto corto. |
+| `text` | | Texto largo. |
+| `email` | | |
+| `url` | | |
+| `phone` | `phone_e164` | Teléfono en formato E.164. |
+| `uuid` | | |
+| `integer` | `int` | |
+| `bigint` | | |
+| `boolean` | `bool` | |
+| `date` | | |
+| `datetime` | | |
+| `json` | | |
+| `money` | | Entero en unidades menores (centavos). Ver [Dinero](./database/money). |
+| `enum:a,b,c` | | Valores: letras, dígitos, `_ . -`, sin repetir. |
+
+**Modificadores** que entiende el generador: `nullable`, `unique`, `index`, `hidden`,
+`min:n`, `max:n`, `default:v`, `required`.
+
+**Reglas** que pasan tal cual al FormRequest: `sometimes`, `between`, `in`, `not_in`, `regex`,
+`confirmed`, `same`, `different`, `alpha`, `alpha_num`, `alpha_dash`, `starts_with`,
+`ends_with`, `exists`, `numeric`. Ver [todas las reglas](./validation).
+
+Una regla desconocida es un **error**, no un paso silencioso: un `nulable` mal escrito no se
+convierte en regla.
+
+### Lo que `app.json` no acepta
+
+`parseSpec` revisa el significado, no sólo la forma, y cada problema trae su ruta JSON
+(`models.Reserva.fields.total`):
+
+- nombre de app que no sea kebab-case; modelos que no sean PascalCase (≤ 64) o que sean un
+  nombre reservado (`Model`, `Promise`, `Request`, `User`…);
+- campos que no sean snake_case (≤ 64), que sean una palabra reservada, `id` o las marcas de
+  tiempo, o una llave foránea de `belongs_to`;
+- declarar la columna `owner` como campo (el dueño sale **siempre** de la sesión);
+- relaciones a modelos que no existen; alcances que no estén en `auth.api_tokens.scopes`;
+  eventos o acciones de `policy` que no estén en `actions`; `searchable` sobre campos que no
+  existen;
+- claves `__proto__`, `constructor` o `prototype` en cualquier parte del JSON; valores de
+  `enum` o `default` con comillas, barras invertidas o saltos de línea.
+
+```ts
+import { parseSpec } from '@solobrand/generator';
+
+const spec = parseSpec(appJsonText); // Result<AppSpec>
+if (!spec.ok) {
+  // error.code === 'validation_failed'; errors por ruta JSON:
+  // { 'models.Reserva.fields.total': ['generator.spec.unknown_type?type=…'] }
+  console.error(spec.error.errors);
+}
+```
+
+## Generar
+
+```bash
+npx sb generate
+```
+
+<Badge type="warning" text="en construcción" /> El comando `sb generate` (alias `sb import`)
+todavía no está registrado en la CLI; el motor que llama sí está hecho y probado. Mientras
+tanto puedes usarlo desde código:
+
+```ts
+import { parseSpec, generate } from '@solobrand/generator';
+
+const spec = parseSpec(appJsonText);
+if (spec.ok) {
+  const report = await generate(spec.value, fs, { root: '.' });
+  // report: { written, unchanged, skipped, orphans, obsolete, files }
+}
+```
+
+`fs` es un `FileSystem` (`read`, `write`, `list`): el generador no toca el disco por su
+cuenta, así corre igual en Node, en el MCP y en pruebas (`memoryFileSystem()`). Con
+`{ dryRun: true }` no escribe nada y devuelve lo que cambiaría.
+
+### Qué escribe, por modelo
+
+| Pieza | Archivo | Tipo |
+|---|---|---|
+| `migration` | `database/migrations/2026_01_01_1000NN_create_<tabla>.ts` | generated |
+| `model` | `app/models/<Nombre>.ts` | generated |
+| `request` | `app/http/requests/<nombre>/<Acción><Nombre>Request.ts` (uno por acción) | generated |
+| `policy` | `app/policies/<Nombre>Policy.ts` | generated |
+| `routes` | `app/routes/<nombre>.ts` | generated |
+| `factory` | `database/factories/<Nombre>Factory.ts` | generated |
+| `test` | `tests/<nombre>.test.ts` | generated |
+
+Y una vez por app: `app/http/support.ts`, `database/migrations/index.ts`,
+`app/routes/index.ts`, `app/policies/index.ts` y `tests/support.ts` (este último `once`).
+
+- **`generated`**: se regenera cada vez; los huecos se conservan.
+- **`once`**: se escribe sólo si falta. Después es tuyo y el generador no lo vuelve a tocar.
+
+<Badge type="warning" text="en construcción" /> Las piezas de frontend (el módulo de React
+de cada modelo, `ui: true`) todavía no están en `main`; el generador las salta hasta que lleguen.
+
+### Convenciones del código generado
+
+- Los recursos viven en `/api/<recurso>` (kebab plural): `GET /api/reservas`,
+  `GET /api/reservas/:id`, `POST`, `PATCH /api/reservas/:id`, `DELETE` (responde `204`).
+- `index` responde `{ data, meta }` y acepta `?page`, `?per_page` (≤ 100) y `?q`.
+- Las tablas son el plural en snake_case según el primer idioma: `es` → `Cliente` →
+  `clientes`, `Profesional` → `profesionales`; `en` → `Category` → `categories`.
+- Las migraciones tienen fecha fija y van padres primero, así la salida es idéntica byte a
+  byte. Se ordenan después de las de auth (que crean `users`).
+
+### Lo que el código generado garantiza
+
+- **Negar por defecto.** La política sólo concede lo que `app.json` concede.
+- **Otro usuario recibe 404.** Las acciones sobre una fila la cargan filtrada por la columna
+  del dueño y preguntan al gate con `{ hide: true }`.
+- **El dueño sale de la sesión.** La columna `owner` nunca es asignable ni está en las reglas.
+- **Sin IDOR por llave foránea.** Un `belongs_to` hacia un modelo con dueño se valida con
+  `ownedBy(...)`: el padre debe ser del mismo usuario, o la petición es `422`.
+- **Lista blanca de asignación.** La entrada pasa por `pick(input, Model.fillable)` después
+  de validar.
+- **Toda acción no pública va detrás de `auth`.**
+- **Eventos sólo tras el éxito**: un fallo al emitir nunca tumba la petición.
+
+## Huecos
+
+Un hueco es un bloque con nombre dentro de un archivo generado donde va **tu** código:
+
+```ts
+// @hueco store.handle
+...tu código...
+// @fin-hueco
+```
+
+Cada FormRequest generado tiene tres huecos por acción: `<acción>.before`,
+`<acción>.handle` (precargado con la implementación por defecto) y `<acción>.after`. Así se ve
+`app/http/requests/reserva/StoreReservaRequest.ts`:
+
+```ts
+// Generated by @solobrand/generator from app.json. Edit only inside huecos.
+export class StoreReservaRequest extends FormRequest {
+  override readonly status = 201;
+
+  override authorize(ctx: HttpContext): Promise<boolean> {
+    return allows(ctx, 'store', Reserva);
+  }
+
+  override rules(ctx: HttpContext): RuleSet {
+    return {
+      cliente_id: ['required', 'integer', ownedBy(ctx, 'clientes', 'user_id')],
+      fecha: 'required|datetime',
+      personas: 'required|integer|min:1|max:20',
+      total: 'required|money',
+      estado: 'required|string|in:pendiente,confirmada,cancelada',
+      notas: 'nullable|string',
+    };
+  }
+
+  override async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
+    const db = ctx.container.make(dbTokens.database);
+    let data = pick<ReservaAttrs>(input, Reserva.fillable);
+    let result: Record<string, unknown>;
+    // @hueco store.before
+    // @fin-hueco
+    // @hueco store.handle
+    const at = now(ctx);
+    const id = await Reserva.query<ReservaAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
+    const row = await Reserva.query<ReservaAttrs>(db).where('id', id).firstOrFail();
+    result = new Reserva(row).toJSON();
+    // @fin-hueco
+    // @hueco store.after
+    // @fin-hueco
+    await emit(ctx, 'reserva.creada', result);
+    return result;
+  }
+}
+```
+
+Las marcas también existen en otros estilos de comentario, según el archivo: `{/* @hueco … */}`
+en JSX, `/* … */`, `#` y `<!-- … -->`.
+
+Reglas de los huecos:
+
+- Fuera de un hueco, un archivo que empieza con `// Generated by @solobrand/generator` es del
+  generador: ni formato, ni imports.
+- Pon tus ayudantes en archivos tuyos (`app/services/…`) y cárgalos desde el hueco:
+
+  ```ts
+  // @hueco store.before
+  const { quote } = await import('../../../services/pricing.js');
+  data = { ...data, total: await quote(data) };
+  // @fin-hueco
+  ```
+- Un hueco se conserva **por nombre**. Si renombras una acción o un modelo y un hueco ya no
+  existe, su contenido no se pierde: va a `.solobrand/orphans/<ruta>/<nombre>.txt` y el reporte
+  lo dice. Un archivo con marcas rotas se guarda entero como `__file__.txt`.
+
+## El manifiesto
+
+`.solobrand/manifest.json` registra cada archivo generado:
+
+```json
+{
+  "version": 1,
+  "framework": "0.0.0",
+  "spec": "<sha256 de app.json canónico>",
+  "files": {
+    "app/http/requests/reserva/StoreReservaRequest.ts": {
+      "hash": "<sha256 con los huecos vacíos>",
+      "kind": "generated",
+      "generator": "request",
+      "huecos": ["store.before", "store.handle", "store.after"]
+    }
+  }
+}
+```
+
+El `hash` se calcula **con los huecos vaciados**. Por eso `guard` distingue «cambió el código
+dentro de un hueco» (permitido) de «alguien editó el esqueleto» (rechazado). `framework` es la
+versión de `@solobrand/generator` que lo escribió. No lo edites a mano.
+
+## verify / guard / audit / fix
+
+Cuatro revisiones que corres antes de cada commit (y que la plantilla trae en
+`npm run verify`). Cada hallazgo trae `kind`, `path`, `line` cuando se sabe y un mensaje
+traducible.
+
+```bash
+npx sb verify   # nada falta ni está desactualizado
+npx sb guard    # nadie editó fuera de un hueco
+npx sb audit    # nada escrito a mano sin // @a-mano
+npx sb fix      # rehace los esqueletos desde app.json, conservando los huecos
+```
+
+<Badge type="warning" text="en construcción" /> Los comandos `sb verify | guard | audit | fix`
+aún no están registrados en la CLI; las funciones `verify`, `guard`, `audit` y `fix` de
+`@solobrand/generator` sí están hechas y probadas.
+
+| Revisión | Hallazgos (`FindingKind`) | Qué detecta |
+|---|---|---|
+| `verify` | `missing_file`, `stale`, `spec_invalid` | Archivos que faltan; `app.json` inválido (con ruta JSON y línea); `app.json` cambió y no regeneraste (cada archivo cuyo esqueleto cambiaría, los no generados, los obsoletos). |
+| `guard` | `edited_outside_hueco`, `unknown_hueco` | Un archivo generado editado fuera de los huecos (con la primera línea distinta); un hueco «colado» que el generador no conoce; marcas rotas. Los archivos `once` son tuyos y no se revisan. |
+| `audit` | `hand_rolled_without_mark` | Archivos en `app/routes`, `app/http/requests` o `app/policies` que no vienen del manifiesto y no dicen `// @a-mano`. |
+| `fix` | — | Regenera los esqueletos desde `app.json` conservando los huecos; devuelve qué arregló y qué queda. |
+
+Una ruta, FormRequest o política que escribes a mano lleva la marca en su primera línea:
+
+```ts
+// @a-mano
+import { FormRequest } from '@solobrand/http';
+```
+
+Desde código:
+
+```ts
+import { verify, guard, audit, fix } from '@solobrand/generator';
+
+const findings = [...(await verify(fs, '.')), ...(await guard(fs, '.')), ...(await audit(fs, '.'))];
+for (const f of findings) console.log(`${f.path}:${f.line ?? 1} ${f.kind} ${f.message}`);
+```
+
+## Regenerar sin miedo
+
+El flujo de trabajo de todos los días:
+
+1. Cambia `app.json` (un campo nuevo, una acción, un alcance).
+2. `npx sb generate`.
+3. Revisa el diff: sólo cambió el esqueleto; tus huecos siguen ahí.
+4. `npx sb verify && npx sb guard && npx sb audit && npm test`.
+
+Lo que el motor garantiza (y prueba):
+
+- Generar dos veces seguidas produce **bytes idénticos**.
+- Un archivo `once` nunca se sobrescribe.
+- Lo que escribiste dentro de un hueco sobrevive a la regeneración.
+- Un hueco que ya no existe, o un archivo que `app.json` ya no produce, va a
+  `.solobrand/orphans/`: **nunca se pierde ni se sobrescribe** (un segundo huérfano distinto
+  se numera).
+- Rutas inseguras de una pieza (`../`, absolutas, el manifiesto, los huérfanos) se rechazan, y
+  `generate()` vuelve a validar el spec antes de que corra cualquier pieza.
+- Los archivos obsoletos se reportan en `obsolete` pero no se borran solos: la CLI te pregunta.
+
+::: tip Para IAs
+Una IA que trabaja en tu app sigue las mismas reglas (`AGENTS.md` y `CLAUDE.md` vienen en la
+plantilla): cambia comportamiento en `app.json`, escribe sólo en huecos y no da por terminado
+nada hasta que `verify`, `guard`, `audit` y las pruebas pasen. Ver [MCP para IAs](./mcp).
+:::

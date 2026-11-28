@@ -1,0 +1,154 @@
+---
+title: Actualizar
+---
+
+# Actualizar
+
+Una app de SoloBrand se actualiza como un proyecto de Laravel con `composer update`: subes la
+versión del framework y unos **codemods** reescriben lo que cambió. Tu código vive en huecos y
+en archivos tuyos, y los archivos generados se regeneran desde `app.json`, así actualizar no
+significa reescribir la app.
+
+## Versionado
+
+**Versionado semántico, una sola versión para todo el framework.** Todos los paquetes
+`@solobrand/*` se publican juntos con el mismo número: tu app depende de «SoloBrand 0.4.2», nunca
+de una combinación de versiones por paquete (como `laravel/framework`).
+
+| Cambio | Cuándo |
+|---|---|
+| **patch** (`0.4.1 → 0.4.2`) | Arreglos de errores y de seguridad. Ningún contrato público cambia. |
+| **minor** (`0.4 → 0.5`) | Funciones nuevas compatibles: campos opcionales, exports, reglas, opciones del generador. |
+| **major** (`1.x → 2.0`) | Lo que puede romper una app que compilaba y pasaba sus pruebas: un export cambiado o quitado, un contrato congelado distinto, un valor por defecto que afloja o cambia el comportamiento, una migración que la app debe correr, o un cambio en lo que el generador escribe fuera de los huecos. |
+
+::: warning 0.x
+Mientras la versión sea `0.x`, un **minor puede romper** (`0.3 → 0.4`) y un patch nunca. La
+`1.0.0` sale cuando la app de referencia (`golden/`) construye, despliega y pasa de punta a
+punta en CI, y la documentación cubre toda la API pública.
+:::
+
+- Los arreglos de seguridad salen como patch en cada línea soportada (ver `SECURITY.md`).
+- Las pre-versiones (`1.0.0-rc.1`) se publican con la etiqueta de npm `rc`, nunca `latest`.
+- Cada paquete tiene un `CHANGELOG.md` escrito para quien actualiza una app: qué cambió, por
+  qué le importa y qué tiene que hacer. Un cambio que rompe empieza con **Breaking:** y nombra
+  el codemod que lo resuelve (o el paso manual si no hay).
+- Lo que se va a quitar se anuncia como obsoleto en un minor (aviso en tiempo de ejecución y
+  en el changelog) al menos un minor antes del major que lo quita.
+
+### Soporte (desde la 1.0)
+
+| Línea | Arreglos | Arreglos de seguridad |
+|---|---|---|
+| Major actual | hasta el siguiente major + 6 meses | hasta el siguiente major + 12 meses |
+| Major LTS (uno de cada dos, anunciado al salir) | 18 meses | 3 años |
+| `0.x` | sólo el último minor | sólo el último minor |
+
+Un major nuevo sale como mucho una vez al año y siempre trae codemods para lo que rompe.
+
+## `sb outdated` <Badge type="warning" text="en construcción" />
+
+```bash
+npx sb outdated
+```
+
+Como `composer outdated`: muestra la versión de SoloBrand que tiene tu app y la última
+publicada. El comando todavía no está en la CLI; mientras tanto, `npm outdated` lista los `@solobrand/*` (y el resto) que tienen versión nueva:
+
+```bash
+npm outdated
+```
+
+## `sb upgrade` <Badge type="warning" text="en construcción" />
+
+```bash
+npx sb upgrade
+```
+
+Instala la nueva versión de todos los `@solobrand/*` y corre los codemods que los paquetes
+declaran para cada versión intermedia. El comando todavía no está en la CLI (el
+ejecutor de codemods sí está hecho y probado). Mientras tanto, el camino manual es:
+
+```bash
+npm install @solobrand/auth@latest @solobrand/core@latest @solobrand/db@latest @solobrand/http@latest @solobrand/platform@latest @solobrand/react@latest @solobrand/storage@latest @solobrand/validation@latest
+npm install -D @solobrand/cli@latest @solobrand/testing@latest
+```
+
+y después los codemods (abajo), `npx sb generate` para regenerar los archivos generados con la
+nueva versión del generador, y tus revisiones:
+
+```bash
+npx sb verify && npx sb guard && npx sb audit && npm test
+```
+
+## Codemods
+
+Un codemod es un módulo que hace en tu app el cambio de código que exige una versión. El
+ejecutor es `codemods/runner.mjs` del repositorio del framework (sin dependencias, Node ≥ 20):
+
+```bash
+node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd ../mi-app --dry-run
+node codemods/runner.mjs --from 0.2.0 --cwd ../mi-app   # --to = la versión instalada
+```
+
+| Opción | Qué hace |
+|---|---|
+| `--from` | La versión desde la que actualizas. |
+| `--to` | La versión a la que llegas (por defecto, la instalada). |
+| `--cwd` | La carpeta de la app. |
+| `--dry-run` | No escribe nada, ni siquiera el registro. |
+
+Lo que el ejecutor garantiza (y prueba):
+
+- **Todo o nada**: las escrituras se guardan en memoria y se aplican sólo si el codemod
+  termina; uno que lanza un error deja la app intacta.
+- **Sólo dentro de la app**: rutas que escapan se rechazan; `node_modules`, `dist`, `.git`,
+  `.wrangler`, `.solobrand` y `coverage` nunca se listan.
+- **Nunca dos veces**: cada codemod aplicado queda en `.solobrand/codemods.json` y no se vuelve a correr.
+- **Respeta los huecos**: un codemod no reescribe el interior de un `// @hueco … // @fin-hueco`
+  salvo por el renombre exacto para el que existe.
+
+### Escribir un codemod (para autores de paquetes)
+
+Un paquete declara sus codemods en su `package.json`. La clave es la versión que **introduce**
+el cambio: corre al actualizar cruzándola (`from < clave <= to`), en orden de versión y luego
+de nombre de paquete.
+
+```json
+{
+  "files": ["dist", "codemods", "README.md"],
+  "solobrand": {
+    "codemods": { "0.3.0": "./codemods/0.3.0-rename-gate.mjs" }
+  }
+}
+```
+
+```js
+export const description = 'Rename gate() to policy()';
+
+export default async function (api) {
+  for (const file of await api.files(/\.tsx?$/)) {
+    const src = await api.read(file);
+    const next = src.replaceAll('gate(', 'policy(');
+    if (next !== src) await api.write(file, next);
+  }
+}
+```
+
+`api` = `{ cwd, dryRun, files(filter?), read(path), write(path, text), log(msg) }`, con rutas
+relativas a la app y separadas por `/`. Un codemod debe ser **idempotente** (correrlo dos veces
+no cambia nada) y tocar sólo lo que el cambio necesita.
+
+Desde código: `runCodemods({ cwd, from, to, dryRun?, packages?, only?, log? })` devuelve
+`{ ran, skipped, changed }`; también hay `planCodemods(packages, from, to)` e
+`installedPackages(cwd)`.
+
+## Guías de actualización
+
+Cada major trae su guía, con cada cambio que rompe, el codemod que lo resuelve y los pasos
+manuales que queden.
+
+::: info Todavía no hay guías
+SoloBrand está en su primera versión `0.x` y aún no hay ningún cambio que rompa ni ningún
+paquete que publique un codemod. La primera guía aparecerá aquí con la primera versión que lo
+necesite.
+:::
