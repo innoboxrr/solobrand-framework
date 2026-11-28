@@ -34,9 +34,21 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          fetch-depth: 0 # the whole history, for the authorship check below
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
+      - name: No commit names an AI assistant as its author (owner's rule)
+        run: |
+          bad="$(git log --format='%h %an <%ae> | %cn <%ce>%n%(trailers:only)' | grep -iE 'claude|anthropic' || true)"
+          bad="$bad$(git log --format='%h %B' | grep -iE 'generated with [?claude|claude.ai/code' || true)"
+          if [ -n "$bad" ]; then
+            echo "::error title=Commit authorship::A commit names an AI assistant as author, co-author or session:"
+            echo "$bad"
+            exit 1
+          fi
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color
       - name: Every tracked text file is LF (see .gitattributes)
