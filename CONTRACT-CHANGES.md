@@ -13,3 +13,45 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   `needsRehash` permiten subirlo el día que la plataforma lo permita.
 - **Quién lo necesita**: quien escriba los defaults de la sección de config de auth
   (provider) y F3 accounts.
+
+## testing: los guards de auth leen el hook de `actingAs()` (F2 testing → F3 auth)
+
+- **Qué**: `TestApp.actingAs()` envía `X-SoloBrand-Test-Principal: base64url(JSON Principal)` y
+  `X-SoloBrand-Test-Key`. El lector es `readTestPrincipal(request, env)` en
+  `@solobrand/testing/hook` (sin dependencias, apto para Workers): devuelve el `Principal`
+  SOLO si `env.SOLOBRAND_TESTING === '1'` y `env.SOLOBRAND_TEST_KEY` (≥ 32 chars, aleatoria
+  por app de test) coincide en tiempo constante; si no, `null`. Propuesta: el guard de sesión
+  y el de token (y el middleware `auth`) llaman primero a ese lector y siguen con su chequeo
+  real cuando da `null`.
+- **Por qué**: sin eso `actingAs` no autentica contra el kernel real. `auth` no puede importar
+  `@solobrand/testing` (testing depende de auth: ciclo), así que: o el lector (≈ 60 líneas,
+  `packages/testing/src/hook.ts`, con sus pruebas) se muda a `@solobrand/http` o `auth` y
+  testing lo re-exporta, o F3 copia el protocolo tal cual. Prefiero moverlo a `http`.
+- **Quién lo necesita**: F3 (sessions/tokens guard), F5 (plantilla: los tests generados usan
+  `actingAs`).
+
+## testing: `Factory.createMany` / `makeMany` (F2 testing)
+
+- **Qué**: añadir a `Factory<T>` `makeMany(overrides?): T[]` y
+  `createMany(db, overrides?): Promise<(T & { id: number })[]>`.
+- **Por qué**: con el tipo congelado, `count(3).create(db)` sólo puede devolver una fila (la
+  última). Mientras tanto `@solobrand/testing` exporta `createMany(factory, db)` y
+  `makeMany(factory)` como funciones.
+- **Quién lo necesita**: F4/F5 (tests generados).
+
+## testing: el factory del kernel no entrega su `Application` (F2 testing)
+
+- **Qué**: permitir `kernel: (env) => Kernel | { kernel: Kernel; app: Application }` en
+  `createTestApp`.
+- **Por qué**: `TestApp.app` hoy es otra `Application` sobre el mismo env (con `t.db`
+  enlazado), no la que vive dentro del kernel; un test que resuelva un servicio del contenedor
+  (p. ej. el Gate) recibe otra instancia.
+- **Quién lo necesita**: F5 (plantilla), quien escriba tests de servicios.
+
+## testing: dónde entrega la sesión el token CSRF (F3 sessions)
+
+- **Qué**: fijar un único lugar. El cliente de test hoy lo busca en la cabecera de respuesta
+  `X-CSRF-Token`, luego en una cookie cuyo nombre contenga `csrf`/`xsrf`, luego en
+  `meta.csrfToken` de un JSON, y lo devuelve en `X-CSRF-Token` (como `csrf()` de http espera).
+  Propongo: cabecera `X-CSRF-Token` en la respuesta de login y de `GET /auth/csrf`.
+- **Quién lo necesita**: F3 sessions, F6 react (el kit hace lo mismo que el cliente de test).
