@@ -1,0 +1,319 @@
+---
+title: Seguridad (CSRF, CORS, cabeceras, límites)
+outline: deep
+---
+
+# Seguridad: CSRF, CORS, cabeceras y límites
+
+Una app SoloBrand nace **cerrada**: cabeceras de seguridad en cada respuesta, sin CORS,
+protección CSRF para las sesiones con cookie, límite de tamaño del cuerpo y FormRequests que
+responden 403 si nadie dice lo contrario. Todo vive en `@solobrand/http` como middleware normal,
+y cada regla tiene la prueba que la rompería.
+
+Para la autenticación y los permisos, ver [Autenticación](./auth/) y
+[Autorización](./authorization).
+
+## Lo que viene por defecto
+
+`app/kernel.ts` de la plantilla monta los middleware globales en este orden:
+
+```ts
+const global = ['secure-headers'];
+if (corsSettings.origins.length > 0) global.push('cors'); // sólo si configuras orígenes
+global.push('auth.cookies', 'auth.csrf');                 // sesión y su comprobación CSRF
+```
+
+| Protección | Por defecto | Dónde se cambia |
+|---|---|---|
+| Cabeceras de seguridad | CSP con *nonce*, HSTS 2 años, `nosniff`, `DENY` en marcos… | `secureHeaders(options)` en `app/kernel.ts` |
+| CORS | **Desactivado**: sólo el mismo origen | `config/cors.ts` / `CORS_ORIGINS` |
+| CSRF | Activo en métodos que escriben con cookie de sesión | `@solobrand/auth` (`auth.csrf`) |
+| Tamaño del cuerpo | 1 MiB (`413`) | `KernelOptions.maxBody` |
+| Límite de peticiones | Por ruta, con `.throttle()` | `KernelOptions.limiters` |
+| `authorize` | `false` (`403`) | Cada [FormRequest](./validation#autorizar) |
+| IP del cliente | `CF-Connecting-IP`, nunca `X-Forwarded-For` | — |
+| Secretos en logs | Ocultos (`[REDACTED]`), no se puede desactivar | `createLogger({ redact })` sólo amplía |
+
+El orden importa: las cabeceras de seguridad envuelven todo (también los errores), CORS contesta
+los *preflight* antes de que corra nada más, y la comprobación CSRF va después de leer la sesión.
+
+## CSRF
+
+Las peticiones que **escriben** (`POST`, `PUT`, `PATCH`, `DELETE`) y se autentican **con
+cookie** necesitan un token CSRF. El middleware `csrf()` hace dos comprobaciones:
+
+1. **Origen** (siempre, en métodos que escriben): `Origin` debe ser el de la app o uno de
+   `trustedOrigins`. `Origin: null` se rechaza. `Sec-Fetch-Site: cross-site` o `same-site` se
+   rechazan salvo que el origen sea de confianza.
+2. **Token** (si la petición trae cookie): la cabecera `X-CSRF-Token` debe ser igual, comparada
+   en tiempo constante, al token guardado con la sesión. Sin la cabecera, se lee el campo
+   `_token` de un formulario clásico (`urlencoded` o `multipart`), como en Laravel.
+
+Si falla: `AppError('csrf_mismatch')`, **419**.
+
+::: tip Los tokens de API no necesitan CSRF
+Una petición con `Authorization: Bearer …` está exenta: no la manda el navegador por su cuenta.
+Por eso, cuando viene un Bearer, el guard de `@solobrand/auth` autentica **sólo** por el token,
+nunca por una cookie de la misma petición.
+:::
+
+### En tu frontend
+
+La SPA pide el token a la ruta de auth (`/auth/csrf`) y lo devuelve en cada escritura. El kit de
+[`@solobrand/react`](./frontend) lo hace por ti; a mano sería:
+
+```ts
+const { data } = await fetch('/auth/csrf', { credentials: 'same-origin' }).then((r) => r.json());
+
+await fetch('/api/invoices', {
+  method: 'POST',
+  credentials: 'same-origin',
+  headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': data.csrfToken },
+  body: JSON.stringify({ total: 1999 }),
+});
+```
+
+En un formulario HTML clásico:
+
+```html
+<form method="post" action="/api/invoices">
+  <input type="hidden" name="_token" value="…" />
+</form>
+```
+
+### Usar `csrf()` directamente
+
+`@solobrand/auth` ya lo monta como `auth.csrf`. Si construyes tu propio kernel:
+
+```ts
+import { csrf, generateCsrfToken, type CsrfTokenSource } from '@solobrand/http';
+
+const tokens: CsrfTokenSource = {
+  token: (ctx) => /* el token guardado con la sesión actual, o null */ null,
+};
+
+csrf({
+  tokens,
+  trustedOrigins: ['https://admin.example.com'],
+  header: 'X-CSRF-Token',   // por defecto
+  field: '_token',          // por defecto; false = sólo cabecera
+  maxFormBytes: 1_048_576,  // por defecto; más grande → 413
+});
+
+generateCsrfToken(); // 256 bits aleatorios en base64url, para una sesión nueva
+```
+
+| Opción | Por defecto | Qué hace |
+|---|---|---|
+| `tokens` | — (obligatoria) | De dónde sale el token de la sesión (`CsrfTokenSource`) |
+| `header` | `X-CSRF-Token` | Cabecera que trae el token |
+| `field` | `_token` | Campo de formulario si no viene la cabecera; `false` lo apaga |
+| `maxFormBytes` | 1 MiB | Lo máximo que se lee de un formulario para buscar el campo |
+| `trustedOrigins` | `[]` | Orígenes exactos de confianza además del propio |
+| `isCookieAuthenticated` | trae cabecera `Cookie` | Qué peticiones necesitan el token |
+
+## CORS
+
+El frontend lo sirve el mismo Worker, así que **no hace falta CORS** y está apagado: la lista de
+orígenes está vacía y los navegadores de otros orígenes no reciben permiso. Actívalo sólo si
+otro sitio debe llamar a tu API:
+
+```ts
+// config/cors.ts (de la plantilla)
+export const corsConfig = defineConfig('cors', schema, (env) => ({
+  origins: typeof env['CORS_ORIGINS'] === 'string'
+    ? env['CORS_ORIGINS'].split(',').map((o) => o.trim()).filter((o) => o !== '')
+    : [],
+  credentials: true,
+  maxAge: 600,
+}));
+```
+
+```bash
+# .dev.vars o una variable del Worker
+CORS_ORIGINS=https://admin.example.com,https://partner.example.com
+```
+
+Con al menos un origen, `app/kernel.ts` añade `cors()` a los globales.
+
+### Las reglas de `cors()`
+
+```ts
+import { cors } from '@solobrand/http';
+
+cors({
+  origins: ['https://admin.example.com'],
+  credentials: true,
+  methods: ['GET', 'POST'],
+  allowHeaders: ['Content-Type', 'X-CSRF-Token'],
+  exposeHeaders: ['Retry-After'],
+  maxAge: 600, // segundos de caché del preflight (por defecto 600)
+});
+```
+
+- **Orígenes exactos**, comparados byte a byte: `scheme://host[:puerto]` sin nada más. Ni
+  patrones, ni sufijos, ni `null`. Un origen mal escrito falla al arrancar.
+- **`'*'` sólo sin credenciales**: `origins: ['*']` con `credentials: true` falla al arrancar.
+- **Preflight**: lo contesta `cors()` mismo (`204`). Un preflight de un origen no permitido es
+  `403`; un método o cabecera no permitidos no reciben permiso.
+- Si un handler añade cabeceras CORS para un origen ajeno, se quitan.
+- Siempre manda `Vary: Origin`.
+
+## Cabeceras de seguridad
+
+`secureHeaders()` añade a **cada** respuesta (también 404, 405 y 500):
+
+| Cabecera | Valor por defecto |
+|---|---|
+| `Content-Security-Policy` | Ver abajo (con un *nonce* por petición) |
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` (2 años) |
+| `X-Content-Type-Options` | `nosniff` (siempre, no se puede quitar) |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()` |
+| `Cross-Origin-Opener-Policy` | `same-origin` |
+| `Cross-Origin-Resource-Policy` | `same-origin` |
+| `X-DNS-Prefetch-Control` | `off` |
+| `Server`, `X-Powered-By` | Se quitan |
+
+Una cabecera que el handler ya puso (por ejemplo, una CSP propia de una ruta) se respeta,
+salvo `X-Content-Type-Options`.
+
+### La CSP por defecto
+
+```text
+default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'nonce-…';
+img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none';
+base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+```
+
+Cada petición tiene su *nonce* (128 bits aleatorios). Si sirves HTML desde el Worker, ponlo en
+tus `<script>` y `<style>`:
+
+```ts
+import { cspNonce } from '@solobrand/http';
+
+const nonce = cspNonce(ctx);
+return new Response(`<script nonce="${nonce}" src="/app.js"></script>`, {
+  headers: { 'Content-Type': 'text/html; charset=utf-8' },
+});
+```
+
+### Cambiar las opciones
+
+```ts
+import { secureHeaders, NONCE_SOURCE } from '@solobrand/http';
+
+secureHeaders({
+  // Las directivas que des reemplazan a las del mismo nombre; las demás se quedan.
+  csp: {
+    'img-src': ["'self'", 'data:', 'https://images.example.com'],
+    'script-src': ["'self'", NONCE_SOURCE, "'strict-dynamic'"],
+  },
+  hsts: { maxAge: 63072000, includeSubDomains: true, preload: true },
+  referrerPolicy: 'no-referrer',
+  permissionsPolicy: { camera: ['self'], microphone: [] },
+  crossOriginOpenerPolicy: 'same-origin-allow-popups',
+});
+```
+
+`NONCE_SOURCE` (`"'nonce'"`) marca dónde va el *nonce* de la petición. Las fuentes se validan al
+arrancar: un `;`, una `,` o un salto de línea en una fuente es un error, así que nadie inyecta
+directivas por configuración. `csp: false` o `hsts: false` las apagan (no recomendado).
+
+## Límites de cuerpo y de peticiones
+
+### Tamaño del cuerpo
+
+`ctx.body()` corta en `maxBody` bytes (por defecto **1 MiB**, `DEFAULT_MAX_BODY`). Se comprueba
+el `Content-Length` antes de leer y además se cuentan los bytes reales del *stream*, así que un
+cuerpo *chunked* o con un `Content-Length` falso tampoco pasa. Por encima: `413
+payload_too_large`.
+
+```ts
+createKernel({ app, routes, maxBody: 5 * 1024 * 1024 }); // 5 MiB para toda la app
+```
+
+Para un límite distinto en un middleware, `bodyLimit(bytes)` hace lo mismo sin consumir el
+cuerpo (lo cuenta sobre un clon), y `readLimited(stream, max)` lee un *stream* con tope.
+
+### Límite de peticiones
+
+`rateLimit()` es una ventana fija: cuenta las peticiones de cada usuario (o de su IP, si no ha
+iniciado sesión) y, al pasar el límite, responde **429** con `Retry-After`. Lo normal es usarlo
+por ruta con `.throttle()`:
+
+```ts
+import { createKernel, throttle, D1RateLimitStore } from '@solobrand/http';
+
+createKernel({
+  app,
+  middleware: { throttle: throttle(new D1RateLimitStore(env.DB)) },
+  limiters: {
+    login: { max: 5, perSeconds: 60 },
+    exports: { max: 10, perSeconds: 3600, key: (ctx) => `team:${ctx.params.team}` },
+  },
+  routes: (r) => {
+    r.post('/api/reports/:team/export', ExportRequest).throttle('exports');
+  },
+});
+```
+
+| `RateLimit` | Qué es |
+|---|---|
+| `max` | Peticiones permitidas por ventana |
+| `perSeconds` | Duración de la ventana |
+| `key(ctx)` | Opcional: por qué se cuenta (por defecto, id de usuario; si no, IP) |
+
+Cada respuesta lleva `X-RateLimit-Limit`, `X-RateLimit-Remaining` y `X-RateLimit-Reset`; al pasar
+el límite, `RateLimitError` (`AppError('rate_limited')`) con `Retry-After`.
+
+| Almacén | Para |
+|---|---|
+| `MemoryRateLimitStore` | Pruebas y desarrollo (memoria de un solo isolate) |
+| `D1RateLimitStore` | Producción: un solo `INSERT … ON CONFLICT DO UPDATE … RETURNING` atómico |
+
+`D1RateLimitStore` usa la tabla `sb_rate_limits` (`RATE_LIMIT_MIGRATION`, o `ensureTable()`), y
+`prune()` borra las ventanas viejas.
+
+::: warning Falla cerrado
+Una ruta con `.throttle()` sin el middleware `throttle` registrado, o un limitador que no
+existe, es un error de arranque: la app no sirve esa ruta sin límite. El middleware `throttle`
+usado sin `.throttle()` en la ruta también se niega.
+:::
+
+También puedes usarlo directamente como middleware, con uno o varios límites:
+
+```ts
+import { rateLimit, MemoryRateLimitStore } from '@solobrand/http';
+
+const burst = rateLimit(
+  [{ max: 10, perSeconds: 1 }, { max: 300, perSeconds: 3600 }],
+  new MemoryRateLimitStore(),
+  { name: 'api' },
+);
+```
+
+Las claves se separan por nombre de limitador, índice y límite, codificadas, así que el usuario
+`1` y la IP `1` nunca comparten contador. Las peticiones sin IP comparten uno.
+
+<Badge type="warning" text="en construcción" /> Sólo hay ventana fija; la ventana deslizante
+está pendiente.
+
+## Reportar una vulnerabilidad
+
+**No abras un issue público.** Repórtala en privado en GitHub: **Security → Report a
+vulnerability** en
+[innoboxrr/solobrand-framework](https://github.com/innoboxrr/solobrand-framework/security/advisories/new).
+Incluye el paquete y la versión, qué puede hacer un atacante y qué necesita antes, una
+reproducción mínima y si crees que se está explotando. Puedes escribir en español o en inglés.
+
+| Cuándo | Qué |
+|---|---|
+| ≤ 2 días hábiles | Acusamos recibo |
+| ≤ 7 días | Confirmamos (o no), con severidad (CVSS) y un plan |
+| ≤ 30 días (alta/crítica), ≤ 90 (resto) | Una versión corregida en cada línea soportada |
+| Al publicar | Un GitHub Security Advisory, con crédito para ti si lo quieres |
+
+La política completa está en `SECURITY.md` del repositorio, y el modelo de amenazas en
+`security/THREAT-MODEL.md`.

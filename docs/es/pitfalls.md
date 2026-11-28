@@ -98,6 +98,14 @@ Lo que el generador escribe se regenera. Tu código va **dentro** de un hueco:
 
 Corre `sb verify && sb guard` antes de cada commit. Ver [El generador y app.json](./generator).
 
+## `unique` y `exists` necesitan una conexión a la base de datos
+
+El kernel valida un `FormRequest` con el validador que esté enlazado en
+`validationTokens.validator`. El validador por defecto no tiene `lookup` (no sabe consultar
+D1), así que una regla `unique:...` o `exists:...` termina en un `500`
+(`validation.lookup_unavailable`) en vez de validar. Enlaza un validador con `lookup` sobre tu
+base de datos antes de usarlas; la receta está en [FormRequests y validación](./validation).
+
 ## La configuración falla al arrancar, no a medias
 
 Cada sección de configuración se valida **una vez**, en `app.boot()`. Un valor inválido
