@@ -24,7 +24,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-009 | **High** | F4 generator | Fixed | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
 | SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
 | SEC-011 | Medium | F3 accounts | Open | The account-wide login counter locks the owner out too (targeted lockout DoS) |
-| SEC-012 | Low | F5 app template | Open | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
+| SEC-012 | Low | F5 app template | Fixed | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
 | SEC-013 | Low | F1 http (+ F3 auth) | Open | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
 | SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
 
@@ -309,6 +309,12 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: refuse any key containing `change-me` (or equal to the example) and require entropy:
   e.g. decode as base64url and demand ≥ 32 random bytes, which a sentence never is. Make the
   example value invalid on purpose (`APP_KEY=` empty) so `sb dev` must write a random one.
+- **Status**: Fixed (F5 template). `.dev.vars.example` holds `APP_KEY=CHANGE_ME`;
+  `templates/app/app/support/appKey.ts` `isStrongAppKey` requires base64url/base64 of ≥ 32 bytes
+  (≥ 43 chars), ≥ 16 distinct characters and no placeholder words, and the provider refuses
+  anything else (`app.errors.app_key_missing`). `generateAppKey()` (WebCrypto) is what `sb new` /
+  `sb dev` should write into `.dev.vars` (F5 cli, not built yet). Test flipped from `it.fails` to `it`,
+  plus a random key accepted.
 
 ## SEC-013 — The `actingAs()` test hook ships in the production guards
 
