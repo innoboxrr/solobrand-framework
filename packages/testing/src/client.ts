@@ -82,6 +82,11 @@ export class BufferedResponse implements TestResponse {
     private readonly body: string,
   ) {}
 
+  /** The body, synchronously (assertions use it). */
+  get bodyText(): string {
+    return this.body;
+  }
+
   async text(): Promise<string> {
     return this.body;
   }
@@ -101,42 +106,6 @@ export interface Runtime {
   readonly env: Readonly<Record<string, unknown>>;
   readonly db: Database;
   readonly app: () => Application;
-}
-
-function csrfFromCookies(jar: CookieJar): string | null {
-  for (const name of jar.names()) {
-    if (/csrf|xsrf/i.test(name)) {
-      const raw = jar.get(name);
-      if (raw !== null && raw !== '') {
-        try {
-          return decodeURIComponent(raw);
-        } catch {
-          return raw;
-        }
-      }
-    }
-  }
-  return null;
-}
-
-function csrfFromBody(body: string, contentType: string | null): string | null {
-  if (contentType === null || !contentType.includes('json')) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return null;
-  }
-  for (const holder of ['meta', 'data']) {
-    const node = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>)[holder] : undefined;
-    if (typeof node === 'object' && node !== null) {
-      for (const key of ['csrfToken', 'csrf_token', 'csrf']) {
-        const value = (node as Record<string, unknown>)[key];
-        if (typeof value === 'string' && value !== '') return value;
-      }
-    }
-  }
-  return null;
 }
 
 export class TestClient implements TestApp {
@@ -222,7 +191,8 @@ export class TestClient implements TestApp {
     await Promise.allSettled(pending);
 
     for (const setCookie of response.headers.getSetCookie()) this.jar.store(setCookie);
-    this.csrf = response.headers.get(CSRF_HEADER) ?? csrfFromCookies(this.jar) ?? csrfFromBody(text, response.headers.get('content-type')) ?? this.csrf;
+    // Like the React kit: the token comes ONLY in the X-CSRF-Token response header (login, GET /auth/csrf).
+    this.csrf = response.headers.get(CSRF_HEADER) ?? this.csrf;
     return new BufferedResponse(response.status, response.headers, text);
   }
 }

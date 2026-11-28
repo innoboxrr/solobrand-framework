@@ -7,8 +7,8 @@ const res = (status: number, body: unknown) => new BufferedResponse(status, new 
 
 describe('assertions', () => {
   it('assertStatus', async () => {
-    await assertStatus(res(200, {}), 200);
-    await expect(assertStatus(res(500, { message: 'boom' }), 200)).rejects.toThrow(/Expected status 200, got 500.*boom/);
+    assertStatus(res(200, {}), 200);
+    expect(() => assertStatus(res(500, { message: 'boom' }), 200)).toThrow(/Expected status 200, got 500.*boom/);
   });
 
   it('assertJsonPath with values, arrays and predicates', async () => {

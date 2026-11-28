@@ -9,6 +9,7 @@
  */
 import type { Database } from '@solobrand/db';
 import type { TestResponse } from './index.js';
+import { BufferedResponse } from './client.js';
 import { identifier, whereClause } from './sql.js';
 
 export class TestAssertionError extends Error {
@@ -24,9 +25,11 @@ async function bodyPreview(response: TestResponse): Promise<string> {
   }
 }
 
-export async function assertStatus(response: TestResponse, expected: number): Promise<void> {
+/** Synchronous (the status is known): `assertStatus(res, 200)` needs no await, though awaiting it is harmless. */
+export function assertStatus(response: TestResponse, expected: number): void {
   if (response.status !== expected) {
-    throw new TestAssertionError(`Expected status ${expected}, got ${response.status}. Body: ${await bodyPreview(response)}`);
+    const body = response instanceof BufferedResponse ? response.bodyText : '(not a test client response)';
+    throw new TestAssertionError(`Expected status ${expected}, got ${response.status}. Body: ${body.length > 500 ? `${body.slice(0, 500)}…` : body}`);
   }
 }
 

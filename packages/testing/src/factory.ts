@@ -16,8 +16,6 @@ interface FactoryState<T extends Row> {
   readonly sequence: { next: number };
 }
 
-const internals = new WeakMap<object, { state: FactoryState<Row>; times: number }>();
-
 function insertRow(db: Database, table: string, row: Row): Promise<{ changes: number; lastRowId: number | null }> {
   const entries = Object.entries(row).filter(([, v]) => v !== undefined);
   if (entries.length === 0) return db.execute(`INSERT INTO ${identifier(table)} DEFAULT VALUES`);
@@ -41,6 +39,12 @@ function build<T extends Row>(state: FactoryState<T>, times: number): Factory<T>
     return { ...row, id };
   };
   const factory: Factory<T> = {
+    makeMany: (overrides) => Array.from({ length: times }, () => makeOne(overrides)),
+    createMany: async (db, overrides) => {
+      const rows: (T & { id: number })[] = [];
+      for (let i = 0; i < times; i++) rows.push(await createOne(db, overrides));
+      return rows;
+    },
     make: (overrides) => {
       let last = makeOne(overrides);
       for (let i = 1; i < times; i++) last = makeOne(overrides);
@@ -56,7 +60,6 @@ function build<T extends Row>(state: FactoryState<T>, times: number): Factory<T>
       return build(state, n);
     },
   };
-  internals.set(factory, { state: state as unknown as FactoryState<Row>, times });
   return factory;
 }
 
@@ -65,24 +68,12 @@ export function defineFactoryImpl<T extends Row>(table: string, definition: (seq
   return build({ table, definition, sequence: { next: 1 } }, 1);
 }
 
-function internalsOf(factory: object): { state: FactoryState<Row>; times: number } {
-  const found = internals.get(factory);
-  if (found === undefined) throw new Error('@solobrand/testing: not a factory from defineFactory()');
-  return found;
-}
-
-/** Every row of `factory.count(n)` (without inserting). `make`/`create` alone return the last one. */
+/** Same as `factory.makeMany()` (kept as a function for code written before the method existed). */
 export function makeMany<T extends Row>(factory: Factory<T>, overrides?: Partial<T>): T[] {
-  const { times } = internalsOf(factory);
-  const single = factory.count(1);
-  return Array.from({ length: times }, () => single.make(overrides));
+  return factory.makeMany(overrides);
 }
 
-/** Inserts `factory.count(n)` rows and returns all of them, in order, with their ids. */
+/** Same as `factory.createMany(db)`. */
 export async function createMany<T extends Row>(factory: Factory<T>, db: Database, overrides?: Partial<T>): Promise<(T & { id: number })[]> {
-  const { times } = internalsOf(factory);
-  const single = factory.count(1);
-  const rows: (T & { id: number })[] = [];
-  for (let i = 0; i < times; i++) rows.push(await single.create(db, overrides));
-  return rows;
+  return factory.createMany(db, overrides);
 }

@@ -43,9 +43,8 @@ it('creates a post', async () => {
   between calls (path, `Max-Age`, `Expires` honoured). `ctx.waitUntil` work is awaited
   before `request()` resolves, so its side effects are visible to the next assertion. The
   response body can be read any number of times.
-- **CSRF, like a browser app** — after each response the client picks up the token from
-  the `X-CSRF-Token` response header, else a cookie whose name contains `csrf`/`xsrf`, else
-  `meta.csrfToken` / `data.csrfToken` in a JSON body; on POST/PUT/PATCH/DELETE it sends it
+- **CSRF, like the React kit** — the client picks up the token ONLY from the `X-CSRF-Token`
+  response header (login and `GET /auth/csrf` send it); on POST/PUT/PATCH/DELETE it sends it
   back in `X-CSRF-Token` with `Origin` and `Sec-Fetch-Site: same-origin`. A header you pass
   yourself wins (send a forged one to test the 419).
 - **`actingAs(user, { via?, scopes? })`** — mutates this client and returns it. Session
@@ -53,7 +52,9 @@ it('creates a post', async () => {
   none). `emailVerifiedAt` is "now" unless the user object has `emailVerifiedAt` or
   `email_verified_at` (pass `null` to test `verified`).
 - **`anotherClient()`** — another browser: same app and db, empty cookie jar, no principal.
-- **`app`** — an `Application` over the same env with `t.db` bound, built on first use.
+- **`app`** — return `{ kernel, app }` from your kernel factory and `t.app` is the kernel's
+  own application, booted before `createTestApp` resolves. With a bare `Kernel`, it is a
+  separate `Application` over the same env with `t.db` bound, built on first use.
 
 ### The actingAs hook (security)
 
@@ -79,18 +80,18 @@ as a global middleware. Tests prove the hook is ignored with the flag missing / 
 const posts = defineFactory('posts', (n) => ({ title: `Post ${n}`, user_id: 1 }));
 posts.make({ title: 'x' });              // a row, not inserted
 await posts.create(db, { user_id: 2 });  // inserted (values bound), returns { ...row, id }
-await createMany(posts.count(3), db);    // all three rows with their ids
-makeMany(posts.count(3));                // three rows, not inserted
+await posts.count(3).createMany(db);     // all three rows with their ids
+posts.count(3).makeMany();               // three rows, not inserted
 ```
 
 The sequence starts at 1 and never repeats within a factory (`count()` views share it).
-`factory.count(n).create(db)` inserts n rows and resolves to the last (the frozen type
-returns one row); use `createMany` / `makeMany` for all of them. Table and column names
+`factory.count(n).create(db)` inserts n rows and resolves to the last; `createMany` /
+`makeMany` return all of them (also exported as functions `createMany(factory, db)`). Table and column names
 are validated as identifiers; values are always bound.
 
 ## Assertions
 
-All async (they may read the body or the db) and they throw `TestAssertionError` with the
+`assertStatus` is synchronous; the rest are async (they read the body or the db). They throw `TestAssertionError` with the
 body or the table's first rows in the message:
 
 | | |
@@ -127,15 +128,27 @@ Workers config. Do not set `SOLOBRAND_TESTING` in `wrangler` vars of a deployed 
 ## Status
 
 - **Implemented**: `createTestApp` (fresh SQLite D1 or given `env.DB`, migrations, env flags,
-  cookie-jar client, `json` sugar, CSRF pick-up/echo, `waitUntil` awaited, re-readable
-  bodies, lazy `app`), `actingAs` (session/token, scopes, verified state) via the keyed test
-  hook, `anotherClient`, `defineFactory` with sequences + `createMany`/`makeMany`, the
-  assertions above, `SqliteD1Database` (`@solobrand/testing/sqlite-d1`), the hook
+  kernel factory returning `Kernel` or `{ kernel, app }`, cookie-jar client, `json` sugar,
+  CSRF from the `X-CSRF-Token` response header only, `waitUntil` awaited, re-readable
+  bodies), `actingAs` (session/token, scopes, verified state) via the keyed test hook,
+  `anotherClient`, `defineFactory` with sequences and `makeMany`/`createMany`, the
+  assertions, `SqliteD1Database` (`@solobrand/testing/sqlite-d1`), the hook
   (`@solobrand/testing/hook`: `readTestPrincipal`, `testPrincipalMiddleware`).
-- **Tested** (`test/`, against fakes of the db/core/kernel contracts while F1/F2/F3 land):
-  the D1 adapter, every hook refusal path, the client end to end, factories (including
-  injection attempts through values and identifiers), assertions, the cookie jar.
-- **Left**: the auth guards (F3) must call the hook — see CONTRACT-CHANGES.md
-  («testing: actingAs hook»); an end-to-end run against the real `createKernel`,
-  `createDatabase`, `createMigrator`, `createApplication` once they land (the integrator);
-  running this package's own suite on vitest-pool-workers.
+- **Tested**: unit tests against fakes (D1 adapter, every hook refusal path, client,
+  factories incl. injection attempts, assertions, cookie jar) and **end to end against the
+  real core/http/db/auth** (`test/e2e.test.ts`): register → login (CSRF header) → `/auth/me`
+  → protected route → forged CSRF 419 → another client 401 → logout; validation envelope;
+  `actingAs` session and token through the real `auth` middleware; hook ignored with
+  `SOLOBRAND_TESTING='0'`; `t.app` is the kernel's app.
+- **Left (owner named)**:
+  - **F1 http**: publish `readTestPrincipal` (integrator decision: it moves to http). When it
+    lands, testing re-exports it and deletes `src/hook.ts`'s reader.
+  - **F3 auth sessions/tokens**: the guards don't read the hook yet. Today `actingAs` works
+    against the real stack only when the kernel puts `testPrincipalMiddleware` in `global`
+    before the auth middleware (that's what the e2e test does; the auth middleware respects a
+    pre-set `ctx.user`). Once the guards read it, the template kernel needs nothing.
+  - **F5 template**: until F3 lands, add `testPrincipalMiddleware` to `global` in
+    `app/kernel.ts` (or return `{ kernel, app }`, so `t.app` is the real app).
+  - Running this package's own suite on vitest-pool-workers is not done.
+
+TERMINADO 2026-11-28

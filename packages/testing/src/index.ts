@@ -31,6 +31,10 @@ export interface Factory<T extends Row> {
   make(overrides?: Partial<T>): T;
   create(db: Database, overrides?: Partial<T>): Promise<T & { id: number }>;
   count(n: number): Factory<T>;
+  /** Every row of `count(n)` (1 by default), not inserted. */
+  makeMany(overrides?: Partial<T>): T[];
+  /** Inserts every row of `count(n)` and returns them all, in order, with their ids. */
+  createMany(db: Database, overrides?: Partial<T>): Promise<(T & { id: number })[]>;
 }
 
 function isD1(value: unknown): value is D1Database {
@@ -43,20 +47,24 @@ function isD1(value: unknown): value is D1Database {
  * migrations applied, and `env.SOLOBRAND_TESTING = '1'` plus a random
  * `SOLOBRAND_TEST_KEY` so `actingAs()` works. Values in `options.env` win
  * (pass `SOLOBRAND_TESTING: '0'` to run as production would).
+ * Return `{ kernel, app }` from `kernel` and `t.app` is the kernel's own app.
  */
-export async function createTestApp(options: { kernel: (env: Record<string, unknown>) => Kernel; migrations: readonly Migration[]; env?: Record<string, unknown> }): Promise<TestApp> {
+export async function createTestApp(options: { kernel: (env: Record<string, unknown>) => Kernel | { kernel: Kernel; app: Application }; migrations: readonly Migration[]; env?: Record<string, unknown> }): Promise<TestApp> {
   const given = options.env ?? {};
   const d1: D1Database = isD1(given['DB']) ? given['DB'] : (await import('./sqlite-d1.js')).createSqliteD1();
   const env: Record<string, unknown> = { [TESTING_FLAG]: '1', [TESTING_KEY]: generateTestKey(), ...given, DB: d1 };
   const db = createDatabase(d1);
   await createMigrator(db, options.migrations).migrate();
-  const kernel = options.kernel(env);
-  let app: Application | null = null;
+  const built = options.kernel(env);
+  const kernel = 'fetch' in built ? built : built.kernel;
+  let app: Application | null = 'fetch' in built ? null : built.app;
+  // Boot it now (idempotent) so `t.app.make(...)` works before the first request.
+  if (app !== null) await app.boot();
   return new TestClient({
     kernel,
     env,
     db,
-    // Built on first use: a container over the same env with this db bound.
+    // The kernel's own app when given; otherwise built on first use over the same env with this db bound.
     app: () => {
       if (app === null) {
         app = createApplication({ env });

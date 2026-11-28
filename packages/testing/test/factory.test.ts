@@ -38,7 +38,12 @@ describe('defineFactory', () => {
     expect(many.map((u) => u.id)).toEqual([3, 4, 5]);
     expect(makeMany(users.count(2)).map((u) => u.email)).toEqual(['u6@x.test', 'u7@x.test']);
     expect(makeMany(users)).toHaveLength(1);
-    expect((await d.first<{ n: number }>('SELECT COUNT(*) AS n FROM users'))?.n).toBe(5);
+    const pair = await users.count(2).createMany(d);
+    expect(pair).toHaveLength(2);
+    expect(pair[1]!.id).toBe(pair[0]!.id + 1);
+    expect(pair[0]!.email).not.toBe(pair[1]!.email);
+    expect(users.count(2).makeMany({ email: 'same' }).map((u) => u.email)).toEqual(['same', 'same']);
+    expect((await d.first<{ n: number }>('SELECT COUNT(*) AS n FROM users'))?.n).toBe(7);
   });
 
   it('refuses bad identifiers and bad counts', async () => {
@@ -46,6 +51,5 @@ describe('defineFactory', () => {
     const evil = defineFactory('users', () => ({ ['email") VALUES (1); --']: 'x' }));
     await expect(evil.create(await db())).rejects.toThrow(/invalid SQL identifier/);
     expect(() => defineFactory('users', () => ({})).count(0)).toThrow(/count/);
-    expect(() => makeMany({ make: () => ({}), create: async () => ({ id: 1 }), count: () => { throw new Error(); } })).toThrow(/not a factory/);
   });
 });
