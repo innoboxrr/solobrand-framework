@@ -14,6 +14,7 @@ import { AppError } from '@solobrand/core';
 import { MANIFEST_PATH, type AppSpec, type FileSystem, type GenerateOptions, type GenerateReport, type GeneratedFile, type Manifest, type PieceGenerator } from '../contracts.js';
 import { buildManifest, parseManifest, serializeManifest } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
+import { specError, validateSpec } from '../spec/parse.js';
 import { isSafeRelativePath, joinPath } from './fs.js';
 import { huecoBodies, restoreHuecos, scanHuecos } from './huecos.js';
 
@@ -117,6 +118,9 @@ async function keepOrphan(fs: FileSystem, root: string, dryRun: boolean, path: s
 export async function generateWith(spec: AppSpec, fs: FileSystem, options: GenerateOptions, pieces: readonly PieceGenerator[]): Promise<EngineReport> {
   const root = options.root;
   const dryRun = options.dryRun === true;
+  // SEC-009: the spec is checked here too, whoever calls generate(): no piece ever sees an unvalidated name.
+  const issues = validateSpec(spec);
+  if (issues.length > 0) throw specError(issues);
   const files = collectFiles(spec, pieces);
   const planned = await planFiles(files, fs, root);
   const previous = await readManifest(fs, root);

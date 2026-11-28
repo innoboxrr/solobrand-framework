@@ -17,11 +17,34 @@ export const USER_MODEL = 'User';
 /** Columns the framework writes itself. */
 export const RESERVED_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted_at'] as const;
 
-export const APP_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-export const MODEL_NAME = /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$/;
-export const FIELD_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-export const EVENT_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
-export const SCOPE_NAME = /^[a-z][a-z0-9_-]*(?::[a-z0-9_*-]+)*$/;
+/*
+ * SEC-009: names reach generated TypeScript (class names, imports) and file
+ * paths. Only plain identifiers pass, at most 64 characters, never a word that
+ * would shadow what generated code imports or a JS reserved word.
+ */
+export const APP_NAME = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const MODEL_NAME = /^(?=.{1,64}$)[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$/;
+export const FIELD_NAME = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+export const EVENT_NAME = /^(?=.{1,128}$)[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
+export const SCOPE_NAME = /^(?=.{1,64}$)[a-z0-9_]+(?::[a-z0-9_*]+)?$/;
+
+/** Model names generated code already uses (imports from @solobrand/*, JS and Workers globals). */
+export const RESERVED_MODELS: readonly string[] = [
+  'User', 'Model', 'Schema', 'Blueprint', 'Migration', 'Database', 'QueryBuilder', 'Cast', 'Row',
+  'Router', 'Kernel', 'Gate', 'Policy', 'Principal', 'Rule', 'RuleSet', 'AppError', 'HttpContext', 'FormRequest',
+  'Object', 'Array', 'Function', 'Promise', 'Date', 'Error', 'Map', 'Set', 'Symbol', 'String', 'Number',
+  'Boolean', 'Math', 'Proxy', 'Reflect', 'Record', 'Partial', 'Readonly', 'Omit', 'Pick',
+  'Request', 'Response', 'Headers', 'Crypto', 'Event', 'Infinity',
+];
+
+/** JS reserved words and prototype names: never a field, owner or search name. */
+export const RESERVED_FIELDS: readonly string[] = [
+  'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'enum',
+  'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'import', 'in', 'instanceof', 'new', 'null',
+  'return', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield',
+  'let', 'static', 'implements', 'interface', 'package', 'private', 'protected', 'public', 'await', 'arguments', 'eval',
+  'constructor', 'prototype', 'hasownproperty', 'tostring', 'valueof', 'attributes', 'query',
+];
 
 export interface SpecIssue {
   /** JSON path, like `models.Reserva.fields.total` or `models.Mesa.actions[2]`. */
@@ -135,7 +158,7 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
   const tokens = spec.auth?.api_tokens;
   const scopes = tokens === undefined || tokens === false ? [] : tokens.scopes;
   scopes.forEach((s, i) => {
-    if (!SCOPE_NAME.test(s)) out.push(issue(['auth', 'api_tokens', 'scopes', i], 'generator.spec.invalid_value', { options: 'resource:verb' }));
+    if (!SCOPE_NAME.test(s)) out.push(issue(['auth', 'api_tokens', 'scopes', i], 'generator.spec.scope_name'));
   });
   duplicates(scopes, ['auth', 'api_tokens', 'scopes'], out);
 
@@ -145,7 +168,8 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
 
   for (const [name, model] of Object.entries(spec.models)) {
     const at = ['models', name];
-    if (!MODEL_NAME.test(name) || name === USER_MODEL) out.push(issue(at, 'generator.spec.model_name'));
+    if (!MODEL_NAME.test(name)) out.push(issue(at, 'generator.spec.model_name'));
+    else if (RESERVED_MODELS.includes(name)) out.push(issue(at, 'generator.spec.reserved_name', { name }));
     const owner = model.policy?.owner;
     const belongs = model.belongs_to ?? [];
     const foreignKeys = new Map(belongs.map((b) => [`${snakeOf(b)}_id`, b]));
@@ -154,6 +178,7 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
     for (const [field, fs] of Object.entries(model.fields)) {
       const fat = [...at, 'fields', field];
       if (!FIELD_NAME.test(field)) out.push(issue(fat, 'generator.spec.field_name'));
+      else if (RESERVED_FIELDS.includes(field)) out.push(issue(fat, 'generator.spec.reserved_name', { name: field }));
       if ((RESERVED_COLUMNS as readonly string[]).includes(field)) out.push(issue(fat, 'generator.spec.reserved_field', { field }));
       if (owner !== undefined && field === owner) out.push(issue(fat, 'generator.spec.owner_declared', { field }));
       const fk = foreignKeys.get(field);
@@ -175,7 +200,9 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
     if (model.actions) duplicates(model.actions, [...at, 'actions'], out);
     const actions: readonly ActionName[] = model.actions ?? ACTIONS;
 
-    if (owner !== undefined && !FIELD_NAME.test(owner)) out.push(issue([...at, 'policy', 'owner'], 'generator.spec.field_name'));
+    if (owner !== undefined && (!FIELD_NAME.test(owner) || RESERVED_FIELDS.includes(owner) || RESERVED_COLUMNS.some((c) => c === owner))) {
+      out.push(issue([...at, 'policy', 'owner'], 'generator.spec.field_name'));
+    }
     const pub = model.policy?.public ?? [];
     duplicates(pub, [...at, 'policy', 'public'], out);
     pub.forEach((a, i) => {
@@ -200,8 +227,26 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
   return out;
 }
 
+/** Keys that change an object's prototype when copied: found on the raw value, before zod drops them. */
+const PROTO_KEYS = ['__proto__', 'constructor', 'prototype'];
+
+function protoKeys(value: unknown, path: (string | number)[], out: SpecIssue[]): void {
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => protoKeys(v, [...path, i], out));
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const key of Object.keys(value)) {
+    if (PROTO_KEYS.includes(key)) out.push(issue([...path, key], 'generator.spec.reserved_name', { name: key }));
+    else protoKeys((value as Record<string, unknown>)[key], [...path, key], out);
+  }
+}
+
 /** Every problem in an app.json value, with its path. Empty means valid. */
 export function validateSpec(json: unknown): SpecIssue[] {
+  const proto: SpecIssue[] = [];
+  protoKeys(json, [], proto);
+  if (proto.length > 0) return proto;
   const shape = appSpecSchema.safeParse(json);
   if (!shape.success) return zodIssues(shape.error);
   return semanticIssues(shape.data as AppSpec);

@@ -52,7 +52,15 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   with it. `memoryFileSystem()` is the in-memory one for tests and the MCP. All texts: `generatorMessages`
   (es, en).
 
-## Status (core sub-front)
+## Status (core sub-front) — TERMINADO 2026-11-28
+
+- **SEC-009 (gate side)**: `parseSpec` accepts only plain identifiers — models `PascalCase` ≤64 and not a
+  reserved name (`Model`, `Promise`, `Request`, `User`…), fields/owner snake_case ≤64 and not a JS
+  reserved or prototype word, `__proto__`/`constructor`/`prototype` keys refused anywhere in the raw JSON,
+  events `a.b`, scopes `resource[:verb]`, enum values and defaults without quotes, backslashes or newlines.
+  `generate()` re-validates the spec before any piece runs, and refuses piece paths that are absolute,
+  contain `..`, `.`, a backslash or NUL, or point at the manifest/orphans (`security.test.ts`). The
+  `modelInfo()` defense-in-depth check named in SEC-009 is the backend sub-front's (`src/pieces/backend`).
 
 - **Implemented**: `parseSpec`, `validateSpec`, `parseFieldSpec`, `specFields`, JSON Schema, engine
   `generate`/`generateWith`, hueco scan/restore, orphans, manifest, `verify`, `guard`, `audit`, `fix`,

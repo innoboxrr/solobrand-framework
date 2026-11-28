@@ -15,12 +15,13 @@
     },
     "app": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "pattern": "^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
       "description": "kebab-case app name; becomes the package name.",
       "examples": [
         "reservas",
         "mi-tienda"
-      ]
+      ],
+      "maxLength": 64
     },
     "framework": {
       "type": "string",
@@ -65,7 +66,8 @@
                   "uniqueItems": true,
                   "items": {
                     "type": "string",
-                    "pattern": "^[a-z][a-z0-9_-]*(?::[a-z0-9_*-]+)*$"
+                    "pattern": "^[a-z0-9_]+(?::[a-z0-9_*]+)?$",
+                    "maxLength": 64
                   }
                 }
               }
@@ -90,8 +92,55 @@
       "description": "PascalCase singular model names.",
       "propertyNames": {
         "pattern": "^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$",
+        "maxLength": 64,
         "not": {
-          "const": "User"
+          "enum": [
+            "User",
+            "Model",
+            "Schema",
+            "Blueprint",
+            "Migration",
+            "Database",
+            "QueryBuilder",
+            "Cast",
+            "Row",
+            "Router",
+            "Kernel",
+            "Gate",
+            "Policy",
+            "Principal",
+            "Rule",
+            "RuleSet",
+            "AppError",
+            "HttpContext",
+            "FormRequest",
+            "Object",
+            "Array",
+            "Function",
+            "Promise",
+            "Date",
+            "Error",
+            "Map",
+            "Set",
+            "Symbol",
+            "String",
+            "Number",
+            "Boolean",
+            "Math",
+            "Proxy",
+            "Reflect",
+            "Record",
+            "Partial",
+            "Readonly",
+            "Omit",
+            "Pick",
+            "Request",
+            "Response",
+            "Headers",
+            "Crypto",
+            "Event",
+            "Infinity"
+          ]
         }
       },
       "additionalProperties": {
@@ -118,7 +167,8 @@
     },
     "modelName": {
       "type": "string",
-      "pattern": "^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$"
+      "pattern": "^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$",
+      "maxLength": 64
     },
     "fieldSpec": {
       "type": "string",
@@ -144,12 +194,68 @@
           "description": "snake_case field → field spec. id, created_at, updated_at, deleted_at, the owner column and belongs_to keys are added by the framework.",
           "propertyNames": {
             "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+            "maxLength": 64,
             "not": {
               "enum": [
                 "id",
                 "created_at",
                 "updated_at",
-                "deleted_at"
+                "deleted_at",
+                "break",
+                "case",
+                "catch",
+                "class",
+                "const",
+                "continue",
+                "debugger",
+                "default",
+                "delete",
+                "do",
+                "else",
+                "enum",
+                "export",
+                "extends",
+                "false",
+                "finally",
+                "for",
+                "function",
+                "if",
+                "import",
+                "in",
+                "instanceof",
+                "new",
+                "null",
+                "return",
+                "super",
+                "switch",
+                "this",
+                "throw",
+                "true",
+                "try",
+                "typeof",
+                "var",
+                "void",
+                "while",
+                "with",
+                "yield",
+                "let",
+                "static",
+                "implements",
+                "interface",
+                "package",
+                "private",
+                "protected",
+                "public",
+                "await",
+                "arguments",
+                "eval",
+                "constructor",
+                "prototype",
+                "hasownproperty",
+                "tostring",
+                "valueof",
+                "attributes",
+                "query"
               ]
             }
           },
@@ -184,7 +290,8 @@
             "owner": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
-              "description": "Column holding the user id: only the owner sees and changes the row; anyone else gets 404."
+              "description": "Column holding the user id: only the owner sees and changes the row; anyone else gets 404.",
+              "maxLength": 64
             },
             "public": {
               "$ref": "#/$defs/actions",

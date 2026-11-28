@@ -69,6 +69,10 @@ export const PASS_THROUGH_RULES = [
   'numeric',
 ] as const;
 
+/** SEC-009: values that reach generated code and SQL: letters, digits and a few safe marks; no quotes, backslashes or newlines. */
+export const ENUM_VALUE = /^[\p{L}\p{N}_.-]{1,64}$/u;
+export const DEFAULT_VALUE = /^[\p{L}\p{N}_ .:@+-]{0,128}$/u;
+
 export type DefaultValue = string | number | boolean | null;
 
 export interface ParsedField {
@@ -123,6 +127,7 @@ export function parseFieldSpec(name: string, spec: string): FieldParse {
     if (values.length === 0) issues.push({ key: 'generator.spec.enum_values', params: {} });
     const seen = new Set<string>();
     for (const v of values) {
+      if (!ENUM_VALUE.test(v)) issues.push({ key: 'generator.spec.unsafe_value', params: { value: v } });
       if (seen.has(v)) issues.push({ key: 'generator.spec.enum_duplicate', params: { value: v } });
       seen.add(v);
     }
@@ -177,6 +182,7 @@ export function parseFieldSpec(name: string, spec: string): FieldParse {
         max = number('max', arg);
         break;
       case 'default':
+        if (!DEFAULT_VALUE.test(arg)) issues.push({ key: 'generator.spec.unsafe_value', params: { value: arg } });
         def = parseDefault(type, arg);
         break;
       case 'required':
