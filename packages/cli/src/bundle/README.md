@@ -22,7 +22,8 @@ Writes `.solobrand/build/`:
 - **framework:** `@solobrand/core@<installed version>`.
 - **Assets manifest:** `"/path" → { hash, size }`, hash = first 32 hex of sha256 over the bytes.
   Symlinks / odd names in the output are refused (nothing outside the build ships).
-- **Migrations:** `database/migrations/index.ts` is bundled for Node and imported. It exports
+- **Migrations:** the first of `database/index.ts` (the template's `allMigrations`: auth tables +
+  the app's) and `database/migrations/index.ts` is bundled for Node and imported. It exports
   `allMigrations`, or `migrations` (then `authMigrations` from `@solobrand/auth` goes first when the
   app depends on it; the same object listed twice counts once, two objects with one name are an error).
   Sorted by name like the Migrator, then each `up()` runs on `createSchema(state)` from the app's
@@ -32,7 +33,15 @@ Writes `.solobrand/build/`:
 - **Limits (before bundle.json is written):** ≤ 100 000 asset files, ≤ 25 MiB each, ≤ 64 MiB of code.
   The build dir is wiped first, so a failed build never leaves a deployable bundle.
 
-## `sb deploy`
+## `sb deploy [--dry-run]`
+
+**Validate-only mode:** with neither `SOLOBRAND_API_URL` nor `SOLOBRAND_DEPLOY_TOKEN` set (the app
+holds no SoloBrand keys; SoloBrand's AppDeployer is not live yet), or with `--dry-run`, it runs every
+check below (fresh build, DeployBundle shape, paths inside the build, each asset's bytes still
+matching its manifest hash and size) and sends nothing. Exit 0. One of the two set without the other
+is an error.
+
+**Upload mode:**
 
 `POST ${SOLOBRAND_API_URL}/api/v1/apps/{app}/bundles`, `Authorization: Bearer ${SOLOBRAND_DEPLOY_TOKEN}`,
 multipart: part `bundle.json`, then one part per module (`modules/<name>`) and per asset
@@ -47,21 +56,36 @@ every error printed.
 
 ## Status
 
-**Implemented:** everything above; `buildCommand`, `deployCommand`; es/en messages
-(`bundleMessages`, `cli.build.*`, `cli.deploy.*`); the GitHub Actions template.
+**Implemented:** everything above; `buildCommand`, `deployCommand` (`makeDeployCommand({ env, fetch })`
+for tests), `createViteBuilder(overrides)`; es/en messages (`bundleMessages`, `cli.build.*`,
+`cli.deploy.*`); the GitHub Actions template, hardened per SEC-010.
 
-**Tested** (`build.test.ts`, `deploy.test.ts`, over `__fixtures__/app` with real esbuild and Vite):
-bundle shape and default `assetsConfig`; minified ESM chunks + maps; the bundled Worker serves a
-request; manifest hashes/sizes byte-exact; migrations SQL sorted with state carried forward (CREATE
-then ALTER); auth migrations ordering/dedupe; invalid migrations fail with the db key; each
-Cloudflare limit; symlink refusal; entry/app-name resolution; fingerprint ignores output and catches
-any source change. Security: no token / no URL → no request; http/credentials URLs refused;
-stale build refused; six tampered-path bundles refused with zero requests; app slug validated before
-it goes into the URL; token absent from rejection, network and command output; `redirect: 'error'`.
+**Tested** (48 tests):
+- `template.test.ts`: **`sb build` over `templates/app`** as `sb new` leaves it (placeholders filled,
+  repo `node_modules` linked like `golden/run.mjs`): `bundle.json` passes the runtime DeployBundle check
+  and `expectTypeOf(...).toEqualTypeOf<DeployBundle>()`; the kernel bundled as ESM with the framework
+  inside and no `node:` imports; the React web built by Vite (index.html, favicon, `_headers`, JS, CSS),
+  every hash = sha256[0:32] of the bytes; the auth tables' SQL (users, sessions, api_tokens) from
+  `allMigrations` in name order; `sb deploy` without keys validates it and sends nothing.
+- `build.test.ts` over `__fixtures__/app` (real esbuild + Vite): shape and default `assetsConfig`;
+  minified ESM chunks + maps; the bundled Worker serves a request; byte-exact manifest; migrations SQL
+  with state carried forward (CREATE then ALTER); auth ordering/dedupe; invalid migrations fail with the
+  db key; each Cloudflare limit; symlink refusal; entry/app-name resolution; fingerprint.
+- `deploy.test.ts` — security: no token / no URL → no request; http (except localhost) and
+  credential URLs refused; stale build refused; six tampered-path bundles refused with zero requests;
+  strict shape (unknown keys, bad hashes/sizes, bad migrations, bad assetsConfig, duplicate modules);
+  an asset changed after the build refused; app slug validated before it goes in the URL; token absent
+  from rejection, network and command output; `redirect: 'error'`; validate-only and `--dry-run`.
+- `workflow.test.ts` (SEC-010 for the app deploy job): actions pinned to SHAs, `npm ci --ignore-scripts`,
+  no persisted credentials, `contents: read`, the deploy secret only in the deploy step on main pushes.
 
 **Left:**
-- `@solobrand/db` does not export `createSchema` from its root yet (the integrator re-exports
-  `schema/index.ts`); until then an app with migrations gets `cli.build.no_schema`. Tests use the
-  real `createSchema` from source.
+- `@solobrand/react` does not export its components yet (F6): the template test aliases a tiny shim
+  for exactly the names the template imports, and switches to the real package by itself once its
+  dist exports them.
+- Template (not mine): `web/postcss.config.js` uses `tailwindcss: {}`, which finds `tailwind.config`
+  from `process.cwd()`. `sb build` runs from the app root, so Tailwind misses `web/tailwind.config.ts`
+  and emits no utility classes. Fix: `tailwindcss: { config: new URL('./tailwind.config.ts', import.meta.url).pathname }`
+  (or the same with `__dirname`).
 - Source maps are not uploaded (`DeployBundle` has no `source_map` module type).
-- `templates/github-actions` assumes `sb verify` and `sb test` (other CLI sub-front).
+- The workflow assumes `sb verify` and `sb test` (commands sub-front).

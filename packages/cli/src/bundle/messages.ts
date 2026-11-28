@@ -29,6 +29,7 @@ export const bundleMessages = {
     'cli.build.description': 'Construye el bundle de despliegue en .solobrand/build/.',
     'cli.deploy.description': 'Sube el bundle a SoloBrand y muestra la versión y la URL.',
     'cli.deploy.done': 'Versión {version} desplegada: {url}',
+    'cli.deploy.validated': 'Bundle de {app} válido en {dir}; no se subió (sin SOLOBRAND_API_URL ni SOLOBRAND_DEPLOY_TOKEN, o --dry-run).',
   },
   en: {
     'cli.build.no_entry': 'Cannot find the Worker entry (tried {tried}). Pass --entry or set "solobrand.main" in package.json.',
@@ -59,6 +60,7 @@ export const bundleMessages = {
     'cli.build.description': 'Builds the deploy bundle into .solobrand/build/.',
     'cli.deploy.description': 'Uploads the bundle to SoloBrand and prints the version and URL.',
     'cli.deploy.done': 'Version {version} deployed: {url}',
+    'cli.deploy.validated': 'Bundle of {app} is valid in {dir}; not uploaded (no SOLOBRAND_API_URL nor SOLOBRAND_DEPLOY_TOKEN, or --dry-run).',
   },
 } as const;
 

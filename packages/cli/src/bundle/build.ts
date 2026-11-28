@@ -21,7 +21,8 @@ export const DEFAULT_ASSETS_CONFIG = {
 } as const satisfies NonNullable<DeployBundle['assetsConfig']>;
 
 export const ENTRY_CANDIDATES = ['src/worker.ts', 'app/worker.ts', 'worker.ts', 'src/index.ts'] as const;
-export const MIGRATIONS_FILE = 'database/migrations/index.ts';
+/** Where the app's migration list lives: `database/index.ts` (allMigrations, the template) first. */
+export const MIGRATIONS_FILES = ['database/index.ts', 'database/migrations/index.ts'] as const;
 
 export interface BuildOptions {
   readonly cwd: string;
@@ -50,6 +51,11 @@ async function exists(file: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function firstExisting(cwd: string, files: readonly string[]): Promise<string | null> {
+  for (const f of files) if (await exists(join(cwd, f))) return f;
+  return null;
 }
 
 async function readJson(file: string): Promise<Record<string, unknown> | null> {
@@ -125,9 +131,10 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   }
 
   let migrations: DeployBundle['migrations'] = [];
-  if (await exists(join(cwd, MIGRATIONS_FILE))) {
-    const mod = await loadMigrationsModule(cwd, MIGRATIONS_FILE, join(cwd, '.solobrand', 'tmp'));
-    const list = collectMigrations(mod, MIGRATIONS_FILE);
+  const migrationsFile = await firstExisting(cwd, MIGRATIONS_FILES);
+  if (migrationsFile !== null) {
+    const mod = await loadMigrationsModule(cwd, migrationsFile, join(cwd, '.solobrand', 'tmp'));
+    const list = collectMigrations(mod, migrationsFile);
     const createSchema = options.createSchema ?? (list.length > 0 ? await resolveSchemaFactory(cwd) : null);
     migrations = createSchema ? compileMigrations(list, createSchema) : [];
   }

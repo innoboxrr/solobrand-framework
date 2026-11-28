@@ -57,7 +57,7 @@ describe('sb deploy', () => {
   it('POSTs multipart bundle.json + modules + assets to /api/v1/apps/{app}/bundles with the bearer token', async () => {
     const { fetch, calls } = okFetch();
     const result = await deployApp({ cwd: app, env: ENV, fetch });
-    expect(result).toEqual({ app: 'reservas', version: '42', url: 'https://reservas.solobrand.app' });
+    expect(result).toEqual({ mode: 'uploaded', app: 'reservas', version: '42', url: 'https://reservas.solobrand.app' });
     expect(calls).toHaveLength(1);
     const call = calls[0];
     expect(call?.url).toBe('https://api.solobrand.test/api/v1/apps/reservas/bundles');
@@ -123,8 +123,8 @@ describe('sb deploy', () => {
       { ...original, modules: [{ name: 'index.js', path: '/etc/passwd', type: 'esm' }] },
       { ...original, modules: [{ name: 'index.js', path: 'modules/../../../app.json', type: 'esm' }] },
       { ...original, modules: [{ name: 'index.js', path: 'assets/index.html', type: 'esm' }] },
-      { ...original, assets: { dir: 'assets', manifest: { '/../../app.json': { hash: 'x', size: 1 } } } },
-      { ...original, assets: { dir: '..', manifest: { '/app.json': { hash: 'x', size: 1 } } } },
+      { ...original, assets: { dir: 'assets', manifest: { '/../../app.json': { hash: '0'.repeat(32), size: 1 } } } },
+      { ...original, assets: { dir: '..', manifest: { '/app.json': { hash: '0'.repeat(32), size: 1 } } } },
     ];
     const { fetch, calls } = okFetch();
     for (const bad of attempts) {
@@ -158,6 +158,37 @@ describe('sb deploy', () => {
     await expectKey(deployApp({ cwd: app, env: ENV, fetch: fakeFetch(() => Response.json({ data: { url: 1 } })).fetch }), 'cli.deploy.bad_response');
   });
 
+  it('without any SoloBrand key (the app holds none) it only validates the build and sends nothing', async () => {
+    const { fetch, calls } = okFetch();
+    expect(await deployApp({ cwd: app, env: {}, fetch })).toEqual({ mode: 'validated', app: 'reservas', dir: BUILD_DIR });
+    expect(await deployApp({ cwd: app, env: ENV, fetch, dryRun: true })).toEqual({ mode: 'validated', app: 'reservas', dir: BUILD_DIR });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('validation still refuses a stale build or an asset changed after the build', async () => {
+    const dir = await builtApp();
+    const bundle = JSON.parse(await readFile(join(dir, BUILD_DIR, 'bundle.json'), 'utf8')) as DeployBundle;
+    const first = Object.keys(bundle.assets?.manifest ?? {})[0] ?? '';
+    await writeFile(join(dir, BUILD_DIR, 'assets', first.slice(1)), 'tampered');
+    await expectKey(deployApp({ cwd: dir, env: {} }), 'cli.deploy.bad_bundle');
+    await writeFile(join(dir, 'app', 'greet.ts'), '// changed');
+    await expectKey(deployApp({ cwd: dir, env: {} }), 'cli.deploy.stale_build');
+  });
+
+  it('the shape check refuses unknown keys, bad hashes, bad migrations and bad assetsConfig', () => {
+    const good = { app: 'ok', framework: 'x', main: 'index.js', modules: [{ name: 'index.js', path: 'modules/index.js', type: 'esm' }], assets: null, migrations: [] };
+    const variants: unknown[] = [
+      { ...good, extra: 1 },
+      { ...good, assets: { dir: 'assets', manifest: { '/a': { hash: 'XYZ', size: 1 } } } },
+      { ...good, assets: { dir: 'assets', manifest: { a: { hash: '0'.repeat(32), size: 1 } } } },
+      { ...good, assets: { dir: 'assets', manifest: { '/a': { hash: '0'.repeat(32), size: -1 } } } },
+      { ...good, migrations: [{ name: 'm', sql: [1] }] },
+      { ...good, assetsConfig: { not_found_handling: 'redirect' } },
+      { ...good, modules: [...good.modules, ...good.modules] },
+    ];
+    for (const v of variants) expect(() => parseBundle(JSON.stringify(v))).toThrow(BundleError);
+  });
+
   it('redact masks every occurrence', () => {
     expect(redact(`a ${TOKEN} b ${TOKEN}`, TOKEN)).toBe('a *** b ***');
     expect(redact('a', '')).toBe('a');
@@ -175,6 +206,14 @@ describe('sb deploy command', () => {
     const { ctx: c, lines } = ctx(app);
     expect(await makeDeployCommand({ env: { ...ENV, LANG: 'en_US.UTF-8' }, fetch: okFetch().fetch }).run(c)).toBe(0);
     expect(lines.at(-1)).toMatch(/^success:.*42.*https:\/\/reservas\.solobrand\.app/);
+  });
+
+  it('--dry-run validates and says it did not upload', async () => {
+    const { ctx: c, lines } = ctx(app);
+    const { fetch, calls } = okFetch();
+    expect(await makeDeployCommand({ env: { ...ENV, SB_LOCALE: 'en' }, fetch }).run({ ...c, flags: { 'dry-run': true } })).toBe(0);
+    expect(calls).toHaveLength(0);
+    expect(lines.at(-1)).toMatch(/^success:.*not uploaded/);
   });
 
   it('exits 1 and never prints the token', async () => {

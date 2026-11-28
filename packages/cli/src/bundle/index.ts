@@ -1,10 +1,10 @@
-export { buildApp, appName, resolveEntry, frameworkVersion, BUILD_DIR, BUILD_INFO, DEFAULT_ASSETS_CONFIG, ENTRY_CANDIDATES, MIGRATIONS_FILE } from './build.js';
+export { buildApp, appName, resolveEntry, frameworkVersion, BUILD_DIR, BUILD_INFO, DEFAULT_ASSETS_CONFIG, ENTRY_CANDIDATES, MIGRATIONS_FILES } from './build.js';
 export type { BuildOptions, BuildResult, BuildInfo } from './build.js';
-export { deployApp, apiBase, parseBundle, bundleForm, redact } from './upload.js';
-export type { DeployOptions, DeployResult } from './upload.js';
+export { deployApp, verifyBuild, apiBase, parseBundle, bundleForm, redact } from './upload.js';
+export type { DeployOptions, DeployResult, UploadResult, ValidatedResult } from './upload.js';
 export { buildAssetsManifest, assetHash, listFiles, type AssetsManifest } from './manifest.js';
 export { bundleWorker, type WorkerBuildResult, type WorkerModule } from './worker.js';
-export { viteBuilder, type WebBuilder } from './web.js';
+export { viteBuilder, createViteBuilder, type WebBuilder } from './web.js';
 export { collectMigrations, compileMigrations, loadMigrationsModule, resolveSchemaFactory } from './migrations.js';
 export type { CompiledMigration, MigrationLike, SchemaFactory, SchemaLike } from './migrations.js';
 export { sourceFingerprint } from './fingerprint.js';

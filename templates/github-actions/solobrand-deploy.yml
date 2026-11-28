@@ -8,7 +8,12 @@
 # Pull requests: test + build (no secrets are exposed to forks).
 # Pushes to main: test + build + `sb deploy`, which uploads .solobrand/build and
 # prints the version and URL. `sb deploy` refuses a stale build, so the bundle
-# that ships is the one built from this exact commit.
+# that ships is the one built from this exact commit. Without the secret and the
+# variable (SoloBrand's AppDeployer not live yet) `sb deploy` only validates.
+#
+# Hardening (security/FINDINGS.md SEC-010): every action pinned to a commit SHA,
+# `npm ci --ignore-scripts`, checkout without persisted credentials, read-only
+# token, and the deploy token exists only in the deploy step.
 name: SoloBrand deploy
 
 on:
@@ -29,17 +34,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
 
+      # No dependency install script runs in a job that will hold the deploy token.
       - name: Install
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Verify (generated code untouched outside huecos)
         run: npx sb verify
@@ -51,7 +57,7 @@ jobs:
         run: npx sb build
 
       - name: Keep the bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: solobrand-bundle
           path: .solobrand/build
