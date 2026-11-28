@@ -27,7 +27,7 @@ Implemented and tested; details in [`src/bundle/README.md`](src/bundle/README.md
 
 | Command | What it does |
 |---|---|
-| `sb new <name>` | copies `templates/app` (shipped `templates/app` next to the cli, else the repo's; `--template` / `SOLOBRAND_TEMPLATE` override), fills `{{app_name}}`, `{{app_title}}`, `{{framework_version}}`, prints the next steps; runs nothing |
+| `sb new <name>` | copies `templates/app` (the copy shipped in the package; inside this monorepo, the repo's own; `--template` / `SOLOBRAND_TEMPLATE` override), fills `{{app_name}}`, `{{app_title}}`, `{{framework_version}}`, writes `.dev.vars` with a random `APP_KEY`, prints the next steps; runs nothing |
 | `sb make:model\|request\|policy\|migration\|provider\|middleware\|test <Name>` | one deterministic file with huecos and `// @a-mano`; never overwrites without `--force`; migrations are `YYYY_MM_DD_HHMMSS_<snake>.ts` and get wired into `database/index.ts`, providers into `bootstrap/app.ts`, middleware into `app/http/middleware/index.ts` (otherwise the next step is printed) |
 | `sb generate` (`sb import`), `verify`, `guard`, `audit`, `fix` | `@solobrand/generator` over a Node `FileSystem` (no symlinks followed); findings as `path:line  message  [kind]`, exit 1 on any; `generate --dry-run` |
 | `sb dev`, `sb test` | `npx --no-install wrangler dev` / `vitest run` (never downloads); a clear install hint when missing; extra flags and args forwarded |
@@ -55,8 +55,10 @@ be identifiers before they reach wrangler/SQL; the registry must be https (http 
 Checked by hand too: `sb new` → `sb generate` (golden spec) → verify/guard/audit clean → every
 `make:*` → `tsc --noEmit` clean → `sb test` (template tests and a `make:test` pass).
 
-**Left**: publishing — `npm publish` of the cli must ship `templates/app` (copy it into
-`packages/cli/templates/app` at release, with `.gitignore` as `gitignore`; `sb new` already looks
-there and renames it); `sb migrate --remote` is deliberately absent (production D1 is migrated by
+**Publishing**: `prepack` copies `templates/app` into `packages/cli/templates/app` (`.gitignore`
+travels as `gitignore`, `sb new` names it back) and `postpack` removes it; check with
+`npm pack --dry-run -w @solobrand/cli` (AUD-44).
+
+**Left**: `sb migrate --remote` is deliberately absent (production D1 is migrated by
 SoloBrand on deploy); `make:*` does not wire policies/requests into the generated
 `app/policies/index.ts` / routes (they are generated files: the next step is printed instead).

@@ -37,7 +37,11 @@ const REACT_IMPORTS = ['Alert', 'AuthProvider', 'ForgotPasswordPage', 'I18nProvi
  * rest of the web (React, router, Tailwind, Vite, hashing) is still proven.
  */
 async function reactAlias(dir: string): Promise<Record<string, string>> {
-  const dist = await readFile(join(REPO, 'packages', 'react', 'dist', 'index.js'), 'utf8').catch(() => '');
+  const index = await readFile(join(REPO, 'packages', 'react', 'dist', 'index.js'), 'utf8').catch(() => '');
+  // `export * from './kit/index.js'` (Alert & co.): read the re-exported modules too, or the shim
+  // (which has no createApiClient) replaces a dist that does export everything.
+  const starred = [...index.matchAll(/export \* from '\.\/([\w/.-]+)'/g)].map((m) => m[1] ?? '');
+  const dist = [index, ...(await Promise.all(starred.map((f) => readFile(join(REPO, 'packages', 'react', 'dist', f), 'utf8').catch(() => ''))))].join('\n');
   if (REACT_IMPORTS.every((n) => new RegExp(`\\b${n}\\b`).test(dist))) return {};
   const shim = join(dir, 'react-shim.tsx');
   await writeFile(shim, [
