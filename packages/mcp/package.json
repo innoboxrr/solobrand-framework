@@ -14,6 +14,8 @@
   },
   "files": [
     "dist",
+    "knowledge",
+    "scripts",
     "README.md"
   ],
   "bin": {
@@ -21,7 +23,8 @@
   },
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -b",
+    "build": "node scripts/copy-knowledge.mjs && tsc -b",
+    "prepack": "node scripts/copy-knowledge.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit"
   },

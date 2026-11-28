@@ -29,3 +29,25 @@ export const TOOL_NAMES = [
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
+
+// ── Implementation (F7) ────────────────────────────────────────────────
+export {
+  TOOLS,
+  TOOLS_BY_NAME,
+  callTool,
+  installedPackages,
+  insideRoot,
+  schemaPath,
+  slug,
+  LIST_LIMIT,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolResult,
+  type JsonSchemaObject,
+  type InstalledPackage,
+} from './tools.js';
+export { loadKnowledge, parseEntry, splitFrontMatter, inLocale, defaultKnowledgeDirs, PACKAGE_ROOT, LOCALES, type Locale } from './knowledge.js';
+export { Bm25Index, tokenize, snippet, type SearchHit } from './search.js';
+export { mcpMessages, t, type McpMessageKey } from './messages.js';
+export { nodeFileSystem, SKIPPED_DIRS } from './node-fs.js';
+export { createServer, startServer, SERVER_NAME, SERVER_VERSION, SERVER_INSTRUCTIONS, type StartOptions } from './server.js';
