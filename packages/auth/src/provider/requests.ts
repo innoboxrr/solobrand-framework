@@ -2,14 +2,18 @@
  * The /auth routes, one FormRequest each (rules + authorize + handle).
  *
  * No enumeration: register, forgot-password and email/resend answer the SAME
- * status and body whatever the address; forgot-password and resend do their
- * work after the response (`waitUntil`), so their timing says nothing either.
+ * status and body whatever the address; register, forgot-password and resend
+ * mail after the response (`waitUntil`), so their timing says nothing either.
+ *
+ * Per source (AUD-24): register, forgot-password, reset-password and the
+ * verification resend count one request per IP (/64 for IPv6) BEFORE any
+ * hashing or mailing, and answer 429 past `maxAttempts × FLOW_BUDGET_FACTOR`.
  */
 import { AppError, type AppErrorShape, type Translator } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { FormRequest, respond, type HttpContext } from '@solobrand/http';
 import type { RuleSet } from '@solobrand/validation';
-import { DEVICE_TTL_DAYS, DatabaseAccountService, toUser } from '../accounts/service.js';
+import { DEVICE_TTL_DAYS, DatabaseAccountService, limitAccountFlow, toUser, type AccountFlow } from '../accounts/service.js';
 import { isEmail, normalizeEmail } from '../accounts/email.js';
 import { passwordProblems } from '../accounts/policy.js';
 import { formatMessageKey } from '@solobrand/validation';
@@ -53,6 +57,16 @@ function later(ctx: HttpContext, work: Promise<unknown>): void {
   ctx.execution.waitUntil(guarded);
 }
 
+/** AUD-24: one request of `flow` from this client's address, counted before any work; 429 past the budget. */
+async function limitFlow(ctx: HttpContext, flow: AccountFlow): Promise<void> {
+  const limited = await limitAccountFlow(
+    { db: ctx.container.make(dbTokens.database), clock: ctx.app.clock, config: ctx.container.make(authTokens.config) },
+    flow,
+    ctx.ip,
+  );
+  if (!limited.ok) raise(limited.error);
+}
+
 const EMAIL_RULES = 'required|string|email|max:255';
 const PASSWORD_RULES = 'required|string|max:1024';
 
@@ -67,6 +81,7 @@ export class RegisterRequest extends FormRequest {
     return { name: 'nullable|string|max:255', email: EMAIL_RULES, password: PASSWORD_RULES };
   }
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    await limitFlow(ctx, 'register');
     const config = ctx.container.make(authTokens.config);
     const email = normalizeEmail(str(input.email));
     // Checks that do not depend on whether the address exists answer at once.
@@ -76,7 +91,11 @@ export class RegisterRequest extends FormRequest {
       throw new AppError('validation_failed', 'errors.validation_failed', { errors: { password: problems.map((p) => formatMessageKey(p.key, p.params)) } });
     }
     const name = str(input.name);
-    const result = await ctx.container.make(authTokens.accounts).register({ email, password: str(input.password), ...(name ? { name } : {}) });
+    const accounts = ctx.container.make(authTokens.accounts);
+    const fields = { email, password: str(input.password), ...(name ? { name } : {}) };
+    // The mail goes out after the response, whichever branch (AUD-30).
+    const result =
+      accounts instanceof DatabaseAccountService ? await accounts.registerDeferred(fields, (work) => later(ctx, work())) : await accounts.register(fields);
     // A taken address answers exactly like a new one; its owner gets a mail instead.
     if (!result.ok && result.error.code !== 'conflict') raise(result.error);
     return respond(null, 202, { message: message(ctx, 'auth.register.check_email') });
@@ -103,7 +122,8 @@ export class LoginRequest extends FormRequest {
     const res = respond({ user: result.value }, 200, { message: message(ctx, 'auth.login.ok') });
     if (known) {
       // Known-device cookie (SEC-011): rotated on every login, opaque, only its digest stored.
-      const next = await accounts.trustDevice(result.value.id, device);
+      // Bound to the credential this login verified, not to a re-read (AUD-23).
+      const next = await accounts.trustDevice(result.value, device);
       // Queued, not set: `auth.cookies` writes it AFTER the session cookie, so a client that keeps
       // only the first Set-Cookie still gets the session.
       queueDeviceCookie(ctx, `${DEVICE_COOKIE}=${next}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_TTL_DAYS * 86_400}`);
@@ -124,13 +144,14 @@ export class LogoutRequest extends FormRequest {
 
 export class LogoutAllRequest extends FormRequest {
   override authorize(ctx: HttpContext): boolean {
-    return ctx.user !== null;
+    // A person signed in, never an API token (AUD-28): a leaked token must not sign its owner out everywhere.
+    return ctx.user?.via === 'session';
   }
   async handle(ctx: HttpContext): Promise<Response> {
     const user = ctx.user as NonNullable<HttpContext['user']>;
     const sessions = ctx.container.make(authTokens.sessions);
     await sessions.logoutEverywhere(user.id);
-    if (user.via === 'session') await sessions.logout(ctx);
+    await sessions.logout(ctx);
     return respond(null, 200, { message: message(ctx, 'auth.logout_all.ok') });
   }
 }
@@ -143,7 +164,8 @@ export class ForgotPasswordRequest extends FormRequest {
   override rules(): RuleSet {
     return { email: EMAIL_RULES };
   }
-  handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Response {
+  async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    await limitFlow(ctx, 'forgot-password');
     later(ctx, ctx.container.make(authTokens.accounts).requestPasswordReset(str(input.email)));
     return respond(null, 202, { message: message(ctx, 'auth.forgot.sent') });
   }
@@ -157,6 +179,7 @@ export class ResetPasswordRequest extends FormRequest {
     return { token: 'required|string|max:256', password: `${PASSWORD_RULES}|confirmed` };
   }
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
+    await limitFlow(ctx, 'reset-password');
     const result = await ctx.container.make(authTokens.accounts).resetPassword(str(input.token), str(input.password));
     if (!result.ok) raise(result.error);
     return respond(null, 200, { message: message(ctx, 'auth.reset.ok') });
@@ -207,7 +230,8 @@ export class ResendVerificationRequest extends FormRequest {
   override authorize(ctx: HttpContext): boolean {
     return ctx.user !== null;
   }
-  handle(ctx: HttpContext): Response {
+  async handle(ctx: HttpContext): Promise<Response> {
+    await limitFlow(ctx, 'verification-resend');
     const user = ctx.user as NonNullable<HttpContext['user']>;
     later(ctx, ctx.container.make(authTokens.accounts).sendVerification(user.id));
     return respond(null, 202, { message: message(ctx, 'auth.verify.sent') });

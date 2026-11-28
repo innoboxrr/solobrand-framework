@@ -30,11 +30,12 @@ interface Stored {
   ip: string | null;
   user_agent: string | null;
   created_at: string;
+  auth_version: number;
 }
 
 class FakeDb implements Database {
   readonly sessions = new Map<string, Stored>();
-  readonly users = new Map<number, { id: number; email: string; email_verified_at: string | null }>();
+  readonly users = new Map<number, { id: number; email: string; email_verified_at: string | null; auth_version?: number }>();
   readonly log: string[] = [];
 
   async select<T extends Row = Row>(): Promise<T[]> {
@@ -42,7 +43,12 @@ class FakeDb implements Database {
   }
   async first<T extends Row = Row>(sql: string, params: readonly Primitive[] = []): Promise<T | null> {
     this.log.push(sql);
-    if (sql === SQL.find) return (this.sessions.get(String(params[0])) as unknown as T | undefined) ?? null;
+    if (sql === SQL.find) {
+      const s = this.sessions.get(String(params[0]));
+      if (!s) return null;
+      const u = this.users.get(s.user_id);
+      return { ...s, user_auth_version: u ? (u.auth_version ?? 0) : null } as unknown as T;
+    }
     if (sql === SQL.user) return (this.users.get(Number(params[0])) as unknown as T | undefined) ?? null;
     throw new Error(`unexpected: ${sql}`);
   }
@@ -58,9 +64,12 @@ class FakeDb implements Database {
     } else if (sql === SQL.prune) {
       for (const [k, s] of this.sessions) if (s.expires_at <= String(params[0]) || s.last_seen_at <= String(params[1])) (this.sessions.delete(k), changes++);
     } else if (sql === SQL.insert) {
-      const [id_hash, user_id, csrf_hash, last_seen_at, expires_at, ip, user_agent, created_at] = params as [string, number, string, string, string, string | null, string | null, string];
+      const [id_hash, user_id, csrf_hash, last_seen_at, expires_at, ip, user_agent, created_at, verified, owner] = params as [string, number, string, string, string, string | null, string | null, string, number | null, number];
+      const u = this.users.get(owner);
+      if (!u) return { changes: 0, lastRowId: null };
+      const auth_version = verified ?? u.auth_version ?? 0;
       if (this.sessions.has(id_hash)) throw new Error('UNIQUE constraint failed: sessions.id_hash');
-      this.sessions.set(id_hash, { id_hash, user_id, csrf_hash, last_seen_at, expires_at, ip, user_agent, created_at });
+      this.sessions.set(id_hash, { id_hash, user_id, csrf_hash, last_seen_at, expires_at, ip, user_agent, created_at, auth_version });
       changes = 1;
     } else throw new Error(`unexpected: ${sql}`);
     return { changes, lastRowId: null };

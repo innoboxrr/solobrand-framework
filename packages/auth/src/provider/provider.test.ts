@@ -148,7 +148,8 @@ describe('authProvider through the kernel', () => {
     const db = sqlite();
     const applied = await createMigrator(db, authMigrations).migrate();
     expect(applied[0]).toBe('0001_01_01_000000_create_users_table');
-    expect(applied).toHaveLength(6);
+    expect(applied).toHaveLength(7);
+    expect(applied.at(-1)).toBe('2026_11_28_000003_add_auth_version_to_users_and_sessions');
     const tables = (await db.select<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).map((r) => r.name);
     for (const t of ['users', 'sessions', 'api_tokens', 'email_verifications', 'password_resets', 'auth_attempts']) expect(tables).toContain(t);
   });
@@ -210,7 +211,7 @@ describe('authProvider through the kernel', () => {
     expect(rotated).not.toContain(token);
   });
 
-  it('logout-all closes every session; by token it needs no CSRF and keeps the cookie of nobody', async () => {
+  it('logout-all closes every session; an API token cannot call it (AUD-28)', async () => {
     const w = await world();
     await signUpAndIn(w, 'ana@example.com', 'ana');
     await w.send('POST', '/auth/login', { as: 'laptop', body: { email: 'ana@example.com', password: PASSWORD } });
@@ -221,8 +222,9 @@ describe('authProvider through the kernel', () => {
     await w.send('POST', '/auth/login', { as: 'ana', body: { email: 'ana@example.com', password: PASSWORD } });
     const created = await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read'] } });
     const { token } = (await w.json(created)).data as { token: string };
-    expect((await w.send('POST', '/auth/logout-all', { bearer: token })).status).toBe(200);
-    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
+    // A leaked token must not be able to sign its owner out everywhere.
+    expect((await w.send('POST', '/auth/logout-all', { bearer: token })).status).toBe(401);
+    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(200);
   });
 
   it('tokens: scopes must be a list of strings', async () => {
@@ -624,5 +626,112 @@ describe('resolveAuthConfig', () => {
 
   it('accepts http only for localhost', () => {
     expect(resolveAuthConfig([{ appUrl: 'http://localhost:8787' }]).appUrl).toBe('http://localhost:8787');
+  });
+});
+
+// ── independent audit 2026-11-28 (AUD-23 … AUD-31), over HTTP ─────────
+
+describe('audit 2026-11-28 over HTTP', () => {
+  const from = (ip: string): Record<string, string> => ({ 'CF-Connecting-IP': ip });
+
+  it('AUD-24: register is limited per address BEFORE any hashing; another address is unaffected', async () => {
+    const w = await world();
+    for (let i = 0; i < 20; i++) {
+      expect((await w.send('POST', '/auth/register', { body: { email: `u${i}@example.com`, password: PASSWORD }, headers: from('203.0.113.70') })).status).toBe(202);
+    }
+    const derive = crypto.subtle.deriveBits.bind(crypto.subtle);
+    let derivations = 0;
+    crypto.subtle.deriveBits = ((...args: Parameters<typeof derive>) => (derivations++, derive(...args))) as typeof derive;
+    try {
+      const refused = await w.send('POST', '/auth/register', { body: { email: 'late@example.com', password: PASSWORD }, headers: from('203.0.113.70') });
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get('retry-after')).toBe('900');
+      expect(derivations).toBe(0);
+    } finally {
+      crypto.subtle.deriveBits = derive;
+    }
+    await w.settle();
+    expect(w.db.raw.prepare("SELECT COUNT(*) AS n FROM users WHERE email = 'late@example.com'").get()).toEqual({ n: 0 });
+    expect(w.mailer.sent.some((m) => m.to === 'late@example.com')).toBe(false);
+    expect((await w.send('POST', '/auth/register', { body: { email: 'other@example.com', password: PASSWORD }, headers: from('198.51.100.70') })).status).toBe(202);
+  });
+
+  it('AUD-24: forgot-password, reset-password and the verification resend are limited per address too', async () => {
+    const w = await world();
+    await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: PASSWORD } });
+    for (let i = 0; i < 20; i++) await w.send('POST', '/auth/forgot-password', { body: { email: `x${i}@example.com` }, headers: from('203.0.113.71') });
+    await w.settle();
+    w.mailer.sent.length = 0;
+    expect((await w.send('POST', '/auth/forgot-password', { body: { email: 'ana@example.com' }, headers: from('203.0.113.71') })).status).toBe(429);
+    await w.settle();
+    expect(w.mailer.sent).toHaveLength(0);
+
+    for (let i = 0; i < 20; i++) {
+      await w.send('POST', '/auth/reset-password', { body: { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD }, headers: from('203.0.113.72') });
+    }
+    expect((await w.send('POST', '/auth/reset-password', { body: { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD }, headers: from('203.0.113.72') })).status).toBe(429);
+
+    const login = await w.send('POST', '/auth/login', { as: 'ana', body: { email: 'ana@example.com', password: PASSWORD } });
+    expect(login.status).toBe(200);
+    for (let i = 0; i < 20; i++) expect((await w.send('POST', '/auth/email/resend', { as: 'ana', headers: from('203.0.113.73') })).status).toBe(202);
+    expect((await w.send('POST', '/auth/email/resend', { as: 'ana', headers: from('203.0.113.73') })).status).toBe(429);
+  });
+
+  it('AUD-30: register never waits for its mail, a new address and a taken one alike', async () => {
+    const w = await world();
+    await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: PASSWORD } });
+    await w.settle();
+    w.mailer.sent.length = 0;
+    // A mail provider that does not answer until we say so: an answer that waited for it would never come.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    const send = w.mailer.send.bind(w.mailer);
+    w.mailer.send = async (m) => (await held, send(m));
+    const answered = (path: string, email: string) =>
+      Promise.race([
+        w.send('POST', path, { body: { email, password: PASSWORD } }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${email}: the answer waited for the mail`)), 5_000)),
+      ]);
+    const fresh = await answered('/auth/register', 'new@example.com');
+    const taken = await answered('/auth/register', 'ana@example.com');
+    expect(await taken.text()).toBe(await fresh.text());
+    expect(w.mailer.sent).toHaveLength(0);
+    release();
+    await w.settle();
+    expect(w.mailer.sent.map((m) => m.to).sort()).toEqual(['ana@example.com', 'new@example.com']);
+  });
+
+  it('AUD-23: the login route trusts the device for the password it verified', async () => {
+    const w = await world();
+    await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: PASSWORD } });
+    const login = await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: PASSWORD } });
+    const device = /__Host-sb_device=([^;]+)/.exec(login.headers.getSetCookie().join('\n'))?.[1] ?? '';
+    expect(device).not.toBe('');
+    const hash = (w.db.raw.prepare('SELECT password_hash FROM users').get() as { password_hash: string }).password_hash;
+    const { Throttle } = await import('../throttle/index.js');
+    expect(w.db.raw.prepare('SELECT 1 AS x FROM auth_attempts WHERE key = ?').get(await Throttle.key('device', 'ana@example.com', hash, device))).toEqual({ x: 1 });
+  });
+
+  it('AUD-29: pruneAuth(app) — what the Worker cron calls — empties what nobody can use any more', async () => {
+    const w = await world();
+    await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: PASSWORD } });
+    expect((await w.send('POST', '/auth/login', { as: 'ana', body: { email: 'ana@example.com', password: PASSWORD } })).status).toBe(200);
+    await w.settle();
+    w.db.raw.prepare("INSERT INTO sessions (id_hash, user_id, csrf_hash, last_seen_at, expires_at, created_at) VALUES ('old', 1, 'x', '2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 'x')").run();
+    w.db.raw.prepare("INSERT INTO auth_attempts (key, attempts, reset_at) VALUES ('ended', 9, '2026-01-01T00:00:00.000Z')").run();
+    const { pruneAuth } = await import('../index.js');
+    const result = await pruneAuth(w.app);
+    expect(result.sessions).toBe(1);
+    expect(result.attempts).toBeGreaterThanOrEqual(1);
+    expect(w.db.raw.prepare("SELECT COUNT(*) AS n FROM sessions WHERE id_hash = 'old'").get()).toEqual({ n: 0 });
+    expect(w.db.raw.prepare("SELECT COUNT(*) AS n FROM auth_attempts WHERE key = 'ended'").get()).toEqual({ n: 0 });
+    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(200); // the live session survives
+  });
+
+  it('AUD-31: a session cookie without the __Host- prefix is refused at boot', () => {
+    for (const cookie of ['sb_session', '__Secure-sb_session', '__host-sb_session', '__Host-', '__Host-a b']) {
+      expect(() => resolveAuthConfig([{ session: { cookie } }], { APP_URL: APP })).toThrow(expect.objectContaining({ messageKey: 'auth.config_invalid', params: { path: 'session.cookie' } }));
+    }
+    expect(resolveAuthConfig([{ session: { cookie: '__Host-app_session' } }], { APP_URL: APP }).session.cookie).toBe('__Host-app_session');
   });
 });

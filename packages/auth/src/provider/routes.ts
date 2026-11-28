@@ -45,7 +45,7 @@ export function authRoutes(router: Router, options: AuthRoutesOptions = {}): voi
     r.post('/register', RegisterRequest).name('register').middleware('guest');
     r.post('/login', LoginRequest).name('login').middleware('guest');
     r.post('/logout', LogoutRequest).name('logout').middleware('auth:session');
-    r.post('/logout-all', LogoutAllRequest).name('logout-all').middleware('auth');
+    r.post('/logout-all', LogoutAllRequest).name('logout-all').middleware('auth:session');
     r.post('/forgot-password', ForgotPasswordRequest).name('forgot-password');
     r.post('/reset-password', ResetPasswordRequest).name('reset-password');
     r.post('/password', ChangePasswordRequest).name('password').middleware('auth:session');

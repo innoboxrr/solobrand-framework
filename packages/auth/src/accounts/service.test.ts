@@ -8,6 +8,7 @@ import { accountMigrations } from './migrations.js';
 import { passwordProblems } from './policy.js';
 import { normalizeEmail } from './email.js';
 import { renderAccountMail } from './mail.js';
+import type { Primitive } from '@solobrand/db';
 import { testTranslator, testConfig } from './fixtures.test.js';
 
 async function registered(h: Harness, email = 'ana@example.com', password = GOOD_PASSWORD) {
@@ -389,7 +390,7 @@ describe('password reset', () => {
 });
 
 describe('changePassword', () => {
-  it('needs the current password, closes every session, keeps API tokens', async () => {
+  it('needs the current password, closes every session and revokes every API token (AUD-27)', async () => {
     const h = harness();
     const user = await registered(h);
     h.db.raw.prepare("INSERT INTO sessions (id_hash, user_id) VALUES ('s1', ?)").run(user.id);
@@ -401,7 +402,7 @@ describe('changePassword', () => {
     expect(errorOf(await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'short')).errors).toEqual({ password: ['auth.password.too_short?min=12'] });
     expect((await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'new good passphrase!')).ok).toBe(true);
     expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 });
-    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE revoked_at IS NULL').get()).toEqual({ n: 1 });
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE revoked_at IS NULL').get()).toEqual({ n: 0 });
     expect(errorOf(await h.accounts.changePassword(999, 'x', 'y')).code).toBe('not_found');
   });
 });
@@ -602,22 +603,23 @@ describe('known devices (SEC-011)', () => {
 describe('edges', () => {
   it('register: losing the unique-index race answers like a taken e-mail; other insert errors propagate', async () => {
     const h = harness();
-    const execute = h.db.execute.bind(h.db);
+    const first = h.db.first.bind(h.db);
+    type First = typeof first;
     let raced = false;
-    (h.db as { execute: typeof execute }).execute = async (sql, params) => {
+    (h.db as { first: First }).first = (async (sql: string, params?: readonly Primitive[]) => {
       if (raced && sql.startsWith('INSERT INTO users')) {
         raced = false;
-        await execute(sql, params); // the "other" request wins…
+        await first(sql, params); // the "other" request wins…
         throw new Error('UNIQUE constraint failed: users.email'); // …and ours hits the index
       }
-      return execute(sql, params);
-    };
+      return first(sql, params);
+    }) as First;
     raced = true;
     expect(errorOf(await h.accounts.register({ email: 'ana@example.com', password: GOOD_PASSWORD })).code).toBe('conflict');
-    (h.db as { execute: typeof execute }).execute = async (sql, params) => {
+    (h.db as { first: First }).first = (async (sql: string, params?: readonly Primitive[]) => {
       if (sql.startsWith('INSERT INTO users')) throw new Error('disk full');
-      return execute(sql, params);
-    };
+      return first(sql, params);
+    }) as First;
     await expect(h.accounts.register({ email: 'bob@example.com', password: GOOD_PASSWORD })).rejects.toThrow('disk full');
   });
 

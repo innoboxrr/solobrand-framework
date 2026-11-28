@@ -29,6 +29,32 @@ forgot-password · reset-password · password · email/verify · email/resend`, 
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`. Middleware names: `auth`, `auth:session`,
 `auth:token`, `verified`, `guest`, `scope:<s>`, `auth.cookies`, `auth.csrf`.
 
+## API tokens and the gate (AUD-28)
+
+A session carries every scope and the gate decides by the policy alone, as always. **An API
+token is denied by the gate unless the ability declares a scope the token holds** (`createGate({
+scopes })` / `requireScope`), **or the token holds `*`**, **or the policy check itself looks at
+the token's scopes** (`(u) => hasScope(u, 'posts:write')`, what generated policies do). An
+ability that declares nothing — `ownerPolicy`, `define('profile.edit', () => true)` — is
+session-only; a `before` hook cannot admit a token there (it can still deny). `logout-all`,
+`logout`, `password` and the token routes are session-only too: a leaked token can neither sign
+its owner out everywhere nor mint more tokens.
+
+## Credential version, prune, limits
+
+- **`users.auth_version`** (migration `2026_11_28_000003_…`, after `sessions`) goes up in the
+  same batch as every new password hash. A session stores the version its login VERIFIED and is
+  refused (and deleted) when it is not the account's current one, so a login that checked the old
+  password and lands after a reset or a change gets nothing usable; the known-device row is bound
+  to the verified hash, and a re-hash or a password change only writes over the credential it
+  checked (AUD-23).
+- **`pruneAuth(app)`** deletes idle / expired / stale-version sessions, ended `auth_attempts`
+  windows and used or expired links. The template's Worker calls it from `scheduled` (daily cron in
+  `wrangler.jsonc`) (AUD-29).
+- **Per-source limits** (AUD-24): register, forgot-password, reset-password and the verification
+  resend count one request per IP (/64) before any hashing or mailing; 429 past
+  `throttle.maxAttempts × 4` per window. Every mail throttle counts first (AUD-25).
+
 ## Status — API tokens sub-front
 
 Details and the full rule list: [`src/tokens/README.md`](src/tokens/README.md).
@@ -55,7 +81,7 @@ crypto work on every failure path), `?token=` / cookie ignored, once-per-minute 
   turns it off.
 
 **Left**
-- Pruning old revoked/expired rows (a scheduled job, not specified yet).
+- Pruning old revoked/expired `api_tokens` rows: `pruneAuth` leaves them (the list shows them).
 
 ## Status — accounts + provider sub-front
 
@@ -68,11 +94,13 @@ crypto work on every failure path), `?token=` / cookie ignored, once-per-minute 
   lifts the account lockout (SEC-007); a known device (`__Host-sb_device`, set after
   each login, only a digest stored, bound to the password hash) skips the account counter with its own
   budget, so a targeted lockout does not lock out the owner's browser (SEC-011); a dummy hash is verified for unknown e-mails; re-hash on
-  `needsRehash`),
+  `needsRehash`); device trust is resolved FIRST, so a known device spends only its own budget and
+  nobody on the owner's NAT can lock it out (AUD-26),
   verification and reset links (32 random bytes, only SHA-256 stored, single use by an atomic
   `used_at` compare-and-set, expiring, a new link spends the older ones), `resetPassword` (one D1
   batch: new hash + every reset link spent + every session deleted + every API token revoked),
-  `changePassword` (current password, throttled, closes sessions, spends reset links), events
+  `changePassword` (current password, throttled, closes sessions, revokes API tokens — AUD-27 —,
+  spends reset links), events
   `auth.registered|login|failed|lockout|verified|password_reset|password_changed` (ids only).
 - `Throttle` over `auth_attempts` (atomic upsert; keys are SHA-256, no e-mail/IP stored).
 - Mails through the `Mailer` port, es/en (`messages/*.json`, mirrored in `accounts/messages.ts`):
@@ -90,8 +118,10 @@ crypto work on every failure path), `?token=` / cookie ignored, once-per-minute 
   requests; `auth.csrf` requires the session's token only when the session is valid; `auth.cookies`
   is idempotent.
 - No enumeration over HTTP: register and forgot-password answer the same status and bytes;
-  forgot-password and resend run in `waitUntil` (timing says nothing); login answers the same body for
-  unknown e-mail and wrong password, and does one hash verification either way.
+  register, forgot-password and resend mail in `waitUntil` (timing says nothing), and register does
+  the same database work before answering in both branches; login answers the same body for
+  unknown e-mail and wrong password, does one hash verification and the same statements either way
+  (the device lookup always runs, AUD-30).
 
 **Tested** (accounts 54 + provider 41, real SQLite via `node:sqlite` behind `Database`, the real
 core Application, http Kernel and db Migrator): enumeration (status, body bytes, hash-work count,
@@ -112,9 +142,8 @@ check: removing the bearer rule or the verification-owner rule turns those tests
   hook principal. SEC-013 is Fixed (http's `testKeyAcceptable` + this provider gate).
 - SEC-011: the owner on a NEW device during an attack is still capped (no mailed one-time login link
   yet); a password reset lifts it.
-- `register` hashes in both branches, but a new account does two more writes than a taken one; the
-  answer is identical, the timing is close, not equal. With `verification.required` off, a caller who
-  just registered can learn whether the address pre-existed by trying to log in with their password.
+- With `verification.required` off, a caller who just registered can learn whether the address
+  pre-existed by trying to log in with their password (inherent to open registration).
 
 TERMINADO 2026-11-28
 

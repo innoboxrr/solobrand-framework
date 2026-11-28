@@ -77,3 +77,25 @@ export const accountMigrations: readonly Migration[] = [
   createPasswordResetsTable,
   createAuthAttemptsTable,
 ];
+
+/**
+ * AUD-23: the credential version. `users.auth_version` goes up with every new
+ * password (same batch as the hash); a session carries the version its login
+ * verified and dies when they differ. A NEW migration, after `sessions`:
+ * applied ones are never edited.
+ */
+export const addAuthVersionColumns: Migration = {
+  name: '2026_11_28_000003_add_auth_version_to_users_and_sessions',
+  up(schema) {
+    schema.table('users', (t) => {
+      t.integer('auth_version').default(0);
+    });
+    schema.table('sessions', (t) => {
+      t.integer('auth_version').default(0);
+    });
+  },
+  down(schema) {
+    schema.table('sessions', (t) => t.dropColumn('auth_version'));
+    schema.table('users', (t) => t.dropColumn('auth_version'));
+  },
+};

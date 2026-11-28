@@ -89,6 +89,11 @@ export { Pbkdf2PasswordHasher, checkPassword, isCommonPassword, passwordMessages
 export { DatabaseSessionManager, SessionGuard, createSessionManager, sessionCookies, applySessionCookies, createSessionsTable, CSRF_HEADER } from './sessions/index.js';
 export { DbTokenManager, TokenGuard, createTokenManager, createTokenGuard, tokenAuthMiddleware, scopeMiddleware, principalHasScope, createApiTokensTable, tokenMessages } from './tokens/index.js';
 
+// ── maintenance + credential version (AUD-29, AUD-23) ─────────────────
+export { pruneAuth, pruneAuthTables, PRUNE_SQL, type PruneResult } from './prune.js';
+export { rememberCredential, verifiedCredential, type VerifiedCredential } from './credential.js';
+export { addAuthVersionColumns, limitAccountFlow, FLOW_BUDGET_FACTOR, type AccountFlow } from './accounts/index.js';
+
 // ── gate + policies (sub-front) ────────────────────────────────────────
 export {
   PolicyGate,

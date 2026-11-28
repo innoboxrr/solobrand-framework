@@ -56,7 +56,9 @@ export function resolveAuthConfig(sources: readonly unknown[], env: Readonly<Rec
 
 function validate(c: Record<string, unknown>): AuthConfig {
   const session = c.session as Record<string, unknown>;
-  if (typeof session.cookie !== 'string' || session.cookie === '') invalid('session.cookie');
+  // AUD-31: `__Host-` makes the browser refuse a Domain, a non-Secure origin and any Path but `/`,
+  // so a sibling subdomain can neither read nor plant (toss) the session cookie.
+  if (typeof session.cookie !== 'string' || !/^__Host-[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(session.cookie)) invalid('session.cookie');
   positiveInt(session.idleMinutes, 'session.idleMinutes');
   positiveInt(session.absoluteDays, 'session.absoluteDays', 400);
   if (session.sameSite !== 'Lax' && session.sameSite !== 'Strict') invalid('session.sameSite');

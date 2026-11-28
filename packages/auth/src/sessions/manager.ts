@@ -10,6 +10,10 @@
  * - `last_seen_at` is written at most once a minute per session.
  * - The CSRF token is HMAC-SHA256(session token, "solobrand.csrf.v1"): bound to
  *   the session, rotated with it, and stored only as SHA-256 in `csrf_hash`.
+ * - Each row carries the credential version its login verified (AUD-23,
+ *   `credential.ts`); a session whose version is not the account's current
+ *   `users.auth_version` is dead, so a login that checked the old password and
+ *   lands after a reset or a password change never gets a usable session.
  */
 import { AppError } from '@solobrand/core';
 import type { Database, Primitive } from '@solobrand/db';
@@ -17,6 +21,7 @@ import type { HttpContext, Middleware, Principal } from '@solobrand/http';
 import type { AuthConfig, SessionManager, User } from '../contracts.js';
 import { base64UrlEncode, randomToken, sha256Hex, timingSafeEqual } from '../crypto/index.js';
 import { assertCookieName, readCookie, serializeSessionCookie } from './cookie.js';
+import { verifiedCredential } from '../credential.js';
 
 export type SessionConfig = AuthConfig['session'];
 
@@ -49,9 +54,12 @@ export interface SessionCsrf {
 }
 
 export const SQL = {
-  find: 'SELECT id_hash, user_id, csrf_hash, last_seen_at, expires_at FROM sessions WHERE id_hash = ? LIMIT 1',
+  /** The session and, beside it, the account's CURRENT credential version (null when the account is gone). */
+  find:
+    'SELECT s.id_hash, s.user_id, s.csrf_hash, s.last_seen_at, s.expires_at, s.auth_version, u.auth_version AS user_auth_version FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? LIMIT 1',
+  /** The version is the one the login verified, or — without one — the account's current one. */
   insert:
-    'INSERT INTO sessions (id_hash, user_id, csrf_hash, last_seen_at, expires_at, ip, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO sessions (id_hash, user_id, csrf_hash, last_seen_at, expires_at, ip, user_agent, created_at, auth_version) SELECT ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, auth_version) FROM users WHERE id = ?',
   deleteOne: 'DELETE FROM sessions WHERE id_hash = ?',
   deleteUser: 'DELETE FROM sessions WHERE user_id = ?',
   touch: 'UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?',
@@ -66,6 +74,10 @@ export interface SessionRow {
   readonly csrf_hash: string;
   readonly last_seen_at: string;
   readonly expires_at: string;
+  /** The credential version the login verified. */
+  readonly auth_version?: number | null;
+  /** The account's current version, read with the row (never stored on it). */
+  readonly user_auth_version?: number | null;
 }
 
 interface UserRow {
@@ -177,6 +189,8 @@ export class DatabaseSessionManager implements SessionManager, SessionCsrf {
       ctx.ip,
       userAgent === null ? null : userAgent.slice(0, MAX_USER_AGENT),
       now.toISOString(),
+      verifiedCredential(user)?.version ?? null,
+      user.id,
     ];
     const statements: { sql: string; params: readonly Primitive[] }[] = [];
     // Rotation: the id that came in (planted, stolen or just old) dies here.
@@ -258,6 +272,12 @@ export class DatabaseSessionManager implements SessionManager, SessionCsrf {
     const row = await this.db.first<SessionRow>(SQL.find, [idHash]);
     // Belt and braces: the row must be the one we asked for.
     if (!row || typeof row.id_hash !== 'string' || !timingSafeEqual(row.id_hash, idHash)) return null;
+
+    // AUD-23: minted for a credential that is no longer the account's (or the account is gone).
+    if (row.user_auth_version === null || row.user_auth_version === undefined || Number(row.auth_version ?? 0) !== Number(row.user_auth_version)) {
+      await this.db.execute(SQL.deleteOne, [idHash]);
+      return null;
+    }
 
     const now = this.now().getTime();
     const expiresAt = Date.parse(row.expires_at);

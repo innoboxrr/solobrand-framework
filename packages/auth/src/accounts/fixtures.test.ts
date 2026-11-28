@@ -13,9 +13,9 @@ import { memoryMailer, type MemoryMailer } from './mailers.js';
 /** The DDL the auth migrations describe (the real Blueprint → SQL is the db front's). */
 export const AUTH_SCHEMA_SQL = [
   `CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT,
-     password_hash TEXT NOT NULL, email_verified_at TEXT, created_at TEXT, updated_at TEXT)`,
+     password_hash TEXT NOT NULL, email_verified_at TEXT, created_at TEXT, updated_at TEXT, auth_version INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-     csrf_hash TEXT, last_seen_at TEXT, expires_at TEXT, ip TEXT, user_agent TEXT)`,
+     csrf_hash TEXT, last_seen_at TEXT, expires_at TEXT, ip TEXT, user_agent TEXT, created_at TEXT, auth_version INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,
      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
      name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, scopes TEXT NOT NULL,
@@ -62,6 +62,81 @@ export function sqliteDb(): TestDb {
       throw new Error('the accounts sub-front uses raw SQL only');
     },
   };
+}
+
+/** One call the code made on the database, in order. */
+export interface DbCall {
+  readonly kind: 'select' | 'first' | 'execute' | 'batch';
+  readonly sql: string;
+}
+
+/**
+ * The same SQLite, but every call waits a real (pseudo-random, seeded) few
+ * milliseconds before AND after it runs, like a D1 round trip. The plain fixture
+ * resolves synchronously, so two flows started with `Promise.all` barely
+ * interleave and races hide; with this they interleave between every statement.
+ * Each statement itself stays atomic, as on D1. `calls` records what ran.
+ */
+export function withLatency(db: TestDb, options: { maxMs?: number; seed?: number } = {}): TestDb & { readonly calls: DbCall[] } {
+  const maxMs = options.maxMs ?? 4;
+  let state = options.seed ?? 1;
+  const nextMs = (): number => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state % (maxMs + 1);
+  };
+  const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, nextMs()));
+  const calls: DbCall[] = [];
+  const slow = async <T,>(kind: DbCall['kind'], sql: string, run: () => Promise<T>): Promise<T> => {
+    calls.push({ kind, sql });
+    await pause();
+    const out = await run();
+    await pause();
+    return out;
+  };
+  const wrapped: TestDb & { readonly calls: DbCall[] } = {
+    raw: db.raw,
+    calls,
+    select: (sql, params) => slow('select', sql, () => db.select(sql, params)),
+    first: (sql, params) => slow('first', sql, () => db.first(sql, params)),
+    execute: (sql, params) => slow('execute', sql, () => db.execute(sql, params)),
+    batch: (statements) => slow('batch', statements.map((x) => x.sql).join(' ; '), () => db.batch(statements)),
+    table: (name) => db.table(name),
+  };
+  return wrapped;
+}
+
+/**
+ * A hasher whose `verify` of one password can be held mid-flight: `hold(plain)`
+ * gives `entered` (resolves once a verify of `plain` started) and `release()`.
+ * That pins a race exactly where it hurts: after the password was checked and
+ * before the caller acts on it.
+ */
+export class GatedHasher implements PasswordHasher {
+  private gate: { plain: string; entered: () => void; release: Promise<void> } | null = null;
+  async hash(plain: string): Promise<string> {
+    return `fake$${plain}`;
+  }
+  async verify(plain: string, hashed: string): Promise<boolean> {
+    const matches = hashed === `fake$${plain}` || hashed === `weak$${plain}`;
+    const gate = this.gate;
+    if (gate !== null && gate.plain === plain) {
+      this.gate = null;
+      gate.entered();
+      await gate.release;
+    }
+    return matches;
+  }
+  needsRehash(hashed: string): boolean {
+    return hashed.startsWith('weak$');
+  }
+  hold(plain: string): { entered: Promise<void>; release: () => void } {
+    let entered: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const enteredP = new Promise<void>((r) => (entered = r));
+    const releaseP = new Promise<void>((r) => (release = r));
+    this.gate = { plain, entered, release: releaseP };
+    return { entered: enteredP, release };
+  }
 }
 
 /** A cheap, deterministic hasher that counts the work it is asked to do. */
@@ -112,8 +187,8 @@ export interface Harness {
   readonly events: { event: string; payload: unknown }[];
 }
 
-export function harness(options: { hasher?: PasswordHasher; config?: Partial<AuthConfig>; locale?: string } = {}): Harness {
-  const db = sqliteDb();
+export function harness(options: { hasher?: PasswordHasher; config?: Partial<AuthConfig>; locale?: string; db?: TestDb } = {}): Harness {
+  const db = options.db ?? sqliteDb();
   const hasher = options.hasher ?? new CountingHasher();
   const mailer = memoryMailer();
   const clock = fakeClock('2026-11-28T10:00:00.000Z');

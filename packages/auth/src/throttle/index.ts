@@ -27,18 +27,24 @@ export class Throttle {
     return sha256Hex(parts.map((p) => (p === null ? '' : String(p))).join('\u0000'));
   }
 
+  /**
+   * Counts one attempt and returns the count INCLUDING it, from the same
+   * statement (`RETURNING`): callers compare with `>` and never check first
+   * (hit-first, AUD-25), so N concurrent callers see N distinct counts.
+   */
   async hit(key: string): Promise<number> {
     const now = this.clock.now();
     const nowIso = now.toISOString();
     const resetIso = new Date(now.getTime() + this.options.decaySeconds * 1000).toISOString();
-    await this.db.execute(
+    const row = await this.db.first<{ attempts: number }>(
       `INSERT INTO auth_attempts (key, attempts, reset_at) VALUES (?, 1, ?)
        ON CONFLICT(key) DO UPDATE SET
          attempts = CASE WHEN auth_attempts.reset_at <= ? THEN 1 ELSE auth_attempts.attempts + 1 END,
-         reset_at = CASE WHEN auth_attempts.reset_at <= ? THEN ? ELSE auth_attempts.reset_at END`,
+         reset_at = CASE WHEN auth_attempts.reset_at <= ? THEN ? ELSE auth_attempts.reset_at END
+       RETURNING attempts`,
       [key, resetIso, nowIso, nowIso, resetIso],
     );
-    return this.attempts(key);
+    return row ? Number(row.attempts) : this.attempts(key);
   }
 
   async attempts(key: string): Promise<number> {
