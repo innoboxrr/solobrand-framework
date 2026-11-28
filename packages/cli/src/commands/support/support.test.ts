@@ -1,5 +1,5 @@
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { forwardFlags, parseArgs, stringFlag } from './args.js';
 import { tempDir, writeFiles } from './ctx.test-helper.js';
@@ -52,7 +52,8 @@ describe('nodeFileSystem', () => {
     expect(await fs.read(join(root, 'nope'))).toBeNull();
     expect(await fs.list(root)).toEqual(['a/b/c.ts', 'z.ts']);
     expect(await fs.list(join(root, 'missing'))).toEqual([]);
-    expect(posixRoot(root)).toBe(root);
+    expect(posixRoot(root)).toBe(root.split(sep).join('/'));
+    expect(posixRoot(root)).not.toContain(String.fromCharCode(92));
   });
 });
 
@@ -105,6 +106,10 @@ describe('process', () => {
     const r = await nodeRunner(process.execPath, ['-e', 'console.log("hi $HOME"); process.exit(3)'], { cwd: tempDir(), capture: true });
     expect(r.code).toBe(3);
     expect(r.stdout.trim()).toBe('hi $HOME');
+    // An argument with shell metacharacters reaches the program verbatim (no shell, also on Windows).
+    const hostile = 'a & echo pwned | x %PATH% $(id) "q"';
+    const echoed = await nodeRunner(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', hostile], { cwd: tempDir(), capture: true });
+    expect(echoed.stdout).toBe(hostile);
     const missing = await nodeRunner('sb-definitely-not-a-program', [], { cwd: tempDir(), capture: true });
     expect(missing.missing).toBe(true);
     expect(tail('a\nb\nc', 2)).toBe('b\nc');

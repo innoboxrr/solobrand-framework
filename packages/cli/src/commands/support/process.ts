@@ -1,5 +1,5 @@
 /** Child processes as a port, so commands that shell out (wrangler, vitest, npm) are testable. */
-import { spawn } from 'node:child_process';
+import spawn from 'cross-spawn';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -22,16 +22,20 @@ export type Runner = (cmd: string, args: readonly string[], options: RunOptions)
 
 const WINDOWS = process.platform === 'win32';
 
-/** spawn without a shell: arguments are never interpreted. */
+/**
+ * spawn without a shell: arguments are never interpreted. On Windows `cross-spawn`
+ * resolves `npm` → `npm.cmd` and escapes each argument for cmd.exe itself, so a
+ * value such as a SQL statement or a package spec can never become a second command
+ * (Node's own `shell: true` there would interpret `&`, `|` and `%VAR%`).
+ */
 export const nodeRunner: Runner = (cmd, args, options) =>
   new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
-    const child = spawn(WINDOWS && ['npm', 'npx'].includes(cmd) ? `${cmd}.cmd` : cmd, [...args], {
+    const child = spawn(cmd, [...args], {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
       stdio: options.capture === true ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-      shell: WINDOWS,
     });
     child.stdout?.on('data', (d: Uint8Array) => (stdout += String(d)));
     child.stderr?.on('data', (d: Uint8Array) => (stderr += String(d)));
