@@ -44,7 +44,7 @@ class UpdatePost extends FormRequest {
 - **Tested:** 45 tests — deny-by-default, guests, before hooks, throwing/async policies,
   hidden 404s, the scope × policy matrix, owner policy edge cases, middleware and helper.
 - **Wired:** `defaultAuthParts.gate` builds a `createGate()` singleton bound to
-  `authTokens.gate` (provider sub-front, bf8056e); checks that throw are reported to
+  `authTokens.gate` (provider sub-front, 4df430e); checks that throw are reported to
   `app.logger.error('auth.gate_check_failed')`. Register policies in a provider's `boot()`;
   `before`/`requireScope` via `app.make(authTokens.gate) as PolicyGate` or a custom `gate` part.
 - **Left:** nothing in this sub-front.

@@ -61,7 +61,7 @@ Merge `dbMessages` (es/en) into the Translator.
 ## Status
 
 Sub-front QUERIES + MODELS (`src/database`, `src/query`, `src/model`). Schema/Blueprint/Migrator belong to the
-other sub-front (`src/schema`, `src/migrations`), see below; the real `createMigrator` is exported from the index (deacfec).
+other sub-front (`src/schema`, `src/migrations`), see below; the real `createMigrator` is exported from the index (f8ac3dd).
 
 **Implemented**
 - `createDatabase(d1)`: `select` / `first` / `execute` (changes + lastRowId) / `batch` (D1 batch, all or nothing) / `table()`.
@@ -117,7 +117,7 @@ belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hos
 (hidden on every read path, `withHidden`, instances keep attributes) — plus `security/tests/db`; the audit
 regressions in `test/audit.test.ts` (each fails without its fix).
 
-**Audit 2026-11-28** (`security/AUDIT-2026-11-28.md`), fixed in 8564c57:
+**Audit 2026-11-28** (`security/AUDIT-2026-11-28.md`), fixed in dc4e77c:
 - AUD-01: `hasMany` / `belongsToMany` constrain by the parent key as a **scope** (`ownedBy` / `whereInQuery(…, { scope: true })`),
   so `ana.hasMany(Note).orWhere(…)` can never reach bob's rows.
 - AUD-04: casts are validated in `metaOf` (unknown or non-string → `db.errors.invalid_cast`), looked up with
@@ -153,15 +153,15 @@ Full notes (DDL table, rebuild strategy, security rules → tests): [`src/migrat
   A rebuild that would fire ON DELETE CASCADE / SET NULL on a child is refused (`db.schema.rebuild_would_cascade`).
 - `createMigrator(db, migrations, { now? })`: `_migrations` ledger (name, batch, applied_at); each migration and
   its ledger row in ONE `db.batch`; `rollback(steps)` by batch; read-only `status()` and `pending()`.
-- AUD-02 (467b809): `migrate()` and `pending()` refuse ledger rows whose migration left the code
+- AUD-02 (e39faea): `migrate()` and `pending()` refuse ledger rows whose migration left the code
   (`db.migrations.orphaned`); before each batch that rebuilds a table (and in `rollback`), the live
   `pragma_table_info` must match the replayed state (`db.migrations.schema_drift`) and no live child may have
   ON DELETE CASCADE / SET NULL / SET DEFAULT on it (`db.schema.rebuild_would_cascade`). `status()` still lists orphans.
-- AUD-03 (467b809): a rebuild saves `sqlite_sequence` and restores `max(current, saved)` in the same batch, so the
+- AUD-03 (e39faea): a rebuild saves `sqlite_sequence` and restores `max(current, saved)` in the same batch, so the
   ids of deleted rows are never handed out again.
 - `migrationName(date, slug)` (UTC `YYYY_MM_DD_HHMMSS_slug`), `sortMigrations` (refuses duplicate/malformed names),
   `schemaMessages` / `migrationMessages` (es + en).
-- Contract: `ForeignDefinition.nullable()/default()/unique()/index()` return `ForeignDefinition` (483a46f).
+- Contract: `ForeignDefinition.nullable()/default()/unique()/index()` return `ForeignDefinition` (48a933c).
 
 **Tested** (`src/schema/*.test.ts`, `src/migrations/*.test.ts`, `src/exports.test.ts`: 46 tests, in-memory SQLite via
 better-sqlite3, devDependency only): the DDL runs and its constraints bite; hostile identifiers and DEFAULT literals;

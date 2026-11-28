@@ -165,6 +165,6 @@ tossed cookies, CSRF across sessions / tampered / rotated, timing-safe compare r
 OpenSSL PBKDF2 vector, planted high-iteration hash, test hook off outside `SOLOBRAND_TESTING=1`.
 
 **Left**: nothing. The provider wired the test hook into `SessionGuard` and `auth.cookies` uses
-`clearPendingSessionCookies` (dfa7dfa). No open finding in `security/FINDINGS.md` is ours.
+`clearPendingSessionCookies` (ebdf1a4). No open finding in `security/FINDINGS.md` is ours.
 
 TERMINADO 2026-11-28

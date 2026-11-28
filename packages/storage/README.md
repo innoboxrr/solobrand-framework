@@ -43,5 +43,5 @@ Messages: `storageMessages` (es, en), added by `storageProvider()`.
 
 - **Implemented**: `createStorage` (+ `createStorageWith(bucket, secret, { basePath, origin, now })`), `put` / `get` / `delete` / `list` / `signedUrl`, `normalizeKey`, `normalizePrefix`, `userKey`, `userPrefix`, `verifySignedUrl`, `serveSigned`, `signedFileHandler`, `storageProvider`, `isR2Bucket`, `isStrongSecret`, MIME helpers, es/en messages.
 - **Tested** (in-memory R2 fake `src/memory-r2.test-helper.ts`; 100 % lines): traversal (`..`, `%2e%2e`, `%2F`, `\`, NUL, controls, leading `/`) on every method and on the signed path; spoofed MIME (HTML as png, SVG as text, SVG via `image/*`, markup split over tiny chunks); oversized and endless streams (cancelled), lying `Content-Length`; tampered key / expiry / signature, foreign secret, expired links, TTL cap, duplicate params; serving headers for images, SVG, text, HEAD, 405; `list('')` and `list('users/1')`; typed secrets refused, random 32-byte keys accepted; single-copy uploads; provider bindings.
-- **Fixed after review**: SEC-017, AUD-07, AUD-08 — `9ba51a8`.
+- **Fixed after review**: SEC-017, AUD-07, AUD-08 — `765020e`.
 - **Left** (out of scope for v1): multipart uploads, `Range` requests, puts above 25 MiB.

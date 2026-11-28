@@ -76,7 +76,7 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   and apps must write `constrained().nullOnDelete().nullable()`. The runtime
   object already is a `ForeignDefinition` (F2 schema), so this is a types-only change.
 - **Who:** F2 db (schema), F4 generator (emits migrations from app.json).
-- **Aplicado — 483a46f**
+- **Aplicado — 48a933c**
 
 ## http: un proveedor no puede aportar rutas ni middleware al kernel (F3 auth provider → F1 http)
 
@@ -122,15 +122,15 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 
 | Propuesta | Decisión | Lo aplica |
 |---|---|---|
-| auth `passwords.iterations` 100 000 | Aceptada — Aplicado — a324c49 | F3 auth (sesiones y contraseñas) |
+| auth `passwords.iterations` 100 000 | Aceptada — Aplicado — f9b1cde | F3 auth (sesiones y contraseñas) |
 | testing: hook de `actingAs()` | Aceptada, opción «mover a http»: `readTestPrincipal` vive en `@solobrand/http` (export nuevo), testing lo re-exporta, los guards de sesión y token lo leen primero | F1 http kernel (mover) + F3 auth sesiones y tokens (leerlo) + F2 testing (re-exportar) |
-| testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing — Aplicado — 21d34de |
-| testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing — Aplicado — 21d34de |
+| testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing — Aplicado — 63d3d1b |
+| testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing — Aplicado — 63d3d1b |
 | CSRF: dónde se entrega | Aceptada: cabecera `X-CSRF-Token` en la respuesta del login y de `GET /auth/csrf`; el cliente de test y el kit de react leen SÓLO ahí | F3 auth sesiones (+ F2 testing y F6 react lo leen) |
-| validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta)  F1 validation: Aplicado — 49b05fb; F1 http: Aplicado — 8db1549 |
-| db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) · Aplicado — 483a46f | F2 db migraciones |
+| validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta)  F1 validation: Aplicado — d89aedf; F1 http: Aplicado — 39da4a1 |
+| db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) · Aplicado — 48a933c | F2 db migraciones |
 | http: los proveedores aportan rutas y middleware | Aceptada: `KernelRegistry` en el contenedor (`routes(fn)`, `middleware(name, mw)`, `middlewareFactory(prefix, fn)` para `scope:*`, `global(name)`), leído por `createKernel` al arrancar | F1 http kernel (+ F3 auth provider lo usa) |
-| validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react)  F1 validation: Aplicado — ccd78a8 (formato y helpers) · F1 core: Aplicado — c8e9301 (comentario en `AppErrorShape.errors`) |
+| validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react)  F1 validation: Aplicado — ccd78a8 (formato y helpers) · F1 core: Aplicado — 2ae6181 (comentario en `AppErrorShape.errors`) |
 
 ## db: grouping and the owner scope on `QueryBuilder` (F2 db, for SEC-004)
 
@@ -142,7 +142,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
   `db.table()` is typed as the frozen `QueryBuilder`, so code holding only that type can't group or scope.
 - **Quién lo necesita**: F4 generator (owner filter through `ownedBy`, multi-field search in a group),
   huecos, F2 testing factories. Nothing breaks: only additions.
-- **Estado**: Aceptada por el integrador (2026-11-28) · Aplicado — b3eb5c3 (F2 db).
+- **Estado**: Aceptada por el integrador (2026-11-28) · Aplicado — 19f5a49 (F2 db).
 
 ## platform: `events.sale` en `PlatformClient` (F8 platform)
 
@@ -206,7 +206,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 
 | Propuesta | Decisión | Lo aplica |
 |---|---|---|
-| react: el cliente conserva `meta` (paginación) | Aceptada | F6 react cliente (+ F4 frontend pasa de `getPage` a `api.get`)  F6 react cliente: Aplicado — c37ef4e |
+| react: el cliente conserva `meta` (paginación) | Aceptada | F6 react cliente (+ F4 frontend pasa de `getPage` a `api.get`)  F6 react cliente: Aplicado — 5645896 |
 | react: props del kit (`Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState`, `Badge`) tal como las propone F4 frontend | Aceptada: el kit exporta esos nombres con esas props | F6 react kit |
 | plantilla: `t` lee los catálogos de los módulos generados | Aceptada | F5 plantilla |
 | platform: `events.sale` en `PlatformClient` | Aceptada | F8 platform |
