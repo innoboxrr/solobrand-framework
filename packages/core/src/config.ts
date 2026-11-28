@@ -11,7 +11,7 @@ export function defineConfig<S extends z.ZodTypeAny>(
   schema: S,
   defaults: z.input<S> | ((env: Env) => z.input<S>),
 ): ConfigSection<S> {
-  if (!key || key.split('.').some((part) => part === '')) {
+  if (!key || key.split('.').some((part) => part === '' || UNSAFE_KEYS.has(part))) {
     throw internalError('errors.config.bad_key', { key }, `Invalid config section key "${key}".`);
   }
   const resolve = typeof defaults === 'function' ? (defaults as (env: Env) => z.input<S>) : () => defaults;
@@ -24,12 +24,32 @@ function isPlainObject(value: unknown): value is Tree {
   return proto === Object.prototype || proto === null;
 }
 
-/** Plain objects merge key by key; anything else (arrays included) is replaced. */
+/** Keys that would reach a prototype if assigned (SEC-002). Never merged or written. */
+export const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+const own = (tree: Tree, key: string): unknown => (Object.prototype.hasOwnProperty.call(tree, key) ? tree[key] : undefined);
+
+/** Defines an own, plain property: never runs the `__proto__` setter. */
+function put(tree: Tree, key: string, value: unknown): void {
+  Object.defineProperty(tree, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+/**
+ * Plain objects merge key by key; anything else (arrays included) is replaced.
+ * Safe on untrusted JSON: `__proto__`, `constructor` and `prototype` keys are
+ * dropped at every depth and only own properties of `base` are read.
+ */
 export function deepMerge(base: unknown, override: unknown): unknown {
-  if (override === undefined) return base;
-  if (!isPlainObject(base) || !isPlainObject(override)) return override;
-  const out: Tree = { ...base };
-  for (const [k, v] of Object.entries(override)) out[k] = deepMerge(base[k], v);
+  if (override === undefined) return isPlainObject(base) ? deepMerge(undefined, base) : base;
+  if (!isPlainObject(override)) return override;
+  const out: Tree = {};
+  if (isPlainObject(base)) {
+    for (const [k, v] of Object.entries(base)) if (!UNSAFE_KEYS.has(k)) put(out, k, deepMerge(undefined, v));
+  }
+  for (const [k, v] of Object.entries(override)) {
+    if (UNSAFE_KEYS.has(k)) continue;
+    put(out, k, deepMerge(isPlainObject(base) ? own(base, k) : undefined, v));
+  }
   return out;
 }
 
@@ -49,11 +69,11 @@ function writePath(tree: Tree, path: string, value: unknown): void {
   const last = parts.pop() as string;
   let node = tree;
   for (const part of parts) {
-    const next = node[part];
-    if (!isPlainObject(next)) node[part] = {};
+    const next = own(node, part);
+    if (!isPlainObject(next)) put(node, part, {});
     node = node[part] as Tree;
   }
-  node[last] = value;
+  put(node, last, value);
 }
 
 function deepFreeze<T>(value: T): T {
@@ -136,10 +156,11 @@ export class ConfigRepository implements Config {
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const path = [section.key, ...(issue?.path ?? [])].join('.');
+      // `errors` holds message keys in the `key?param=value` format (see AppErrorShape.errors).
       const errors: Record<string, string[]> = {};
       for (const i of parsed.error.issues) {
         const p = [section.key, ...i.path].join('.');
-        (errors[p] ??= []).push(i.message);
+        (errors[p] ??= []).push(`errors.config.invalid?path=${encodeURIComponent(p)}&issue=${encodeURIComponent(i.message)}`);
       }
       throw internalError(
         'errors.config.invalid',

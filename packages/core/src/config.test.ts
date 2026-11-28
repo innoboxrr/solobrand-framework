@@ -144,3 +144,44 @@ describe('ConfigRepository', () => {
     expect(caught(() => c.validate()).params?.['path']).toBe('mail');
   });
 });
+
+describe('deepMerge on untrusted JSON (SEC-002)', () => {
+  const hostile = () => JSON.parse('{"__proto__":{"isAdmin":true},"constructor":{"prototype":{"polluted":true}},"ok":1}') as unknown;
+
+  it('drops __proto__/constructor/prototype at every depth and keeps a plain prototype', () => {
+    const merged = deepMerge({ role: 'user' }, hostile()) as Record<string, unknown>;
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(merged['isAdmin']).toBeUndefined();
+    expect(Object.keys(merged).sort()).toEqual(['ok', 'role']);
+    const nested = deepMerge({ a: { b: 1 } }, { a: hostile() }) as { a: Record<string, unknown> };
+    expect(Object.getPrototypeOf(nested.a)).toBe(Object.prototype);
+    expect(nested.a['isAdmin']).toBeUndefined();
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  it('sanitizes the base too and never reads inherited base keys', () => {
+    const base = JSON.parse('{"__proto__":{"x":1},"y":2}') as unknown;
+    expect(deepMerge(base, undefined)).toEqual({ y: 2 });
+    const inherited = Object.create({ secret: { a: 1 } }) as Record<string, unknown>;
+    expect(deepMerge(inherited, { secret: { b: 2 } })).toEqual({ secret: { b: 2 } });
+  });
+
+  it('a hostile config value cannot reach a section through the prototype', () => {
+    const flags = defineConfig('flags', z.object({ admin: z.boolean().default(false) }), {});
+    const c = new ConfigRepository(JSON.parse('{"flags":{"__proto__":{"admin":true}}}') as Record<string, unknown>, {});
+    expect(c.section(flags).admin).toBe(false);
+  });
+
+  it('section keys cannot name a prototype', () => {
+    for (const key of ['__proto__', 'a.constructor', 'prototype.x']) {
+      expect(caught(() => defineConfig(key, z.object({}), {})).messageKey).toBe('errors.config.bad_key');
+    }
+  });
+
+  it('config error entries are message keys in the key?param=value format', () => {
+    const c = new ConfigRepository({ mail: { port: -1 } }, {});
+    c.define(mail);
+    const entry = caught(() => c.validate()).errors?.['mail.port']?.[0] ?? '';
+    expect(entry.startsWith('errors.config.invalid?path=mail.port&issue=')).toBe(true);
+  });
+});

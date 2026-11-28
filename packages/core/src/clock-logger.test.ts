@@ -103,3 +103,54 @@ describe('Logger', () => {
     expect(typeof line['time']).toBe('string');
   });
 });
+
+describe('Logger redaction (SEC-003)', () => {
+  const SECRET = 'S3cr3t-zzz';
+  const run = (context: Record<string, unknown>, message = 'm', redact?: (RegExp | string)[]) => {
+    const lines: string[] = [];
+    createLogger({ ...(redact ? { redact } : {}), sink: (_l, line) => lines.push(line) }).info(message, context);
+    return lines[0] ?? '';
+  };
+
+  it.each([
+    ['password', { input: { password: SECRET } }],
+    ['password_confirmation', { password_confirmation: SECRET }],
+    ['Authorization (any case)', { headers: { Authorization: SECRET } }],
+    ['cookie', { headers: { cookie: SECRET } }],
+    ['set-cookie', { 'set-cookie': SECRET }],
+    ['token', { token: SECRET }],
+    ['csrf_token', { csrf_token: SECRET }],
+    ['*_TOKEN env var', { SOLOBRAND_APP_TOKEN: SECRET }],
+    ['api_key / api-key / apiKey', { api_key: SECRET, 'api-key': SECRET, apiKey: SECRET }],
+    ['client_secret', { client_secret: SECRET }],
+    ['x-csrf-token', { 'x-csrf-token': SECRET }],
+    ['inside arrays', { list: [{ password: SECRET }] }],
+  ])('redacts %s at any depth', (_what, context) => {
+    const line = run(context);
+    expect(line).not.toContain(SECRET);
+    expect(line).toContain('[REDACTED]');
+  });
+
+  it('redacts Bearer/Basic credentials inside strings, including the message and errors', () => {
+    expect(run({ note: `got Bearer ${SECRET} from client` })).not.toContain(SECRET);
+    expect(run({}, `auth Basic ${SECRET}`)).not.toContain(SECRET);
+    expect(run({ error: new Error(`bad Bearer ${SECRET}`) })).not.toContain(SECRET);
+  });
+
+  it('keeps non-secret fields and the reserved fields', () => {
+    const rec = JSON.parse(run({ email: 'a@b.co', tokens: 3 }, 'login')) as Record<string, unknown>;
+    expect(rec).toMatchObject({ email: 'a@b.co', tokens: 3, message: 'login', level: 'info' });
+  });
+
+  it('extra patterns extend the defaults (strings match the exact key, case-insensitive)', () => {
+    const line = run({ ssn: SECRET, pin: SECRET, password: SECRET, ok: 'visible' }, 'm', ['SSN', /^pin$/]);
+    expect(line).not.toContain(SECRET);
+    expect(line).toContain('visible');
+  });
+
+  it('child loggers keep redacting', () => {
+    const lines: string[] = [];
+    createLogger({ sink: (_l, line) => lines.push(line) }).child({ token: SECRET }).warn('w');
+    expect(lines[0]).not.toContain(SECRET);
+  });
+});

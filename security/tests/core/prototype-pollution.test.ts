@@ -17,9 +17,9 @@ describe('deepMerge (core, exported)', () => {
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 
-  // SEC-002: `out['__proto__'] = …` runs the __proto__ setter: the merged object's prototype
-  // becomes attacker data, so `merged.isAdmin === true` while `Object.keys(merged)` is empty.
-  it.fails('SEC-002: the merged object does not inherit attacker keys through __proto__', () => {
+  // SEC-002 (fixed): deepMerge drops __proto__/constructor/prototype keys and writes with
+  // defineProperty, so the merged object's prototype can never become attacker data.
+  it('SEC-002: the merged object does not inherit attacker keys through __proto__', () => {
     const merged = deepMerge({ role: 'user' }, hostile()) as Record<string, unknown>;
     expect(merged['isAdmin']).toBeUndefined();
     expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);

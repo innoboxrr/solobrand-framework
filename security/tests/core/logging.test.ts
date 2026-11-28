@@ -38,9 +38,9 @@ describe('secrets in logs (T-SE-1)', () => {
     ['secret', { SOLOBRAND_APP_TOKEN: SECRET }],
   ];
 
-  // SEC-003: the logger serializes context verbatim. Hueco code that does
-  // `logger.info('store', { input })` writes passwords and tokens to Workers logs.
-  it.fails.each(contexts)('SEC-003: a %s in the context is redacted by default', (_what, context) => {
+  // SEC-003 (fixed): secret-looking keys are redacted at any depth by default, so hueco code
+  // that does `logger.info('store', { input })` never writes passwords or tokens to Workers logs.
+  it.each(contexts)('SEC-003: a %s in the context is redacted by default', (_what, context) => {
     const { logger, lines } = capture();
     logger.info('request', context);
     expect(lines[0]).not.toContain(SECRET);

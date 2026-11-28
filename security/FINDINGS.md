@@ -14,8 +14,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | ID | Severity | Owner | Status | Title |
 |---|---|---|---|---|
 | SEC-001 | Medium | F1 validation | Fixed | `exists` on a list passes with a missing value when the column is not unique |
-| SEC-002 | Low | F1 core | Open | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
-| SEC-003 | Medium | F1 core | Open | Logger writes secrets verbatim (no default redaction) |
+| SEC-002 | Low | F1 core | Fixed | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
+| SEC-003 | Medium | F1 core | Fixed | Logger writes secrets verbatim (no default redaction) |
 | SEC-004 | **High** | F2 db (+ F4 generator) | Open | Owner scope is escapable with `orWhere`; no way to group conditions |
 | SEC-005 | Medium | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
 | SEC-006 | **High** | F3 accounts | Fixed | Login lockout is check-then-act: concurrent guesses bypass it |
@@ -67,6 +67,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: skip `__proto__`, `constructor` and `prototype` keys (or write with
   `Object.defineProperty(out, k, { value, enumerable: true, writable: true, configurable: true })`
   as `@solobrand/validation` already does), and read `base[k]` only if own.
+- **Status**: **Fixed** (F1 core). `deepMerge` drops the three keys at every depth (base and
+  override), reads only own `base` keys and writes with `defineProperty`; config section keys
+  naming them are rejected (`errors.config.bad_key`). Test flipped to `it`; more in
+  `packages/core/src/config.test.ts`.
 
 ## SEC-003 — Logger writes secrets verbatim (no default redaction)
 
@@ -85,6 +89,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `/^(password.*|.*_?token|.*secret.*|authorization|cookie|set-cookie|api[-_]?key|x-csrf-token)$/`
   with `'[REDACTED]'` at any depth; also redact `Bearer \S+` inside strings. Expose the pattern
   in `LoggerOptions.redact` (extendable, not disable-able by default).
+- **Status**: **Fixed** (F1 core). `DEFAULT_REDACT` (the pattern above plus
+  `proxy-authorization`, `x-api-key`) replaces matching values with `[REDACTED]` at any depth,
+  arrays and child loggers included; `Bearer …` / `Basic …` inside any string (message and
+  error messages too) become `Bearer [REDACTED]`. `LoggerOptions.redact` only extends the
+  defaults. Tests flipped to `it`; more in `packages/core/src/clock-logger.test.ts`.
 
 ## SEC-004 — Owner scope is escapable with `orWhere`; no way to group conditions
 

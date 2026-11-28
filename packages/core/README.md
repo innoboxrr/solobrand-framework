@@ -37,9 +37,19 @@ const request = app.scope(); // per-request container: its singletons are its ow
 - EventBus (`Events`): ordered, awaited listeners; a throwing/rejecting listener is logged as `events.listener_failed` and the rest run; `on` returns an idempotent unsubscribe; snapshot per emit.
 - Translator (`createTranslator`, `interpolate`, `coreMessages`): es/en core messages (every error code), `{param}` interpolation, fallback `es-MX → es → en → key`, `withLocale` shares the catalog, `add`.
 - `systemClock`, `fakeClock(date)` (`set`, `advance`, returns copies).
-- `createLogger({ level, context, clock, sink })`: one JSON object per line to `console.log/warn/error`, reserved fields can't be overwritten by context, Errors/bigints/cycles serialized, `child(context)`.
+- `createLogger({ level, context, clock, sink, redact })`: one JSON object per line to `console.log/warn/error`, reserved fields can't be overwritten by context, Errors/bigints/cycles serialized, `child(context)`. **Secrets redacted by default** (SEC-003): keys matching `DEFAULT_REDACT` (password*, *token, *secret*, authorization, cookie, set-cookie, api key, x-csrf-token…) at any depth become `[REDACTED]`, and `Bearer|Basic <credential>` inside any string too; `redact` only extends the defaults, it cannot disable them.
+- `deepMerge` is safe on untrusted JSON (SEC-002): drops `__proto__`/`constructor`/`prototype` at every depth, reads only own keys, writes with `defineProperty`; section keys naming them are rejected.
+- `AppErrorShape.errors` format documented in `contracts.ts` (integrator decision, option 1): `key?param=value&…`, URI-encoded; config errors use it (`errors.config.invalid?path=…&issue=…`).
 - `ok/err/AppError/STATUS/token/notImplemented` unchanged (moved to `src/errors.ts`, re-exported).
 
-**Tested** — `src/*.test.ts` (vitest): every behaviour above, including failure cases (unbound token, cycles, failing factories, bad config at boot and late, missing paths, duplicate sections, throwing listeners, failing providers, late registration, invalid fake dates).
+**Tested** — `src/*.test.ts` (vitest): every behaviour above, including failure cases (unbound token, cycles, failing factories, bad config at boot and late, missing paths, duplicate sections, throwing listeners, failing providers, late registration, invalid fake dates, prototype keys in merged JSON, every secret kind in logs). Red-team tests `security/tests/core/*` (SEC-002, SEC-003) pass as `it`.
 
-**Left** — coverage reporting (`@vitest/coverage-v8` not installed); wildcard events; deferred providers.
+**Design decisions taken without the owner** (safest option, per CONTRIBUTING.md)
+- Registering after `boot()` throws `invalid_state` instead of late-booting (the contract's `register` is sync).
+- A failed `boot()` stays failed (same rejection on every call): no retry over a half-registered container.
+- Logger redaction cannot be turned off; only extended. Repeated (non-cyclic) references to the same object are logged as `[Circular]` (safe, slightly lossy).
+- `config.get(path)` throws on a missing path (fail loudly) instead of returning `undefined`; use `has`.
+
+**Left (out of scope for v1)** — coverage reporting (`@vitest/coverage-v8` not installed); wildcard events; deferred providers.
+
+TERMINADO 2026-11-28

@@ -92,7 +92,13 @@ export interface AppErrorShape {
   /** Translation key, never a sentence; the response renders it. */
   readonly messageKey: string;
   readonly params?: Readonly<Record<string, string | number>>;
-  /** Field → message keys (validation). */
+  /**
+   * Field → message keys (validation). Each entry is a translation key, with its
+   * params (if any) appended query-string style: `key?param=value&other=value`,
+   * names and values `encodeURIComponent`-encoded, e.g. `validation.max.string?max=255`.
+   * Without params it is the bare key. `@solobrand/validation` exports
+   * `formatMessageKey` / `parseMessageKey` / `translateErrors` for this format.
+   */
   readonly errors?: Readonly<Record<string, readonly string[]>>;
 }
 
