@@ -128,12 +128,12 @@ export function checkPassword(plain: string, policy: PasswordPolicy): PasswordPr
 
 export const passwordMessages = {
   es: {
-    'auth.password.too_short': 'La contraseña debe tener al menos :min caracteres.',
+    'auth.password.too_short': 'La contraseña debe tener al menos {min} caracteres.',
     'auth.password.too_long': 'La contraseña es demasiado larga.',
     'auth.password.too_common': 'Esa contraseña es demasiado común. Elige otra.',
   },
   en: {
-    'auth.password.too_short': 'The password must be at least :min characters.',
+    'auth.password.too_short': 'The password must be at least {min} characters.',
     'auth.password.too_long': 'The password is too long.',
     'auth.password.too_common': 'That password is too common. Choose another one.',
   },
