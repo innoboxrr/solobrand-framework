@@ -2,9 +2,12 @@
  * @solobrand/testing — public contracts (FROZEN by F0) + stubs. Implemented by F2 (P24-57).
  * Tests run on the real Workers runtime (@cloudflare/vitest-pool-workers), each with a fresh D1.
  */
-import { notImplemented, type Application } from '@solobrand/core';
-import type { Database, Migration, Row } from '@solobrand/db';
+import { createApplication, type Application } from '@solobrand/core';
+import { createDatabase, createMigrator, dbTokens, type Database, type Migration, type Row } from '@solobrand/db';
 import type { Kernel, Principal } from '@solobrand/http';
+import { TestClient } from './client.js';
+import { defineFactoryImpl } from './factory.js';
+import { generateTestKey, TESTING_FLAG, TESTING_KEY } from './hook.js';
 
 export interface TestApp {
   readonly app: Application;
@@ -30,10 +33,66 @@ export interface Factory<T extends Row> {
   count(n: number): Factory<T>;
 }
 
-export function createTestApp(_options: { kernel: (env: Record<string, unknown>) => Kernel; migrations: readonly Migration[]; env?: Record<string, unknown> }): Promise<TestApp> {
-  return notImplemented('F2 testing');
+function isD1(value: unknown): value is D1Database {
+  return typeof value === 'object' && value !== null && typeof (value as { prepare?: unknown }).prepare === 'function' && typeof (value as { batch?: unknown }).batch === 'function';
 }
 
-export function defineFactory<T extends Row>(_table: string, _definition: (seq: number) => T): Factory<T> {
-  return notImplemented('F2 testing');
+/**
+ * A fresh app per call: a fresh D1 (in-memory SQLite in Node, or `env.DB` when
+ * you pass one — e.g. the isolated D1 of @cloudflare/vitest-pool-workers), the
+ * migrations applied, and `env.SOLOBRAND_TESTING = '1'` plus a random
+ * `SOLOBRAND_TEST_KEY` so `actingAs()` works. Values in `options.env` win
+ * (pass `SOLOBRAND_TESTING: '0'` to run as production would).
+ */
+export async function createTestApp(options: { kernel: (env: Record<string, unknown>) => Kernel; migrations: readonly Migration[]; env?: Record<string, unknown> }): Promise<TestApp> {
+  const given = options.env ?? {};
+  const d1: D1Database = isD1(given['DB']) ? given['DB'] : (await import('./sqlite-d1.js')).createSqliteD1();
+  const env: Record<string, unknown> = { [TESTING_FLAG]: '1', [TESTING_KEY]: generateTestKey(), ...given, DB: d1 };
+  const db = createDatabase(d1);
+  await createMigrator(db, options.migrations).migrate();
+  const kernel = options.kernel(env);
+  let app: Application | null = null;
+  return new TestClient({
+    kernel,
+    env,
+    db,
+    // Built on first use: a container over the same env with this db bound.
+    app: () => {
+      if (app === null) {
+        app = createApplication({ env });
+        app.instance(dbTokens.database, db);
+      }
+      return app;
+    },
+  });
 }
+
+/** `(seq) => row`: seq starts at 1 and never repeats for this factory. */
+export function defineFactory<T extends Row>(table: string, definition: (seq: number) => T): Factory<T> {
+  return defineFactoryImpl(table, definition);
+}
+
+export { TestClient, CookieJar, BufferedResponse, BASE_URL, CSRF_HEADER } from './client.js';
+export { makeMany, createMany } from './factory.js';
+export {
+  TestAssertionError,
+  assertStatus,
+  assertJsonPath,
+  assertValidationError,
+  assertNoValidationError,
+  assertDatabaseHas,
+  assertDatabaseMissing,
+  assertDatabaseCount,
+  jsonPath,
+} from './assertions.js';
+export {
+  TEST_PRINCIPAL_HEADER,
+  TEST_KEY_HEADER,
+  TESTING_FLAG,
+  TESTING_KEY,
+  readTestPrincipal,
+  testHookEnabled,
+  testPrincipalMiddleware,
+  encodeTestPrincipal,
+  generateTestKey,
+} from './hook.js';

@@ -10,6 +10,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./hook": {
+      "types": "./dist/hook.d.ts",
+      "import": "./dist/hook.js"
+    },
+    "./sqlite-d1": {
+      "types": "./dist/sqlite-d1.d.ts",
+      "import": "./dist/sqlite-d1.js"
     }
   },
   "files": [
@@ -20,13 +28,14 @@
   "scripts": {
     "build": "tsc -b",
     "test": "vitest run",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit && tsc -p tsconfig.test.json"
   },
   "dependencies": {
+    "@solobrand/auth": "0.0.0",
     "@solobrand/core": "0.0.0",
-    "@solobrand/http": "0.0.0",
     "@solobrand/db": "0.0.0",
-    "@solobrand/auth": "0.0.0"
+    "@solobrand/http": "0.0.0",
+    "better-sqlite3": "^13.2.0"
   },
   "repository": {
     "type": "git",
@@ -35,5 +44,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0"
   }
 }
