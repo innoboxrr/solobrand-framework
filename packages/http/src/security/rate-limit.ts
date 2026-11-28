@@ -70,7 +70,7 @@ export class D1RateLimitStore implements RateLimitStore {
     const start = windowStart(nowMs, windowSeconds);
     const row = await this.db
       .prepare(
-        `INSERT INTO ${RATE_LIMIT_TABLE} (key, window_start, count) VALUES (?1, ?2, 1)
+        `INSERT INTO ${RATE_LIMIT_TABLE} (key, window_start, count) VALUES (?, ?, 1)
          ON CONFLICT(key) DO UPDATE SET
            count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
            window_start = excluded.window_start
@@ -84,7 +84,7 @@ export class D1RateLimitStore implements RateLimitStore {
 
   /** Deletes rows whose window ended before `olderThanMs`. Run it from a cron. */
   async prune(olderThanMs: number): Promise<void> {
-    await this.db.prepare(`DELETE FROM ${RATE_LIMIT_TABLE} WHERE window_start < ?1`).bind(olderThanMs).run();
+    await this.db.prepare(`DELETE FROM ${RATE_LIMIT_TABLE} WHERE window_start < ?`).bind(olderThanMs).run();
   }
 }
 
