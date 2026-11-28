@@ -142,7 +142,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
   `db.table()` is typed as the frozen `QueryBuilder`, so code holding only that type can't group or scope.
 - **Quién lo necesita**: F4 generator (owner filter through `ownedBy`, multi-field search in a group),
   huecos, F2 testing factories. Nothing breaks: only additions.
-- **Estado**: Aceptada por el integrador (2026-11-28) · Aplicado — ba90908 (F2 db).
+- **Estado**: Aceptada por el integrador (2026-11-28) · Aplicado — eae284a (F2 db).
 
 ## platform: `events.sale` en `PlatformClient` (F8 platform)
 
