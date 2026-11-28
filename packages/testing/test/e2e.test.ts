@@ -5,7 +5,7 @@
  * template's app/kernel.ts. Both paths are proven: actingAs read by the real guards
  * (no extra middleware), and with `testPrincipalMiddleware` in `global`.
  */
-import { authMiddlewareMap, authMigrations, authProvider, authRoutes, resolveAuthConfig } from '@solobrand/auth';
+import { authMigrations, authProvider, authRoutes } from '@solobrand/auth';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { createDatabase, dbTokens } from '@solobrand/db';
 import { createKernel, respond, secureHeaders, type Kernel, type Middleware } from '@solobrand/http';
@@ -22,8 +22,7 @@ const databaseProvider: ServiceProvider = {
 function kernel(withHook: boolean) {
   return (env: Record<string, unknown>): { kernel: Kernel; app: Application } => {
     const app = createApplication({ env, providers: [databaseProvider, authProvider()] });
-    const auth = resolveAuthConfig([], env);
-    const middleware: Record<string, Middleware> = { 'secure-headers': secureHeaders(), 'test-principal': testPrincipalMiddleware, ...authMiddlewareMap(auth) };
+    const middleware: Record<string, Middleware> = { 'secure-headers': secureHeaders(), 'test-principal': testPrincipalMiddleware };
     const global = ['secure-headers', ...(withHook ? ['test-principal'] : []), 'auth.cookies', 'auth.csrf'];
     const k = createKernel({
       app,
@@ -43,12 +42,6 @@ function kernel(withHook: boolean) {
 
 const PASSWORD = 'correct horse battery staple';
 
-/**
- * Flip to true when F3's authProvider passes http's `readTestPrincipal` to the
- * SessionGuard (the accounts console is wiring it). Until then actingAs needs
- * `testPrincipalMiddleware` in `global`; both paths are tested here.
- */
-const GUARDS_READ_HOOK = false;
 const boot = (withHook = true, env: Record<string, unknown> = {}) =>
   createTestApp({ kernel: kernel(withHook), migrations: authMigrations, env: { APP_URL: 'https://app.test', ...env } });
 
@@ -98,7 +91,7 @@ describe('createTestApp end to end (real core/http/db/auth)', () => {
     await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami'), 'data.via', 'token');
   });
 
-  it.runIf(GUARDS_READ_HOOK)('actingAs() works with NO testPrincipalMiddleware in global: the real guards read the hook', async () => {
+  it('actingAs() works with NO testPrincipalMiddleware in global: the real guards read the hook', async () => {
     const t = await boot(false);
     const users = defineFactory('users', (n) => ({ email: `g${n}@example.test`, name: null, password_hash: 'x', email_verified_at: null, created_at: '2026-11-28T00:00:00Z', updated_at: '2026-11-28T00:00:00Z' }));
     const user = await users.create(t.db);

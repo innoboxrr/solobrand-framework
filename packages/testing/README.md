@@ -140,19 +140,13 @@ Workers config. Do not set `SOLOBRAND_TESTING` in `wrangler` vars of a deployed 
   attempts, assertions, cookie jar) and **end to end against the real core/http/db/auth**
   (`test/e2e.test.ts`): register → login (CSRF header) → `/auth/me` → protected route →
   forged CSRF 419 → another client 401 → logout; validation envelope; `actingAs` session and
-  token through the real `auth` middleware with `testPrincipalMiddleware` in `global`; the
-  real guards ignore `actingAs` without the middleware when `SOLOBRAND_TESTING` is not `'1'`;
+  token read by the **real guards alone** (no extra middleware; F3 wired the reader under
+  `testHookAllowed`, SEC-013) and also with `testPrincipalMiddleware` in `global`; the real
+  guards ignore `actingAs` when `SOLOBRAND_TESTING` is not `'1'`;
   `t.app` is the kernel's app. `npm run coverage` green (testing: 89–100 % lines per file).
 - **Left (owner named)**:
-  - **F3 auth provider**: `authProvider` builds `new SessionGuard(sessions)` without
-    `readTestPrincipal`, and `resolvePrincipal` only asks the token guard when there is a
-    Bearer header — so with the guards alone `actingAs` is still 401. When F3 wires it, flip
-    `GUARDS_READ_HOOK` in `test/e2e.test.ts` to `true` (that test proves actingAs with no
-    middleware in `global`). Mind SEC-013 (F1 http + F3): `generateTestKey()` already emits
-    `^[0-9a-f]{64}$`, so a stricter key check or an explicit opt-in that `createTestApp`
-    passes is compatible with this package.
-  - **F5 template**: until then, `testPrincipalMiddleware` in `global` of `app/kernel.ts`
-    (and returning `{ kernel, app }` gives tests the real app).
+  - **F5 template**: nothing needed for `actingAs` any more (the guards read the hook);
+    returning `{ kernel, app }` from `app/kernel.ts` would give tests the real app.
   - Running this package's own suite on vitest-pool-workers is not done.
 
 TERMINADO 2026-11-28
