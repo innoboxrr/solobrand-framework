@@ -36,6 +36,7 @@
   "auth.verify.sent": "Si tu correo aún necesita verificarse, te enviamos un enlace nuevo.",
   "auth.verify.invalid": "Este enlace no es válido o ya caducó.",
   "auth.verify.continue": "Continuar",
+  "auth.verify.retry": "Reintentar",
   "auth.to_login": "Ir a iniciar sesión",
   "validation.required": "Este campo es obligatorio.",
   "validation.email": "Debe ser un correo electrónico válido.",

@@ -7,13 +7,13 @@
  * server answers about the address (2xx, 404 or 409 alike). Only input
  * problems, throttling and transport errors are shown as errors.
  */
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isApiError } from '../api/client.js';
 import { useT } from '../i18n/index.js';
 import { intendedPath } from '../routing/index.js';
 import { useAuth } from './AuthProvider.js';
-import { describeFailure, isEmailLike, useSubmit, type FieldErrors } from './forms.js';
+import { describeFailure, isEmailLike, useFocusFailure, useFocusWhen, useSubmit, type FieldErrors } from './forms.js';
 import { Alert, Button, Card, Field, Input, type InputProps } from '../kit/index.js';
 
 export interface AuthPaths {
@@ -28,6 +28,13 @@ const paths = (p?: AuthPaths): Required<AuthPaths> => ({ ...PATHS, ...p });
 
 /** An error from the server that says something about the address, not the input: treated as success. */
 const isAboutTheAccount = (e: unknown): boolean => isApiError(e) && (e.code === 'not_found' || e.code === 'conflict');
+
+/**
+ * A failure that says nothing about the link itself: the network, throttling, the server, an
+ * expired page. Only a 4xx about the request (422 token, 400, 404, 403, 410) means "invalid link".
+ */
+const isTransientFailure = (e: unknown): boolean =>
+  !isApiError(e) || e.status === 0 || e.status >= 500 || e.code === 'rate_limited' || e.code === 'csrf_mismatch' || e.code === 'network';
 
 /** A kit Field + Input pair: label, error (aria-invalid + described-by) and the control. */
 function TextField({ label, error, ...rest }: InputProps & { readonly label: ReactNode; readonly error?: string | undefined }): JSX.Element {
@@ -57,6 +64,8 @@ export function LoginPage({ redirectTo = '/', paths: p }: LoginPageProps): JSX.E
   const [password, setPassword] = useState('');
   const [fields, setFields] = useState<FieldErrors>({});
   const [form, setForm] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFailure(formRef, fields, form);
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
@@ -81,8 +90,12 @@ export function LoginPage({ redirectTo = '/', paths: p }: LoginPageProps): JSX.E
 
   return (
     <Card title={t('auth.login.title')}>
-      <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
-        {form && <Alert tone="danger">{form}</Alert>}
+      <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy || undefined}>
+        {form && (
+          <Alert tone="danger" tabIndex={-1}>
+            {form}
+          </Alert>
+        )}
         <TextField label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
         <TextField label={t('auth.password')} name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
         <Button type="submit" loading={busy}>
@@ -118,7 +131,10 @@ export function RegisterPage({ paths: p, withName = true }: RegisterPageProps): 
   const [confirmation, setConfirmation] = useState('');
   const [fields, setFields] = useState<FieldErrors>({});
   const [form, setForm] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFailure(formRef, fields, form);
   const [done, setDone] = useState(false);
+  const doneRef = useFocusWhen<HTMLDivElement>(done);
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
@@ -152,7 +168,9 @@ export function RegisterPage({ paths: p, withName = true }: RegisterPageProps): 
   if (done) {
     return (
       <Card title={t('auth.register.title')}>
-        <Alert tone="success">{t('auth.register.check_email')}</Alert>
+        <Alert ref={doneRef} tabIndex={-1} tone="success">
+          {t('auth.register.check_email')}
+        </Alert>
         <p>
           <Link to={links.login}>{t('auth.to_login')}</Link>
         </p>
@@ -162,8 +180,12 @@ export function RegisterPage({ paths: p, withName = true }: RegisterPageProps): 
 
   return (
     <Card title={t('auth.register.title')}>
-      <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
-        {form && <Alert tone="danger">{form}</Alert>}
+      <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy || undefined}>
+        {form && (
+          <Alert tone="danger" tabIndex={-1}>
+            {form}
+          </Alert>
+        )}
         {withName && <TextField label={t('auth.name')} name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={fields.name} />}
         <TextField label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
         <TextField label={t('auth.password')} name="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
@@ -198,7 +220,10 @@ export function ForgotPasswordPage({ paths: p }: { readonly paths?: AuthPaths })
   const [email, setEmail] = useState('');
   const [fields, setFields] = useState<FieldErrors>({});
   const [form, setForm] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFailure(formRef, fields, form);
   const [sent, setSent] = useState(false);
+  const sentRef = useFocusWhen<HTMLDivElement>(sent);
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
@@ -226,11 +251,17 @@ export function ForgotPasswordPage({ paths: p }: { readonly paths?: AuthPaths })
   return (
     <Card title={t('auth.forgot.title')}>
       {sent ? (
-        <Alert tone="success">{t('auth.forgot.sent')}</Alert>
+        <Alert ref={sentRef} tabIndex={-1} tone="success">
+          {t('auth.forgot.sent')}
+        </Alert>
       ) : (
-        <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
+        <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy || undefined}>
           <p>{t('auth.forgot.intro')}</p>
-          {form && <Alert tone="danger">{form}</Alert>}
+          {form && (
+          <Alert tone="danger" tabIndex={-1}>
+            {form}
+          </Alert>
+        )}
           <TextField label={t('auth.email')} name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required />
           <Button type="submit" loading={busy}>
             {busy ? t('auth.forgot.submitting') : t('auth.forgot.submit')}
@@ -270,7 +301,11 @@ export function ResetPasswordPage({ paths: p }: { readonly paths?: AuthPaths }):
   const [confirmation, setConfirmation] = useState('');
   const [fields, setFields] = useState<FieldErrors>({});
   const [form, setForm] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusFailure(formRef, fields, form);
   const [state, setState] = useState<'form' | 'done' | 'invalid'>(token === '' ? 'invalid' : 'form');
+  // Focus the result only when it replaced the form (not when the page opened without a token).
+  const resultRef = useFocusWhen<HTMLDivElement>(state === 'done' || (state === 'invalid' && token !== ''));
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
@@ -301,7 +336,15 @@ export function ResetPasswordPage({ paths: p }: { readonly paths?: AuthPaths }):
   if (state !== 'form') {
     return (
       <Card title={t('auth.reset.title')}>
-        {state === 'done' ? <Alert tone="success">{t('auth.reset.ok')}</Alert> : <Alert tone="danger">{t('auth.reset.missing_token')}</Alert>}
+        {state === 'done' ? (
+          <Alert ref={resultRef} tabIndex={-1} tone="success">
+            {t('auth.reset.ok')}
+          </Alert>
+        ) : (
+          <Alert ref={resultRef} tabIndex={-1} tone="danger">
+            {t('auth.reset.missing_token')}
+          </Alert>
+        )}
         <p>{state === 'done' ? <Link to={links.login}>{t('auth.to_login')}</Link> : <Link to={links.forgotPassword}>{t('auth.reset.request_new')}</Link>}</p>
       </Card>
     );
@@ -309,8 +352,12 @@ export function ResetPasswordPage({ paths: p }: { readonly paths?: AuthPaths }):
 
   return (
     <Card title={t('auth.reset.title')}>
-      <form onSubmit={submit} noValidate aria-busy={busy || undefined}>
-        {form && <Alert tone="danger">{form}</Alert>}
+      <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy || undefined}>
+        {form && (
+          <Alert tone="danger" tabIndex={-1}>
+            {form}
+          </Alert>
+        )}
         <TextField label={t('auth.password')} name="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fields.password} required />
         <TextField
           label={t('auth.password_confirmation')}
@@ -344,20 +391,34 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
   const links = paths(p);
   const token = useTokenFromUrl();
   const { busy, run } = useSubmit();
-  const [state, setState] = useState<'verifying' | 'ok' | 'invalid' | 'pending'>(token === '' ? 'pending' : 'verifying');
+  const [state, setState] = useState<'verifying' | 'ok' | 'invalid' | 'pending' | 'failed'>(token === '' ? 'pending' : 'verifying');
+  const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const started = useRef(false);
   const { verifyEmail } = auth;
+
+  // The token left the address bar but stays here: a failure that says nothing about the link
+  // (offline, 429, 5xx, an expired page) can be retried instead of being called an invalid link.
+  const attempt = useCallback((): void => {
+    setState('verifying');
+    setFailed(null);
+    verifyEmail(token).then(
+      () => setState('ok'),
+      (err: unknown) => {
+        if (isTransientFailure(err)) {
+          setFailed(describeFailure(err, t, []).form ?? t('errors.internal'));
+          setState('failed');
+        } else setState('invalid');
+      },
+    );
+  }, [token, verifyEmail, t]);
 
   useEffect(() => {
     // One POST per token, even under StrictMode's double effects: tokens are single-use.
     if (token === '' || started.current) return;
     started.current = true;
-    verifyEmail(token).then(
-      () => setState('ok'),
-      () => setState('invalid'),
-    );
-  }, [token, verifyEmail]);
+    attempt();
+  }, [token, attempt]);
 
   const resend = (): void => {
     setNotice(null);
@@ -380,6 +441,14 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
       {state === 'verifying' && <Alert tone="info">{t('auth.verify.verifying')}</Alert>}
       {state === 'ok' && <Alert tone="success">{t('auth.verify.ok')}</Alert>}
       {state === 'invalid' && <Alert tone="danger">{t('auth.verify.invalid')}</Alert>}
+      {state === 'failed' && (
+        <>
+          <Alert tone="danger">{failed}</Alert>
+          <p>
+            <Button onClick={attempt}>{t('auth.verify.retry')}</Button>
+          </p>
+        </>
+      )}
       {state === 'pending' && !verified && <Alert tone="info">{t('auth.verify.pending')}</Alert>}
       {state === 'pending' && verified && <Alert tone="success">{t('auth.verify.ok')}</Alert>}
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}

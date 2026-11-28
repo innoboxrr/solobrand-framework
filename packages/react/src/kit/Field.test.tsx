@@ -23,6 +23,32 @@ describe('Field + Input', () => {
     expect(input.className).toContain('sb-control--invalid');
   });
 
+  it('the error lands in a live region that was already there (one inserted with its text is often not announced: AUD-20)', () => {
+    const { container, rerender } = render(
+      <>
+        <Field label="Email">
+          <Input />
+        </Field>
+        <Checkbox label="Terms" />
+      </>,
+    );
+    const regions = Array.from(container.querySelectorAll('[aria-live="polite"]'));
+    expect(regions).toHaveLength(2);
+    for (const region of regions) expect(region.textContent).toBe('');
+    rerender(
+      <>
+        <Field label="Email" error="Required">
+          <Input />
+        </Field>
+        <Checkbox label="Terms" error="Accept them" />
+      </>,
+    );
+    // Same nodes, now holding the errors.
+    const after = Array.from(container.querySelectorAll('[aria-live="polite"]'));
+    expect(after).toEqual(regions);
+    expect(after.map((r) => r.textContent)).toEqual(['Required', 'Accept them']);
+  });
+
   it('valid field: no aria-invalid, describedby only the hint, none at all without hint', () => {
     const { rerender } = render(
       <Field label="Name" hint="Full name">

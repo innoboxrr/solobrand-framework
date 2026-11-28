@@ -534,3 +534,98 @@ describe('VerifyEmailPage', () => {
     await screen.findByRole('link', { name: 'Go to sign in' });
   });
 });
+
+describe('VerifyEmailPage — a transient failure is not an invalid link (AUD-22)', () => {
+  it.each([
+    ['offline', (): Response => { throw new TypeError('offline'); }, 'Could not reach the server. Check your connection and try again.'],
+    ['503', (): Response => failure(503, 'down'), 'The service is unavailable right now. Try again soon.'],
+    ['500', (): Response => failure(500, 'boom'), 'Something went wrong. Try again.'],
+    ['429', (): Response => failure(429, 'Too many attempts. Try again in 9 seconds.'), 'Too many attempts. Try again in 9 seconds.'],
+  ])('%s: says what failed and retries with the same token', async (_name, answer, text) => {
+    let first = true;
+    const server = fakeServer({ ...alice, email_verified_at: null }, {
+      'POST /auth/email/verify': (_c, s) => {
+        if (first) {
+          first = false;
+          return answer();
+        }
+        s.user = alice;
+        return json({ data: { user: alice } });
+      },
+    });
+    app(server, '/verify-email?token=v-9');
+    await screen.findByText(text);
+    expect(screen.queryByText('This link is invalid or has expired.')).toBeNull();
+    // The token left the address bar, but the page kept it for the retry.
+    await waitFor(() => expect(where()).toBe('/verify-email'));
+    submit(/try again/i);
+    await screen.findByText('Your e-mail address is verified.');
+    expect(server.posts('/auth/email/verify').map((c) => c.body)).toEqual([{ token: 'v-9' }, { token: 'v-9' }]);
+  });
+
+  it('a 404 / 400 about the link is still the invalid-link screen', async () => {
+    for (const status of [404, 400]) {
+      const server = fakeServer(null, { 'POST /auth/email/verify': () => failure(status, 'nope') });
+      app(server, '/verify-email?token=x');
+      await screen.findByText('This link is invalid or has expired.');
+      expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe('focus after the form swaps for a result, and on errors (AUD-20)', () => {
+  it('register: the result takes focus', async () => {
+    const server = fakeServer(null, { 'POST /auth/register': () => json({ data: null }, 202) });
+    app(server, '/register');
+    await screen.findByRole('heading', { name: 'Create your account' });
+    type('E-mail', 'bob@example.test');
+    type('Password', 'long-enough-pass');
+    type('Confirm password', 'long-enough-pass');
+    submit(/create account/i);
+    const result = await screen.findByText('Thanks! Check your e-mail to continue.');
+    await waitFor(() => expect(document.activeElement).toBe(result.closest('[role="status"]')));
+  });
+
+  it('forgot password: the result takes focus', async () => {
+    const server = fakeServer(null, { 'POST /auth/forgot-password': () => json({ data: null }, 202) });
+    app(server, '/forgot-password');
+    await screen.findByRole('heading', { name: 'Reset your password' });
+    type('E-mail', 'x@example.test');
+    submit(/send link/i);
+    const result = await screen.findByText(/If an account exists for that e-mail/);
+    await waitFor(() => expect(document.activeElement).toBe(result.closest('[role="status"]')));
+  });
+
+  it('reset password: the result (done or rejected link) takes focus', async () => {
+    for (const answer of [() => json({ data: null }), () => failure(422, 'Invalid.', { token: ['bad'] })]) {
+      const server = fakeServer(null, { 'POST /auth/reset-password': answer });
+      app(server, '/reset-password?token=t-1');
+      await screen.findByRole('heading', { name: 'Choose a new password' });
+      type('Password', 'new-password-1');
+      type('Confirm password', 'new-password-1');
+      submit(/save password/i);
+      await waitFor(() => expect(document.activeElement?.getAttribute('role')).toMatch(/^(status|alert)$/));
+      expect(document.activeElement?.textContent).toMatch(/password was reset|invalid or has expired/);
+      cleanup();
+    }
+  });
+
+  it('a 422 focuses the first invalid control; local errors too; a form-level error focuses its alert', async () => {
+    const server = fakeServer(null, { 'POST /auth/login': () => failure(422, 'Invalid.', { password: ['Too short.'] }) });
+    app(server, '/login');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    submit(/sign in/i);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('E-mail')));
+    type('E-mail', 'who@example.test');
+    type('Password', 'x');
+    submit(/sign in/i);
+    await screen.findByText('Too short.');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Password')));
+    server.routes['POST /auth/login'] = () => failure(500, 'boom');
+    type('Password', 'x');
+    submit(/sign in/i);
+    const alert = await screen.findByText('Something went wrong. Try again.');
+    await waitFor(() => expect(document.activeElement).toBe(alert.closest('[role="alert"]')));
+  });
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { isApiError } from '../api/client.js';
 import type { Translate } from '../i18n/index.js';
 
@@ -62,3 +62,31 @@ export function useSubmit(): { busy: boolean; run: (work: () => Promise<void>) =
 }
 
 export const isEmailLike = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+
+/**
+ * Focus for a screen that swaps its form for a result: the returned ref goes on the result
+ * (an Alert with `tabIndex={-1}`), and it takes focus when `shown` turns true. Without it the
+ * focused button disappears and focus falls to <body>: keyboard and screen-reader users lose
+ * their place and may never hear the result (WCAG 2.4.3, 4.1.3).
+ */
+export function useFocusWhen<T extends HTMLElement>(shown: boolean): RefObject<T> {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (shown) ref.current?.focus();
+  }, [shown]);
+  return ref;
+}
+
+/**
+ * After a failed submit (`fields` / `form` set again each time), focus the first invalid
+ * control in the form; with no field error, the form-level alert. The control's
+ * aria-describedby then reads its error.
+ */
+export function useFocusFailure(formRef: RefObject<HTMLFormElement>, fields: FieldErrors, form: string | null): void {
+  useEffect(() => {
+    const root = formRef.current;
+    if (root === null) return;
+    const target = Object.keys(fields).length > 0 ? root.querySelector<HTMLElement>('[aria-invalid="true"]') : form !== null ? root.querySelector<HTMLElement>('[role="alert"]') : null;
+    target?.focus();
+  }, [formRef, fields, form]);
+}

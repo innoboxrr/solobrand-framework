@@ -110,6 +110,15 @@
   .sb-field__required { color: var(--sb-danger); margin-inline-start: 0.125rem; }
   .sb-field__hint { margin: 0; font-size: var(--sb-text-xs); color: var(--sb-fg-muted); }
   .sb-field__error { margin: 0; font-size: var(--sb-text-xs); color: var(--sb-danger); font-weight: 500; }
+  /* Empty, the error's live region takes no room but stays in the accessibility tree (never display:none). */
+  .sb-field__live:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
 
   .sb-control {
     width: 100%;

@@ -67,11 +67,14 @@ export function Field({ label, hint, error, required = false, disabled = false, 
           {hint}
         </p>
       )}
-      {invalid && (
-        <p id={errorId} className="sb-field__error" aria-live="polite">
-          {error}
-        </p>
-      )}
+      {/* The live region is always there: one inserted together with its text is often not announced. */}
+      <div className="sb-field__live" aria-live="polite" aria-atomic="true">
+        {invalid && (
+          <p id={errorId} className="sb-field__error">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

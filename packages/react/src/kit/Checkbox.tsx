@@ -45,11 +45,13 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
           {hint}
         </p>
       )}
-      {invalid && (
-        <p id={errorId} className="sb-field__error sb-check__hint" aria-live="polite">
-          {error}
-        </p>
-      )}
+      <div className="sb-field__live" aria-live="polite" aria-atomic="true">
+        {invalid && (
+          <p id={errorId} className="sb-field__error sb-check__hint">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 });
