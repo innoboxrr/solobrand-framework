@@ -111,9 +111,9 @@ what `migrate()` sends.
   `migrate()` and is not in the list.
 - No `change()` / `renameColumn` / `dropIndex` / `dropForeign`: the frozen
   contract has none. Adding them later fits the same rebuild path.
-- ~~A rebuild resets `sqlite_sequence`~~ — fixed (AUD-03, fc62d4e).
+- ~~A rebuild resets `sqlite_sequence`~~ — fixed (AUD-03, 467b809).
 - The integrator should run one rebuild migration on real D1 (`wrangler d1
   migrations` / Miniflare) to confirm `defer_foreign_keys`, the drift check's
   `pragma_table_info` / `pragma_foreign_key_list` reads and the `sqlite_sequence`
   restore behave there as in SQLite.
-- ~~Proposal: `ForeignDefinition.nullable()` returns `ForeignDefinition`~~ — applied in 7acd39d.
+- ~~Proposal: `ForeignDefinition.nullable()` returns `ForeignDefinition`~~ — applied in 483a46f.

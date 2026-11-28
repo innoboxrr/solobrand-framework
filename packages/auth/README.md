@@ -73,7 +73,7 @@ Details and the full rule list: [`src/tokens/README.md`](src/tokens/README.md).
 secret moved to another id, stolen hash, revoked, expired at the instant, deleted user (with and without
 the FK cascade), scope escalation (tampered column, narrowed config, missing scope → 403), timing (same
 crypto work on every failure path), `?token=` / cookie ignored, once-per-minute touch. Security review
-@ `af511ed`: no finding (security/FINDINGS.md, "Reviewed, no finding").
+@ `150c5a1`: no finding (security/FINDINGS.md, "Reviewed, no finding").
 
 - `actingAs()` hook: the token guard reads http's `readTestPrincipal` first (only a `via: 'token'`
   principal, scopes cut to the declared ones) and falls through to the bearer check on null; it never
@@ -165,6 +165,6 @@ tossed cookies, CSRF across sessions / tampered / rotated, timing-safe compare r
 OpenSSL PBKDF2 vector, planted high-iteration hash, test hook off outside `SOLOBRAND_TESTING=1`.
 
 **Left**: nothing. The provider wired the test hook into `SessionGuard` and `auth.cookies` uses
-`clearPendingSessionCookies` (30a719e). No open finding in `security/FINDINGS.md` is ours.
+`clearPendingSessionCookies` (dfa7dfa). No open finding in `security/FINDINGS.md` is ours.
 
 TERMINADO 2026-11-28

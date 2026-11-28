@@ -29,7 +29,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
 | SEC-015 | Medium | F1 core (+ F8 platform) | Fixed (integrator) | Secret-key pattern misses `current_password` & co.: logged in clear and sent to the CRM |
 | SEC-016 | Low | F1 http | Fixed (integrator) | `actingAs()` hook: `CHANGE_ME_…` key accepted, and still active on non-local origins (warning only) |
-| SEC-017 | Low | F8 storage | Fixed — c6b54eb | `isStrongSecret` accepts typed signing secrets (`CHANGE_ME_…`, repeated words) |
+| SEC-017 | Low | F8 storage | Fixed — 9ba51a8 | `isStrongSecret` accepts typed signing secrets (`CHANGE_ME_…`, repeated words) |
 | SEC-018 | Low | F6 react | Fixed | API client: a path with TAB/CR/LF passes `isAppRelative` and is fetched from another host |
 | SEC-019 | Medium | F5 cli + F7 mcp (+ F4 generator) | Fixed | `sb generate` / MCP `generate` write through symlinks to files outside the app |
 
@@ -254,7 +254,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   event names `^[a-z0-9]+(\.[a-z0-9_]+)+$`, scopes `^[a-z0-9_]+(:[a-z0-9_*]+)?$`; and make the
   writer refuse any `GeneratedFile.path` that is absolute, contains a `..` segment or a
   backslash. Field names are already safe in code (quoted with `q()`/`key()`, tested).
-- **Status**: **Fixed** (ea8f49d) — `assertSafeModel` validates model, field, owner, relation, event,
+- **Status**: **Fixed** (50eddfb) — `assertSafeModel` validates model, field, owner, relation, event,
   scope, searchable and enum names; every `GeneratedFile.path` must match a safe relative pattern.
 - **Verified (red team)**: the 5 model payloads, 4 hostile *app* names (16 files generated, the name
   reaches none), and code in enum values / events / scopes are all refused or inert.
@@ -422,7 +422,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 
 ## Reviewed, no finding (so nobody re-reviews it)
 
-- **storage** @ `cccd993`: key validation (dot/empty segments, leading `/`, `\\`, `%`, controls, U+2028,
+- **storage** @ `20ac63f`: key validation (dot/empty segments, leading `/`, `\\`, `%`, controls, U+2028,
   BOM, length), `userKey` confinement, HMAC over context+key+expiry with constant-time verify, single
   `expires`/`signature`, TTL capped at mint and verify, only raster images inline (SVG/HTML/XML/JS/PDF as
   attachment, text as `text/plain` attachment) with `nosniff` + CSP `sandbox`, safe `Content-Disposition`,
@@ -430,91 +430,91 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   reaches SVG, streamed size cap with a hard 100 MiB ceiling, `list('')` refused, limit clamped. 57 attacks.
   Finding SEC-017. *Info*: a zero-width-space segment (`users/1/\u200B/x`) is accepted — R2 keys are flat,
   so it is a look-alike, not a traversal.
-- **platform** @ `20281f6`: service names allowlisted (no `/`, `..`, `@`, `:`, spaces), fixed https origin
+- **platform** @ `303d984`: service names allowlisted (no `/`, `..`, `@`, `:`, spaces), fixed https origin
   from env (no credentials/query), `redirect: 'manual'` + redirect refused, token only on service calls and
   never logged, events HMAC-signed over the exact body with a 300 s window, CR/LF ids cannot inject headers,
   responses capped at 1 MiB / non-JSON / `ok:false` become `Result`s, error maps skip `__proto__`. 48 attacks.
   Finding: SEC-015 (platform side).
-- **react** @ `0bd95ad`/`650f495`: `safeRedirect`/`intendedPath` refuse `//`, `/\\`, schemes and control
+- **react** @ `18c2256`/`2d33dfd`: `safeRedirect`/`intendedPath` refuse `//`, `/\\`, schemes and control
   characters; the client sends `credentials: 'same-origin'` and the CSRF token only on unsafe methods; no
   `dangerouslySetInnerHTML`/`innerHTML`/`eval` and no data-built `href`/`src` in the kit; the generated
   frontend renders url/text/json fields as text. Finding SEC-018.
-- **mcp** @ `2ba9a1a`: `insideRoot` refuses `../`, absolute and NUL paths; `resolveInside` refuses an
+- **mcp** @ `0ed08f4`: `insideRoot` refuses `../`, absolute and NUL paths; `resolveInside` refuses an
   existing symlink out of the app. Finding SEC-019 (writes, missing paths).
-- **sb commands** @ `982a75d`: `sb add` only `@solobrand/<name>`, install hooks realpath-confined to the
-  package; `make:*` names are PascalCase / snake_case only; `sb deploy` refuses symlinks (d38b63d).
+- **sb commands** @ `cdd2cbb`: `sb add` only `@solobrand/<name>`, install hooks realpath-confined to the
+  package; `make:*` names are PascalCase / snake_case only; `sb deploy` refuses symlinks (f5160dc).
   Finding SEC-019 (`sb generate`).
-- **generator generate()/guard** @ `cb70559`/`cdfdf02`: generate re-validates the spec itself; only
+- **generator generate()/guard** @ `7207cf0`/`ae6a845`: generate re-validates the spec itself; only
   `policy.public` actions are open; generated tests assert 404 for another user; `guard` flags an
   `authorize()` loosened outside a hueco even when the manifest hash is forged to match, and ignores code
   inside huecos. Finding SEC-019 (writer).
 
-- **http security** (`csrf`, `cors`, `secureHeaders`, `rateLimit`, `bodyLimit`) @ `1b1d25a`:
+- **http security** (`csrf`, `cors`, `secureHeaders`, `rateLimit`, `bodyLimit`) @ `a56636d`:
   origin + Sec-Fetch-Site + constant-time token; exact CORS allowlist; CSP injection checked at
   boot; stream-counted body limit; encoded rate-limit keys. *Info*: a CORS origin like
   `https://*.example.com` is accepted but matched literally (never a wildcard) — harmless, but
   `cors()` could refuse it at boot so the developer notices.
-- **auth crypto / passwords** @ `77adcde`, `6c4833c`: ≥ 32-byte tokens, SHA-256 at rest,
+- **auth crypto / passwords** @ `406597a`, `fea497e`: ≥ 32-byte tokens, SHA-256 at rest,
   no-early-exit compare, PBKDF2 capped (tampered iterations cannot DoS), 1024-char cap,
   `fakeVerify` for unknown users.
-- **auth tokens** @ `af511ed`: header-only bearer, id+hash lookup with dummy compare, revocation,
+- **auth tokens** @ `150c5a1`: header-only bearer, id+hash lookup with dummy compare, revocation,
   expiry fail-closed, scopes re-filtered against config, owner-only revoke.
-- **validation** @ `dfb0b25`: own-property reads, `defineProperty` writes, only ruled fields
+- **validation** @ `ccd78a8`: own-property reads, `defineProperty` writes, only ruled fields
   returned, identifiers allowlisted and quoted, values bound, linear regexes with length caps.
   Only SEC-001.
-- **auth sessions** @ `22ade99`: rotation on login (planted/made-up ids die), SHA-256 ids,
+- **auth sessions** @ `f5aefb8`: rotation on login (planted/made-up ids die), SHA-256 ids,
   CSRF = HMAC(session) stored hashed, cookie tossing refused, `__Host-`/Secure/HttpOnly/
   SameSite Lax|Strict (None refused at boot), idle + absolute expiry, logout server-side.
-- **auth accounts** @ `cf9e83b`: dummy-hash verify on unknown e-mails, identical login
+- **auth accounts** @ `735722b`: dummy-hash verify on unknown e-mails, identical login
   errors, silent reset/verify requests, single-use newest-only hashed tokens with
   compare-and-set, reset kills sessions + tokens, links from `appUrl` only, e-mail
   normalized. Findings SEC-006, SEC-007.
-- **db builder/model** @ `bd1ae0f` and earlier: identifiers allowlisted + quoted (incl.
+- **db builder/model** @ `9cb859f` and earlier: identifiers allowlisted + quoted (incl.
   insert/update keys), closed operator and direction sets, values always bound, objects
   refused as values, `fillable` on create/update, paginate clamped to 100, soft-delete scope
   parenthesised. Findings SEC-004, SEC-005. *Info*: `like` values are not escaped (`%` / `_`
   match anything) — harmless inside a correct owner scope.
-- **auth provider** @ `06e40ce`: a request with `Authorization: Bearer` is judged by the
+- **auth provider** @ `55eb70f`: a request with `Authorization: Bearer` is judged by the
   token guard only (T-BR-3 closed — proven end to end), `auth.csrf` requires the token only
   for a *valid* session, register/forgot/login answer identically for known and unknown
   e-mails, tokens are minted only by a session (never by a token) behind CSRF, with
   `Cache-Control: no-store`, revoke/list owner-scoped.
-- **generator backend pieces** @ `c39e5ed`: routes behind `auth`, policies deny by default
+- **generator backend pieces** @ `628e9f5`: routes behind `auth`, policies deny by default
   with 404 for non-owners, owner column set from the session and refused as a field,
   `pick(fillable)`, FK `ownedBy` rule against IDOR through foreign keys, `index` serialized
   via `toJSON`, paginate clamped, identifiers checked again at runtime. Finding SEC-009;
   SEC-004 is invited by the single-field search.
-- **auth gate** @ `dd02761`: deny by default (unknown ability, subject without policy, no fallback from
+- **auth gate** @ `bf8056e`: deny by default (unknown ability, subject without policy, no fallback from
   a subject to `define`), inherited names never abilities, only `=== true` allows, a throwing check or
   hook denies (a broken reporter too), guests need `guest()`, a token's required scope beats policies
   and `before` hooks, strict ownership compares, `hide` → 404. 12 attacks, `tests/auth/gate.test.ts`.
-- **sb build / deploy** @ `f24faa5`: assets refuse symlinks, dot segments, control chars and
+- **sb build / deploy** @ `2b59151`: assets refuse symlinks, dot segments, control chars and
   backslashes; deploy only over https (http only on localhost), no credentials in the URL,
   `redirect: 'error'` (the token never replays to another host), token redacted from errors,
   bundle.json re-validated (app slug pattern, module/asset paths confined to the build dir).
-- **app template** @ `b7b18ff`: secure headers first in the global middleware, no CORS unless exact
+- **app template** @ `3b9b1a3`: secure headers first in the global middleware, no CORS unless exact
   origins are configured, `web/public/_headers` gives the static SPA (login page included) a CSP
   with `script-src 'self'` and `frame-ancestors 'none'`, `.dev.vars`/`.env` ignored, no secret in
   `wrangler.jsonc`. Finding SEC-012. *Info*: `_headers` has no `Strict-Transport-Security` (the API
   responses set it, so browsers still pin the host) and allows `style-src 'unsafe-inline'`.
-- **generator parseSpec** @ `cdfdf02`/`cd59be1`: refuses hostile app/model/field/enum/event/scope names,
+- **generator parseSpec** @ `ae6a845`/`fcb97ca`: refuses hostile app/model/field/enum/event/scope names,
   unknown types and actions, the owner declared as a field, `__proto__`/`constructor`/`prototype` names
   (own JSON keys too), never pollutes `Object.prototype`, an inherited `policy` never opens an action,
   errors carry their JSON path. Finding SEC-014.
-- **kernel registry** @ `3c3d70a`: a provider cannot take over a named middleware the app defined
+- **kernel registry** @ `8db1549`: a provider cannot take over a named middleware the app defined
   (`auth`, `csrf`…) nor re-register an app route — the kernel fails closed (500, handler never runs);
   provider globals run after the app's (secure headers stay first); exact names beat factories.
-- **CI / release** @ `deb5cd4`: read-only default permissions, no `pull_request_target`,
+- **CI / release** @ `1b4e658`: read-only default permissions, no `pull_request_target`,
   expressions via `env:`, release restricted to the canonical repo, scripts spawn without a
   shell. Finding SEC-010. *Info*: `ci.yml` interpolates `${{ matrix.package }}` (directory
   names from the PR) into `run:` — read-only token and no secrets, so harmless today; quote
   via `env:` if that job ever gets a secret.
-- **router** @ `dfec861`: no unprotected spelling of a protected path (slashes, case, dot
+- **router** @ `9dc706e`: no unprotected spelling of a protected path (slashes, case, dot
   segments, `%2F`, `;`), unknown verbs never routed, HEAD runs GET's middleware, malformed
   `%` → 404. Params are URI-decoded (see cross-front risks).
-- **db schema DDL** @ `bd1ae0f`: names allowlisted, DEFAULT literals SQL-escaped (`''`),
+- **db schema DDL** @ `9cb859f`: names allowlisted, DEFAULT literals SQL-escaped (`''`),
   NUL/NaN/objects refused — round-trips hostile strings on real SQLite.
-- **http kernel/context** @ `dfec861`: closed `authorize`, generic 500s, own-property body
+- **http kernel/context** @ `9dc706e`: closed `authorize`, generic 500s, own-property body
   parsing, body over query, `CF-Connecting-IP` only, stream-capped body. Finding SEC-008.
   *Info*: an `internal` AppError's `errors` map is rendered to the client (e.g. a boot-time
   `errors.config.invalid` lists config paths and zod messages to every request) — consider

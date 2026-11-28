@@ -49,7 +49,7 @@ r.value.data;                 // only name, email, age, password — never other
   input length before matching and uses linear-time patterns.
 - **Container**: `validationTokens.validator` is the `Token<Validator>` an app provider binds
   (`app.singleton(validationTokens.validator, () => createValidator())`, with a D1 `lookup`
-  passed per call); `@solobrand/http`'s `validatorToken` is this same symbol (3c3d70a).
+  passed per call); `@solobrand/http`'s `validatorToken` is this same symbol (8db1549).
 - **Bad rules** (unknown name, `max:abc`, a table name with `;`) are bugs in app code and throw
   `AppError('internal')`; they are never reported as input errors.
 - `extend(name, factory)`: names are lowercase identifiers; built-ins cannot be overridden.
