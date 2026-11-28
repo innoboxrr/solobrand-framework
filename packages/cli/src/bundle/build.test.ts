@@ -299,6 +299,18 @@ describe('sb build command', () => {
     expect(await buildCommand.run(c)).toBe(0);
     expect(lines[0]).toMatch(/^success:.*\.solobrand\/build/);
   }, 30_000);
+
+  // GitHub's Windows runners hand out an 8.3 temp dir (C:\Users\RUNNER~1\...): the app's path is
+  // not its real path. A link to the app is the same situation on every OS.
+  it('builds an app reached through a path that is not its real path', async () => {
+    const app = await fixtureApp();
+    await rm(join(app, 'database'), { recursive: true });
+    const link = join(await tempDir(), 'linked-app');
+    await symlink(app, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const { ctx: c, lines } = ctx(link);
+    expect(await buildCommand.run(c)).toBe(0);
+    expect(lines[0]).toMatch(/^success:/);
+  }, 30_000);
 });
 
 describe('messages', () => {

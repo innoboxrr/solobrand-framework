@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import type { InlineConfig } from 'vite';
 import { BundleError } from './messages.js';
 
@@ -13,8 +14,12 @@ export function createViteBuilder(overrides: InlineConfig = {}): WebBuilder {
   return async (webDir, outDir) => {
     try {
       const { build, mergeConfig } = await import('vite');
+      // The root goes in as its real path. Vite resolves `index.html` through realpath and names
+      // the emitted page relative to `root`: on Windows a root spelled with an 8.3 short name
+      // (`C:\Users\RUNNER~1\...`, what os.tmpdir() returns on GitHub's runners, or a cwd typed
+      // that way) yields `../../runneradmin/.../index.html`, and Rollup refuses the build.
       const forced: InlineConfig = {
-        root: webDir,
+        root: await realpath(webDir),
         logLevel: 'silent',
         mode: 'production',
         build: { outDir, emptyOutDir: true },
