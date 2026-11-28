@@ -12,6 +12,8 @@ import { createKernel, encodeTestPrincipal, generateTestKey, respond, type Kerne
 import { createMigrator } from '../../../db/src/migrations/migrator.js';
 import { can } from '../gate/index.js';
 import { testHookAllowed } from './index.js';
+import { createAuthProvider, DatabaseAccountService } from '../index.js';
+import type { AccountService } from '../contracts.js';
 import { authProvider, authTokens, authMiddlewareMap, authMiddlewareTable, authRoutes, authMigrations, memoryMailer, resolveAuthConfig, type MemoryMailer } from '../index.js';
 
 const APP = 'https://app.example.com';
@@ -208,6 +210,28 @@ describe('authProvider through the kernel', () => {
     expect(rotated).not.toContain(token);
   });
 
+  it('logout-all closes every session; by token it needs no CSRF and keeps the cookie of nobody', async () => {
+    const w = await world();
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    await w.send('POST', '/auth/login', { as: 'laptop', body: { email: 'ana@example.com', password: PASSWORD } });
+    expect((await w.send('POST', '/auth/logout-all', { as: 'ana' })).status).toBe(200);
+    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
+    expect((await w.send('GET', '/auth/me', { as: 'laptop' })).status).toBe(401);
+
+    await w.send('POST', '/auth/login', { as: 'ana', body: { email: 'ana@example.com', password: PASSWORD } });
+    const created = await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read'] } });
+    const { token } = (await w.json(created)).data as { token: string };
+    expect((await w.send('POST', '/auth/logout-all', { bearer: token })).status).toBe(200);
+    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
+  });
+
+  it('tokens: scopes must be a list of strings', async () => {
+    const w = await world();
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    const res = await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read', 3] } });
+    expect(res.status).toBe(422);
+  });
+
   it('a POST with a live session cookie but no CSRF token is refused (419)', async () => {
     const w = await world();
     await signUpAndIn(w, 'ana@example.com', 'ana');
@@ -393,6 +417,63 @@ describe('authProvider through the kernel', () => {
   });
 });
 
+describe('a custom AccountService (parts.accounts)', () => {
+  /** Plain-object errors (not AppError), no device support, no verifyEmailFor. */
+  function fakeAccounts(inner: () => DatabaseAccountService): AccountService {
+    return {
+      register: (i) => inner().register(i),
+      attempt: async (email, password, ip) => {
+        const r = await inner().attempt(email, password, ip);
+        return r.ok ? r : { ok: false, error: { code: r.error.code, status: r.error.status, messageKey: r.error.messageKey, ...(r.error.errors ? { errors: r.error.errors } : {}), ...(r.error.params ? { params: r.error.params } : {}) } };
+      },
+      sendVerification: (id) => inner().sendVerification(id),
+      verifyEmail: (t) => inner().verifyEmail(t),
+      requestPasswordReset: (e) => inner().requestPasswordReset(e),
+      resetPassword: (t, p) => inner().resetPassword(t, p),
+      changePassword: (u, c, n) => inner().changePassword(u, c, n),
+    };
+  }
+
+  it('login and verification still work, with no device cookie and plain-object errors rendered', async () => {
+    const db = sqlite();
+    await createMigrator(db, authMigrations).migrate();
+    const mailer = memoryMailer();
+    let real: DatabaseAccountService | null = null;
+    const app = createApplication({
+      env: { APP_URL: APP },
+      providers: [
+        createAuthProvider({ passwords: { iterations: 10_000 } }, {
+          accounts: (config, c, a) => {
+            real ??= new DatabaseAccountService({ db: c.make(dbTokens.database), hasher: c.make(authTokens.hasher), mailer: c.make(authTokens.mailer), config, clock: a.clock, i18n: a.i18n });
+            return fakeAccounts(() => real as DatabaseAccountService);
+          },
+        }),
+      ],
+    });
+    app.instance(dbTokens.database, db);
+    app.instance(authTokens.mailer, mailer);
+    const kernel = createKernel({ app, routes: () => undefined });
+    const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
+    const send = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      kernel.fetch(new Request(APP + path, { method: 'POST', headers: { Origin: APP, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }), {}, execution);
+
+    expect((await send('/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
+    const bad = await send('/auth/login', { email: 'ana@example.com', password: 'nope' });
+    expect(bad.status).toBe(422);
+    expect(((await bad.json()) as { errors: { email: string[] } }).errors.email[0]).toBe('These credentials do not match our records.');
+    const login = await send('/auth/login', { email: 'ana@example.com', password: PASSWORD });
+    expect(login.status).toBe(200);
+    expect(login.headers.getSetCookie().some((c) => c.startsWith('__Host-sb_device='))).toBe(false);
+    const session = login.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    const csrf = login.headers.get('X-CSRF-Token') ?? '';
+
+    const link = /token=([A-Za-z0-9_-]+)/.exec(mailer.last('ana@example.com')?.text ?? '')?.[1] ?? '';
+    // Signed in + a service that cannot check the owner: refused, the link is not spent.
+    expect((await send('/auth/email/verify', { token: link }, { Cookie: session, 'X-CSRF-Token': csrf })).status).toBe(422);
+    expect((await send('/auth/email/verify', { token: link })).status).toBe(200);
+  });
+});
+
 describe('KernelRegistry wiring', () => {
   async function boot(options: { kernel?: boolean } = {}, wire?: { routes?: (r: import('@solobrand/http').Router) => void; middleware?: Record<string, import('@solobrand/http').Middleware>; global?: string[] }) {
     const db = sqlite();
@@ -432,6 +513,19 @@ describe('KernelRegistry wiring', () => {
     const byHand = await boot({ kernel: false }, { routes: (r) => authRoutes(r), middleware: authMiddlewareTable(config), global: ['auth.cookies', 'auth.csrf'] });
     expect((await byHand.post('/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
     expect((await byHand.post('/auth/login', { email: 'ana@example.com', password: PASSWORD })).headers.get('Set-Cookie')).toContain('__Host-sb_session=');
+  });
+
+  it('auth:token accepts a bearer token only', async () => {
+    const w = await boot({}, { routes: (r) => void r.get('/api/x', (ctx) => respond({ via: ctx.user?.via ?? null })).middleware('auth:token') });
+    await w.post('/auth/register', { email: 'ana@example.com', password: PASSWORD });
+    const tokens = w.app.make(authTokens.tokens);
+    const issued = await tokens.issue(1, 'cli', ['posts:read']);
+    if (!issued.ok) throw new Error('issue');
+    const get = (headers: Record<string, string>) => w.kernel.fetch(new Request(`${APP}/api/x`, { headers }), {}, w.execution);
+    expect((await get({})).status).toBe(401);
+    const res = await get({ Authorization: `Bearer ${issued.value.plainText}` });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { via: string } }).data.via).toBe('token');
   });
 
   it('auth:<guard> exists only for session and token: anything else fails the kernel build', async () => {

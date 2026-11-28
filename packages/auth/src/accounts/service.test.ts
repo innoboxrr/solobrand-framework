@@ -598,3 +598,41 @@ describe('known devices (SEC-011)', () => {
     expect((await h.accounts.attemptFrom('ana@example.com', GOOD_PASSWORD, '203.0.113.99', device)).ok).toBe(false);
   });
 });
+
+describe('edges', () => {
+  it('register: losing the unique-index race answers like a taken e-mail; other insert errors propagate', async () => {
+    const h = harness();
+    const execute = h.db.execute.bind(h.db);
+    let raced = false;
+    (h.db as { execute: typeof execute }).execute = async (sql, params) => {
+      if (raced && sql.startsWith('INSERT INTO users')) {
+        raced = false;
+        await execute(sql, params); // the "other" request wins…
+        throw new Error('UNIQUE constraint failed: users.email'); // …and ours hits the index
+      }
+      return execute(sql, params);
+    };
+    raced = true;
+    expect(errorOf(await h.accounts.register({ email: 'ana@example.com', password: GOOD_PASSWORD })).code).toBe('conflict');
+    (h.db as { execute: typeof execute }).execute = async (sql, params) => {
+      if (sql.startsWith('INSERT INTO users')) throw new Error('disk full');
+      return execute(sql, params);
+    };
+    await expect(h.accounts.register({ email: 'bob@example.com', password: GOOD_PASSWORD })).rejects.toThrow('disk full');
+  });
+
+  it('memoryMailer.last and the unconfigured mailer', async () => {
+    const { memoryMailer, unconfiguredMailer } = await import('./mailers.js');
+    const m = memoryMailer();
+    expect(m.last()).toBeUndefined();
+    await m.send({ to: 'a@x.test', subject: 's', text: 't' });
+    expect(m.last()?.to).toBe('a@x.test');
+    expect(m.last('b@x.test')).toBeUndefined();
+
+    const warnings: string[] = [];
+    const logger = { debug() {}, info() {}, error() {}, warn: (msg: string, ctx?: Record<string, unknown>) => void warnings.push(`${msg} ${JSON.stringify(ctx ?? {})}`) };
+    const r = await unconfiguredMailer(logger).send({ to: 'secret@x.test', subject: 'Reset', text: 'https://x/reset?token=abc' });
+    expect(r).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(warnings.join()).not.toMatch(/secret@x.test|token=abc/);
+  });
+});

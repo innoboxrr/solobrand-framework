@@ -1,11 +1,10 @@
 import { AppError } from '@solobrand/core';
 import { TEST_PRINCIPAL_HEADER, csrf, hasBearerToken, type HttpContext, type Middleware, type Principal } from '@solobrand/http';
 import type { AuthConfig, AuthMiddleware } from '../contracts.js';
-import { applySessionCookies } from '../sessions/index.js';
+import { applySessionCookies, clearPendingSessionCookies } from '../sessions/index.js';
 import { principalHasScope } from '../tokens/index.js';
 import { authGuards, authTokens } from './tokens.js';
 
-const PENDING_COOKIES = Symbol.for('solobrand.auth.session.cookies');
 
 /**
  * Who is calling. A request that carries `Authorization: Bearer` is judged by
@@ -76,7 +75,7 @@ export const authMiddleware: AuthMiddleware = { auth, session, token: tokenOnly,
 export const authCookies: Middleware = async (ctx, next) => {
   const res = await next();
   let out = applySessionCookies(ctx, res);
-  ctx.locals.set(PENDING_COOKIES, []);
+  clearPendingSessionCookies(ctx); // also drops the pending X-CSRF-Token: stacking never writes twice
   const device = ctx.locals.get(PENDING_DEVICE);
   if (typeof device === 'string') {
     out = new Response(out.body, out);
