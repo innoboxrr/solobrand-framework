@@ -66,3 +66,13 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   símbolo (re-export), sin romper a nadie.
 - **Quién lo necesita**: F1 http (kernel), el proveedor de la app / generador (F4/F5) que liga
   el validador con la base de datos.
+
+## db · `ForeignDefinition` should narrow the chained `ColumnDefinition` methods
+
+- **What:** in `packages/db/src/contracts.ts`, `ForeignDefinition` overrides
+  `nullable()`, `default()`, `unique()`, `index()` to return `ForeignDefinition`.
+- **Why:** Laravel writes `$t->foreignId('team_id')->nullable()->constrained()->nullOnDelete()`.
+  Today `nullable()` returns `ColumnDefinition`, so that order does not type-check
+  and apps must write `constrained().nullOnDelete().nullable()`. The runtime
+  object already is a `ForeignDefinition` (F2 schema), so this is a types-only change.
+- **Who:** F2 db (schema), F4 generator (emits migrations from app.json).
