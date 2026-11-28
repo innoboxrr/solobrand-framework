@@ -55,3 +55,14 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   `meta.csrfToken` de un JSON, y lo devuelve en `X-CSRF-Token` (como `csrf()` de http espera).
   Propongo: cabecera `X-CSRF-Token` en la respuesta de login y de `GET /auth/csrf`.
 - **Quién lo necesita**: F3 sessions, F6 react (el kit hace lo mismo que el cliente de test).
+
+## validation: exportar un token para el validador (F1 http, routing + kernel)
+
+- **Qué**: en `packages/validation`, exportar `validationTokens: { validator: Token<Validator> }`
+  (o similar) para que la app ligue su validador (con `lookup` de D1 para `unique`/`exists`).
+- **Por qué**: el kernel debe tomar el validador del contenedor y ningún contrato da un token.
+  Mientras tanto `@solobrand/http` exporta `validatorToken` y, si no hay nada ligado, usa
+  `createValidator()`. Cuando exista el token oficial, `validatorToken` pasa a ser ese mismo
+  símbolo (re-export), sin romper a nadie.
+- **Quién lo necesita**: F1 http (kernel), el proveedor de la app / generador (F4/F5) que liga
+  el validador con la base de datos.
