@@ -1,0 +1,148 @@
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import type { DeployBundle } from '../index.js';
+import { sourceFingerprint } from './fingerprint.js';
+import { LIMITS, type Limits } from './limits.js';
+import { buildAssetsManifest } from './manifest.js';
+import { BundleError } from './messages.js';
+import { collectMigrations, compileMigrations, loadMigrationsModule, resolveSchemaFactory, type SchemaFactory } from './migrations.js';
+import { viteBuilder, type WebBuilder } from './web.js';
+import { bundleWorker } from './worker.js';
+
+/** Where `sb build` writes, relative to the app. */
+export const BUILD_DIR = '.solobrand/build';
+/** Sidecar next to bundle.json: what the build was made from (not part of DeployBundle). */
+export const BUILD_INFO = 'build-info.json';
+
+export const DEFAULT_ASSETS_CONFIG = {
+  not_found_handling: 'single-page-application',
+  run_worker_first: ['/api/*', '/auth/*'],
+} as const satisfies NonNullable<DeployBundle['assetsConfig']>;
+
+export const ENTRY_CANDIDATES = ['src/worker.ts', 'app/worker.ts', 'worker.ts', 'src/index.ts'] as const;
+export const MIGRATIONS_FILE = 'database/migrations/index.ts';
+
+export interface BuildOptions {
+  readonly cwd: string;
+  /** Worker entry, relative to cwd. Default: package.json `solobrand.main`, then ENTRY_CANDIDATES. */
+  readonly entry?: string;
+  readonly web?: WebBuilder;
+  readonly createSchema?: SchemaFactory;
+  readonly limits?: Limits;
+}
+
+export interface BuildInfo {
+  readonly fingerprint: string;
+  readonly builtAt: string;
+}
+
+export interface BuildResult {
+  readonly dir: string;
+  readonly bundle: DeployBundle;
+  readonly info: BuildInfo;
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(file: string): Promise<Record<string, unknown> | null> {
+  try {
+    const value: unknown = JSON.parse(await readFile(file, 'utf8'));
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/** The app's slug: `app` in app.json, else package.json `name` without scope. */
+export async function appName(cwd: string): Promise<string> {
+  const spec = await readJson(join(cwd, 'app.json'));
+  const fromSpec = str(spec?.['app']);
+  if (fromSpec) return fromSpec;
+  const pkg = await readJson(join(cwd, 'package.json'));
+  const fromPkg = str(pkg?.['name']);
+  if (fromPkg) return fromPkg.replace(/^@[^/]+\//, '');
+  throw new BundleError('cli.build.no_app_name');
+}
+
+/** The installed @solobrand/core version of the app (the framework the bundle was built with). */
+export function frameworkVersion(cwd: string): string {
+  for (const base of [join(cwd, 'package.json'), import.meta.url]) {
+    try {
+      const pkg = createRequire(base)('@solobrand/core/package.json') as { version?: unknown };
+      if (typeof pkg.version === 'string') return `@solobrand/core@${pkg.version}`;
+    } catch {
+      /* exports may hide package.json; fall through */
+    }
+  }
+  return '@solobrand/core@0.0.0';
+}
+
+export async function resolveEntry(cwd: string, explicit?: string): Promise<string> {
+  const pkg = await readJson(join(cwd, 'package.json'));
+  const sb = pkg?.['solobrand'];
+  const configured = typeof sb === 'object' && sb !== null ? str((sb as Record<string, unknown>)['main']) : null;
+  const tried = explicit ? [explicit] : configured ? [configured] : [...ENTRY_CANDIDATES];
+  for (const rel of tried) if (await exists(join(cwd, rel))) return rel;
+  throw new BundleError('cli.build.no_entry', { tried: tried.join(', ') });
+}
+
+/**
+ * `sb build`: Worker modules + frontend assets + migrations SQL → `.solobrand/build/bundle.json`.
+ * Limits are checked before anything is written as bundle.json, so a failed build
+ * never leaves a deployable bundle behind.
+ */
+export async function buildApp(options: BuildOptions): Promise<BuildResult> {
+  const { cwd } = options;
+  const limits = options.limits ?? LIMITS;
+  const dir = join(cwd, BUILD_DIR);
+  const app = await appName(cwd);
+  const entry = await resolveEntry(cwd, options.entry);
+  const fingerprint = await sourceFingerprint(cwd);
+
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(join(dir, 'modules'), { recursive: true });
+
+  const worker = await bundleWorker(cwd, entry, join(dir, 'modules'), limits);
+
+  let assets: DeployBundle['assets'] = null;
+  const webDir = join(cwd, 'web');
+  if (await exists(join(webDir, 'index.html'))) {
+    const outDir = join(dir, 'assets');
+    await (options.web ?? viteBuilder)(webDir, outDir);
+    assets = { dir: 'assets', manifest: await buildAssetsManifest(outDir, limits) };
+  }
+
+  let migrations: DeployBundle['migrations'] = [];
+  if (await exists(join(cwd, MIGRATIONS_FILE))) {
+    const mod = await loadMigrationsModule(cwd, MIGRATIONS_FILE, join(cwd, '.solobrand', 'tmp'));
+    const list = collectMigrations(mod, MIGRATIONS_FILE);
+    const createSchema = options.createSchema ?? (list.length > 0 ? await resolveSchemaFactory(cwd) : null);
+    migrations = createSchema ? compileMigrations(list, createSchema) : [];
+  }
+
+  const bundle: DeployBundle = {
+    framework: frameworkVersion(cwd),
+    app,
+    main: worker.main,
+    modules: worker.modules,
+    assets,
+    migrations,
+    assetsConfig: DEFAULT_ASSETS_CONFIG,
+  };
+  const info: BuildInfo = { fingerprint, builtAt: new Date().toISOString() };
+  await writeFile(join(dir, BUILD_INFO), JSON.stringify(info, null, 2) + '\n');
+  await writeFile(join(dir, 'bundle.json'), JSON.stringify(bundle, null, 2) + '\n');
+  return { dir, bundle, info };
+}
