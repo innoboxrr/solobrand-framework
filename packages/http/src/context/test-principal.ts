@@ -62,10 +62,16 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** A random key for `env.SOLOBRAND_TEST_KEY` (32 bytes, hex). */
+/**
+ * A random key for `env.SOLOBRAND_TEST_KEY` (32 bytes, hex) that `testKeyAcceptable` takes.
+ * About 1 random key in 140 000 contains a placeholder run (`123456`, `abcdef`): drawn again.
+ */
 export function generateTestKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    if (testKeyAcceptable(key)) return key;
+  }
 }
 
 /** The header value for a principal (what `actingAs` sends). */

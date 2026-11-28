@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Principal } from '../contracts.js';
 import { encodeTestPrincipal, generateTestKey, isLocalOrigin, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER, testHookEnabled, testHookWarning, testKeyAcceptable, testPrincipalMiddleware } from './test-principal.js';
 
@@ -83,6 +83,28 @@ describe('actingAs hook — only with SOLOBRAND_TESTING=1 and the matching key',
     }
     expect(testKeyAcceptable(12345678901234567890)).toBe(false);
     expect(testKeyAcceptable(null)).toBe(false);
+  });
+
+  it('generateTestKey draws again when the random bytes spell a placeholder run', () => {
+    const real = crypto.getRandomValues.bind(crypto);
+    let calls = 0;
+    const spy = vi.spyOn(crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+      calls++;
+      if (calls === 1 && array instanceof Uint8Array) {
+        real(array);
+        array.set([0x12, 0x34, 0x56], 5); // "...123456..."
+        return array;
+      }
+      return real(array);
+    });
+    try {
+      const key = generateTestKey();
+      expect(calls).toBe(2);
+      expect(key).not.toContain('123456');
+      expect(testKeyAcceptable(key)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('SEC-013: 1000 generated keys are all accepted (no false positives on real keys)', () => {
