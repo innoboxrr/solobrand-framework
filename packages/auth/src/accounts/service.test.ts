@@ -453,3 +453,23 @@ describe('mail, messages, migrations', () => {
     expect(normalizeEmail('  A@B.Co ')).toBe('a@b.co');
   });
 });
+
+describe('placeholders across every auth catalog', () => {
+  it('use {param} (core Translator), never :param', async () => {
+    const { passwordMessages } = await import('../passwords/index.js');
+    const { tokenMessages } = await import('../tokens/index.js');
+    for (const catalog of [accountMessages, passwordMessages, tokenMessages])
+      for (const locale of ['es', 'en'] as const)
+        for (const [key, text] of Object.entries(catalog[locale])) expect(`${key}: ${text}`).not.toMatch(/(^|[\s«"(]):[a-z]\w*/i);
+  });
+
+  it('renders the params in es and en', () => {
+    for (const locale of ['es', 'en']) {
+      const t = testTranslator(locale);
+      expect(t.t('auth.password.too_short', { min: 12 })).toContain('12');
+      expect(t.t('auth.tokens.missing_scope', { scope: 'posts:write' })).toContain('posts:write');
+      expect(t.t('auth.tokens.scope_undeclared', { scope: 'admin' })).toContain('admin');
+      expect(t.t('auth.throttled', { seconds: 900 })).toContain('900');
+    }
+  });
+});
