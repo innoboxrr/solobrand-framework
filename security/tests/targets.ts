@@ -34,3 +34,10 @@ export {
   bearerToken,
   parseToken,
 } from '../../packages/auth/src/tokens/index.js';
+
+export { Model, Builder, quoteIdentifier as dbQuoteIdentifier, MAX_PER_PAGE } from '@solobrand/db';
+export { createKernel, createRouter } from '@solobrand/http';
+
+// not yet re-exported from @solobrand/auth (F3 sessions / accounts sub-fronts)
+export { createSessionManager, SessionGuard } from '../../packages/auth/src/sessions/index.js';
+export { DatabaseAccountService, memoryMailer } from '../../packages/auth/src/accounts/index.js';

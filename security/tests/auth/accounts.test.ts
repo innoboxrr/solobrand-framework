@@ -1,0 +1,152 @@
+/** T-AU-1, T-AU-2, T-AU-8, T-AU-12 — account flows through the public AccountService. */
+import { describe, expect, it } from 'vitest';
+import type { AuthConfig, PasswordHasher } from '@solobrand/auth';
+import { createTranslator } from '@solobrand/core';
+import { DatabaseAccountService, memoryMailer } from '../targets.js';
+import { authDb } from '../helpers/auth-db.js';
+
+/** Fast hasher that counts verifications (each one is a password guess). */
+class CountingHasher implements PasswordHasher {
+  verifies = 0;
+  async hash(plain: string) {
+    return `fake$${plain}`;
+  }
+  async verify(plain: string, hashed: string) {
+    this.verifies++;
+    await new Promise((r) => setTimeout(r, 1)); // real PBKDF2 takes time: let requests interleave
+    return hashed === `fake$${plain}`;
+  }
+  needsRehash() {
+    return false;
+  }
+}
+
+const config: AuthConfig = {
+  session: { cookie: '__Host-sb_session', idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' },
+  tokens: { scopes: [], defaultTtlDays: 30, prefix: 'sb_' },
+  passwords: { minLength: 12, iterations: 100_000 },
+  verification: { required: true, ttlMinutes: 60 },
+  reset: { ttlMinutes: 60 },
+  throttle: { maxAttempts: 5, decaySeconds: 60 },
+  appUrl: 'https://victim.solobrand.app',
+};
+
+function setup() {
+  const db = authDb();
+  const hasher = new CountingHasher();
+  const mailer = memoryMailer();
+  const clock = { now: () => new Date('2026-11-28T12:00:00.000Z') };
+  const accounts = new DatabaseAccountService({ db, hasher, mailer, config, clock, i18n: createTranslator('en') });
+  return { db, hasher, mailer, accounts };
+}
+
+const PASSWORD = 'correct horse battery staple';
+
+describe('brute force (T-AU-1)', () => {
+  it('sequential guesses stop at maxAttempts', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    s.hasher.verifies = 0;
+    for (let i = 0; i < 20; i++) await s.accounts.attempt('ana@x.test', `wrong-guess-${i}`, '198.51.100.1');
+    expect(s.hasher.verifies).toBeLessThanOrEqual(5);
+  });
+
+  // SEC-007: the lockout key is email+IP (and IP alone), never the account alone: an attacker
+  // who rotates addresses (IPv6 /64, botnet) gets a fresh budget on every one.
+  it.fails('SEC-007: one account is capped however many IPs the guesses come from', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    s.hasher.verifies = 0;
+    for (let i = 0; i < 200; i++) await s.accounts.attempt('ana@x.test', `wrong-${i}`, `2001:db8::${i.toString(16)}`);
+    expect(s.hasher.verifies).toBeLessThanOrEqual(50);
+  });
+
+  // SEC-006: tooManyAttempts() is read BEFORE the password is verified and hit() written AFTER,
+  // so N concurrent guesses all pass the check: the lockout caps sequential guesses only.
+  it.fails('SEC-006: 50 concurrent wrong guesses verify at most maxAttempts passwords', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    s.hasher.verifies = 0;
+    await Promise.all(Array.from({ length: 50 }, (_, i) => s.accounts.attempt('ana@x.test', `wrong-${i}`, '198.51.100.1')));
+    expect(s.hasher.verifies).toBeLessThanOrEqual(5);
+  });
+
+  it('email case/whitespace variants share one throttle bucket', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    s.hasher.verifies = 0;
+    for (const e of ['ana@x.test', 'ANA@x.test', ' ana@x.test', 'Ana@X.Test ', 'aNa@x.TEST', 'ana@x.test', 'ana@x.test', 'ana@x.test']) {
+      await s.accounts.attempt(e, 'wrong-password-1', '198.51.100.1');
+    }
+    expect(s.hasher.verifies).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('enumeration (T-AU-2)', () => {
+  it('login: unknown email and wrong password give the same error and the same work', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    s.hasher.verifies = 0;
+    const known = await s.accounts.attempt('ana@x.test', 'wrong-password-1', '198.51.100.2');
+    const unknown = await s.accounts.attempt('nobody@x.test', 'wrong-password-1', '198.51.100.3');
+    expect(s.hasher.verifies).toBe(2);
+    expect(JSON.stringify(known)).toBe(JSON.stringify(unknown));
+  });
+
+  it('reset request answers nothing either way and mails only a real owner', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    s.mailer.sent.length = 0;
+    expect(await s.accounts.requestPasswordReset('ana@x.test')).toBeUndefined();
+    expect(await s.accounts.requestPasswordReset('nobody@x.test')).toBeUndefined();
+    expect(s.mailer.sent.map((m) => m.to)).toEqual(['ana@x.test']);
+  });
+
+  // The service distinguishes register(existing) (conflict) by design; the HTTP layer must hide it.
+  it.todo('T-AU-2: POST /auth/register answers the same status and body for a taken and a free e-mail (needs the auth routes)');
+});
+
+describe('reset tokens (T-AU-8)', () => {
+  const tokenFrom = (text: string) => /token=([A-Za-z0-9_-]+)/.exec(text)?.[1] ?? '';
+
+  it('single use, newest-only, and stored hashed', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    await s.accounts.requestPasswordReset('ana@x.test');
+    await s.accounts.requestPasswordReset('ana@x.test');
+    const [first, second] = s.mailer.sent.filter((m) => m.subject && /token=/.test(m.text)).slice(-2).map((m) => tokenFrom(m.text));
+    expect(JSON.stringify(s.db.raw.prepare('SELECT * FROM password_resets').all())).not.toContain(second);
+    expect((await s.accounts.resetPassword(first!, 'a brand new passphrase 1')).ok).toBe(false);
+    expect((await s.accounts.resetPassword(second!, 'a brand new passphrase 1')).ok).toBe(true);
+    expect((await s.accounts.resetPassword(second!, 'another new passphrase 2')).ok).toBe(false);
+  });
+
+  it('a reset logs out every session and revokes every API token', async () => {
+    const s = setup();
+    const reg = await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    const id = reg.ok ? reg.value.id : 0;
+    s.db.raw.prepare("INSERT INTO sessions (id_hash, user_id, csrf_hash, last_seen_at, expires_at) VALUES ('h', ?, 'c', '2026', '2027')").run(id);
+    s.db.raw.prepare("INSERT INTO api_tokens (user_id, name, token_hash, scopes, created_at) VALUES (?, 'cli', 'th', '[]', '2026')").run(id);
+    await s.accounts.requestPasswordReset('ana@x.test');
+    const token = tokenFrom(s.mailer.sent.at(-1)!.text);
+    expect((await s.accounts.resetPassword(token, 'a brand new passphrase 1')).ok).toBe(true);
+    expect(s.db.raw.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 });
+    expect(s.db.raw.prepare('SELECT revoked_at FROM api_tokens').get()).not.toEqual({ revoked_at: null });
+  });
+
+  it('the reset link points at the configured app origin, never a request-supplied host', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    await s.accounts.requestPasswordReset('ana@x.test');
+    expect(s.mailer.sent.at(-1)!.text).toContain('https://victim.solobrand.app/');
+  });
+});
+
+describe('email normalization (T-AU-12)', () => {
+  it('Ana@X.test and ana@x.test are one account', async () => {
+    const s = setup();
+    expect((await s.accounts.register({ email: 'ana@x.test', password: PASSWORD })).ok).toBe(true);
+    expect((await s.accounts.register({ email: ' Ana@X.TEST ', password: PASSWORD })).ok).toBe(false);
+    expect((await s.accounts.attempt('ANA@x.test', PASSWORD, null)).ok).toBe(true);
+  });
+});

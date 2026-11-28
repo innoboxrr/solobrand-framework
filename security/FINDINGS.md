@@ -16,6 +16,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-001 | Medium | F1 validation | Open | `exists` on a list passes with a missing value when the column is not unique |
 | SEC-002 | Low | F1 core | Open | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
 | SEC-003 | Medium | F1 core | Open | Logger writes secrets verbatim (no default redaction) |
+| SEC-004 | **High** | F2 db (+ F4 generator) | Open | Owner scope is escapable with `orWhere`; no way to group conditions |
+| SEC-005 | **High** | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
+| SEC-006 | **High** | F3 accounts | Open | Login lockout is check-then-act: concurrent guesses bypass it |
+| SEC-007 | Low | F3 accounts | Open | No per-account login cap: rotating IPs resets the budget |
+| SEC-008 | Low | F1 http kernel | Open | Errors raised by global middleware are rendered without the security headers |
 
 ---
 
@@ -75,6 +80,83 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   with `'[REDACTED]'` at any depth; also redact `Bearer \S+` inside strings. Expose the pattern
   in `LoggerOptions.redact` (extendable, not disable-able by default).
 
+## SEC-004 — Owner scope is escapable with `orWhere`; no way to group conditions
+
+- **Severity**: High · **Threat**: T-AC-1, T-AC-2 (API1 BOLA, ASVS 4.2.1) · **Owner**: F2 db (fix), F4 generator (how the scope is emitted)
+- **Where**: `packages/db/src/query/builder.ts:105` (`orWhere`) and `:190` — only the
+  soft-delete scope is parenthesised; every other where, including the owner filter the
+  generator emits, is a flat `AND`/`OR` list. The frozen `QueryBuilder` contract has no
+  grouping (`where(fn)`), so there is no safe way to write "mine AND (a OR b)".
+- **Attack**: the most natural hueco for a search box —
+  `Note.query(db).where('user_id', user.id).where('title', 'like', q).orWhere('body', 'like', q)`
+  — compiles to `WHERE user_id = ? AND title LIKE ? OR body LIKE ?`. Any user searching
+  `%secret%` reads **every other user's** matching rows. AI authors write exactly this.
+- **Test**: `security/tests/db/query-builder.test.ts` → `SEC-004: a search orWhere after the owner filter never returns another user's rows` (real SQLite; bob's row comes back for ana).
+- **Fix** (both needed):
+  1. A *scope* clause kept outside the user's wheres, like soft deletes: e.g.
+     `BuilderOptions.scopes` / `Model.query(db).ownedBy('user_id', id)` compiles to
+     `WHERE (<user wheres>) AND "user_id" = ?` — an `orWhere` can never escape it. The
+     generator emits the owner filter only through it.
+  2. Grouping for the app: `where((q) => q.where(...).orWhere(...))` (contract change →
+     `CONTRACT-CHANGES.md`), or at minimum wrap **all** user wheres in parentheses whenever
+     any scope exists.
+
+## SEC-005 — `hidden` is not applied to `Model.query()` results
+
+- **Severity**: High · **Threat**: T-IN-4 (API3 BOPLA, ASVS 8.3.4) · **Owner**: F2 db
+- **Where**: `packages/db/src/model/model.ts:88` / `:151` — `Model.query(db)` decodes rows
+  with casts only; `hidden` is honoured solely by instance `toJSON()`. `get()`, `first()` and
+  `paginate()` return plain rows.
+- **Attack**: the contract's own example (`await Reserva.query(db).where(...).paginate(1)`)
+  is what generated `index` actions and huecos return. For `User` (or any model with
+  `hidden: ['password_hash', 'remember_token', 'api_key']`) the envelope serializes every
+  hidden column: `GET /api/users` → password hashes.
+- **Test**: `security/tests/db/query-builder.test.ts` → `SEC-005: Model.query(db).paginate() never serializes hidden columns`.
+- **Fix**: in `builderFor`, make `decode` drop `meta.hidden` keys (or return hydrated
+  instances whose `toJSON` hides them) for every read path of `Model.query`. Keep an explicit
+  opt-in (`.withHidden()`) for internal code such as the auth service, which uses raw SQL anyway.
+
+## SEC-006 — Login lockout is check-then-act: concurrent guesses bypass it
+
+- **Severity**: High · **Threat**: T-AU-1 (API2, API6, ASVS 2.2.1) · **Owner**: F3 accounts
+- **Where**: `packages/auth/src/accounts/service.ts:138` reads `tooManyAttempts(pairKey)`,
+  the password is verified, and only then `:147` `throttle.hit(pairKey)` counts it.
+- **Attack**: fire N guesses for one account at once (Workers scale out; HTTP/2 multiplexing
+  makes 50–1000 concurrent requests trivial). All N read "0 attempts", all N verify a
+  password. With `maxAttempts: 5`, 50 concurrent guesses ran **49 verifications** in the
+  test. The lockout caps only sequential attackers.
+- **Test**: `security/tests/auth/accounts.test.ts` → `SEC-006: 50 concurrent wrong guesses verify at most maxAttempts passwords`.
+- **Fix**: count first, atomically, then decide: `const n = await throttle.hit(pairKey)`
+  (the upsert already returns the count) and refuse **before** verifying when
+  `n > maxAttempts`; on success `clear(pairKey)`. Same for the IP key and `changePassword`.
+
+## SEC-007 — No per-account login cap: rotating IPs resets the budget
+
+- **Severity**: Low (same as Laravel's default; SoloBrand's edge limits help) · **Threat**: T-AU-1 (ASVS 2.2.1) · **Owner**: F3 accounts
+- **Where**: `packages/auth/src/accounts/service.ts:133` — keys are `login|email|ip` and
+  `login-ip|ip`; nothing counts per account alone.
+- **Attack**: one guess budget (5) per source address; an IPv6 /64 or a small botnet gives
+  thousands of addresses → unbounded guesses against one account. 200 guesses from 200
+  addresses all verified in the test.
+- **Test**: `security/tests/auth/accounts.test.ts` → `SEC-007: one account is capped however many IPs the guesses come from`.
+- **Fix**: add a third key `login-account|email` with a wider budget (e.g. `maxAttempts × 10`
+  per window) that slows the account down (lockout or exponential delay) without a full
+  denial-of-service lever; group IPv6 by /64 in the IP key.
+
+## SEC-008 — Errors raised by global middleware lack the security headers
+
+- **Severity**: Low · **Threat**: T-BR-5 (ASVS 14.4.3, 14.4.4) · **Owner**: F1 http kernel
+- **Where**: `packages/http/src/kernel/kernel.ts:119-122` — an `AppError` thrown by a global
+  middleware *after* `secureHeaders` (csrf 419, cors 403, rate limit 429, body limit 413)
+  unwinds through `secureHeaders` before it can decorate, and is rendered at the top level.
+- **Attack**: those responses go out without `X-Content-Type-Options`, CSP, `X-Frame-Options`,
+  HSTS. Low impact (JSON bodies), but the defaults the threat model relies on are not
+  universal, and an HSTS-less 419 on first visit is a downgrade window.
+- **Test**: `security/tests/http/kernel.test.ts` → `SEC-008: a 419 from the global csrf middleware still carries nosniff and the CSP`.
+- **Fix**: render errors *inside* each global middleware step (wrap `next` so a throw
+  becomes a rendered Response before returning up the chain), or let `secureHeaders` catch,
+  render via the kernel's renderer and decorate.
+
 ---
 
 ## Reviewed, no finding (so nobody re-reviews it)
@@ -92,6 +174,23 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **validation** @ `dfb0b25`: own-property reads, `defineProperty` writes, only ruled fields
   returned, identifiers allowlisted and quoted, values bound, linear regexes with length caps.
   Only SEC-001.
+- **auth sessions** @ `22ade99`: rotation on login (planted/made-up ids die), SHA-256 ids,
+  CSRF = HMAC(session) stored hashed, cookie tossing refused, `__Host-`/Secure/HttpOnly/
+  SameSite Lax|Strict (None refused at boot), idle + absolute expiry, logout server-side.
+- **auth accounts** @ `cf9e83b`: dummy-hash verify on unknown e-mails, identical login
+  errors, silent reset/verify requests, single-use newest-only hashed tokens with
+  compare-and-set, reset kills sessions + tokens, links from `appUrl` only, e-mail
+  normalized. Findings SEC-006, SEC-007.
+- **db builder/model** @ `bd1ae0f` and earlier: identifiers allowlisted + quoted (incl.
+  insert/update keys), closed operator and direction sets, values always bound, objects
+  refused as values, `fillable` on create/update, paginate clamped to 100, soft-delete scope
+  parenthesised. Findings SEC-004, SEC-005. *Info*: `like` values are not escaped (`%` / `_`
+  match anything) — harmless inside a correct owner scope.
+- **http kernel/context** @ `dfec861`: closed `authorize`, generic 500s, own-property body
+  parsing, body over query, `CF-Connecting-IP` only, stream-capped body. Finding SEC-008.
+  *Info*: an `internal` AppError's `errors` map is rendered to the client (e.g. a boot-time
+  `errors.config.invalid` lists config paths and zod messages to every request) — consider
+  dropping `errors` for 5xx.
 
 ## Cross-front risks to watch (not findings yet)
 
@@ -99,7 +198,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   middleware (sessions sub-front) must then authenticate by the token **only** — never fall
   back to the session cookie when the bearer is invalid. Test is `it.todo` in
   `tests/http/csrf.test.ts` until the middleware lands.
-- **T-AU-12**: `unique:users,email` is case-sensitive in SQLite; accounts must normalize email
-  before register/lookup/reset, or `Ana@x.com` and `ana@x.com` become two accounts.
-- **T-SE-2**: when the kernel lands, `security` will check that 500s never include
-  `error.message`/stack (core's `internalError` puts a developer sentence in `message`).
+- **T-AU-2**: `AccountService.register` returns `conflict` for a taken e-mail (by design);
+  the `/auth/register` route must answer it exactly like a success. `it.todo` until the
+  auth routes land.
+- **T-AU-12**: accounts normalize e-mail (tested). A *generated* `unique:users,email` rule
+  on raw input would not — the generator must normalize first.

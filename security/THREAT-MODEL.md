@@ -64,9 +64,9 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | `TODO` generator: generated test "someone else gets 404" for every action; `sec:` gate-closed-by-default. |
-| T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | `TODO` generator golden + `sec:` generated-code scan. |
-| T-AC-3 | FormRequest without `authorize()` is open. | `FormRequest.authorize` defaults to `false` (http contract). | `sec:` access-control.test.ts (default closed). |
+| T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `TODO` generator "someone else gets 404". |
+| T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | **SEC-004**; `TODO` generator golden. |
+| T-AC-3 | FormRequest without `authorize()` is open. | `FormRequest.authorize` defaults to `false` (http contract). | `sec:` access-control.test.ts, kernel.test.ts (403). |
 | T-AC-4 | Policy ability not listed → allowed. | Gate: an ability a policy does not list is **denied**; `null` user denied (auth). | `TODO` auth gate; `it.todo` in sec. |
 | T-AC-5 | Token holder uses an endpoint outside its scopes (BFLA). | `scope:<name>` middleware; token scopes re-filtered against config on every request (auth tokens). | `owner:` tokens.test.ts; `sec:` api-tokens.test.ts. |
 | T-AC-6 | Unverified user reaches `verified` routes. | `verified` middleware → 403 (auth). | `TODO`. |
@@ -76,18 +76,18 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-AU-1 | Credential stuffing / brute force on `/auth/login`. | `throttle` per email+IP (`auth_attempts`), rate limiter (http). | `owner:` rate-limit.test.ts; `TODO` accounts throttle. |
-| T-AU-2 | **Account enumeration** via login, register, reset: message, status or **timing**. | Same response for every branch; `fakeVerify()` on unknown user (auth passwords/accounts). | `owner:` passwords (fakeVerify); `TODO` accounts; `sec:` timing harness. |
+| T-AU-1 | Credential stuffing / brute force on `/auth/login`. | `throttle` per email+IP (`auth_attempts`), rate limiter (http). | `owner:`; `sec:` accounts.test.ts — **SEC-006** (concurrency), **SEC-007** (IP rotation). |
+| T-AU-2 | **Account enumeration** via login, register, reset: message, status or **timing**. | Same response for every branch; `fakeVerify()` on unknown user (auth passwords/accounts). | `sec:` passwords.test.ts, accounts.test.ts; `TODO` /auth routes (register). |
 | T-AU-3 | Weak password storage. | PBKDF2-SHA256, 100 000 it. (Workers cap), 16 B salt, self-describing + `needsRehash`, constant-time verify; min 12, common list, max 1024 (DoS). | `owner:` passwords; `sec:` passwords.test.ts. |
-| T-AU-4 | **Session fixation**: attacker plants a session id, victim logs in, attacker rides it. | `SessionManager.login` rotates: the old id is invalidated (auth sessions). | `TODO` sessions; `it.todo` in sec. |
-| T-AU-5 | Session theft via XSS/JS or plaintext transport. | Cookie `__Host-` prefix, `Secure`, `HttpOnly`, `Path=/`, no `Domain`, `SameSite=Lax/Strict` (auth sessions). | `TODO` sessions. |
-| T-AU-6 | Sessions that never die. | Idle (120 min) and absolute (30 d) expiry checked server-side; logout deletes the row; `logoutEverywhere` (auth). | `TODO`. |
+| T-AU-4 | **Session fixation**: attacker plants a session id, victim logs in, attacker rides it. | `SessionManager.login` rotates: the old id is invalidated (auth sessions). | `sec:` sessions.test.ts. |
+| T-AU-5 | Session theft via XSS/JS or plaintext transport. | Cookie `__Host-` prefix, `Secure`, `HttpOnly`, `Path=/`, no `Domain`, `SameSite=Lax/Strict` (auth sessions). | `sec:` sessions.test.ts. |
+| T-AU-6 | Sessions that never die. | Idle (120 min) and absolute (30 d) expiry checked server-side; logout deletes the row; `logoutEverywhere` (auth). | `sec:` sessions.test.ts. |
 | T-AU-7 | Session id / API token / reset token stored in clear → DB dump = takeover. | Only SHA-256 stored (auth crypto); ≥ 32 random bytes. | `owner:` tokens; `sec:` token-storage. |
-| T-AU-8 | Reset/verify token reuse, no expiry, or not tied to the user. | Single use (`used_at`), TTL, hashed; reset logs out every session and token (auth accounts). | `TODO`. |
+| T-AU-8 | Reset/verify token reuse, no expiry, or not tied to the user. | Single use (`used_at`), TTL, hashed; reset logs out every session and token (auth accounts). | `sec:` accounts.test.ts. |
 | T-AU-9 | **Timing leak** in secret compare (CSRF token, token hash). | `timingSafeEqual` with no early exit (http util, auth crypto). | `sec:` timing.test.ts. |
 | T-AU-10 | Bearer token accepted from query string / cookie (logged, leaked via Referer). | Read **only** from `Authorization: Bearer` (auth tokens). | `owner:` + `sec:` api-tokens.test.ts. |
 | T-AU-11 | Revoked / expired / deleted-user token still works. | Checked on every request; unreadable expiry fails closed (auth tokens). | `owner:` + `sec:`. |
-| T-AU-12 | Email case/Unicode confusion: `Ana@x.com` and `ana@x.com` become two accounts, or reset goes to the wrong one. | Normalize (trim + lowercase) before store, lookup and `unique` (auth accounts). | `TODO`. |
+| T-AU-12 | Email case/Unicode confusion: `Ana@x.com` and `ana@x.com` become two accounts, or reset goes to the wrong one. | Normalize (trim + lowercase) before store, lookup and `unique` (auth accounts). | `sec:` accounts.test.ts. |
 | T-AU-13 | Password change without current password; no re-auth for sensitive changes. | `changePassword(userId, current, next)` (auth accounts). | `TODO`. |
 
 ### 2.3 CSRF, CORS, browser — ASVS V3.5, V13.2, V14.4, V14.5
@@ -98,7 +98,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-BR-2 | **Same-site sibling tenant** (B5) forges requests: `SameSite` does not stop it. | `Sec-Fetch-Site: same-site` refused unless origin trusted; `__Host-` cookie cannot be set by a sibling. | `sec:` csrf.test.ts (sibling). |
 | T-BR-3 | CSRF bypass via the Bearer exemption: `Authorization: Bearer junk` + valid session cookie. | The `auth` guard must authenticate by token **only** when a bearer header is present, never fall back to the cookie (auth sessions/guard). | `sec:` it.todo until the combined `auth` middleware lands. |
 | T-BR-4 | CORS reflects any origin with credentials; `null` origin; suffix match. | Exact allowlist, `*` never with credentials, handler-added grants stripped (http cors). | `owner:` + `sec:` cors.test.ts. |
-| T-BR-5 | Clickjacking, MIME sniffing, missing HSTS. | `secureHeaders` (http). Must also decorate **error** responses. | `owner:`; `sec:` headers on errors (`TODO` kernel). |
+| T-BR-5 | Clickjacking, MIME sniffing, missing HSTS. | `secureHeaders` (http). Must also decorate **error** responses. | `sec:` headers.test.ts, kernel.test.ts — **SEC-008**. |
 | T-BR-6 | **XSS in the React kit** (`dangerouslySetInnerHTML`, `href="javascript:"`, unescaped i18n params, server messages rendered as HTML). | React escapes by default; kit never uses `dangerouslySetInnerHTML`; links only `http(s)`/relative; nonce CSP with `strict-dynamic` as backstop (react, http headers). | `TODO` react; `sec:` static scan of `packages/react/src`. |
 | T-BR-7 | Open redirect after login (`?next=https://evil`). | Only same-origin relative paths (react RequireAuth / auth routes). | `TODO`. |
 | T-BR-8 | Login CSRF (attacker logs victim into attacker's account). | Origin check runs for unauthenticated unsafe requests too (http csrf). | `sec:` csrf.test.ts. |
@@ -107,14 +107,14 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-IN-1 | **SQL injection via values.** | Every query parameterized; no API concatenates a value (db contract). | `TODO` db; `sec:` sql-injection.test.ts. |
-| T-IN-2 | **SQL injection via identifiers**: `orderBy(req.sort)`, `select(col)`, `where(userColumn)`, `table(name)`, `unique:table,col`. | Identifiers validated against `^[A-Za-z_][A-Za-z0-9_]*$` (optionally `table.column`) and quoted; operators from a closed set; direction only `asc`/`desc` (db, validation). | `sec:` sql-injection.test.ts (validation now, db `TODO`). |
-| T-IN-3 | **Mass assignment**: body sets `user_id`, `is_admin`, `email_verified_at`, `id`. | Validator returns **only fields with rules**; model `fillable` drops the rest; generator never puts the owner column in rules (validation, db, generator). | `sec:` mass-assignment.test.ts. |
-| T-IN-4 | Excessive data exposure: `password_hash`, token hashes serialized. | `hidden` never serialized (db `Model.toJSON`); auth never returns hashes. | `TODO` db; `owner:` tokens.list. |
-| T-IN-5 | **Prototype pollution** via JSON body (`__proto__`, `constructor.prototype`) into validated data, config or merges. | Own-property reads, `defineProperty` writes (validation); `deepMerge` must skip `__proto__` (core). | `sec:` prototype-pollution.test.ts. |
+| T-IN-1 | **SQL injection via values.** | Every query parameterized; no API concatenates a value (db contract). | `sec:` db/query-builder.test.ts. |
+| T-IN-2 | **SQL injection via identifiers**: `orderBy(req.sort)`, `select(col)`, `where(userColumn)`, `table(name)`, `unique:table,col`. | Identifiers validated against `^[A-Za-z_][A-Za-z0-9_]*$` (optionally `table.column`) and quoted; operators from a closed set; direction only `asc`/`desc` (db, validation). | `sec:` db/query-builder.test.ts, validation/injection-redos.test.ts. |
+| T-IN-3 | **Mass assignment**: body sets `user_id`, `is_admin`, `email_verified_at`, `id`. | Validator returns **only fields with rules**; model `fillable` drops the rest; generator never puts the owner column in rules (validation, db, generator). | `sec:` mass-assignment.test.ts, db/query-builder.test.ts, kernel.test.ts. |
+| T-IN-4 | Excessive data exposure: `password_hash`, token hashes serialized. | `hidden` never serialized (db `Model.toJSON`); auth never returns hashes. | **SEC-005** (`Model.query` ignores `hidden`); `sec:` api-tokens.test.ts. |
+| T-IN-5 | **Prototype pollution** via JSON body (`__proto__`, `constructor.prototype`) into validated data, config or merges. | Own-property reads, `defineProperty` writes (validation); `deepMerge` must skip `__proto__` (core). | `sec:` mass-assignment/kernel tests; **SEC-002**. |
 | T-IN-6 | Type confusion: arrays/objects where scalars expected (`email[]=`, `{ "$gt": "" }`). | Type rules reject; bodies that are arrays/null have no fields (validation). | `sec:` validation-attacks.test.ts. |
 | T-IN-7 | ReDoS in built-in formats. | Linear patterns + length caps (validation). | `sec:` validation-attacks.test.ts. |
-| T-IN-8 | `exists`/`unique` logic errors let invalid foreign keys through. | Correct SQL semantics (validation). | `sec:` — see SEC-001. |
+| T-IN-8 | `exists`/`unique` logic errors let invalid foreign keys through. | Correct SQL semantics (validation). | **SEC-001**. |
 | T-IN-9 | Log injection / forged log lines. | One JSON object per line, reserved fields win (core logger). | `sec:` logging.test.ts. |
 
 ### 2.5 Resource consumption — API4, API6 · ASVS V11, V12.1
@@ -122,7 +122,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
 | T-RC-1 | Huge bodies / chunked lies exhaust the isolate. | `bodyLimit` + `ctx.body()` via `readLimited` (http). | `owner:`; `sec:` resource.test.ts. |
-| T-RC-2 | Unbounded pagination (`perPage=1e9`). | `paginate` clamps perPage (db). | `TODO` db. |
+| T-RC-2 | Unbounded pagination (`perPage=1e9`). | `paginate` clamps perPage (db). | `sec:` db/query-builder.test.ts. |
 | T-RC-3 | Password hashing DoS (1 MB password). | Max 1024 chars, refused before hashing (auth). | `sec:` passwords.test.ts. |
 | T-RC-4 | Abuse of business flows (mass sign-ups, reset mail bombing → credits). | Throttles on register/reset (per IP and per email); platform credits (auth, platform). | `TODO`. |
 | T-RC-5 | Rate-limit key collision or bypass via `X-Forwarded-For`. | Key from `CF-Connecting-IP` only, namespaced and encoded (http). | `owner:`; `sec:` resource.test.ts. |
@@ -151,8 +151,8 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-SE-1 | **Secrets in logs**: hueco code logs `input` with `password`, headers with `Authorization`/`Cookie`, the app token. | Logger redacts well-known secret keys by default (core). | `sec:` logging.test.ts — see SEC-003. |
-| T-SE-2 | Stack traces / SQL in error responses. | Kernel renders `AppError` as `{ message: t(key), errors }`; unknown errors → 500 with a generic key, details only in logs (http kernel). | `TODO` kernel. |
+| T-SE-1 | **Secrets in logs**: hueco code logs `input` with `password`, headers with `Authorization`/`Cookie`, the app token. | Logger redacts well-known secret keys by default (core). | **SEC-003**. |
+| T-SE-2 | Stack traces / SQL in error responses. | Kernel renders `AppError` as `{ message: t(key), errors }`; unknown errors → 500 with a generic key, details only in logs (http kernel). | `sec:` kernel.test.ts. |
 | T-SE-3 | Insecure defaults reachable by omission (no CSP, no HSTS, CORS `*`, sessions `SameSite=None`). | Defaults are the secure ones; disabling is explicit and named (http, auth). | `owner:`; `sec:` defaults.test.ts. |
 | T-SE-4 | Config pollution / wrong values accepted at runtime. | Validated once at boot with zod, frozen (core). | `owner:`; `sec:` prototype-pollution.test.ts. |
 | T-SE-5 | Secrets committed in generated code or `wrangler.toml`. | Generator never writes secrets; `sb doctor` checks; template `.gitignore` covers `.dev.vars` (generator, cli). | `TODO`. |

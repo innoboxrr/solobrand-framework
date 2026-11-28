@@ -31,11 +31,16 @@ npx vitest run --project security
 ## Status
 
 - **Implemented**: threat model (10 areas, ~60 threats, ASVS L2 + API Top 10 maps); findings
-  SEC-001…SEC-003; attack tests for http security (CSRF incl. same-site sibling tenants,
-  CORS, secure headers, body limit, rate-limit bypass), auth (crypto/timing, passwords,
-  API tokens), validation (mass assignment, prototype pollution, type confusion, SQL via
-  identifiers, ReDoS, `exists` semantics) and core (prototype pollution, logging, closed
-  FormRequest).
-- **Tested**: everything above; open findings as `it.fails`.
-- **Left**: attacks for fronts not yet on main — db, sessions/accounts/gate, kernel,
-  storage, platform, generator, react (listed as `it.todo` in `tests/pending.test.ts`).
+  **SEC-001…SEC-008** (3 High: owner scope escapable via `orWhere`, `hidden` ignored by
+  `Model.query`, login lockout race); ~220 attack tests over http security (CSRF incl.
+  same-site sibling tenants, CORS, secure headers, body limit, rate-limit bypass), the kernel
+  (closed authorize, generic 500, `__proto__` bodies, headers on errors), auth (crypto/timing,
+  passwords, API tokens, sessions: fixation/cookie/expiry/CSRF binding, accounts: brute force,
+  enumeration, reset tokens, e-mail normalization), db (identifier and value injection,
+  owner scope, hidden, fillable, pagination), validation and core.
+- **Tested**: everything above, on real SQLite; each open finding as `it.fails('SEC-nnn')`
+  (verified to fail on its assertion, not on setup).
+- **Left**: attacks for fronts not yet on main — auth provider/routes/gate (T-AU-2 register,
+  T-BR-3 bearer+cookie), storage, platform, generator, react; listed as `it.todo` in
+  `tests/pending.test.ts`. Imports of sub-modules not yet re-exported live in
+  `tests/targets.ts`.
