@@ -1,0 +1,25 @@
+{
+  "name": "solobrand-framework",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -b packages/*",
+    "typecheck": "tsc -b packages/* --noEmit",
+    "test": "vitest run",
+    "golden": "npm run -w @solobrand/cli golden --if-present",
+    "changeset": "changeset",
+    "release": "npm run build && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.27.11",
+    "@cloudflare/workers-types": "^5.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

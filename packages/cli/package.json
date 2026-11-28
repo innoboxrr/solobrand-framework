@@ -1,0 +1,40 @@
+{
+  "name": "@solobrand/cli",
+  "version": "0.0.0",
+  "description": "The sb command line.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "bin": {
+    "sb": "./dist/bin.js"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "dependencies": {
+    "@solobrand/core": "0.0.0",
+    "@solobrand/generator": "0.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/innoboxrr/solobrand-framework.git",
+    "directory": "packages/cli"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

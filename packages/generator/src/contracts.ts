@@ -1,0 +1,128 @@
+/**
+ * @solobrand/generator — public contracts (FROZEN by F0).
+ *
+ * `app.json` → every piece, deterministically: same input, same bytes.
+ * Business logic goes only inside huecos:
+ *
+ *   // @hueco store.handle
+ *   ...the app's code...
+ *   // @fin-hueco
+ *
+ * The manifest records each generated file's hash computed WITH huecos
+ * emptied, so `guard` can tell "code changed inside a hueco" (allowed) from
+ * "the generated skeleton was edited" (refused).
+ */
+
+// ── app.json ───────────────────────────────────────────────────────────
+
+/** A field: `"string|max:120"`, `"integer|min:1"`, `"money"`, `"enum:a,b,c"`, `"datetime|nullable"`. */
+export type FieldSpec = string;
+
+export type ActionName = 'index' | 'show' | 'store' | 'update' | 'destroy';
+
+export interface ModelSpec {
+  readonly fields: Readonly<Record<string, FieldSpec>>;
+  readonly belongs_to?: readonly string[];
+  readonly has_many?: readonly string[];
+  readonly actions?: readonly ActionName[];
+  /**
+   * Who may do what. `owner` names the column holding the user id: only the
+   * owner sees and changes the row, and someone else gets 404 (never 403).
+   * `public` lists actions anyone may call. Anything not granted is denied.
+   */
+  readonly policy?: { readonly owner?: string; readonly public?: readonly ActionName[]; readonly scopes?: Partial<Record<ActionName, string>> };
+  /** CRM events emitted after an action succeeds: `{ "store": "reserva.creada" }`. */
+  readonly events?: Partial<Record<ActionName, string>>;
+  readonly soft_deletes?: boolean;
+  readonly searchable?: readonly string[];
+  readonly ui?: boolean; // default true: generate the React module
+}
+
+export interface AppSpec {
+  readonly $schema?: string;
+  /** kebab-case; becomes the package name. */
+  readonly app: string;
+  readonly framework?: string; // semver range of @solobrand/* the spec was written for
+  readonly locales?: readonly ('es' | 'en')[];
+  readonly auth?: {
+    readonly sessions?: boolean;
+    readonly api_tokens?: false | { readonly scopes: readonly string[] };
+    readonly verify_email?: boolean;
+    readonly registration?: 'open' | 'invite' | 'closed';
+  };
+  /** PascalCase singular names. */
+  readonly models: Readonly<Record<string, ModelSpec>>;
+}
+
+// ── What the generator produces ────────────────────────────────────────
+
+/**
+ * generated: regenerated every time; huecos preserved.
+ * once: written only if missing (app config, the README); after that it is the client's.
+ */
+export type FileKind = 'generated' | 'once';
+
+export interface GeneratedFile {
+  readonly path: string; // POSIX, relative to the app root
+  readonly contents: string;
+  readonly kind: FileKind;
+  /** Generator that wrote it (`model`, `migration`, `request`, `policy`, `routes`, `test`, `react`…). */
+  readonly generator: string;
+}
+
+export interface PieceGenerator {
+  readonly name: string;
+  generate(app: AppSpec, model: { name: string; spec: ModelSpec } | null): GeneratedFile[];
+}
+
+export interface ManifestEntry {
+  readonly hash: string; // sha256 of contents with huecos emptied
+  readonly kind: FileKind;
+  readonly generator: string;
+  readonly huecos: readonly string[];
+}
+
+export interface Manifest {
+  readonly version: 1;
+  readonly framework: string; // the @solobrand/generator version that wrote it
+  readonly spec: string; // sha256 of app.json
+  readonly files: Readonly<Record<string, ManifestEntry>>;
+}
+
+export const MANIFEST_PATH = '.solobrand/manifest.json';
+
+// ── Checks ─────────────────────────────────────────────────────────────
+
+export type FindingKind =
+  | 'edited_outside_hueco' // guard
+  | 'missing_file' // verify
+  | 'stale' // verify: app.json changed, not regenerated
+  | 'unknown_hueco'
+  | 'hand_rolled_without_mark' // audit: a route/request/policy not in the manifest and not `// @a-mano`
+  | 'spec_invalid';
+
+export interface Finding {
+  readonly kind: FindingKind;
+  readonly path: string;
+  readonly line?: number;
+  readonly message: string;
+}
+
+export interface GenerateOptions {
+  readonly root: string;
+  /** Write nothing; return what would change. */
+  readonly dryRun?: boolean;
+}
+
+export interface GenerateReport {
+  readonly written: readonly string[];
+  readonly unchanged: readonly string[];
+  readonly skipped: readonly string[]; // `once` files that already exist
+}
+
+/** File access is a port so the generator runs in Node (CLI, MCP) and in tests. */
+export interface FileSystem {
+  read(path: string): Promise<string | null>;
+  write(path: string, contents: string): Promise<void>;
+  list(dir: string): Promise<string[]>;
+}

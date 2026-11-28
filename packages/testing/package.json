@@ -1,0 +1,39 @@
+{
+  "name": "@solobrand/testing",
+  "version": "0.0.0",
+  "description": "Tests on the real Workers runtime: factories, per-test D1, actingAs.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "dependencies": {
+    "@solobrand/core": "0.0.0",
+    "@solobrand/http": "0.0.0",
+    "@solobrand/db": "0.0.0",
+    "@solobrand/auth": "0.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/innoboxrr/solobrand-framework.git",
+    "directory": "packages/testing"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
