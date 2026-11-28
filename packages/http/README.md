@@ -3,3 +3,78 @@
 Router, FormRequest, responses, secure headers, CORS, CSRF, rate limiting for Workers.
 
 Part of the [SoloBrand framework](../../README.md). Public API: `src/contracts.ts` (frozen, see CONTRIBUTING.md).
+
+## Routing + kernel (F1 http, routing/kernel sub-front)
+
+```ts
+import { createKernel, throttle, secureHeaders, D1RateLimitStore, FormRequest } from '@solobrand/http';
+
+class StoreReserva extends FormRequest {
+  override readonly status = 201;
+  override rules() { return { email: 'required|email', guests: 'required|integer' }; }
+  override authorize(ctx) { return ctx.user !== null; } // default is FALSE
+  handle(ctx, input) { return { id: 1, ...input }; }    // → { data: … } with 201
+}
+
+export default createKernel({
+  app,
+  global: ['headers'],
+  middleware: { headers: secureHeaders(), throttle: throttle(new D1RateLimitStore(env.DB)) },
+  limiters: { login: { max: 5, perSeconds: 60 } },
+  routes: (r) => {
+    r.group({ prefix: '/api', middleware: ['auth'], name: 'api.' }, (api) => {
+      api.resource('reservas', { index: IndexReserva, show: ShowReserva, store: StoreReserva });
+      api.get('/reservas/:id(\\d+)/pdf', pdf).name('reservas.pdf');
+    });
+    r.post('/login', Login).throttle('login');
+  },
+});
+```
+
+- **Paths**: `:id` matches one segment (URI-decoded); `:id(\d+)` is anchored as a whole.
+  Static beats constrained beats plain, whatever the registration order. Trailing slash ignored.
+- **Groups** stack prefix, middleware and name prefix. **Resources**: `GET /x` index,
+  `POST /x` store, `GET /x/:id` show, `PUT|PATCH /x/:id` update, `DELETE /x/:id` destroy,
+  named `x.index` … `x.destroy`. `router.url(name, params)` checks constraints; extra
+  params become the query string.
+- **Pipeline**: global (around routing, so 404/405/500 get security headers too) → group →
+  route, onion-style; `next()` runs at most once. Unknown middleware/limiter names fail at
+  `createKernel`, not mid-request.
+- **FormRequest**: `authorize()` must return exactly `true` (else 403) → body parsed once
+  (JSON / urlencoded / multipart, `maxBody` default 1 MiB, counted on the stream) →
+  validated (query + body, only ruled fields pass, frozen) with the validator bound at
+  `validatorToken`, else the stock `createValidator()` → `handle`. Data → `{ data }` with
+  `status` (204 → empty body); a `Response` passes through.
+  *Authorize runs before validation* (unlike the brief's order): `authorize(ctx)` never sees
+  the input, and validating first would let an unauthorized caller probe `unique` rules.
+- **HEAD** runs GET without a body; **OPTIONS** → 204 with `Allow` (CORS preflights are
+  answered earlier by `cors()`); **405** with `Allow`; unknown verbs never routed.
+- **Errors**: an `AppError` → `{ data: null, message, errors? }` translated by
+  `Accept-Language` (es/en), error `headers` (e.g. `RateLimitError`) copied; anything else →
+  500 `errors.internal`, logged with its stack via `app.logger`, never in the response.
+- **Per request**: `app.scope()` container with `httpTokens.context` and `httpTokens.router`;
+  `ctx.ip` = `CF-Connecting-IP` only; `ctx.locals.get(routeKey)` = matched route.
+- **Throttle**: `route.throttle('login')` runs the middleware named `throttle` with
+  `ctx.locals.get(throttleKey)` = `{ name, limit }`; `throttle(store)` is the adapter over
+  `rateLimit`. A route with a limit and no `throttle` middleware is a boot error.
+- `createContext({ request, app, … })` builds a context without a kernel (middleware tests).
+- Defaults for `errors.*`, `validation.*` and `security.*` keys (es/en) are added only where
+  the app has no translation of its own.
+
+### Status
+
+- **Implemented**: everything above (`src/router`, `src/kernel`, `src/context`, `src/index.ts`,
+  which also re-exports `src/security`).
+- **Tested**: `src/**/*.test.ts` — path matching/constraints/escaping/decoding, specificity,
+  groups/resources/names/url, duplicates and late registration; body parsing, `__proto__`
+  keys, Content-Length and streamed caps, `CF-Connecting-IP` vs spoofed `X-Forwarded-For`;
+  kernel order of middleware, 404/405/HEAD/OPTIONS, authorize-false/truthy-non-boolean → 403,
+  authorize before validate, only validated fields reach `handle`, 413/422, no stack or
+  message leak on 500, broken translator, boot once / retry after failed boot, request
+  scope, throttle wiring fail-closed and 429 with `Retry-After` over `MemoryRateLimitStore`,
+  and one run on the real `createApplication`.
+- **Left**: a `validationTokens.validator` from `@solobrand/validation` (see
+  CONTRACT-CHANGES.md; `validatorToken` lives here meanwhile); a DB `lookup` for
+  `unique`/`exists` comes from whoever binds the validator; `security.*` messages use
+  `:param` while core interpolates `{param}` (security sub-front to align); locale from
+  the user's profile (only `Accept-Language` today).
