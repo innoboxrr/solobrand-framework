@@ -5,4 +5,4 @@ export { TokenGuard, createTokenGuard, TOUCH_INTERVAL_MS } from './guard.js';
 export { tokenAuthMiddleware, scopeMiddleware, principalHasScope } from './middleware.js';
 export { bearerToken, parseToken, formatToken, MAX_TOKEN_LENGTH, type ParsedToken } from './format.js';
 export { tokenMessages, type TokenMessageKey } from './messages.js';
-export { defaultTokenCrypto, type TokenCrypto, type TokenOptions, type TokenOwner } from './shared.js';
+export { defaultTokenCrypto, type TokenCrypto, type TokenOptions, type TokenOwner, type TestPrincipalReader } from './shared.js';

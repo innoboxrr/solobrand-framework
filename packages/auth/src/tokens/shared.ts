@@ -1,5 +1,6 @@
 import type { Clock } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
+import { readTestPrincipal, type Principal } from '@solobrand/http';
 import type { AuthConfig } from '../contracts.js';
 import { randomToken, sha256Hex, timingSafeEqual } from '../crypto/index.js';
 
@@ -26,7 +27,15 @@ export interface TokenOptions {
   /** Resolves the owner of a token; default reads `users`. Null = the user is gone. */
   readonly findUser?: (id: number) => Promise<TokenOwner | null>;
   readonly crypto?: TokenCrypto;
+  /**
+   * The `actingAs()` test hook, read before the bearer check. Default: http's
+   * `readTestPrincipal`, which returns null unless the env has SOLOBRAND_TESTING=1
+   * and the matching key. `false` turns it off.
+   */
+  readonly readTestPrincipal?: TestPrincipalReader | false;
 }
+
+export type TestPrincipalReader = (request: Request, env: Readonly<Record<string, unknown>>) => Principal | null;
 
 export interface ResolvedTokenOptions {
   readonly db: Database;
@@ -34,6 +43,7 @@ export interface ResolvedTokenOptions {
   readonly clock: Clock;
   readonly findUser: (id: number) => Promise<TokenOwner | null>;
   readonly crypto: TokenCrypto;
+  readonly readTestPrincipal: TestPrincipalReader | null;
 }
 
 const systemClock: Clock = { now: () => new Date() };
@@ -45,6 +55,7 @@ export function resolveOptions(options: TokenOptions): ResolvedTokenOptions {
     config: options.config,
     clock: options.clock ?? systemClock,
     crypto: options.crypto ?? defaultTokenCrypto,
+    readTestPrincipal: options.readTestPrincipal === false ? null : (options.readTestPrincipal ?? readTestPrincipal),
     findUser:
       options.findUser ??
       (async (id) => {

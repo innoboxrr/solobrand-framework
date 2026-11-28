@@ -34,6 +34,9 @@ export class TokenGuard implements Guard {
   }
 
   async authenticate(ctx: HttpContext): Promise<Principal | null> {
+    const acting = this.actingAs(ctx);
+    if (acting !== null) return acting;
+
     const plain = bearerToken(ctx.request);
     if (plain === null) return null;
     const parsed = parseToken(plain, this.o.config.tokens.prefix);
@@ -72,6 +75,22 @@ export class TokenGuard implements Guard {
       via: 'token',
       scopes,
     };
+  }
+
+  /**
+   * The `actingAs()` hook: only a `via: 'token'` principal counts here (a session
+   * one is the session guard's), and its scopes are cut to the declared ones.
+   * Null — and so the real bearer check — unless the env enables the hook.
+   */
+  private actingAs(ctx: HttpContext): Principal | null {
+    const reader = this.o.readTestPrincipal;
+    if (reader === null) return null;
+    const env = (ctx.app as { env?: Readonly<Record<string, unknown>> } | undefined)?.env ?? {};
+    const principal = reader(ctx.request, env);
+    if (principal === null || principal.via !== 'token') return null;
+    const declared = new Set(this.o.config.tokens.scopes);
+    const scopes = principal.scopes === '*' ? (declared.has('*') ? ['*'] : []) : principal.scopes.filter((s) => declared.has(s));
+    return { ...principal, scopes };
   }
 
   private async touch(id: number, lastUsedAt: string | null, now: Date): Promise<void> {

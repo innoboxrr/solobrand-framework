@@ -460,3 +460,51 @@ describe('messages', () => {
     expect(Object.keys(tokenMessages.es).sort()).toEqual(Object.keys(tokenMessages.en).sort());
   });
 });
+
+describe('actingAs() test hook (readTestPrincipal from @solobrand/http)', async () => {
+  const { encodeTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER } = await import('@solobrand/http');
+  const KEY = 'k'.repeat(40);
+  const enabled = { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: KEY };
+  const tokenUser: Principal = { id: 7, email: 't@example.com', emailVerifiedAt: null, via: 'token', scopes: ['posts:read', 'admin'] };
+  const acting = (p: Principal, env: Record<string, unknown>, key = KEY, extra: Record<string, string> = {}) =>
+    fakeCtx({ env, headers: { [TEST_PRINCIPAL_HEADER]: encodeTestPrincipal(p), [TEST_KEY_HEADER]: key, ...extra } });
+
+  it('is read first when SOLOBRAND_TESTING=1 and the key matches; scopes cut to the declared ones', async () => {
+    const { guard } = setup();
+    expect(await guard.authenticate(acting(tokenUser, enabled))).toEqual({ ...tokenUser, scopes: ['posts:read'] });
+  });
+
+  it('never authenticates outside SOLOBRAND_TESTING=1 (production env), nor with a wrong or short key', async () => {
+    const { guard } = setup();
+    for (const env of [{}, { SOLOBRAND_TEST_KEY: KEY }, { SOLOBRAND_TESTING: 'true', SOLOBRAND_TEST_KEY: KEY }, { SOLOBRAND_TESTING: 1, SOLOBRAND_TEST_KEY: KEY }, { SOLOBRAND_TESTING: '1' }, { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: 'short' }]) {
+      expect(await guard.authenticate(acting(tokenUser, env))).toBeNull();
+    }
+    expect(await guard.authenticate(acting(tokenUser, enabled, 'x'.repeat(40)))).toBeNull();
+    await expect(tokenAuthMiddleware(guard)(acting(tokenUser, {}), ok)).rejects.toMatchObject({ code: 'unauthenticated' });
+  });
+
+  it('a session principal does not count for the token guard', async () => {
+    const { guard } = setup();
+    expect(await guard.authenticate(acting({ ...tokenUser, via: 'session', scopes: '*' }, enabled))).toBeNull();
+  });
+
+  it('a * principal keeps * only if declared', async () => {
+    const strict = setup();
+    expect((await strict.guard.authenticate(acting({ ...tokenUser, scopes: '*' }, enabled)))?.scopes).toEqual([]);
+    const open = setup({ scopes: ['posts:read', '*'] });
+    expect((await open.guard.authenticate(acting({ ...tokenUser, scopes: '*' }, enabled)))?.scopes).toEqual(['*']);
+  });
+
+  it('when the hook gives null the real bearer check still runs', async () => {
+    const { manager, guard, userId } = setup();
+    const t = await issue(manager, userId);
+    const ctx = fakeCtx({ env: {}, headers: { Authorization: `Bearer ${t.plainText}`, [TEST_PRINCIPAL_HEADER]: encodeTestPrincipal(tokenUser), [TEST_KEY_HEADER]: KEY } });
+    expect((await guard.authenticate(ctx))?.id).toBe(userId);
+  });
+
+  it('can be turned off with readTestPrincipal: false', async () => {
+    const { db, clock, config } = setup();
+    const off = createTokenGuard({ db, clock, config, readTestPrincipal: false });
+    expect(await off.authenticate(acting(tokenUser, enabled))).toBeNull();
+  });
+});

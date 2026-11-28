@@ -63,7 +63,7 @@ export function addUser(db: TestDb, email = 'ana@example.com'): number {
   return Number(r.lastInsertRowid);
 }
 
-export function fakeCtx(init: { headers?: Record<string, string>; url?: string; method?: Method; user?: HttpContext['user'] } = {}): HttpContext {
+export function fakeCtx(init: { headers?: Record<string, string>; url?: string; method?: Method; user?: HttpContext['user']; env?: Record<string, unknown> } = {}): HttpContext {
   const url = new URL(init.url ?? 'https://app.example.com/api/things');
   const request = new Request(url, { method: init.method ?? 'GET', headers: init.headers ?? {} });
   return {
@@ -72,7 +72,7 @@ export function fakeCtx(init: { headers?: Record<string, string>; url?: string; 
     method: init.method ?? 'GET',
     params: {},
     query: url.searchParams,
-    app: {} as Application,
+    app: { env: init.env ?? {} } as unknown as Application,
     container: {} as Container,
     execution: { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext,
     user: init.user ?? null,
