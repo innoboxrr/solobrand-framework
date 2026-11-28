@@ -38,12 +38,25 @@ export default createKernel({
   named `x.index` … `x.destroy`. `router.url(name, params)` checks constraints; extra
   params become the query string.
 - **Pipeline**: global (around routing, so 404/405/500 get security headers too) → group →
-  route, onion-style; `next()` runs at most once. Unknown middleware/limiter names fail at
-  `createKernel`, not mid-request.
+  route, onion-style; `next()` runs at most once. Whatever an inner step throws comes back
+  from `next()` already rendered, so outer middleware (`secureHeaders`) decorates every error
+  (SEC-008, fixed).
+- **Build at boot**: routes and middleware are resolved once, on the first request, after
+  `app.boot()` (so providers have registered). An unknown middleware / limiter / `prefix:`,
+  a duplicate route or a name with two owners is a configuration error: every request is a
+  logged 500 and nothing is routed unguarded.
+- **KernelRegistry** (providers contribute without the app wiring them):
+  `kernelRegistry(app)` (bound at `kernelRegistryToken`) → `routes(fn)` (runs after the
+  app's `routes`), `middleware(name, mw)`, `middlewareFactory('scope', arg => mw)` for
+  `scope:<arg>` (built once per name), `global(name)` (appended after the app's `global`;
+  if the app lists the name, the app's position wins — that is how the app orders
+  `session` before `csrf`), `limiter(name, limit)`. A name owned twice (registry and
+  `KernelOptions`) is refused, never overridden. Sealed once the kernel reads it.
 - **FormRequest**: `authorize()` must return exactly `true` (else 403) → body parsed once
   (JSON / urlencoded / multipart, `maxBody` default 1 MiB, counted on the stream) →
   validated (query + body, only ruled fields pass, frozen) with the validator bound at
-  `validatorToken`, else the stock `createValidator()` → `handle`. Data → `{ data }` with
+  `validatorToken` (= `validationTokens.validator`, same symbol), else the stock
+  `createValidator()` → `handle`. Data → `{ data }` with
   `status` (204 → empty body); a `Response` passes through.
   *Authorize runs before validation* (unlike the brief's order): `authorize(ctx)` never sees
   the input, and validating first would let an unauthorized caller probe `unique` rules.
@@ -58,13 +71,18 @@ export default createKernel({
   `ctx.locals.get(throttleKey)` = `{ name, limit }`; `throttle(store)` is the adapter over
   `rateLimit`. A route with a limit and no `throttle` middleware is a boot error.
 - `createContext({ request, app, … })` builds a context without a kernel (middleware tests).
+- **actingAs hook**: `readTestPrincipal(request, env)` (+ `testPrincipalMiddleware`,
+  `encodeTestPrincipal`, `generateTestKey`, `testHookEnabled`, header/env names) moved here
+  from `@solobrand/testing`; honoured only with `SOLOBRAND_TESTING === '1'` and a ≥32-char
+  `SOLOBRAND_TEST_KEY` matched in constant time. Auth guards read it first.
 - Defaults for `errors.*`, `validation.*` and `security.*` keys (es/en) are added only where
   the app has no translation of its own.
 
 ### Status
 
 - **Implemented**: everything above (`src/router`, `src/kernel`, `src/context`, `src/index.ts`,
-  which also re-exports `src/security`).
+  which also re-exports `src/security`). Integrator decisions applied: KernelRegistry,
+  `readTestPrincipal` moved, `validatorToken` = `validationTokens.validator`, SEC-008 fixed.
 - **Tested**: `src/**/*.test.ts` — path matching/constraints/escaping/decoding, specificity,
   groups/resources/names/url, duplicates and late registration; body parsing, `__proto__`
   keys, Content-Length and streamed caps, `CF-Connecting-IP` vs spoofed `X-Forwarded-For`;
@@ -72,12 +90,19 @@ export default createKernel({
   authorize before validate, only validated fields reach `handle`, 413/422, no stack or
   message leak on 500, broken translator, boot once / retry after failed boot, request
   scope, throttle wiring fail-closed and 429 with `Retry-After` over `MemoryRateLimitStore`,
-  and one run on the real `createApplication`.
-- **Left**: a `validationTokens.validator` from `@solobrand/validation` (see
-  CONTRACT-CHANGES.md; `validatorToken` lives here meanwhile); a DB `lookup` for
-  `unique`/`exists` comes from whoever binds the validator; `security.*` messages use
-  `:param` while core interpolates `{param}` (security sub-front to align); locale from
-  the user's profile (only `Accept-Language` today).
+  errors from inner global/route middleware decorated by outer ones (SEC-008, plus
+  `security/tests/http/kernel.test.ts`), configuration errors → 500 at boot; registry:
+  provider routes/middleware/globals/limiters, `scope:*` factories, ordering, duplicate
+  owners, bad names, sealing, foreign binding; the actingAs hook (flag, key, malformed
+  principal); one run on the real `createApplication`.
+- **Left** (owned by others): `@solobrand/testing` still has its own copy of the hook in
+  `src/hook.ts` — its owner switches it to a re-export of `@solobrand/http` (its
+  `test-app.test.ts` mocks `@solobrand/core` wholesale, so the switch needs that mock to
+  keep `token`); the auth guards read `readTestPrincipal` first; a DB `lookup` for
+  `unique`/`exists` comes from whoever binds the validator; locale from the user's profile
+  (only `Accept-Language` today).
+
+TERMINADO 2026-11-28
 
 ## Security middleware (F1 http, security sub-front)
 

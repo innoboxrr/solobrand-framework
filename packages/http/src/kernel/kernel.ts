@@ -1,14 +1,17 @@
 /**
  * The Worker entry: `createKernel({ app, routes, middleware, global, limiters })`.
  *
- * Per request: boot the app once, open a request-scoped container, run the
- * global middleware around routing, then group → route middleware around the
- * action. Every error ends as the envelope; nothing leaks a stack.
+ * Per request: boot the app once, then (first time only) build the routes and
+ * middleware from the options plus what providers put in the KernelRegistry;
+ * open a request-scoped container, run the global middleware around routing,
+ * then group → route middleware around the action. Every error ends as the
+ * envelope, rendered inside the pipeline so outer middleware still decorates
+ * it; nothing leaks a stack.
  */
 import { AppError } from '@solobrand/core';
 import type { Application } from '@solobrand/core';
 import { httpTokens } from './tokens.js';
-import type { HttpContext, Kernel, KernelOptions, Middleware } from '../contracts.js';
+import type { HttpContext, Kernel, KernelOptions, Middleware, RateLimit } from '../contracts.js';
 import { routeKey, throttleKey, THROTTLE_MIDDLEWARE, type RouteInfo, type ThrottleInfo } from './keys.js';
 import { Context, isMethod } from '../context/context.js';
 import { RouterImpl, type Route, type RouteStep } from '../router/router.js';
@@ -16,26 +19,88 @@ import { envelopeResponse, renderError, translatorFor } from './errors.js';
 import { registerHttpMessages } from './messages.js';
 import { runPipeline } from './pipeline.js';
 import { runAction } from './form-request.js';
+import { readContributions, type MiddlewareFactory } from './registry.js';
 
-function resolveSteps(route: Route, options: KernelOptions): Middleware[] {
-  const named = options.middleware ?? {};
-  return route.steps.map((step: RouteStep): Middleware => {
-    if (step.kind === 'middleware') {
-      const mw = named[step.name];
-      if (!mw) throw new AppError('internal', 'errors.middleware_unknown', { params: { middleware: step.name } });
-      return mw;
-    }
-    const limit = options.limiters?.[step.limiter];
-    if (!limit) throw new AppError('internal', 'errors.limiter_unknown', { params: { limiter: step.limiter } });
-    const throttle = named[THROTTLE_MIDDLEWARE];
-    // Fail closed: a route that asks for a limit never runs without one.
-    if (!throttle) throw new AppError('internal', 'errors.throttle_middleware_missing', { params: { limiter: step.limiter } });
-    const info: ThrottleInfo = { name: step.limiter, limit };
-    return (ctx, next) => {
-      ctx.locals.set(throttleKey, info);
-      return throttle(ctx, next);
-    };
-  });
+interface Built {
+  readonly router: RouterImpl;
+  readonly global: readonly Middleware[];
+  readonly chains: ReadonlyMap<Route, readonly Middleware[]>;
+}
+
+/** Name → middleware: exact names first, then `prefix:arg` through a factory (built once per name). */
+class MiddlewareTable {
+  private readonly built = new Map<string, Middleware>();
+  constructor(
+    private readonly named: ReadonlyMap<string, Middleware>,
+    private readonly factories: ReadonlyMap<string, MiddlewareFactory>,
+  ) {}
+
+  has(name: string): boolean {
+    return this.named.has(name);
+  }
+
+  resolve(name: string): Middleware {
+    const exact = this.named.get(name);
+    if (exact) return exact;
+    const cached = this.built.get(name);
+    if (cached) return cached;
+    const at = name.indexOf(':');
+    const factory = at > 0 ? this.factories.get(name.slice(0, at)) : undefined;
+    const arg = at > 0 ? name.slice(at + 1) : '';
+    if (!factory || arg === '') throw new AppError('internal', 'errors.middleware_unknown', { params: { middleware: name } });
+    const mw = factory(arg);
+    if (typeof mw !== 'function') throw new AppError('internal', 'errors.kernel_middleware_invalid', { params: { middleware: name } });
+    this.built.set(name, mw);
+    return mw;
+  }
+}
+
+function build(options: KernelOptions, app: Application): Built {
+  const extra = readContributions(app);
+
+  const named = new Map<string, Middleware>(Object.entries(options.middleware ?? {}));
+  for (const [name, mw] of extra?.middleware ?? []) {
+    // Two owners for one name is ambiguous: refuse rather than let one silently win.
+    if (named.has(name)) throw new AppError('internal', 'errors.middleware_duplicate', { params: { middleware: name } });
+    named.set(name, mw);
+  }
+  const table = new MiddlewareTable(named, extra?.factories ?? new Map());
+
+  const limiters = new Map<string, RateLimit>(Object.entries(options.limiters ?? {}));
+  for (const [name, limit] of extra?.limiters ?? []) {
+    if (limiters.has(name)) throw new AppError('internal', 'errors.limiter_duplicate', { params: { limiter: name } });
+    limiters.set(name, limit);
+  }
+
+  const router = new RouterImpl();
+  options.routes(router);
+  for (const fn of extra?.routes ?? []) fn(router);
+  const routes = router.freeze();
+
+  const globalNames = [...(options.global ?? [])];
+  for (const name of extra?.global ?? []) if (!globalNames.includes(name)) globalNames.push(name);
+  const global = globalNames.map((name) => table.resolve(name));
+
+  const chains = new Map<Route, Middleware[]>();
+  for (const route of routes) {
+    chains.set(
+      route,
+      route.steps.map((step: RouteStep): Middleware => {
+        if (step.kind === 'middleware') return table.resolve(step.name);
+        const limit = limiters.get(step.limiter);
+        if (!limit) throw new AppError('internal', 'errors.limiter_unknown', { params: { limiter: step.limiter } });
+        // Fail closed: a route that asks for a limit never runs without one.
+        if (!table.has(THROTTLE_MIDDLEWARE)) throw new AppError('internal', 'errors.throttle_middleware_missing', { params: { limiter: step.limiter } });
+        const throttle = table.resolve(THROTTLE_MIDDLEWARE);
+        const info: ThrottleInfo = { name: step.limiter, limit };
+        return (ctx, next) => {
+          ctx.locals.set(throttleKey, info);
+          return throttle(ctx, next);
+        };
+      }),
+    );
+  }
+  return { router, global, chains };
 }
 
 function stripBody(res: Response): Response {
@@ -44,25 +109,12 @@ function stripBody(res: Response): Response {
 
 export function createKernel(options: KernelOptions): Kernel {
   const app: Application = options.app;
-  const router = new RouterImpl();
-  options.routes(router);
-  const routes = router.freeze();
-
-  // Misconfiguration fails here, at deploy/boot time, never mid-request.
-  const named = options.middleware ?? {};
-  const global = (options.global ?? []).map((name) => {
-    const mw = named[name];
-    if (!mw) throw new AppError('internal', 'errors.middleware_unknown', { params: { middleware: name } });
-    return mw;
-  });
-  const chains = new Map<Route, Middleware[]>();
-  for (const route of routes) chains.set(route, resolveSteps(route, options));
-
   registerHttpMessages(app);
 
   let booting: Promise<void> | null = null;
   const boot = async (): Promise<void> => {
     if (app.booted) return;
+    // A failed boot may be transient (a binding, a fetch): the next request retries.
     booting ??= app.boot().catch((e: unknown) => {
       booting = null;
       throw e;
@@ -70,39 +122,54 @@ export function createKernel(options: KernelOptions): Kernel {
     await booting;
   };
 
-  const dispatch = async (ctx: Context): Promise<Response> => {
-    try {
-      const match = router.match(ctx.method, ctx.url.pathname);
-      if (match.kind === 'not_found') throw new AppError('not_found');
-      const allow = match.allowed.join(', ');
-      if (ctx.method === 'OPTIONS') return new Response(null, { status: 204, headers: { allow } });
-      if (match.kind === 'method_not_allowed') {
-        const t = translatorFor(app, ctx.request);
-        return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow });
+  // Built once, after boot (providers have registered). A build error is a
+  // configuration error: it is kept, and every request is a 500 that logs it.
+  let built: { ok: true; value: Built } | { ok: false; error: unknown } | null = null;
+  const ready = (): Built => {
+    if (!built) {
+      try {
+        built = { ok: true, value: build(options, app) };
+      } catch (error) {
+        built = { ok: false, error };
       }
-      ctx.params = Object.freeze({ ...match.params });
-      const info: RouteInfo = { name: match.route.name, pattern: match.route.path.pattern, method: match.route.method };
-      ctx.locals.set(routeKey, info);
-      const res = await runPipeline(chains.get(match.route) ?? [], ctx, () => runAction(match.route.action, ctx));
-      return ctx.method === 'HEAD' ? stripBody(res) : res;
-    } catch (error) {
-      const res = renderError(error, app, ctx.request);
-      return ctx.method === 'HEAD' ? stripBody(res) : res;
     }
+    if (!built.ok) throw built.error;
+    return built.value;
+  };
+
+  const dispatch = async (ctx: Context, kernel: Built): Promise<Response> => {
+    const match = kernel.router.match(ctx.method, ctx.url.pathname);
+    if (match.kind === 'not_found') throw new AppError('not_found');
+    const allow = match.allowed.join(', ');
+    if (ctx.method === 'OPTIONS') return new Response(null, { status: 204, headers: { allow } });
+    if (match.kind === 'method_not_allowed') {
+      const t = translatorFor(app, ctx.request);
+      return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow });
+    }
+    ctx.params = Object.freeze({ ...match.params });
+    const info: RouteInfo = { name: match.route.name, pattern: match.route.path.pattern, method: match.route.method };
+    ctx.locals.set(routeKey, info);
+    const render = (error: unknown): Response => renderError(error, app, ctx.request);
+    return runPipeline(kernel.chains.get(match.route) ?? [], ctx, () => runAction(match.route.action, ctx), render);
   };
 
   return {
     async fetch(request: Request, _env: Readonly<Record<string, unknown>>, execution: ExecutionContext): Promise<Response> {
+      const isHead = request.method.toUpperCase() === 'HEAD';
+      const finish = (res: Response): Response => (isHead && res.body ? stripBody(res) : res);
+      const render = (error: unknown): Response => renderError(error, app, request);
+      let kernel: Built;
       try {
         await boot();
+        kernel = ready();
       } catch (error) {
-        return renderError(error, app, request);
+        return finish(render(error));
       }
       const method = request.method.toUpperCase();
       if (!isMethod(method)) {
         // TRACE, CONNECT, made-up verbs: never routed.
-        const found = router.match('OPTIONS', new URL(request.url).pathname);
-        if (found.kind === 'not_found') return renderError(new AppError('not_found'), app, request);
+        const found = kernel.router.match('OPTIONS', new URL(request.url).pathname);
+        if (found.kind === 'not_found') return render(new AppError('not_found'));
         const t = translatorFor(app, request);
         return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow: found.allowed.join(', ') });
       }
@@ -111,16 +178,17 @@ export function createKernel(options: KernelOptions): Kernel {
         const container = app.scope();
         ctx = new Context({ request, app, container, execution, ...(options.maxBody !== undefined ? { maxBody: options.maxBody } : {}) });
         container.instance<HttpContext>(httpTokens.context, ctx);
-        container.instance(httpTokens.router, router);
+        container.instance(httpTokens.router, kernel.router);
       } catch (error) {
-        return renderError(error, app, request);
+        return finish(render(error));
       }
       try {
-        const res = await runPipeline(global, ctx, () => dispatch(ctx));
-        return method === 'HEAD' && res.body ? stripBody(res) : res;
+        // Errors from routing and from inner global steps come back rendered
+        // through `next()`, so secureHeaders & co. decorate them (SEC-008).
+        const res = await runPipeline(kernel.global, ctx, () => dispatch(ctx, kernel).catch(render), render);
+        return finish(res);
       } catch (error) {
-        const res = renderError(error, app, request);
-        return method === 'HEAD' ? stripBody(res) : res;
+        return finish(render(error));
       }
     },
   };

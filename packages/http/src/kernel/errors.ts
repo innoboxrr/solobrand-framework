@@ -81,6 +81,7 @@ export function renderError(error: unknown, app: Application, request: Request):
 function logUnhandled(app: Application, error: unknown): void {
   try {
     const context: Record<string, unknown> = { error: error instanceof Error ? error.message : String(error) };
+    if (isAppError(error) && error.params) context.params = error.params;
     if (error instanceof Error && error.stack) context.stack = error.stack;
     app.logger.error('http.unhandled', context);
   } catch {

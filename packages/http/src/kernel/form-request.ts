@@ -3,18 +3,18 @@
  * `true`) → parse the body once → validate with the container's validator →
  * handle. Data is wrapped with `respond`; a Response passes through.
  */
-import { AppError, token, type Token } from '@solobrand/core';
-import { createValidator, type Input, type Validator } from '@solobrand/validation';
+import { AppError, type Token } from '@solobrand/core';
+import { createValidator, validationTokens, type Input, type Validator } from '@solobrand/validation';
 import { FormRequest, type Action, type FormRequestClass, type Handler, type HttpContext } from '../contracts.js';
 import { entriesToInput, setOwn } from '../context/body.js';
 import { isAppError } from './errors.js';
 
 /**
- * Where the kernel finds the validator (bind one with a DB `lookup` for
- * `unique` / `exists`). Unbound, the stock `createValidator()` is used. The
- * validation package exposes no token yet (see CONTRACT-CHANGES.md).
+ * Where the kernel finds the validator: the very same symbol as
+ * `validationTokens.validator` (bind one with a DB `lookup` for `unique` /
+ * `exists`). Unbound, the stock `createValidator()` is used.
  */
-export const validatorToken: Token<Validator> = token<Validator>('validation.validator');
+export const validatorToken: Token<Validator> = validationTokens.validator;
 
 let stock: Validator | null = null;
 function defaultValidator(): Validator {
