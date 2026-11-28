@@ -1,0 +1,15 @@
+/** Accounts sub-front (F3): registration, login, verification, recovery. */
+export { DatabaseAccountService, accountEvents, toUser, type AccountServiceDeps } from './service.js';
+export { Throttle, type ThrottleOptions } from '../throttle/index.js';
+export { passwordProblems, type PasswordProblemDetail } from './policy.js';
+export { normalizeEmail, isEmail } from './email.js';
+export { renderAccountMail, type AccountMail, type AccountMailKind } from './mail.js';
+export { accountMessages, type AccountMessageKey } from './messages.js';
+export {
+  accountMigrations,
+  createUsersTable,
+  createEmailVerificationsTable,
+  createPasswordResetsTable,
+  createAuthAttemptsTable,
+} from './migrations.js';
+export { memoryMailer, unconfiguredMailer, type MemoryMailer, type SentMail } from './mailers.js';

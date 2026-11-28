@@ -1,0 +1,455 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { Pbkdf2PasswordHasher } from '../passwords/index.js';
+import { sha256Hex } from '../crypto/index.js';
+import { CountingHasher, GOOD_PASSWORD, harness, tokenFromMail, type Harness } from './fixtures.test.js';
+import { accountMessages } from './messages.js';
+import { accountMigrations } from './migrations.js';
+import { passwordProblems } from './policy.js';
+import { normalizeEmail } from './email.js';
+import { renderAccountMail } from './mail.js';
+import { testTranslator, testConfig } from './fixtures.test.js';
+
+async function registered(h: Harness, email = 'ana@example.com', password = GOOD_PASSWORD) {
+  const r = await h.accounts.register({ email, password, name: 'Ana' });
+  if (!r.ok) throw new Error(`register failed: ${r.error.messageKey}`);
+  return r.value;
+}
+
+const errorOf = <T>(r: { ok: true; value: T } | { ok: false; error: { code: string; messageKey: string; errors?: unknown; params?: unknown } }) => {
+  if (r.ok) throw new Error('expected an error');
+  return r.error;
+};
+
+describe('register', () => {
+  it('creates the user with a normalized e-mail, hashes the password and mails a verification link', async () => {
+    const h = harness();
+    const user = await registered(h, '  Ana@Example.COM ');
+    expect(user).toMatchObject({ email: 'ana@example.com', name: 'Ana', email_verified_at: null });
+    const row = h.db.raw.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id) as { password_hash: string };
+    expect(row.password_hash).toBe(`fake$${GOOD_PASSWORD}`);
+    expect(JSON.stringify(user)).not.toContain('password');
+    const mail = h.mailer.last('ana@example.com');
+    expect(mail?.subject).toBe('Verify your e-mail address');
+    expect(mail?.text).toContain('https://app.example.com/auth/verify-email?token=');
+    expect(h.events.map((e) => e.event)).toContain('auth.registered');
+  });
+
+  it('refuses a duplicate e-mail (case-insensitive) without creating a second user', async () => {
+    const h = harness();
+    await registered(h);
+    const r = await h.accounts.register({ email: 'ANA@example.com', password: GOOD_PASSWORD });
+    expect(errorOf(r)).toMatchObject({ code: 'conflict', messageKey: 'auth.email_taken' });
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 1 });
+  });
+
+  it('enforces the password policy: hasher rules + not the e-mail', async () => {
+    const h = harness();
+    expect(errorOf(await h.accounts.register({ email: 'a@b.co', password: 'short' })).errors).toEqual({ password: ['auth.password.too_short'] });
+    expect(errorOf(await h.accounts.register({ email: 'a@b.co', password: 'password1234' })).errors).toEqual({ password: ['auth.password.too_common'] });
+    expect(errorOf(await h.accounts.register({ email: 'long.address@b.co', password: 'Long.Address@B.co' })).errors).toEqual({
+      password: ['auth.password.same_as_email'],
+    });
+    expect(errorOf(await h.accounts.register({ email: 'not-an-email', password: GOOD_PASSWORD })).errors).toEqual({ email: ['auth.email_invalid'] });
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 0 });
+  });
+
+  it('passwordProblems carries the min length as a param', () => {
+    expect(passwordProblems('xy7', testConfig)).toEqual([{ key: 'auth.password.too_short', params: { min: 12 } }]);
+    expect(passwordProblems(undefined, testConfig)).toEqual([{ key: 'auth.password.required' }]);
+  });
+});
+
+describe('attempt (login)', () => {
+  it('logs in with the right password, in any e-mail case', async () => {
+    const h = harness();
+    const user = await registered(h);
+    const r = await h.accounts.attempt(' ANA@example.com', GOOD_PASSWORD, '203.0.113.1');
+    expect(r.ok && r.value.id).toBe(user.id);
+    expect(h.events.map((e) => e.event)).toContain('auth.login');
+  });
+
+  it('re-hashes when the stored hash is weaker than the config', async () => {
+    const h = harness();
+    const user = await registered(h);
+    h.db.raw.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(`weak$${GOOD_PASSWORD}`, user.id);
+    expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, null)).ok).toBe(true);
+    const row = h.db.raw.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id) as { password_hash: string };
+    expect(row.password_hash).toBe(`fake$${GOOD_PASSWORD}`);
+  });
+
+  it('refuses an empty or non-string password even if a hash would match it', async () => {
+    const h = harness();
+    const user = await registered(h);
+    h.db.raw.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run('fake$', user.id);
+    expect((await h.accounts.attempt('ana@example.com', '', null)).ok).toBe(false);
+  });
+});
+
+describe('attack: account enumeration', () => {
+  it('login: same code, key, fields and hash work for an unknown e-mail and a wrong password', async () => {
+    const hasher = new CountingHasher();
+    const h = harness({ hasher });
+    await registered(h);
+    await h.accounts.attempt('warmup@example.com', 'x', '198.51.100.9');
+
+    const before1 = hasher.verifies;
+    const wrong = errorOf(await h.accounts.attempt('ana@example.com', 'wrong password!', '203.0.113.1'));
+    const work1 = hasher.verifies - before1;
+    const before2 = hasher.verifies;
+    const unknown = errorOf(await h.accounts.attempt('nobody@example.com', 'wrong password!', '203.0.113.1'));
+    const work2 = hasher.verifies - before2;
+
+    expect(unknown).toEqual(wrong);
+    expect(wrong).toMatchObject({ code: 'validation_failed', errors: { email: ['auth.failed'] } });
+    expect(work1).toBe(1);
+    expect(work2).toBe(1);
+  });
+
+  it('login timing: unknown e-mail and wrong password fall in the same bucket (real PBKDF2)', async () => {
+    const h = harness({ hasher: new Pbkdf2PasswordHasher({ iterations: 20_000 }) });
+    await registered(h);
+    const time = async (email: string) => {
+      const t0 = performance.now();
+      await h.accounts.attempt(email, 'wrong password!', null);
+      return performance.now() - t0;
+    };
+    await time('warm@example.com'); // first call builds the dummy hash
+    const known: number[] = [];
+    const unknown: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      known.push(await time('ana@example.com'));
+      unknown.push(await time(`nobody${i}@example.com`));
+    }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] as number;
+    const ratio = median(known) / median(unknown);
+    expect(ratio).toBeGreaterThan(0.5);
+    expect(ratio).toBeLessThan(2);
+  });
+
+  it('forgot-password: nothing observable differs (void, no throw); only the owner gets mail', async () => {
+    const h = harness();
+    await registered(h);
+    h.mailer.sent.length = 0;
+    await expect(h.accounts.requestPasswordReset('ana@example.com')).resolves.toBeUndefined();
+    await expect(h.accounts.requestPasswordReset('nobody@example.com')).resolves.toBeUndefined();
+    await expect(h.accounts.requestPasswordReset('garbage')).resolves.toBeUndefined();
+    expect(h.mailer.sent.map((m) => m.to)).toEqual(['ana@example.com']);
+  });
+
+  it('register: a taken e-mail costs a hash too and mails the OWNER, never says so to the caller in a mail', async () => {
+    const hasher = new CountingHasher();
+    const h = harness({ hasher });
+    await registered(h);
+    h.mailer.sent.length = 0;
+    const before = hasher.hashes;
+    await h.accounts.register({ email: 'ana@example.com', password: 'another good passphrase' });
+    expect(hasher.hashes - before).toBe(1);
+    expect(h.mailer.sent).toHaveLength(1);
+    expect(h.mailer.sent[0]?.subject).toBe('Your account already exists');
+    // Mail-bomb guard: a second try in the window does not mail again.
+    await h.accounts.register({ email: 'ana@example.com', password: 'another good passphrase' });
+    expect(h.mailer.sent).toHaveLength(1);
+  });
+
+  it('resend verification for unknown or verified users is silent', async () => {
+    const h = harness();
+    await expect(h.accounts.sendVerification(999)).resolves.toBeUndefined();
+    expect(h.mailer.sent).toHaveLength(0);
+  });
+});
+
+describe('attack: brute force', () => {
+  it('locks the email+ip pair after maxAttempts, even for the right password, until the window decays', async () => {
+    const h = harness();
+    await registered(h);
+    for (let i = 0; i < 5; i++) expect(errorOf(await h.accounts.attempt('ana@example.com', `guess ${i}`, '203.0.113.7')).code).toBe('validation_failed');
+
+    const locked = errorOf(await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '203.0.113.7'));
+    expect(locked).toMatchObject({ code: 'rate_limited', messageKey: 'auth.throttled', params: { seconds: 900 } });
+    expect(h.events.map((e) => e.event)).toContain('auth.lockout');
+
+    // Another IP is not locked out by the attacker (no DoS on the owner).
+    expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '192.0.2.50')).ok).toBe(true);
+
+    h.clock.advance(899_000);
+    expect(errorOf(await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '203.0.113.7')).code).toBe('rate_limited');
+    h.clock.advance(1_000);
+    expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '203.0.113.7')).ok).toBe(true);
+  });
+
+  it('a locked-out unknown e-mail answers exactly like a locked-out real one', async () => {
+    const h = harness();
+    await registered(h);
+    for (let i = 0; i < 5; i++) {
+      await h.accounts.attempt('ana@example.com', 'nope', '203.0.113.7');
+      await h.accounts.attempt('nobody@example.com', 'nope', '203.0.113.7');
+    }
+    expect(errorOf(await h.accounts.attempt('nobody@example.com', 'x', '203.0.113.7'))).toEqual(
+      errorOf(await h.accounts.attempt('ana@example.com', 'x', '203.0.113.7')),
+    );
+  });
+
+  it('caps one IP spraying many addresses', async () => {
+    const h = harness();
+    for (let i = 0; i < 50; i++) await h.accounts.attempt(`victim${i}@example.com`, 'nope', '203.0.113.66');
+    expect(errorOf(await h.accounts.attempt('fresh@example.com', 'nope', '203.0.113.66')).code).toBe('rate_limited');
+  });
+
+  it('a success clears the pair counter', async () => {
+    const h = harness();
+    await registered(h);
+    for (let i = 0; i < 4; i++) await h.accounts.attempt('ana@example.com', 'nope', '203.0.113.7');
+    expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '203.0.113.7')).ok).toBe(true);
+    for (let i = 0; i < 4; i++) await h.accounts.attempt('ana@example.com', 'nope', '203.0.113.7');
+    expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, '203.0.113.7')).ok).toBe(true);
+  });
+
+  it('stores no e-mail or IP in auth_attempts', async () => {
+    const h = harness();
+    await h.accounts.attempt('ana@example.com', 'nope', '203.0.113.7');
+    const dump = JSON.stringify(h.db.raw.prepare('SELECT * FROM auth_attempts').all());
+    expect(dump).not.toContain('ana');
+    expect(dump).not.toContain('203.0.113.7');
+  });
+
+  it('changePassword is throttled per user', async () => {
+    const h = harness();
+    const user = await registered(h);
+    for (let i = 0; i < 5; i++) await h.accounts.changePassword(user.id, 'wrong', 'new good passphrase!');
+    expect(errorOf(await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'new good passphrase!')).code).toBe('rate_limited');
+  });
+});
+
+describe('email verification', () => {
+  it('verifies with the mailed token, once', async () => {
+    const h = harness();
+    const user = await registered(h);
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    const r = await h.accounts.verifyEmail(token);
+    expect(r.ok && r.value.email_verified_at).toBe('2026-11-28T10:00:00.000Z');
+    expect(errorOf(await h.accounts.verifyEmail(token)).errors).toEqual({ token: ['auth.token_invalid'] });
+    expect(h.events.some((e) => e.event === 'auth.verified' && JSON.stringify(e.payload) === JSON.stringify({ userId: user.id }))).toBe(true);
+  });
+
+  it('stores only the SHA-256 of the token', async () => {
+    const h = harness();
+    await registered(h);
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    const rows = h.db.raw.prepare('SELECT token_hash FROM email_verifications').all() as { token_hash: string }[];
+    expect(rows.map((r) => r.token_hash)).toEqual([await sha256Hex(token)]);
+    expect(JSON.stringify(h.db.raw.prepare('SELECT * FROM email_verifications').all())).not.toContain(token);
+  });
+
+  it('expires', async () => {
+    const h = harness();
+    await registered(h);
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    h.clock.advance(60 * 60_000);
+    expect((await h.accounts.verifyEmail(token)).ok).toBe(false);
+  });
+
+  it('a new link spends the older one', async () => {
+    const h = harness();
+    const user = await registered(h);
+    const first = tokenFromMail(h.mailer, 'ana@example.com');
+    await h.accounts.sendVerification(user.id);
+    const second = tokenFromMail(h.mailer, 'ana@example.com');
+    expect(second).not.toBe(first);
+    expect((await h.accounts.verifyEmail(first)).ok).toBe(false);
+    expect((await h.accounts.verifyEmail(second)).ok).toBe(true);
+  });
+
+  it("attack: a signed-in user cannot spend another user's link (and does not burn it)", async () => {
+    const h = harness();
+    const ana = await registered(h, 'ana@example.com');
+    const anaToken = tokenFromMail(h.mailer, 'ana@example.com');
+    const eve = await registered(h, 'eve@example.com');
+
+    expect(errorOf(await h.accounts.verifyEmailFor(anaToken, eve.id)).errors).toEqual({ token: ['auth.token_invalid'] });
+    const rows = h.db.raw.prepare('SELECT id, email_verified_at FROM users ORDER BY id').all();
+    expect(rows).toEqual([
+      { id: ana.id, email_verified_at: null },
+      { id: eve.id, email_verified_at: null },
+    ]);
+    const r = await h.accounts.verifyEmailFor(anaToken, ana.id);
+    expect(r.ok && r.value.id).toBe(ana.id);
+  });
+
+  it('refuses malformed tokens before any lookup', async () => {
+    const h = harness();
+    for (const bad of ['', 'short', "' OR 1=1 --", 'a'.repeat(500)]) expect((await h.accounts.verifyEmail(bad)).ok).toBe(false);
+  });
+
+  it('throttles resends per user', async () => {
+    const h = harness();
+    const user = await registered(h);
+    for (let i = 0; i < 10; i++) await h.accounts.sendVerification(user.id);
+    expect(h.mailer.sent.filter((m) => m.subject.startsWith('Verify'))).toHaveLength(5);
+  });
+});
+
+describe('password reset', () => {
+  async function withSessionsAndTokens(h: Harness, userId: number) {
+    h.db.raw.prepare("INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ('s1', ?, '2099-01-01'), ('s2', ?, '2099-01-01')").run(userId, userId);
+    h.db.raw
+      .prepare("INSERT INTO api_tokens (user_id, name, token_hash, scopes, created_at) VALUES (?, 'cli', 'h1', '[]', 'x'), (?, 'ci', 'h2', '[]', 'x')")
+      .run(userId, userId);
+  }
+
+  it('resets with the mailed token, revokes every session and API token, and notifies the owner', async () => {
+    const h = harness();
+    const user = await registered(h);
+    await withSessionsAndTokens(h, user.id);
+    const other = await registered(h, 'bob@example.com');
+    await withSessionsAndTokens(h, other.id).catch(() => undefined);
+    h.db.raw.prepare("INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ('bob', ?, '2099-01-01')").run(other.id);
+
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    const r = await h.accounts.resetPassword(token, 'brand new passphrase');
+    expect(r.ok).toBe(true);
+
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(user.id)).toEqual({ n: 0 });
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL').get(user.id)).toEqual({ n: 0 });
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(other.id)).toEqual({ n: 1 });
+    expect((await h.accounts.attempt('ana@example.com', 'brand new passphrase', null)).ok).toBe(true);
+    expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, null)).ok).toBe(false);
+    expect(h.mailer.last('ana@example.com')?.subject).toBe('Your password was changed');
+  });
+
+  it('attack: a reset token cannot be reused', async () => {
+    const h = harness();
+    await registered(h);
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    expect((await h.accounts.resetPassword(token, 'brand new passphrase')).ok).toBe(true);
+    expect(errorOf(await h.accounts.resetPassword(token, 'attacker passphrase!')).errors).toEqual({ token: ['auth.token_invalid'] });
+    expect((await h.accounts.attempt('ana@example.com', 'brand new passphrase', null)).ok).toBe(true);
+  });
+
+  it('attack: concurrent use of one token — exactly one wins', async () => {
+    const h = harness();
+    await registered(h);
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    const results = await Promise.all([
+      h.accounts.resetPassword(token, 'first new passphrase'),
+      h.accounts.resetPassword(token, 'second new passphrase'),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+  });
+
+  it('attack: a reset link issued before a password change stops working', async () => {
+    const h = harness();
+    const user = await registered(h);
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    expect((await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'changed passphrase!!')).ok).toBe(true);
+    expect((await h.accounts.resetPassword(token, 'attacker passphrase!')).ok).toBe(false);
+    expect((await h.accounts.attempt('ana@example.com', 'changed passphrase!!', null)).ok).toBe(true);
+  });
+
+  it('attack: an older reset link stops working once a newer one is used', async () => {
+    const h = harness({ config: { throttle: { maxAttempts: 5, decaySeconds: 900 } } });
+    await registered(h);
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const old = tokenFromMail(h.mailer, 'ana@example.com');
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const fresh = tokenFromMail(h.mailer, 'ana@example.com');
+    expect((await h.accounts.resetPassword(fresh, 'brand new passphrase')).ok).toBe(true);
+    expect((await h.accounts.resetPassword(old, 'attacker passphrase!')).ok).toBe(false);
+  });
+
+  it('expires after reset.ttlMinutes', async () => {
+    const h = harness();
+    await registered(h);
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    h.clock.advance(60 * 60_000);
+    expect((await h.accounts.resetPassword(token, 'brand new passphrase')).ok).toBe(false);
+  });
+
+  it('a weak new password keeps the token usable', async () => {
+    const h = harness();
+    await registered(h);
+    await h.accounts.requestPasswordReset('ana@example.com');
+    const token = tokenFromMail(h.mailer, 'ana@example.com');
+    expect(errorOf(await h.accounts.resetPassword(token, 'short')).errors).toEqual({ password: ['auth.password.too_short'] });
+    expect((await h.accounts.resetPassword(token, 'brand new passphrase')).ok).toBe(true);
+  });
+
+  it('throttles reset mails per address', async () => {
+    const h = harness();
+    await registered(h);
+    h.mailer.sent.length = 0;
+    for (let i = 0; i < 10; i++) await h.accounts.requestPasswordReset('ana@example.com');
+    expect(h.mailer.sent).toHaveLength(5);
+  });
+});
+
+describe('changePassword', () => {
+  it('needs the current password, closes every session, keeps API tokens', async () => {
+    const h = harness();
+    const user = await registered(h);
+    h.db.raw.prepare("INSERT INTO sessions (id_hash, user_id) VALUES ('s1', ?)").run(user.id);
+    h.db.raw.prepare("INSERT INTO api_tokens (user_id, name, token_hash, scopes, created_at) VALUES (?, 'cli', 'h1', '[]', 'x')").run(user.id);
+
+    expect(errorOf(await h.accounts.changePassword(user.id, 'wrong', 'new good passphrase!')).errors).toEqual({
+      current_password: ['auth.password.current_invalid'],
+    });
+    expect(errorOf(await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'short')).errors).toEqual({ password: ['auth.password.too_short'] });
+    expect((await h.accounts.changePassword(user.id, GOOD_PASSWORD, 'new good passphrase!')).ok).toBe(true);
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual({ n: 0 });
+    expect(h.db.raw.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE revoked_at IS NULL').get()).toEqual({ n: 1 });
+    expect(errorOf(await h.accounts.changePassword(999, 'x', 'y')).code).toBe('not_found');
+  });
+});
+
+describe('mail, messages, migrations', () => {
+  it('renders es and en, escaping the link in HTML', () => {
+    const es = renderAccountMail(testTranslator('es'), 'reset', { url: 'https://a.example/x?token=a"b<c', minutes: 60 });
+    expect(es.subject).toBe('Restablece tu contraseña');
+    expect(es.text).toContain('El enlace caduca en 60 minutos.');
+    expect(es.html).toContain('token=a&quot;b&lt;c');
+    expect(es.html).not.toContain('a"b<c');
+    expect(renderAccountMail(testTranslator('en'), 'verify', { url: 'https://a.example' }).subject).toBe('Verify your e-mail address');
+  });
+
+  it('messages.ts mirrors messages/*.json and es/en have the same keys', () => {
+    for (const locale of ['es', 'en'] as const) {
+      const json: unknown = JSON.parse(readFileSync(new URL(`../../messages/${locale}.json`, import.meta.url), 'utf8'));
+      expect(accountMessages[locale]).toEqual(json);
+    }
+    expect(Object.keys(accountMessages.es).sort()).toEqual(Object.keys(accountMessages.en).sort());
+  });
+
+  it('every key the service emits exists in both locales', () => {
+    const t = testTranslator('es');
+    for (const key of ['auth.failed', 'auth.throttled', 'auth.token_invalid', 'auth.email_taken', 'auth.password.too_short', 'auth.password.current_invalid'])
+      expect(t.t(key)).not.toBe(key);
+  });
+
+  it('migrations: ordered, unique names, users first; down drops', () => {
+    const names = accountMigrations.map((m) => m.name);
+    expect(names[0]).toBe('0001_01_01_000000_create_users_table');
+    expect([...names].sort()).toEqual(names);
+    const calls: string[] = [];
+    const column = { nullable: () => column, default: () => column, unique: () => column, index: () => column, constrained: () => column, cascadeOnDelete: () => column, nullOnDelete: () => column };
+    const blueprint = new Proxy({}, { get: (_t, prop: string) => (name?: string) => (calls.push(`${prop}:${name ?? ''}`), column) });
+    const schema = {
+      create: (table: string, build: (t: never) => void) => (calls.push(`create ${table}`), build(blueprint as never)),
+      dropIfExists: (table: string) => calls.push(`drop ${table}`),
+    };
+    for (const m of accountMigrations) m.up(schema as never);
+    expect(calls).toContain('create users');
+    expect(calls).toContain('string:password_hash');
+    expect(calls).toContain('string:token_hash');
+    for (const m of accountMigrations) m.down(schema as never);
+    expect(calls.filter((c) => c.startsWith('drop'))).toHaveLength(4);
+  });
+
+  it('normalizeEmail', () => {
+    expect(normalizeEmail('  A@B.Co ')).toBe('a@b.co');
+  });
+});
