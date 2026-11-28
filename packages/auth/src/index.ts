@@ -81,3 +81,23 @@ export { randomToken, sha256Hex, timingSafeEqual, base64UrlEncode, base64UrlDeco
 export { Pbkdf2PasswordHasher, checkPassword, isCommonPassword, passwordMessages, parsePasswordHash, WORKERS_MAX_PBKDF2_ITERATIONS } from './passwords/index.js';
 export { DatabaseSessionManager, SessionGuard, createSessionManager, sessionCookies, applySessionCookies, createSessionsTable, CSRF_HEADER } from './sessions/index.js';
 export { DbTokenManager, TokenGuard, createTokenManager, createTokenGuard, tokenAuthMiddleware, scopeMiddleware, principalHasScope, createApiTokensTable, tokenMessages } from './tokens/index.js';
+
+// ── gate + policies (sub-front) ────────────────────────────────────────
+export {
+  PolicyGate,
+  createGate,
+  guest,
+  ownerPolicy,
+  isOwner,
+  OWNER_ABILITIES,
+  can,
+  authorizeWith,
+  type BeforeHook,
+  type GateFailure,
+  type GateOptions,
+  type GuestCheck,
+  type AuthorizeOptions,
+  type OwnerPolicyOptions,
+  type CanOptions,
+  type SubjectResolver,
+} from './gate/index.js';
