@@ -1,39 +1,30 @@
 export type * from './contracts.js';
 import { notImplemented, token } from '@solobrand/core';
-import type { Cast, Database, DbTokens, Migration, Migrator, QueryBuilder, Row } from './contracts.js';
+import type { Database, DbTokens, Migration, Migrator } from './contracts.js';
 
 export const dbTokens: DbTokens = {
   database: token<Database>('db.database'),
   migrator: token<Migrator>('db.migrator'),
 };
 
-/** Implemented by F2 (P24-57). */
-export function createDatabase(_d1: D1Database): Database {
-  return notImplemented('F2 db');
-}
+export { createDatabase, bindable, mapDriverError } from './database/database.js';
+export { dbMessages } from './database/messages.js';
+export { Builder, encodeValue, DEFAULT_PER_PAGE, MAX_PER_PAGE, type BuilderOptions, type TrashedMode } from './query/builder.js';
+export { quoteIdentifier, isIdentifier } from './query/identifiers.js';
+export { encodeCast, decodeCast, encodeRow, decodeRow } from './model/casts.js';
+export {
+  Model,
+  configureModels,
+  resetModelConfig,
+  CREATED_AT,
+  UPDATED_AT,
+  DELETED_AT,
+  type ModelConfig,
+  type ModelClass,
+  type AttributesOf,
+} from './model/model.js';
 
 /** Implemented by F2 (P24-57). */
 export function createMigrator(_db: Database, _migrations: readonly Migration[]): Migrator {
   return notImplemented('F2 db');
-}
-
-/** Base model. F2 implements the statics' behaviour; the metadata shape is frozen. */
-export abstract class Model<A extends Row = Row> {
-  static table = '';
-  static primaryKey = 'id';
-  static fillable: readonly string[] = [];
-  static hidden: readonly string[] = [];
-  static casts: Readonly<Record<string, Cast>> = {};
-  static timestamps = true;
-  static softDeletes = false;
-
-  constructor(readonly attributes: A) {}
-
-  static query<T extends Row>(this: { table: string }, _db: Database): QueryBuilder<T> {
-    return notImplemented('F2 db');
-  }
-
-  toJSON(): Record<string, unknown> {
-    return notImplemented('F2 db');
-  }
 }

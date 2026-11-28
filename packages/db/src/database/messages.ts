@@ -1,0 +1,31 @@
+/** Translation keys this package emits, with es and en texts (the app merges them into its Translator). */
+export const dbMessages = {
+  es: {
+    'db.errors.not_found': 'No se encontró el registro.',
+    'db.errors.invalid_identifier': 'Nombre de columna o tabla no válido.',
+    'db.errors.invalid_operator': 'Operador de consulta no válido.',
+    'db.errors.invalid_value': 'Valor de consulta no válido.',
+    'db.errors.unsupported_value': 'Este valor no se puede guardar en la base de datos.',
+    'db.errors.cast_invalid': 'El valor de {column} no es un {cast} válido.',
+    'db.errors.money_not_integer': 'El importe debe ser un entero en centavos.',
+    'db.errors.unique_violation': 'Ya existe un registro con esos datos.',
+    'db.errors.foreign_key_violation': 'El registro está relacionado con otro que no existe o que lo usa.',
+    'db.errors.model_without_table': 'El modelo no declara su tabla.',
+    'db.errors.model_detached': 'El modelo no está ligado a una base de datos.',
+    'db.errors.model_without_key': 'El modelo no tiene llave primaria.',
+  },
+  en: {
+    'db.errors.not_found': 'The record was not found.',
+    'db.errors.invalid_identifier': 'Invalid column or table name.',
+    'db.errors.invalid_operator': 'Invalid query operator.',
+    'db.errors.invalid_value': 'Invalid query value.',
+    'db.errors.unsupported_value': 'This value cannot be stored in the database.',
+    'db.errors.cast_invalid': 'The value of {column} is not a valid {cast}.',
+    'db.errors.money_not_integer': 'The amount must be an integer in minor units.',
+    'db.errors.unique_violation': 'A record with that data already exists.',
+    'db.errors.foreign_key_violation': 'The record refers to one that does not exist or is still in use.',
+    'db.errors.model_without_table': 'The model does not declare its table.',
+    'db.errors.model_detached': 'The model is not attached to a database.',
+    'db.errors.model_without_key': 'The model has no primary key.',
+  },
+} as const satisfies Record<'es' | 'en', Record<string, string>>;
