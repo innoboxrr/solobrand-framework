@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { interpolate, KitProvider, kitMessages, kitText, Spinner, useKitText } from './index.js';
+import { KitProvider, kitMessages, kitText, Spinner, useKitText } from './index.js';
+import { interpolate } from './i18n.js';
 
 afterEach(cleanup);
 
@@ -44,5 +45,19 @@ describe('kit i18n', () => {
   it('defaults to en without a provider', () => {
     render(<Show k="kit.pagination.page" />);
     expect(screen.getByText('Page 3')).toBeTruthy();
+  });
+});
+
+describe('kit i18n without KitProvider', () => {
+  it("follows the package's I18nProvider locale and messages", async () => {
+    const { I18nProvider } = await import('../i18n/index.js');
+    render(
+      <I18nProvider locale="es" messages={{ es: { 'kit.pagination.page': 'Hoja {page}' } }}>
+        <Show k="kit.pagination.page" />
+        <Spinner />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('Hoja 3')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Cargando…');
   });
 });

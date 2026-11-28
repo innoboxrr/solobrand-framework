@@ -1,23 +1,33 @@
 import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { cx } from './cx.js';
-import { useFieldControl } from './Field.js';
+import { Field, useFieldContext, useFieldControl } from './Field.js';
 
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
+  /** Shorthand: wraps the control in a <Field> with this label (ignored inside a Field). */
+  readonly label?: ReactNode;
+  readonly hint?: ReactNode;
+  /** Error text for the shorthand Field (empty / undefined = valid). */
+  readonly error?: ReactNode;
   /** Marks the control invalid without a Field (a Field with `error` does it for you). */
   readonly invalid?: boolean;
   readonly size?: 'sm' | 'md' | 'lg';
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ invalid, size = 'md', className, id, required, disabled, type = 'text', ...rest }, ref) {
+const InputControl = forwardRef<HTMLInputElement, Omit<InputProps, 'label' | 'hint' | 'error'>>(function InputControl({ invalid, size = 'md', className, id, required, disabled, type = 'text', ...rest }, ref) {
   const { invalid: isInvalid, ...wired } = useFieldControl({ id, invalid, required, disabled, 'aria-describedby': rest['aria-describedby'], 'aria-invalid': rest['aria-invalid'] });
   return <input ref={ref} type={type} {...rest} {...wired} className={cx('sb-control', 'sb-input', `sb-control--${size}`, isInvalid && 'sb-control--invalid', className)} />;
 });
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  /** Shorthand: wraps the control in a <Field> with this label (ignored inside a Field). */
+  readonly label?: ReactNode;
+  readonly hint?: ReactNode;
+  /** Error text for the shorthand Field (empty / undefined = valid). */
+  readonly error?: ReactNode;
   readonly invalid?: boolean;
 }
 
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ invalid, className, id, required, disabled, rows = 4, ...rest }, ref) {
+const TextareaControl = forwardRef<HTMLTextAreaElement, Omit<TextareaProps, 'label' | 'hint' | 'error'>>(function TextareaControl({ invalid, className, id, required, disabled, rows = 4, ...rest }, ref) {
   const { invalid: isInvalid, ...wired } = useFieldControl({ id, invalid, required, disabled, 'aria-describedby': rest['aria-describedby'], 'aria-invalid': rest['aria-invalid'] });
   return <textarea ref={ref} rows={rows} {...rest} {...wired} className={cx('sb-control', 'sb-textarea', isInvalid && 'sb-control--invalid', className)} />;
 });
@@ -29,6 +39,11 @@ export interface SelectOption {
 }
 
 export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
+  /** Shorthand: wraps the control in a <Field> with this label (ignored inside a Field). */
+  readonly label?: ReactNode;
+  readonly hint?: ReactNode;
+  /** Error text for the shorthand Field (empty / undefined = valid). */
+  readonly error?: ReactNode;
   readonly invalid?: boolean;
   readonly size?: 'sm' | 'md' | 'lg';
   /** Options as data; `children` <option>s also work. */
@@ -37,7 +52,7 @@ export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement
   readonly placeholder?: string;
 }
 
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
+const SelectControl = forwardRef<HTMLSelectElement, Omit<SelectProps, 'label' | 'hint' | 'error'>>(function SelectControl(
   { invalid, size = 'md', options, placeholder, className, id, required, disabled, children, ...rest },
   ref,
 ) {
@@ -58,5 +73,35 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
         {children}
       </select>
     </span>
+  );
+});
+
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ label, hint, error, ...rest }, ref) {
+  const inField = useFieldContext() !== null;
+  if (label === undefined || inField) return <InputControl ref={ref} {...rest} />;
+  return (
+    <Field label={label} hint={hint} error={error} required={rest.required === true} disabled={rest.disabled === true}{...(rest.id !== undefined ? { htmlFor: rest.id } : {})}>
+      <InputControl ref={ref} {...rest} />
+    </Field>
+  );
+});
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ label, hint, error, ...rest }, ref) {
+  const inField = useFieldContext() !== null;
+  if (label === undefined || inField) return <TextareaControl ref={ref} {...rest} />;
+  return (
+    <Field label={label} hint={hint} error={error} required={rest.required === true} disabled={rest.disabled === true}{...(rest.id !== undefined ? { htmlFor: rest.id } : {})}>
+      <TextareaControl ref={ref} {...rest} />
+    </Field>
+  );
+});
+
+export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ label, hint, error, ...rest }, ref) {
+  const inField = useFieldContext() !== null;
+  if (label === undefined || inField) return <SelectControl ref={ref} {...rest} />;
+  return (
+    <Field label={label} hint={hint} error={error} required={rest.required === true} disabled={rest.disabled === true}{...(rest.id !== undefined ? { htmlFor: rest.id } : {})}>
+      <SelectControl ref={ref} {...rest} />
+    </Field>
   );
 });

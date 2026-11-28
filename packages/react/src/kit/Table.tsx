@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, TableHTMLAttributes } from 'react';
 import { cx } from './cx.js';
 import { useKitText } from './i18n.js';
 import { SortIcon } from './icons.js';
@@ -29,6 +29,7 @@ export interface TableColumn<T> {
 }
 
 export interface TableProps<T> {
+  readonly children?: never;
   readonly columns: readonly TableColumn<T>[];
   readonly rows: readonly T[];
   readonly rowKey: (row: T, index: number) => string | number;
@@ -48,6 +49,17 @@ export interface TableProps<T> {
   readonly className?: string;
 }
 
+/** Markup mode: `<Table>` styles and wraps your own <thead>/<tbody> (what the generator emits). */
+export interface TableMarkupProps extends TableHTMLAttributes<HTMLTableElement> {
+  readonly children: ReactNode;
+  readonly columns?: never;
+  readonly caption?: string;
+  readonly captionHidden?: boolean;
+  readonly loading?: boolean;
+  readonly dense?: boolean;
+  readonly striped?: boolean;
+}
+
 function ariaSort(sort: TableSort | null | undefined, key: string): 'ascending' | 'descending' | 'none' {
   if (!sort || sort.key !== key) return 'none';
   return sort.direction === 'asc' ? 'ascending' : 'descending';
@@ -58,7 +70,23 @@ export function nextSort(sort: TableSort | null | undefined, key: string): Table
   return { key, direction: 'asc' };
 }
 
-export function Table<T>({
+export function Table<T>(props: TableProps<T> | TableMarkupProps): JSX.Element {
+  if (props.columns === undefined) return <MarkupTable {...props} />;
+  return <DataTable {...props} />;
+}
+
+function MarkupTable({ children, caption, captionHidden = true, loading = false, dense = false, striped = false, className, ...rest }: TableMarkupProps): JSX.Element {
+  return (
+    <div className="sb-table-wrap" {...(caption !== undefined ? { role: 'region', 'aria-label': caption, tabIndex: 0 } : {})}>
+      <table {...rest} className={cx('sb-table', dense && 'sb-table--dense', striped && 'sb-table--striped', className)} aria-busy={loading || undefined}>
+        {caption !== undefined && <caption className={cx('sb-table__caption', captionHidden && 'sb-sr-only')}>{caption}</caption>}
+        {children}
+      </table>
+    </div>
+  );
+}
+
+function DataTable<T>({
   columns,
   rows,
   rowKey,

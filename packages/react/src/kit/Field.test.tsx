@@ -186,3 +186,49 @@ describe('joinIds', () => {
     expect(joinIds(null, false)).toBeUndefined();
   });
 });
+
+describe('label / error shorthand (the generator props)', () => {
+  it('Input with label and error builds its own Field', () => {
+    const onChange = vi.fn();
+    render(<Input label="Email" name="email" type="email" value="" onChange={onChange} error="Required" required minLength={3} />);
+    const input = screen.getByRole('textbox', { name: 'Email' }) as HTMLInputElement;
+    expect(input.name).toBe('email');
+    expect(input.required).toBe(true);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Required');
+    fireEvent.change(input, { target: { value: 'a@b.c' } });
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it('error undefined = valid; own id becomes the label target; ref forwarded', () => {
+    const ref = createRef<HTMLInputElement>();
+    render(<Input ref={ref} label="Search" id="q" name="q" type="search" value="" onChange={() => {}} error={undefined} hint="Name or email" />);
+    const input = screen.getByRole('searchbox', { name: 'Search' });
+    expect(input.id).toBe('q');
+    expect(ref.current).toBe(input);
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('inside a Field the shorthand label is ignored (no nested Field)', () => {
+    render(
+      <Field label="Outer">
+        <Input label="Inner" />
+      </Field>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Outer' })).toBeTruthy();
+    expect(document.querySelectorAll('.sb-field')).toHaveLength(1);
+  });
+
+  it('Textarea and Select take the shorthand too', () => {
+    render(
+      <>
+        <Textarea label="Notes" error="Too long" disabled />
+        <Select label="Plan" options={[{ value: 'a', label: 'A' }]} />
+      </>,
+    );
+    const ta = screen.getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement;
+    expect(ta.disabled).toBe(true);
+    expect(ta.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('combobox', { name: 'Plan' })).toBeTruthy();
+  });
+});

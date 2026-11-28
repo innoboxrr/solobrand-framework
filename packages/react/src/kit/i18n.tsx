@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { useI18n } from '../i18n/index.js';
 
 /**
  * Every text the kit itself shows (button labels for screen readers, "No results", …) is a
  * translation key with `es` and `en`. Apps can hand their own translator (`Translator.t` from
- * @solobrand/core fits) to `KitProvider`; keys it does not know fall back to these.
+ * @solobrand/core fits) to `KitProvider`; keys it does not know fall back to these. Without a
+ * KitProvider the kit follows the package's `I18nProvider` (locale and extra messages).
  */
 export const kitMessages = {
   en: {
@@ -59,7 +61,7 @@ interface KitContextValue {
   readonly t?: ((key: string, params?: KitParams) => string) | undefined;
 }
 
-const KitContext = createContext<KitContextValue>({ locale: 'en' });
+const KitContext = createContext<KitContextValue | null>(null);
 
 export function KitProvider({ locale = 'en', t, children }: KitProviderProps): JSX.Element {
   const value = useMemo<KitContextValue>(() => ({ locale, t }), [locale, t]);
@@ -78,7 +80,10 @@ export function kitText(locale: string, key: KitMessageKey, params?: KitParams):
 }
 
 export function useKitText(): KitTranslate {
-  const { locale, t } = useContext(KitContext);
+  // KitProvider wins; otherwise follow the package's I18nProvider (its locale and catalog).
+  const kit = useContext(KitContext);
+  const i18n = useI18n();
+  const { locale, t } = kit ?? { locale: i18n.locale, t: i18n.t };
   return useCallback<KitTranslate>(
     (key, params) => {
       if (t) {

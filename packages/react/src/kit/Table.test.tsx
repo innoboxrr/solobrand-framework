@@ -87,3 +87,44 @@ describe('Table', () => {
     expect(screen.getByRole('button', { name: 'Sort by when' })).toBeTruthy();
   });
 });
+
+describe('Table (markup mode, what the generator emits)', () => {
+  it('wraps your own thead/tbody in the styled, scrollable table', () => {
+    render(
+      <Table caption="Clientes" className="extra" dense>
+        <thead>
+          <tr>
+            <th scope="col">Nombre</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Ana</td>
+          </tr>
+        </tbody>
+      </Table>,
+    );
+    const table = screen.getByRole('table', { name: 'Clientes' });
+    expect(table.className).toContain('sb-table');
+    expect(table.className).toContain('sb-table--dense');
+    expect(table.className).toContain('extra');
+    expect(screen.getByRole('region', { name: 'Clientes' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Nombre' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: 'Ana' })).toBeTruthy();
+  });
+
+  it('without a caption it is a plain wrapper; loading sets aria-busy', () => {
+    render(
+      <Table loading striped>
+        <tbody>
+          <tr>
+            <td>x</td>
+          </tr>
+        </tbody>
+      </Table>,
+    );
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelector('caption')).toBeNull();
+  });
+});

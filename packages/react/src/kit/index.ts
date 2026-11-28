@@ -4,7 +4,7 @@
  * The package index re-exports everything from here.
  */
 export { cx } from './cx.js';
-export { KitProvider, useKitText, kitText, kitMessages, interpolate } from './i18n.js';
+export { KitProvider, useKitText, kitText, kitMessages } from './i18n.js';
 export type { KitProviderProps, KitMessageKey, KitParams, KitTranslate } from './i18n.js';
 export { Button } from './Button.js';
 export type { ButtonProps, ButtonVariant, ButtonSize } from './Button.js';
@@ -25,7 +25,7 @@ export type { AlertProps, AlertTone } from './Alert.js';
 export { EmptyState } from './EmptyState.js';
 export type { EmptyStateProps } from './EmptyState.js';
 export { Table, nextSort } from './Table.js';
-export type { TableProps, TableColumn, TableSort, SortDirection } from './Table.js';
+export type { TableProps, TableMarkupProps, TableColumn, TableSort, SortDirection } from './Table.js';
 export { Pagination, pageItems } from './Pagination.js';
 export type { PaginationProps, PageItem } from './Pagination.js';
 export { Modal } from './Modal.js';

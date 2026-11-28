@@ -23,7 +23,8 @@ tokens. Because the kit lives in `@layer components`, a utility in `className` a
 
 **Texts**: every text the kit shows itself (screen-reader labels, "No results") is a key with
 `es` and `en` (`kitMessages`). Pick the locale, or hand in the app's translator — keys it does
-not know fall back to the kit's:
+not know fall back to the kit's. Without a `KitProvider` the kit follows the package's
+`I18nProvider` (its locale and `messages`), so apps get it for free:
 
 ```tsx
 <KitProvider locale="es" t={(key, params) => i18n.t(key, params)}>…</KitProvider>
@@ -56,7 +57,9 @@ not know fall back to the kit's:
 `Field` gives the control its id (the `<label for>`), `aria-describedby` = hint + error ids,
 `aria-invalid` when there is an error, and passes `required` / `disabled` down. Inside a Field
 the Field's id always wins (set it with `<Field htmlFor="…">`), so the label can't come unlinked.
-Outside a Field, `invalid` marks a control invalid. `hideLabel` keeps the label for screen readers only.
+Outside a Field, `invalid` marks a control invalid. Shorthand (what generated modules use):
+`<Input label="Email" name="email" value={v} onChange={…} error={errors.email} />` builds its own
+Field; Textarea and Select take `label` / `hint` / `error` too. `hideLabel` keeps the label for screen readers only.
 
 ### Card
 ```tsx
@@ -77,6 +80,9 @@ const columns: TableColumn<User>[] = [
 <Table caption="Users" columns={columns} rows={page.data} rowKey={(u) => u.id}
        sort={sort} onSortChange={setSort} loading={loading} empty={<EmptyState title="No users yet" />} />
 ```
+Markup mode (what generated modules emit): `<Table caption="…"><thead>…</thead><tbody>…</tbody></Table>`
+gives your own rows the same styling, scroll region and `aria-busy` (`loading`).
+
 Sorting is controlled (sort in your query): sortable headers are buttons, `<th aria-sort>`, and
 `onSortChange` gets the next sort (same column flips, new column starts `asc`). Loading with no
 rows shows a status row; loading with rows keeps them dimmed and sets `aria-busy`. With a
@@ -142,7 +148,7 @@ following a link closes it. Mark the current link with `aria-current="page"` (re
 <Spinner decorative />      // visual only, aria-hidden
 ```
 
-## Status
+## Status — TERMINADO (2026-11-28)
 
 **Implemented**: Button, Spinner, Field, Input, Textarea, Select, Checkbox, Card, Badge, Alert,
 EmptyState, Table, Pagination, Modal, Tabs, Toast (+ `useToast`), AppShell, `KitProvider` /
@@ -150,14 +156,20 @@ EmptyState, Table, Pagination, Modal, Tabs, Toast (+ `useToast`), AppShell, `Kit
 `prefers-color-scheme` + `data-theme`, reduced motion), `styles/kit.css`, `styles/tailwind.css`
 (v4 `@theme inline` + `dark:` variant). Everything exported from `src/kit/index.ts`.
 
-**Tested** (vitest + @testing-library/react + jsdom, 77 tests, 100 % lines of `src/kit`): roles,
+**Tested** (vitest + @testing-library/react + jsdom, 86 tests, 100 % lines of `src/kit`): roles,
 names, labels, `aria-describedby` / `aria-invalid` wiring, aria-sort, aria-current,
 aria-expanded, keyboard (Tabs arrows/Home/End, Modal focus trap + Esc + focus restore, toast
 Esc, drawer Esc), loading/empty states, timers, es/en key parity, app-translator fallback; and
 the theme: every `var(--sb-*)` used is declared, every color token has light and dark values,
 no hard-coded colors in components or in kit.css. Visually checked light, dark and 390px.
 
-**Left**: the package `src/index.ts` re-export (integrator); the template still imports
+**Integrated**: `src/index.ts` re-exports the kit; the props F4 frontend proposed (CONTRACT-CHANGES,
+«segunda tanda», accepted) are all supported — `Input { label, name, error?, … }`, `Table` wrapping
+generated `<thead>/<tbody>`, `Modal { open, title, onClose, children }`, `EmptyState`, `Card`,
+`Badge`, `Button { variant: 'primary' | 'secondary' | 'danger' }`. `npm run golden`: step `web` PASS
+(the run still stops at the backend `typecheck` of generated tests, blamed on the generator).
+
+**Left**: the template still imports
 Tailwind 3 — it should add the two CSS imports (F5). Not done: Combobox/Menu/Dropdown, Radio
 group, Switch, Tooltip, DatePicker; Toast placement is fixed per provider; no automated
 contrast check (tokens were picked for ≥ 4.5:1 on text pairs by eye, not measured).
