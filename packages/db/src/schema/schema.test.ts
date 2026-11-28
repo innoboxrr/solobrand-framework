@@ -135,9 +135,12 @@ describe('Schema.create', () => {
       t.foreignId('user_id').constrained().cascadeOnDelete();
       t.foreignId('category_id').constrained().nullOnDelete().nullable();
       t.foreignId('editor_id').constrained('users', 'id').nullable();
+      // Laravel order type-checks: nullable() keeps the ForeignDefinition.
+      t.foreignId('reviewer_id').nullable().index().constrained('users').nullOnDelete();
     });
     await run(db, schema.toSql());
     expect(guessTable('category_id')).toBe('categories');
+    expect(schema.toSql().join('\n')).toContain('"reviewer_id" INTEGER CHECK (typeof("reviewer_id") IN (\'integer\', \'null\')) REFERENCES "users" ("id") ON DELETE SET NULL');
     db.raw.exec(`INSERT INTO users (email, name) VALUES ('a@x', 'A'), ('b@x', 'B'); INSERT INTO categories DEFAULT VALUES;`);
     db.raw.exec('INSERT INTO posts (user_id, category_id, editor_id) VALUES (1, 1, 2)');
     expect(() => db.raw.exec('INSERT INTO posts (user_id) VALUES (99)')).toThrow(/FOREIGN KEY/);

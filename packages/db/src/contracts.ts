@@ -103,6 +103,10 @@ export interface ColumnDefinition {
 }
 
 export interface ForeignDefinition extends ColumnDefinition {
+  nullable(): ForeignDefinition;
+  default(value: Primitive): ForeignDefinition;
+  unique(): ForeignDefinition;
+  index(): ForeignDefinition;
   constrained(table?: string, column?: string): ForeignDefinition;
   cascadeOnDelete(): ForeignDefinition;
   nullOnDelete(): ForeignDefinition;
