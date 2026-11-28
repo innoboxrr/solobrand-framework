@@ -147,7 +147,8 @@ const steps = [
     name: 'build',
     skip: flag('skip-build'),
     run() {
-      const r = run('npm', ['run', 'build'], repo);
+      // = npm run build, but node + tsc directly: spawnSync('npm') is ENOENT on Windows.
+      const r = run(node, [bin('typescript', 'bin/tsc'), '-b'], repo);
       if (r.code !== 0) throw new StepFailure('npm run build failed', blameFrom(r.out, generated, 'the repo build'), r.out);
       const missing = packages().filter((p) => !existsSync(join(repo, 'packages', p, 'dist/index.js')));
       if (missing.length > 0) throw new StepFailure(`no dist/index.js for: ${missing.join(', ')}`, missing.map((p) => `@solobrand/${p}`).join(', '));

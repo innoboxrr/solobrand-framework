@@ -10,8 +10,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -b packages/*",
-    "typecheck": "tsc -b packages/* --noEmit",
+    "build": "tsc -b",
+    "typecheck": "tsc -b --noEmit",
     "test": "vitest run --testTimeout=30000",
     "coverage": "vitest run --coverage --testTimeout=30000",
     "golden": "node golden/run.mjs",

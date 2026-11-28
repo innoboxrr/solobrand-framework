@@ -1,0 +1,18 @@
+{
+  "//": "Solution file: `tsc -b` builds every package. A shell glob (packages/*) is not expanded by cmd.exe, so the build failed on Windows.",
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/validation" },
+    { "path": "packages/http" },
+    { "path": "packages/db" },
+    { "path": "packages/auth" },
+    { "path": "packages/storage" },
+    { "path": "packages/platform" },
+    { "path": "packages/testing" },
+    { "path": "packages/generator" },
+    { "path": "packages/cli" },
+    { "path": "packages/mcp" },
+    { "path": "packages/react" }
+  ]
+}
