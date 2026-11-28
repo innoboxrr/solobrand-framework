@@ -1,0 +1,187 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CommandContext, DeployBundle } from '../index.js';
+import { makeDeployCommand } from '../commands/deploy/index.js';
+import { BUILD_DIR, BundleError, apiBase, buildApp, deployApp, parseBundle, redact } from './index.js';
+
+const FIXTURE = fileURLToPath(new URL('./__fixtures__/app', import.meta.url));
+const TOKEN = 'sbd_live_s3cr3t-token-value';
+const ENV = { SOLOBRAND_API_URL: 'https://api.solobrand.test', SOLOBRAND_DEPLOY_TOKEN: TOKEN };
+const dirs: string[] = [];
+
+interface Call {
+  url: string;
+  init: RequestInit;
+}
+
+function fakeFetch(respond: (call: Call) => Response | Promise<Response>): { fetch: typeof fetch; calls: Call[] } {
+  const calls: Call[] = [];
+  const f = (async (input: string | URL | Request, init?: RequestInit) => {
+    const call = { url: String(input), init: init ?? {} };
+    calls.push(call);
+    return respond(call);
+  }) as typeof fetch;
+  return { fetch: f, calls };
+}
+
+const okFetch = () => fakeFetch(() => Response.json({ data: { version: 42, url: 'https://reservas.solobrand.app' } }, { status: 201 }));
+
+async function builtApp(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'sb-deploy-'));
+  dirs.push(dir);
+  await cp(FIXTURE, dir, { recursive: true });
+  await rm(join(dir, 'database'), { recursive: true });
+  await buildApp({ cwd: dir });
+  return dir;
+}
+
+async function expectKey(p: Promise<unknown>, key: string): Promise<BundleError> {
+  const e: unknown = await p.then(() => null, (x: unknown) => x);
+  expect(e).toBeInstanceOf(BundleError);
+  expect((e as BundleError).key).toBe(key);
+  return e as BundleError;
+}
+
+let app: string;
+beforeAll(async () => {
+  app = await builtApp();
+}, 60_000);
+afterAll(async () => {
+  for (const d of dirs) await rm(d, { recursive: true, force: true });
+});
+
+describe('sb deploy', () => {
+  it('POSTs multipart bundle.json + modules + assets to /api/v1/apps/{app}/bundles with the bearer token', async () => {
+    const { fetch, calls } = okFetch();
+    const result = await deployApp({ cwd: app, env: ENV, fetch });
+    expect(result).toEqual({ app: 'reservas', version: '42', url: 'https://reservas.solobrand.app' });
+    expect(calls).toHaveLength(1);
+    const call = calls[0];
+    expect(call?.url).toBe('https://api.solobrand.test/api/v1/apps/reservas/bundles');
+    expect(call?.init.method).toBe('POST');
+    expect((call?.init.headers as Record<string, string>)['authorization']).toBe(`Bearer ${TOKEN}`);
+    expect(call?.init.redirect).toBe('error');
+    const form = call?.init.body as FormData;
+    const bundle = JSON.parse(await (form.get('bundle.json') as Blob).text()) as DeployBundle;
+    expect(bundle.app).toBe('reservas');
+    for (const m of bundle.modules) {
+      const part = form.get(m.path) as Blob;
+      expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array(await readFile(join(app, BUILD_DIR, m.path))));
+    }
+    for (const [path, entry] of Object.entries(bundle.assets?.manifest ?? {})) {
+      expect(((form.get(`assets${path}`) as Blob) ?? new Blob()).size).toBe(entry.size);
+    }
+  });
+
+  it('keeps a base path of the API URL', async () => {
+    const { fetch, calls } = okFetch();
+    await deployApp({ cwd: app, env: { ...ENV, SOLOBRAND_API_URL: 'https://x.test/solobrand' }, fetch });
+    expect(calls[0]?.url).toBe('https://x.test/solobrand/api/v1/apps/reservas/bundles');
+  });
+
+  it('refuses without a token or API URL, before any request', async () => {
+    const { fetch, calls } = okFetch();
+    await expectKey(deployApp({ cwd: app, env: { SOLOBRAND_API_URL: ENV.SOLOBRAND_API_URL }, fetch }), 'cli.deploy.no_token');
+    await expectKey(deployApp({ cwd: app, env: { ...ENV, SOLOBRAND_DEPLOY_TOKEN: '   ' }, fetch }), 'cli.deploy.no_token');
+    await expectKey(deployApp({ cwd: app, env: { SOLOBRAND_DEPLOY_TOKEN: TOKEN }, fetch }), 'cli.deploy.no_api_url');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('never sends the token over plain http (except localhost) or to a URL with credentials', () => {
+    expect(() => apiBase('http://api.solobrand.test')).toThrow(BundleError);
+    expect(() => apiBase('ftp://api.solobrand.test')).toThrow(BundleError);
+    expect(() => apiBase('https://user:pw@api.solobrand.test')).toThrow(BundleError);
+    expect(() => apiBase('not a url')).toThrow(BundleError);
+    expect(() => apiBase('http://localhost.evil.test')).toThrow(BundleError);
+    expect(apiBase('http://localhost:8787').host).toBe('localhost:8787');
+    expect(apiBase('http://127.0.0.1:8787').hostname).toBe('127.0.0.1');
+  });
+
+  it('refuses a stale build: any source change after sb build', async () => {
+    const dir = await builtApp();
+    await writeFile(join(dir, 'app', 'greet.ts'), 'export const greet = (n: string) => `adiós ${n}`;');
+    const { fetch, calls } = okFetch();
+    await expectKey(deployApp({ cwd: dir, env: ENV, fetch }), 'cli.deploy.stale_build');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('refuses when there is no build', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sb-deploy-'));
+    dirs.push(dir);
+    await expectKey(deployApp({ cwd: dir, env: ENV, fetch: okFetch().fetch }), 'cli.deploy.no_build');
+  });
+
+  it('refuses a tampered bundle.json that points outside the build (no file exfiltration)', async () => {
+    const dir = await builtApp();
+    const file = join(dir, BUILD_DIR, 'bundle.json');
+    const original = JSON.parse(await readFile(file, 'utf8')) as DeployBundle;
+    const attempts: DeployBundle[] = [
+      { ...original, modules: [{ name: 'index.js', path: '../../package.json', type: 'esm' }] },
+      { ...original, modules: [{ name: 'index.js', path: '/etc/passwd', type: 'esm' }] },
+      { ...original, modules: [{ name: 'index.js', path: 'modules/../../../app.json', type: 'esm' }] },
+      { ...original, modules: [{ name: 'index.js', path: 'assets/index.html', type: 'esm' }] },
+      { ...original, assets: { dir: 'assets', manifest: { '/../../app.json': { hash: 'x', size: 1 } } } },
+      { ...original, assets: { dir: '..', manifest: { '/app.json': { hash: 'x', size: 1 } } } },
+    ];
+    const { fetch, calls } = okFetch();
+    for (const bad of attempts) {
+      await writeFile(file, JSON.stringify(bad));
+      await expectKey(deployApp({ cwd: dir, env: ENV, fetch }), 'cli.deploy.unsafe_path');
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('validates the bundle shape (app slug goes in the URL)', () => {
+    expect(() => parseBundle('nope')).toThrow(BundleError);
+    expect(() => parseBundle(JSON.stringify({ app: '../admin', framework: 'x', main: 'index.js', modules: [{ name: 'index.js', path: 'modules/index.js', type: 'esm' }], assets: null, migrations: [] }))).toThrow(BundleError);
+    expect(() => parseBundle(JSON.stringify({ app: 'ok', framework: 'x', main: 'other.js', modules: [{ name: 'index.js', path: 'modules/index.js', type: 'esm' }], assets: null, migrations: [] }))).toThrow(BundleError);
+    expect(parseBundle(JSON.stringify({ app: 'ok', framework: 'x', main: 'index.js', modules: [{ name: 'index.js', path: 'modules/index.js', type: 'esm' }], assets: null, migrations: [] })).app).toBe('ok');
+  });
+
+  it('a rejection carries the API message, never the token', async () => {
+    const { fetch } = fakeFetch(() => Response.json({ error: { message: `bad token ${TOKEN}` } }, { status: 401 }));
+    const e = await expectKey(deployApp({ cwd: app, env: ENV, fetch }), 'cli.deploy.rejected');
+    expect(e.params['status']).toBe(401);
+    expect(e.translated('en')).not.toContain(TOKEN);
+  });
+
+  it('network errors and unreadable answers are clear errors without the token', async () => {
+    const boom = fakeFetch(() => {
+      throw new Error(`connect failed with ${TOKEN}`);
+    });
+    const e = await expectKey(deployApp({ cwd: app, env: ENV, fetch: boom.fetch }), 'cli.deploy.network');
+    expect(e.translated('en')).not.toContain(TOKEN);
+    await expectKey(deployApp({ cwd: app, env: ENV, fetch: fakeFetch(() => new Response('<html>')).fetch }), 'cli.deploy.bad_response');
+    await expectKey(deployApp({ cwd: app, env: ENV, fetch: fakeFetch(() => Response.json({ data: { url: 1 } })).fetch }), 'cli.deploy.bad_response');
+  });
+
+  it('redact masks every occurrence', () => {
+    expect(redact(`a ${TOKEN} b ${TOKEN}`, TOKEN)).toBe('a *** b ***');
+    expect(redact('a', '')).toBe('a');
+  });
+});
+
+describe('sb deploy command', () => {
+  function ctx(cwd: string): { ctx: CommandContext; lines: string[] } {
+    const lines: string[] = [];
+    const push = (p: string) => (msg: string) => lines.push(`${p}:${msg}`);
+    return { lines, ctx: { cwd, args: [], flags: {}, out: { info: push('info'), warn: push('warn'), error: push('error'), success: push('success') } } };
+  }
+
+  it('prints the version and URL', async () => {
+    const { ctx: c, lines } = ctx(app);
+    expect(await makeDeployCommand({ env: { ...ENV, LANG: 'en_US.UTF-8' }, fetch: okFetch().fetch }).run(c)).toBe(0);
+    expect(lines.at(-1)).toMatch(/^success:.*42.*https:\/\/reservas\.solobrand\.app/);
+  });
+
+  it('exits 1 and never prints the token', async () => {
+    const { ctx: c, lines } = ctx(app);
+    const { fetch } = fakeFetch(() => new Response(`denied for ${TOKEN}`, { status: 403 }));
+    expect(await makeDeployCommand({ env: ENV, fetch }).run(c)).toBe(1);
+    expect(lines.join('\n')).not.toContain(TOKEN);
+    expect(lines.at(-1)).toMatch(/^error:/);
+  });
+});

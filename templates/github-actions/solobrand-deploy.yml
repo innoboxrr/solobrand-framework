@@ -1,0 +1,66 @@
+# SoloBrand · test, build and deploy an app.
+#
+# Copy to .github/workflows/solobrand-deploy.yml in the app repo.
+# Repository settings:
+#   secret   SOLOBRAND_DEPLOY_TOKEN   the app's deploy token (SoloBrand → app → Deploy)
+#   variable SOLOBRAND_API_URL        e.g. https://solobrand.app (https only)
+#
+# Pull requests: test + build (no secrets are exposed to forks).
+# Pushes to main: test + build + `sb deploy`, which uploads .solobrand/build and
+# prints the version and URL. `sb deploy` refuses a stale build, so the bundle
+# that ships is the one built from this exact commit.
+name: SoloBrand deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solobrand-deploy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-build-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Verify (generated code untouched outside huecos)
+        run: npx sb verify
+
+      - name: Test
+        run: npx sb test
+
+      - name: Build
+        run: npx sb build
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: solobrand-bundle
+          path: .solobrand/build
+          retention-days: 7
+          include-hidden-files: true
+
+      - name: Deploy to SoloBrand
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          SOLOBRAND_API_URL: ${{ vars.SOLOBRAND_API_URL }}
+          SOLOBRAND_DEPLOY_TOKEN: ${{ secrets.SOLOBRAND_DEPLOY_TOKEN }}
+        run: npx sb deploy | tee -a "$GITHUB_STEP_SUMMARY"
