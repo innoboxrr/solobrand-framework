@@ -20,6 +20,15 @@ export interface BuilderOptions<T extends Row> {
   /** Values → bindable primitives on the way in (model casts). Defaults to {@link encodeValue} per column. */
   readonly encode?: (values: Readonly<Record<string, unknown>>) => Record<string, Primitive>;
   readonly now?: () => Date;
+  /** Eager loading (`with()`), provided by the model layer. A plain table builder has none. */
+  readonly eager?: EagerLoader;
+}
+
+export interface EagerLoader {
+  /** Whether the model declares a relation called `name` (the first segment of a dotted path). */
+  has(name: string): boolean;
+  /** Loads the relations into `rows` in place: one query per relation (per chunk of keys). */
+  load(rows: Record<string, unknown>[], names: readonly string[]): Promise<void>;
 }
 
 interface Clause {
@@ -68,6 +77,7 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
   private limitValue: number | null = null;
   private offsetValue: number | null = null;
   private trashed: TrashedMode = 'without';
+  private eagerNames: string[] = [];
   private readonly tableSql: string;
 
   constructor(
@@ -141,6 +151,33 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
   /** Only soft-deleted rows. */
   onlyTrashed(): this {
     this.trashed = 'only';
+    return this;
+  }
+
+  /**
+   * Eager-loads relations declared in the model's `static relations` (`'cliente'`, `'cliente.reservas'`).
+   * Unknown names throw right away; a plain `db.table()` builder has no relations.
+   */
+  with(...names: string[]): this {
+    for (const name of names) {
+      const head = typeof name === 'string' ? name.split('.')[0] : undefined;
+      if (!head || !this.options.eager || !this.options.eager.has(head)) {
+        throw new AppError('internal', 'db.errors.unknown_relation');
+      }
+      if (!this.eagerNames.includes(name)) this.eagerNames.push(name);
+    }
+    return this;
+  }
+
+  /**
+   * `column IN (subquery)`: the subquery must be another Builder (selecting one column), so its SQL
+   * is compiled by the builder itself and its values stay bound parameters.
+   */
+  whereInQuery(column: string, sub: Builder<Row>): this {
+    const col = quoteIdentifier(column);
+    if (!(sub instanceof Builder)) throw new AppError('internal', 'db.errors.invalid_value');
+    const { sql, params } = sub.toSql();
+    this.wheres.push({ boolean: 'AND', sql: `${col} IN (${sql})`, params });
     return this;
   }
 
@@ -248,7 +285,14 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
   async get(): Promise<T[]> {
     const { sql, params } = this.toSql();
     const rows = await this.db.select(sql, params);
-    return rows.map((r) => this.decode(r));
+    const decoded = rows.map((r) => this.decode(r));
+    await this.loadEager(decoded);
+    return decoded;
+  }
+
+  private async loadEager(rows: T[]): Promise<void> {
+    if (this.eagerNames.length === 0 || rows.length === 0 || !this.options.eager) return;
+    await this.options.eager.load(rows as unknown as Record<string, unknown>[], this.eagerNames);
   }
 
   async first(): Promise<T | null> {
@@ -257,7 +301,10 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
     try {
       const { sql, params } = this.toSql();
       const row = await this.db.first(sql, params);
-      return row ? this.decode(row) : null;
+      if (!row) return null;
+      const decoded = this.decode(row);
+      await this.loadEager([decoded]);
+      return decoded;
     } finally {
       this.limitValue = saved;
     }

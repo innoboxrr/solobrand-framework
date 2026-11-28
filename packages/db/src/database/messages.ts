@@ -13,6 +13,7 @@ export const dbMessages = {
     'db.errors.model_without_table': 'El modelo no declara su tabla.',
     'db.errors.model_detached': 'El modelo no está ligado a una base de datos.',
     'db.errors.model_without_key': 'El modelo no tiene llave primaria.',
+    'db.errors.unknown_relation': 'El modelo no declara esa relación.',
   },
   en: {
     'db.errors.not_found': 'The record was not found.',
@@ -27,5 +28,6 @@ export const dbMessages = {
     'db.errors.model_without_table': 'The model does not declare its table.',
     'db.errors.model_detached': 'The model is not attached to a database.',
     'db.errors.model_without_key': 'The model has no primary key.',
+    'db.errors.unknown_relation': 'The model does not declare that relation.',
   },
 } as const satisfies Record<'es' | 'en', Record<string, string>>;

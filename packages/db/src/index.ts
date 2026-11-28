@@ -9,7 +9,15 @@ export const dbTokens: DbTokens = {
 
 export { createDatabase, bindable, mapDriverError } from './database/database.js';
 export { dbMessages } from './database/messages.js';
-export { Builder, encodeValue, DEFAULT_PER_PAGE, MAX_PER_PAGE, type BuilderOptions, type TrashedMode } from './query/builder.js';
+export {
+  Builder,
+  encodeValue,
+  DEFAULT_PER_PAGE,
+  MAX_PER_PAGE,
+  type BuilderOptions,
+  type EagerLoader,
+  type TrashedMode,
+} from './query/builder.js';
 export { quoteIdentifier, isIdentifier } from './query/identifiers.js';
 export { encodeCast, decodeCast, encodeRow, decodeRow } from './model/casts.js';
 export {
@@ -23,6 +31,18 @@ export {
   type ModelClass,
   type AttributesOf,
 } from './model/model.js';
+export {
+  belongsTo,
+  hasMany,
+  belongsToMany,
+  BelongsToManyBuilder,
+  IN_CHUNK,
+  type RelationDef,
+  type RelatedModel,
+  type BelongsToOptions,
+  type HasManyOptions,
+  type BelongsToManyOptions,
+} from './model/relations.js';
 
 // Schema + migrations sub-front. Named exports, not `export *`: the schema's
 // identifier quoter would clash with the query builder's `quoteIdentifier`

@@ -28,6 +28,33 @@ const cliente = await r.belongsTo(Cliente);     // cliente_id → clientes.id
 const hijas = await cliente!.hasMany(Reserva).get();
 ```
 
+### Eager loading and many-to-many
+
+```ts
+import { Model, belongsTo, hasMany, belongsToMany } from '@solobrand/db';
+
+class Post extends Model {
+  static override table = 'posts';
+  static override relations = {
+    cliente: belongsTo(() => Cliente),            // posts.cliente_id → clientes.id
+    comentarios: hasMany(() => Comentario),       // comentarios.post_id → posts.id
+    tags: belongsToMany(() => Tag),               // pivot post_tag (post_id, tag_id)
+  };
+}
+
+const posts = await Post.query(db).with('cliente', 'tags', 'comentarios.autor').paginate(1);
+posts.data[0].cliente;                            // a Cliente instance (or null); hasMany/belongsToMany: arrays
+await post.load('tags');                          // on one instance
+
+const tags = post.belongsToMany(Tag);             // a query: .where(...).get(), .count(), ...
+await tags.attach([1, 2]);                        // skips links that already exist
+await tags.detach(2);                             // detach() with no ids unlinks all
+await tags.sync([2, 3]);                          // → { attached: [3], detached: [1] }, one D1 batch
+```
+
+Pass `{ table, foreignPivotKey, relatedPivotKey, parentKey, relatedKey }` to `belongsToMany` (and `{ foreignKey, ownerKey }` /
+`{ foreignKey, localKey }` to `belongsTo` / `hasMany`) when the names don't follow the defaults.
+
 Wire the app's logger and clock once at boot: `configureModels({ logger, dev: env.APP_ENV === 'development', now: () => clock.now() })`.
 Merge `dbMessages` (es/en) into the Translator.
 
@@ -58,16 +85,30 @@ other sub-front (`src/schema`, `src/migrations`); `createMigrator` is still the 
   - Casts: `integer` (safe integers, integer strings), `boolean` (0/1), `datetime` (UTC ISO ↔ `Date`), `json`,
     `money` (integer minor units only — `12.5`, `'1250'`, NaN, unsafe integers → `validation_failed`), `string`.
 - `dbMessages`: every key in es and en.
+- Eager loading: `static relations = { name: belongsTo(() => X) | hasMany(() => X) | belongsToMany(() => X) }`,
+  `query(db).with('a', 'a.b')` (dotted = nested) on `get` / `first` / `firstOrFail` / `paginate`, and `instance.load(...)`.
+  One query per relation level (keys chunked at 90 to stay under D1's 100 bound parameters), never one per row.
+  Loaded values are model instances, so their own `hidden` applies when the parent is serialised. Unknown names
+  (prototype keys included) throw before any query.
+- `belongsToMany`: `instance.belongsToMany(X, options?)` → `BelongsToManyBuilder` (a full builder through
+  `WHERE key IN (SELECT … FROM pivot WHERE parent = ?)`) with `attach`, `detach`, `sync` (one batch, all or nothing)
+  and `relatedIds`. Default pivot: both class names in snake_case, sorted, joined by `_`.
+- `Builder.whereInQuery(column, builder)`: `IN (subquery)`; only another `Builder` is accepted, never raw SQL.
 - Note: `Model.query` returns `Builder<T>` (a subtype of the frozen `QueryBuilder<T>`), so `withTrashed()` chains.
 
-**Tested** (`test/`, 76 tests, fake D1 over Node's built-in `node:sqlite` — no extra dependency): every builder
+**Tested** (`test/`, 94 tests, fake D1 over Node's built-in `node:sqlite` — no extra dependency): every builder
 method; identifier injection in every position (where/orWhere/whereNull/orderBy/select/table/insert/update keys,
 relation keys); unknown operators/directions; hostile values stored literally; soft-delete scope vs `orWhere`;
 batch rollback; conflict mapping; mass-assignment drops (id, flags, timestamps) and the dev report; every cast
-incl. money rejections; `hidden` never in `toJSON`/`JSON.stringify`; relations.
+incl. money rejections; `hidden` never in `toJSON`/`JSON.stringify`; relations; eager loading (query counts,
+nesting, chunking under 100 params, hidden attributes of loaded relations, unknown/prototype relation names);
+belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hostile pivot names).
 
 **Left**
 - Default relation keys come from the class name (`Cliente` → `cliente_id`): pass keys explicitly if the bundle
   minifies class names.
-- No eager loading (`with`), `belongsToMany`, `whereIn` sub-queries, `increment`, or chunking yet.
+- No `hasOne` / polymorphic relations, pivot columns (extra data or pivot timestamps), eager-load constraints
+  (`with({ tags: q => … })`), `increment`, or chunked iteration yet.
+- A relation name that equals a column overwrites that attribute on load: name relations apart from columns.
+- `refresh()` drops loaded relations; call `load()` again.
 - Tests use `node:sqlite` (Node ≥ 22.5); the testing front may move them onto Miniflare's D1.
