@@ -47,7 +47,7 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
   `SessionGuard` (implements `Guard`), `sessionCookies` middleware / `applySessionCookies`,
   `createSessionsTable` migration, `readCookie`, `serializeSessionCookie`.
 
-**Tested** (`*.test.ts`, 52 tests)
+**Tested** (`*.test.ts`, 55 tests)
 - Crypto: entropy/length, base64url round-trip, SHA-256 vector, timing-safe compare reads every byte.
 - Passwords: format, salting, OpenSSL vector, tampered/malformed hashes, planted high-iteration hash
   refused, needsRehash, boot-time refusal above the Workers cap, oversized input, policy (length,
@@ -58,10 +58,15 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
   CSRF bound to the session (cross-session, header, tampered, rotation, unauthenticated), touch
   throttling, per-request caching, migration columns.
 
+- `SessionGuard(sessions, { readTestPrincipal })`: the `actingAs()` hook is read first; null falls
+  through to the cookie check. Tested with the real hook: off unless `SOLOBRAND_TESTING=1` + key.
+
 **Left / notes**
-- Cloudflare Workers caps PBKDF2 at **100 000** iterations; the contract comment says 210 000.
-  The hasher refuses > `maxIterations` (100 000 by default) at construction. Proposed in
-  `CONTRACT-CHANGES.md`.
+- Cloudflare Workers caps PBKDF2 at **100 000** iterations: the contract default is now 100 000
+  (integrator decision, applied). The hasher refuses > `maxIterations` at construction.
+- `readTestPrincipal` still lives in `@solobrand/testing`; once `@solobrand/http` exports it, the
+  provider passes it as `new SessionGuard(sessions, { readTestPrincipal })` and the test imports
+  it from http instead of `testing/src/hook.ts`.
 - The provider (other sub-front) must bind `authTokens.hasher` / `authTokens.sessions`, register
   `sessionCookies` globally, and add `createSessionsTable` to the auth migrations
   (named `2026_11_28_000002_…`, so the `users` migration should sort before it).

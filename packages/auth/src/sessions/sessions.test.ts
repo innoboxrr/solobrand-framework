@@ -4,6 +4,8 @@ import type { Blueprint, ColumnDefinition, Database, ForeignDefinition, Primitiv
 import type { HttpContext } from '@solobrand/http';
 import type { User } from '../contracts.js';
 import { sha256Hex } from '../crypto/index.js';
+// The real hook (moving to @solobrand/http; source import avoids a testing → auth package cycle).
+import { encodeTestPrincipal, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER } from '../../../testing/src/hook.js';
 import {
   applySessionCookies,
   createSessionManager,
@@ -485,5 +487,37 @@ describe('sessions migration', () => {
     expect(calls).toContain('cascade');
     createSessionsTable.down(schema);
     expect(calls).toContain('drop:sessions');
+  });
+});
+
+describe('actingAs() test hook in the session guard', () => {
+  const key = 'k'.repeat(40);
+  const acting = { id: 7, email: 'eve@example.com', emailVerifiedAt: null, via: 'session' as const, scopes: '*' as const };
+  const withEnv = (ctx: HttpContext, env: Record<string, unknown>): HttpContext => Object.assign(ctx, { app: { env } });
+  const hookHeaders = (k = key): Record<string, string> => ({ [TEST_PRINCIPAL_HEADER]: encodeTestPrincipal(acting), [TEST_KEY_HEADER]: k });
+
+  it('reads the test principal first when SOLOBRAND_TESTING=1 and the key matches', async () => {
+    const { sessions } = setup();
+    const guard = new SessionGuard(sessions, { readTestPrincipal });
+    const ctx = withEnv(ctxFor(null, hookHeaders()), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
+    expect(await guard.authenticate(ctx)).toEqual(acting);
+  });
+
+  it('outside SOLOBRAND_TESTING=1 the headers authenticate no one', async () => {
+    const { sessions } = setup();
+    const guard = new SessionGuard(sessions, { readTestPrincipal });
+    for (const env of [{}, { SOLOBRAND_TEST_KEY: key }, { SOLOBRAND_TESTING: 'true', SOLOBRAND_TEST_KEY: key }, { SOLOBRAND_TESTING: '0', SOLOBRAND_TEST_KEY: key }]) {
+      expect(await guard.authenticate(withEnv(ctxFor(null, hookHeaders()), env))).toBeNull();
+    }
+    // Enabled, but the wrong key.
+    const wrong = withEnv(ctxFor(null, hookHeaders('x'.repeat(40))), { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
+    expect(await guard.authenticate(wrong)).toBeNull();
+  });
+
+  it('falls through to the real cookie check when the hook gives null', async () => {
+    const { sessions } = setup();
+    const { cookie } = await loginAs(sessions, alice);
+    const guard = new SessionGuard(sessions, { readTestPrincipal });
+    expect((await guard.authenticate(withEnv(ctxFor(cookie), {})))?.id).toBe(1);
   });
 });

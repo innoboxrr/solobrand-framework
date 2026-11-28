@@ -102,3 +102,25 @@ check: removing the bearer rule or the verification-owner rule turns those tests
 - `register` hashes in both branches, but a new account does two more writes than a taken one; the
   answer is identical, the timing is close, not equal. With `verification.required` off, a caller who
   just registered can learn whether the address pre-existed by trying to log in with their password.
+
+## Status — crypto + passwords + sessions sub-front
+
+Details in `src/sessions/README.md`.
+
+**Implemented**: `crypto/` (randomToken ≥ 32 B base64url, sha256Hex, timingSafeEqual);
+`Pbkdf2PasswordHasher` (`pbkdf2_sha256$it$salt$hash`, needsRehash, boot-time refusal above the
+Workers cap of 100 000, `fakeVerify`), `checkPassword` (length, common passwords, es/en keys);
+`DatabaseSessionManager` (`__Host-sb_session`, only SHA-256 stored, idle + absolute expiry,
+rotation on login, `last_seen_at` ≤ once a minute, logout / logoutEverywhere / pruneExpired, CSRF
+bound to the session; `token(ctx)` is http's `CsrfTokenSource`; the token is delivered in the
+`X-CSRF-Token` header of the login response), `SessionGuard` (reads the `actingAs()` hook first
+when given one), `createSessionsTable`.
+
+**Tested**: 55 tests — fixation, stolen cookie after logout, idle/absolute expiry, tampered and
+tossed cookies, CSRF across sessions / tampered / rotated, timing-safe compare reads every byte,
+OpenSSL PBKDF2 vector, planted high-iteration hash, test hook off outside `SOLOBRAND_TESTING=1`.
+
+**Left**: pass `readTestPrincipal` from `@solobrand/http` to `SessionGuard` once the kernel exports
+it (the provider's `sessionGuard` part). No open finding in `security/FINDINGS.md` is ours.
+
+TERMINADO 2026-11-28
