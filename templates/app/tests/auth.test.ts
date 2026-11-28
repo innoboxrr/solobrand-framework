@@ -26,9 +26,9 @@ describe('auth', () => {
 
     const me = await t.request('/auth/me');
     assertStatus(me, 200);
-    const body = await me.json<{ data: { email: string; password_hash?: unknown } }>();
-    expect(body.data.email).toBe('ana@example.com');
-    expect(body.data).not.toHaveProperty('password_hash');
+    const body = await me.json<{ data: { user: { email: string; password_hash?: unknown } } }>();
+    expect(body.data.user.email).toBe('ana@example.com');
+    expect(body.data.user).not.toHaveProperty('password_hash');
 
     assertStatus(await t.request('/auth/logout', { method: 'POST' }), 200);
     assertStatus(await t.request('/auth/me'), 401);

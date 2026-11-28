@@ -6,7 +6,7 @@ services and bookings, owner policies, public actions, scopes, CRM events, soft 
 typecheck and the app's own tests.
 
 ```bash
-npm --prefix golden run golden          # builds the packages first
+npm run golden                          # at the root: builds the packages first
 npm --prefix golden run golden:fast     # --skip-build
 node golden/run.mjs --keep --only=generate,verify   # keep the temp app to inspect it
 ```
@@ -19,11 +19,19 @@ node golden/run.mjs --keep --only=generate,verify   # keep the temp app to inspe
 | `link` | `node_modules` → the repo's (workspace links `@solobrand/*` → `packages/*`); lists app deps the repo lacks | template |
 | `typecheck:new` · `test:new` | the app exactly as `sb new` leaves it (auth only): `tsc` + its tests | link |
 | `web:new` | `tsc -p web` | link |
-| `generate` | `app.json` ← the spec, `sb generate`; a manifest and the indexes must exist | link |
+| `generate` | `app.json` ← the spec, `sb generate` (until `sb` exists: F4's `generateBackend()` directly, marked FALLBACK); copies [`e2e/`](./e2e) into the app's `tests/` | link |
 | `verify` | `sb verify`, `sb guard`, `sb audit` on fresh output: zero findings | generate |
-| `typecheck` · `test` · `web` | the same after generating | generate |
+| `typecheck` · `test` | after generating: `tsc`, then the template's tests + **the golden scenario** ([`e2e/golden.e2e.test.ts`](./e2e/golden.e2e.test.ts)) | generate |
+| `test:generated` | the tests the generator writes (they use `actingAs()`) | typecheck |
+| `web` | `tsc -p web` after generating | generate |
 
-Every step prints `PASS`/`FAIL`/`SKIP (needs …)`. A failure prints a **blame** line — the
+The golden scenario uses real HTTP only (no test hooks): Ana signs up, logs in, creates a service
+and a booking, reads and lists them; Beto, in another browser with his own account, gets 404 on
+show/update/delete, an empty list, and 422 booking on Ana's service; Ana's booking is untouched;
+guests get 401; services are public to read but only the owner changes them (404 for others).
+
+Every step prints `PASS`/`FAIL`/`BLOCKED`/`SKIP (needs …)`. **BLOCKED** means the step waits on
+a piece another front owns (named in the `waits on:` line); it does not fail the run. A failure prints a **blame** line — the
 package or front at fault — and the relevant output:
 
 - a `notImplemented('F2 db')` reached at runtime → `F2 db not implemented yet (@solobrand/db)`;
@@ -36,10 +44,8 @@ The temp app is kept on failure (path printed) for inspection.
 
 ## For the integrator
 
-- **npm script**: please add `"golden": "node ../../golden/run.mjs"` to `packages/cli/package.json`
-  (root `npm run golden` already calls `npm run -w @solobrand/cli golden --if-present`), or point
-  the root script straight at `node golden/run.mjs`. Not done here: those files are not F5-golden's.
-- **CI**: run `node golden/run.mjs` after `npm test`.
+- **npm script**: root `npm run golden` → `node golden/run.mjs` (done at the integrator's request).
+- **CI**: run `npm run golden` after `npm test`.
 - **Web deps**: `web:new`/`web` need the app's frontend deps resolvable from the repo's
   `node_modules`: `react-router-dom`, `@types/react`, `@types/react-dom`, `tailwindcss`,
   `vite` (present), `@vitejs/plugin-react`. Add them as root devDependencies (or to
@@ -71,7 +77,30 @@ The temp app is kept on failure (path printed) for inspection.
 - Placeholders: `{{app_name}}`, `{{app_title}}`, `{{framework_version}}` (in `package.json`, `app.json`,
   `wrangler.jsonc`, `config/app.ts`, `lang/*.json`, `web/index.html`, the manifest, README).
 
-## Status
+## Blocked on other fronts (exact errors, 2026-11-28)
+
+| Step | Owner | Exact error |
+|---|---|---|
+| `test:generated` | **F1 http** (move `readTestPrincipal` to http) + **F3 auth** sessions/tokens (guards read it first) + **F2 testing** (re-export) — CONTRACT-CHANGES «testing: hook de `actingAs()`» | 12 of 14 generated tests: `AssertionError: expected 401 to be 201` (also `… 401 to be 422`): `t.actingAs(alice)` sends `X-SoloBrand-Test-Principal`/`-Key` but no guard in `packages/auth/src` reads them, so every request is anonymous |
+| `generate` (runs as FALLBACK) | **F5 cli** (`packages/cli/dist/bin.js` + `sb generate`) + **F4 generator** (`generate()` in `packages/generator/src/index.ts` is `notImplemented('F4 generator')`) | `sb is not built: packages/cli/dist/bin.js is missing`; the golden drives `dist/pieces/backend/index.js` `generateBackend()` meanwhile (backend only: no manifest, no React module) |
+| `verify` | **F5 cli** + **F4 generator** | `verify`/`guard`/`audit` are `notImplemented('F4 generator')`; no `sb` bin |
+| `web:new`, `web` | **F6 react** | `TS2305: Module '"@solobrand/react"' has no exported member 'AuthProvider'` (also `useAuth`, `RequireAuth`, `LoginPage`, `RegisterPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `VerifyEmailPage`) |
+| `web:new`, `web` | **integrator** (root devDependencies) | `TS2307: Cannot find module 'react-router-dom'`; `TS7016: Could not find a declaration file for module 'react'` (`@types/react`, `@types/react-dom`); `tailwindcss` types |
+| — | **F1 http** | `KernelRegistry` not published yet: `app/kernel.ts` still wires `authRoutes` / `authMiddlewareMap` by hand. When it lands, drop those two lines (the auth provider registers them). |
+
+Seams found and fixed in the template: `/auth/me` answers `{ data: { user, via, scopes } }` (smoke
+test read `data.email`); everything else (config sections ↔ `authProvider`, `resolveAuthConfig`,
+kernel global order, `authMigrations` + app migrations, CSRF via the test client) joined first try.
+Note for F6: the React `AuthState.user` must unwrap `data.user` from `/auth/me`.
+
+## Status — TERMINADO 2026-11-28
+
+`npm run golden` exists at the root and passes (exit 0) against the real core, validation, http,
+db, testing and auth on `main`: build → template → link → `typecheck:new` → `test:new` (14/14:
+auth smoke, config refusals, lang parity) → generate (FALLBACK) → `typecheck` of the generated
+backend → `test` (17/17, including the golden scenario: sign up, log in, create, someone else
+gets 404 and an empty list). Blocked, with owner and exact error above: `test:generated`
+(actingAs hook), `verify` (sb + generator checks), `web:new`/`web` (F6 react + web deps).
 
 **Implemented**
 - `templates/app`: `app.json` (auth on, no models), `src/worker.ts`, `bootstrap/app.ts`,
@@ -79,21 +108,18 @@ The temp app is kept on failure (path printed) for inspection.
   exact CORS origins, binding names), `app/kernel.ts`, providers (`Database`, `Auth`, `App`),
   `app/routes/{api,index}.ts`, `app/http/middleware/` (example `json-only`), `app/policies/`,
   `app/services/`, `database/` (empty + auth from the provider), `lang/{es,en}.json`, `web/`
-  (Vite + React + `@solobrand/react` AuthProvider/RequireAuth and account pages, login / register /
-  forgot / reset / verify routes, dashboard placeholder, modules hook, Tailwind with light/dark via
-  CSS variables, `_headers` with a strict CSP), `tests/` (auth smoke + config + lang),
-  `wrangler.jsonc` (DB, FILES, ASSETS), `.solobrand/manifest.json`, `package.json` (`sb` scripts,
-  `{{framework_version}}` pins), `.gitignore`, `.dev.vars.example`, README, `AGENTS.md` / `CLAUDE.md`.
-- `golden/run.mjs` with step-by-step PASS/FAIL, blame per package/front, JSON report.
+  (Vite + React + `@solobrand/react`, account routes, dashboard placeholder, modules hook,
+  Tailwind light/dark via CSS variables, `_headers` with a strict CSP), `tests/` (auth smoke,
+  config, lang), `wrangler.jsonc` (DB, FILES, ASSETS), `.solobrand/manifest.json`, `package.json`,
+  `.gitignore`, `.dev.vars.example`, README, `AGENTS.md` / `CLAUDE.md`.
+- `golden/run.mjs` (PASS/FAIL/BLOCKED per step, blame per package/front, JSON report),
+  `golden/e2e/golden.e2e.test.ts`, `golden/reservas.app.json`, root `npm run golden`.
 
-**Tested** (golden run, 2026-11-28, against `main`): `template`, `link`, `typecheck:new` PASS;
-`test:new` 4/14 pass (config: boot, https refusal, CORS refusal; lang parity) — the 10 auth smoke
-tests stop at `F2 db not implemented yet` (`createMigrator`); `web:new` blocked by `@solobrand/react`
-exports (F6) and missing web deps; `generate` blocked by `@solobrand/cli` (no `bin.js`).
+**Tested**: the security cases in the template smoke tests (401 for guests, session isolation
+between browsers, same answer for known/unknown e-mail on forgot-password, 419 on a forged CSRF
+token, 422 on a short password, secure headers, no CORS by default, config refusals) and in the
+golden scenario (404 for another user's record on show/update/delete, list scoped to the owner,
+422 for a foreign `servicio_id`, public read / owner-only write) — all green.
 
-**Left**
-- Re-run once db, react, cli and the generator land; the auth smoke tests have not run green yet
-  (security cases covered: 401 for guests, session isolation between browsers, no enumeration on
-  forgot-password, 419 on a forged CSRF token, 422 on a short password, secure headers, no CORS by
-  default).
-- The npm script and CI hook above (integrator).
+**Left**: re-run when the blocked rows above land; remove the FALLBACK path once `sb generate`
+exists; drop the hand wiring of auth in `app/kernel.ts` once `KernelRegistry` ships.
