@@ -3,7 +3,7 @@ import { AppError } from '@solobrand/core';
 import { DEFAULT_MAX_BYTES, HARD_MAX_BYTES, createStorage, createStorageWith, isStrongSecret, userKey } from './index.js';
 import { memoryR2 } from './memory-r2.test-helper.js';
 
-export const SECRET = 'k3y-For-Tests_0123456789abcdefghijKLMN';
+export const SECRET = 'q8Vn2-Lz_0aR7tKx3mWp9cYb4HsJ6dEf1gUiOkNlZrT';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
 const text = (s: string) => new TextEncoder().encode(s);
 
@@ -40,6 +40,128 @@ describe('createStorage', () => {
     }
     expect(isStrongSecret(SECRET)).toBe(true);
     expect(isStrongSecret(undefined)).toBe(false);
+  });
+
+  it.each([
+    'CHANGE_ME_CHANGE_ME_CHANGE_ME_X1q2w3e4r5t6y7',
+    'change_me-Xq9Lz2Vb7Nm4Kd8Rt3Yw6Hs1Jf5Gp0Ua2Ec',
+    'abcdefghabcdefghabcdefghabcdefghabcdefghabcdefgh',
+    'Xy7Kq2Lm9Vb4Xy7Kq2Lm9Vb4Xy7Kq2Lm9Vb4Xy7Kq2Lm9Vb4',
+    'my-super-app-key-2026-production!',
+    'thisIsMySecretSigningKeyForTheApp2026Prod',
+    'Pa_ss_wo_rd-Xq9Lz2Vb7Nm4Kd8Rt3Yw6Hs1Jf5Gp0U',
+    'q8Vn2-Lz_0aR7tKx3mWp9cYb4HsJ6dEf1gUiOkNlZr', // 42: one short of 32 bytes
+    'deadbeefcafef00d1122334455667788',
+    'a sentence that is long enough to pass length',
+  ])('SEC-017: refuses the typed secret %j', (s) => {
+    expect(isStrongSecret(s)).toBe(false);
+  });
+
+  it('SEC-017: accepts what sb new / sb dev write (32 random bytes) in base64url, base64 and hex', () => {
+    for (let i = 0; i < 50; i++) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const b64 = btoa(String.fromCharCode(...bytes));
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      // A random key can contain a placeholder word only with negligible probability.
+      expect([b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), b64, hex].every(isStrongSecret)).toBe(true);
+    }
+  });
+});
+
+describe('AUD-07: put holds an upload in memory once', () => {
+  it('caps any put at 25 MiB', () => {
+    expect(HARD_MAX_BYTES).toBe(25 * 1024 * 1024);
+  });
+
+  it('an in-memory body goes to R2 as is, not copied', async () => {
+    const bucket = memoryR2();
+    const seen: unknown[] = [];
+    const real = bucket.put.bind(bucket);
+    (bucket as { put: unknown }).put = (key: string, value: unknown, o?: R2PutOptions) => (seen.push(value), real(key, value as ArrayBuffer, o));
+    const storage = createStorage(bucket, SECRET);
+    const buf = new TextEncoder().encode('hello').buffer;
+    expect((await storage.put('a.txt', buf as ArrayBuffer, { contentType: 'text/plain' })).ok).toBe(true);
+    expect((seen[0] as Uint8Array).buffer).toBe(buf);
+  });
+
+  it('a multi-chunk stream is handed to R2 through FixedLengthStream, never concatenated', async () => {
+    const lengths: number[] = [];
+    class FakeFixed extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(length: number) {
+        super();
+        lengths.push(length);
+      }
+    }
+    const g = globalThis as { FixedLengthStream?: unknown };
+    g.FixedLengthStream = FakeFixed;
+    try {
+      const bucket = memoryR2();
+      const seen: unknown[] = [];
+      const real = bucket.put.bind(bucket);
+      (bucket as { put: unknown }).put = (key: string, value: unknown, o?: R2PutOptions) => (seen.push(value), real(key, value as ArrayBuffer, o));
+      const storage = createStorage(bucket, SECRET);
+      const r = await storage.put('big.txt', chunked(4, 300).stream, { contentType: 'text/plain' });
+      expect(r.ok && r.value.size).toBe(1200);
+      expect(lengths).toEqual([1200]);
+      expect(seen[0]).toBeInstanceOf(ReadableStream);
+      expect(bucket.objects.get('big.txt')?.bytes.byteLength).toBe(1200);
+    } finally {
+      delete g.FixedLengthStream;
+    }
+  });
+
+  it('a FixedLengthStream that breaks aborts the upload instead of hanging', async () => {
+    class Broken extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(_length: number) {
+        super({
+          transform() {
+            throw new Error('boom');
+          },
+        });
+      }
+    }
+    const g = globalThis as { FixedLengthStream?: unknown };
+    g.FixedLengthStream = Broken;
+    try {
+      const storage = createStorage(memoryR2(), SECRET);
+      await expect(storage.put('x.txt', chunked(3, 10).stream, { contentType: 'text/plain' })).rejects.toThrow();
+    } finally {
+      delete g.FixedLengthStream;
+    }
+  });
+
+  it('outside Workers the chunks are joined once; magic bytes are read across short chunks', async () => {
+    const { bucket, storage } = setup();
+    const parts = [PNG.subarray(0, 3), PNG.subarray(3, 9), PNG.subarray(9)];
+    let i = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        const part = parts[i++];
+        if (part) c.enqueue(part);
+        else c.close();
+      },
+    });
+    const r = await storage.put('a.png', stream, { contentType: 'image/png' });
+    expect(r.ok).toBe(true);
+    expect(bucket.objects.get('a.png')?.bytes).toEqual(PNG);
+    // HTML split over tiny chunks is still caught.
+    const html = ['<', 'ht', 'ml><script>x</script>'].map((s) => new TextEncoder().encode(s));
+    let j = 0;
+    const evil = new ReadableStream<Uint8Array>({
+      pull(c) {
+        const part = html[j++];
+        if (part) c.enqueue(part);
+        else c.close();
+      },
+    });
+    const bad = await storage.put('b.txt', evil, { contentType: 'text/plain' });
+    expect(!bad.ok && bad.error.messageKey).toBe('storage.errors.content_mismatch');
+  });
+
+  it('an empty stream stores an empty file', async () => {
+    const { storage } = setup();
+    const r = await storage.put('empty.txt', new ReadableStream({ start: (c) => c.close() }), { contentType: 'text/plain' });
+    expect(r.ok && r.value.size).toBe(0);
   });
 });
 
@@ -221,5 +343,13 @@ describe('list', () => {
       await expect(storage.list(p)).rejects.toMatchObject({ code: 'validation_failed', messageKey: 'storage.errors.invalid_prefix' });
     }
     expect(bucket.calls).toEqual([]);
+  });
+
+  it('AUD-08: list("users/1") is refused, so it can never return users/10/…', async () => {
+    const { bucket, storage } = setup();
+    await storage.put('users/10/x.txt', 'x', { contentType: 'text/plain' });
+    await expect(storage.list('users/1')).rejects.toMatchObject({ messageKey: 'storage.errors.invalid_prefix' });
+    expect(await storage.list('users/1/')).toEqual([]);
+    expect(bucket.calls.filter((c) => c.startsWith('list'))).toEqual(['list users/1/']);
   });
 });

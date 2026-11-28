@@ -15,8 +15,8 @@ import {
 } from './index.js';
 import { memoryR2 } from './memory-r2.test-helper.js';
 
-const SECRET = 'k3y-For-Tests_0123456789abcdefghijKLMN';
-const OTHER = 'another-Secret_0123456789abcdefghijKL';
+const SECRET = 'q8Vn2-Lz_0aR7tKx3mWp9cYb4HsJ6dEf1gUiOkNlZrT';
+const OTHER = 'Zp3xT9-wQe_7LmVb2Ns8KdRa5YhGj4UcFo6IiE1tXyW';
 const T0 = Date.parse('2026-11-28T12:00:00Z');
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 

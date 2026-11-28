@@ -199,9 +199,9 @@ describe('the signing secret (T-ST-2, SEC-017)', () => {
     expect(() => createStorage(memoryR2(), s)).toThrow();
   });
 
-  // SEC-017: isStrongSecret (packages/storage) only refuses /change-?me/ and < 8 distinct chars,
-  // so CHANGE_ME_… and a repeated 8-letter word pass — weaker than the template's own check.
-  it.fails.each(['CHANGE_ME_CHANGE_ME_CHANGE_ME_X1', 'abcdefghabcdefghabcdefghabcdefgh', 'my-super-app-key-2026-production!'])(
+  // SEC-017 (fixed): isStrongSecret now uses http's testKeyAcceptable criterion — random-bytes
+  // shape, no periodic pattern, no placeholder once separators are dropped.
+  it.each(['CHANGE_ME_CHANGE_ME_CHANGE_ME_X1', 'abcdefghabcdefghabcdefghabcdefgh', 'my-super-app-key-2026-production!'])(
     'SEC-017: a typed secret %j is refused by createStorage',
     (s) => {
       expect(() => createStorage(memoryR2(), s)).toThrow();

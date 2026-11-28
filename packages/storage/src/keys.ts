@@ -23,7 +23,7 @@ function check(value: unknown, field: 'key' | 'prefix'): Result<string, AppError
   if (key.length === 0 || key.length > MAX_KEY_LENGTH) return err(invalid(field));
   if (FORBIDDEN.test(key) || key.startsWith('/')) return err(invalid(field));
   const segments = key.split('/');
-  // A prefix may end in `/` (its last segment is then empty); a key may not.
+  // A prefix ends in `/` (its last segment is then empty); a key may not.
   const last = segments.length - 1;
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i] as string;
@@ -39,9 +39,14 @@ export function normalizeKey(key: unknown): Result<string, AppError> {
   return check(key, 'key');
 }
 
-/** A list prefix: same rules as a key, may end in `/`, never empty (T-ST-4). */
+/**
+ * A list prefix: a folder — same rules as a key, never empty (T-ST-4), and it MUST end
+ * in `/`, or `users/1` would also list `users/10/…` (AUD-08).
+ */
 export function normalizePrefix(prefix: unknown): Result<string, AppError> {
-  return check(prefix, 'prefix');
+  const p = check(prefix, 'prefix');
+  if (p.ok && !p.value.endsWith('/')) return err(invalid('prefix'));
+  return p;
 }
 
 /** Throws the `AppError` instead of returning it. */

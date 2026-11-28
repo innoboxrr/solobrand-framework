@@ -69,10 +69,12 @@ describe('normalizePrefix (T-ST-4)', () => {
     expect(normalizePrefix('/').ok).toBe(false);
     expect(normalizePrefix('users/../').ok).toBe(false);
   });
-  it('accepts a scoped prefix with or without trailing slash', () => {
-    expect(normalizePrefix('users/1/').ok).toBe(true);
-    expect(normalizePrefix('users/1').ok).toBe(true);
+  it('accepts a scoped prefix ending in /', () => {
+    expect(normalizePrefix('users/1/')).toEqual({ ok: true, value: 'users/1/' });
     expect(normalizePrefix('users//').ok).toBe(false);
+  });
+  it('AUD-08: refuses a prefix without the trailing / (users/1 would match users/10/…)', () => {
+    for (const p of ['users/1', 'users', 'users/1/a.txt']) expect(normalizePrefix(p).ok).toBe(false);
   });
 });
 
