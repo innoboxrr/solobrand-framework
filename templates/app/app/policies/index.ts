@@ -2,4 +2,5 @@
 import type { Gate } from '@solobrand/auth';
 
 /** Call from a provider's boot(): `registerPolicies(app.make(authTokens.gate))`. */
-export function registerPolicies(_gate: Gate): void {}
+export function registerPolicies(gate: Gate): void {
+}

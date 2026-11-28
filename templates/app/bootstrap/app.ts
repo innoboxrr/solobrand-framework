@@ -7,16 +7,22 @@
  */
 import { authProvider } from '@solobrand/auth';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
+import { storageProvider } from '@solobrand/storage';
 import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
 import { AuthServiceProvider } from '../app/providers/AuthServiceProvider.js';
 import { DatabaseServiceProvider } from '../app/providers/DatabaseServiceProvider.js';
-import { appConfig, configSections } from '../config/index.js';
+import { appConfig, configSections, databaseConfig } from '../config/index.js';
 import { messages } from '../lang/index.js';
 
-/** The service providers, in order. `register()` binds, `boot()` uses. */
+/** The R2 binding name, from config/database.ts. */
+const FILES = databaseConfig.schema.parse(databaseConfig.defaults({})).files;
+
+/** The service providers, in order. `register()` binds, `boot()` uses. `sb make:provider` adds to this list. */
 export function providers(): ServiceProvider[] {
   return [
     new DatabaseServiceProvider(),
+    // Files on the app's R2 bucket; URLs signed with APP_KEY (random bytes only, SEC-012).
+    storageProvider({ binding: FILES }),
     // Reads `config/auth.ts` (the `auth` section).
     authProvider(),
     new AuthServiceProvider(),

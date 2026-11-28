@@ -3,6 +3,9 @@
  * sentence or the example's placeholder: a key printed in every generated
  * repository would let anyone mint valid URLs for other users' files.
  *
+ * @solobrand/storage refuses weak keys when it signs (`isStrongSecret`); this
+ * stricter check is what `sb new` / `sb dev` and your own code can use.
+ *
  * Accepted: base64url (or base64) of at least 32 random bytes, e.g. what
  * `sb new` / `sb dev` write, or
  *   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"

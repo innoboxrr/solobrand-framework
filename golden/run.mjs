@@ -7,7 +7,7 @@
  *   3. template   copies templates/app to a temp dir and fills the placeholders
  *   4. link       links the local @solobrand/* packages (and the repo's other deps)
  *   5. typecheck:new, test:new   the app exactly as `sb new` leaves it (auth only)
- *   6. generate   `sb generate` with golden/reservas.app.json as app.json
+ *   6. generate   `sb generate` with golden/reservas.app.json as app.json (+ the golden scenario)
  *   7. verify     `sb verify`, `sb guard` and `sb audit` on the fresh output: no findings
  *   8. typecheck  tsc on the backend, then on web/
  *   9. test       the app's own tests plus the generated ones (vitest)
@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..');
@@ -213,31 +213,12 @@ const steps = [
     needs: ['template', 'link'],
     async run() {
       cpSync(spec, join(dir, 'app.json'));
-      let how;
-      if (existsSync(sb)) {
-        const r = sbRun(['generate']);
-        if (r.code !== 0) throw new StepFailure(`sb generate exited ${r.code}`, blameFrom(r.out, generated, '@solobrand/generator or @solobrand/cli'), r.out);
-        const manifest = readManifest();
-        if (manifest === null) throw new StepFailure('sb generate wrote no .solobrand/manifest.json', '@solobrand/generator', r.out);
-        generated = new Set(Object.keys(manifest.files ?? {}));
-        how = `sb generate: ${generated.size} files in the manifest`;
-      } else {
-        // Until `sb generate` exists (F5 cli + F4 engine), drive F4's backend pieces directly.
-        const piecesPath = join(repo, 'packages/generator/dist/pieces/backend/index.js');
-        if (!existsSync(piecesPath)) throw new StepFailure('neither sb nor the generator backend pieces are built', '@solobrand/cli, @solobrand/generator');
-        const { generateBackend } = await import(pathToFileURL(piecesPath).href);
-        const appSpec = JSON.parse(readFileSync(spec, 'utf8'));
-        let written = 0;
-        for (const f of generateBackend(appSpec)) {
-          const p = join(dir, f.path);
-          if (f.kind === 'once' && existsSync(p)) continue;
-          mkdirSync(dirname(p), { recursive: true });
-          writeFileSync(p, f.contents);
-          generated.add(f.path);
-          written++;
-        }
-        how = `FALLBACK generateBackend() (sb generate not built): ${written} files`;
-      }
+      const r = sbRun(['generate']);
+      if (r.code !== 0) throw new StepFailure(`sb generate exited ${r.code}`, blameFrom(r.out, generated, '@solobrand/generator or @solobrand/cli'), r.out);
+      const manifest = readManifest();
+      if (manifest === null) throw new StepFailure('sb generate wrote no .solobrand/manifest.json', '@solobrand/generator', r.out);
+      generated = new Set(Object.keys(manifest.files ?? {}));
+      const how = `sb generate: ${generated.size} files in the manifest`;
       const expect = ['database/migrations/index.ts', 'app/routes/index.ts', 'app/policies/index.ts'];
       const absent = expect.filter((f) => !existsSync(join(dir, f)));
       if (absent.length > 0) throw new StepFailure(`missing after generate: ${absent.join(', ')}`, '@solobrand/generator');
@@ -250,7 +231,6 @@ const steps = [
     name: 'verify',
     needs: ['generate'],
     run() {
-      if (!existsSync(sb)) throw new Blocked('sb verify/guard/audit not built yet', '@solobrand/cli (bin.js) + @solobrand/generator (verify/guard/audit are stubs)');
       const results = [];
       for (const cmd of ['verify', 'guard', 'audit']) {
         const r = sbRun([cmd]);
@@ -264,7 +244,30 @@ const steps = [
   testStep('test', ['typecheck']),
   generatedTestStep('test:generated', ['typecheck']),
   webStep('web', ['generate']),
+  webBuildStep('web:build', ['web']),
 ];
+
+/** `vite build web` with the app's vite.config (what `sb build` does for the frontend). */
+function webBuildStep(name, needs) {
+  return {
+    name,
+    needs,
+    run() {
+      const nm = join(repo, 'node_modules');
+      const tw = JSON.parse(readFileSync(join(nm, 'tailwindcss/package.json'), 'utf8')).version;
+      const wantsV4 = readFileSync(join(dir, 'web/vite.config.ts'), 'utf8').includes('@tailwindcss/vite');
+      if (wantsV4 && (!existsSync(join(nm, '@tailwindcss/vite')) || !tw.startsWith('4'))) {
+        throw new Blocked(`the template is on Tailwind v4 but the repo resolves tailwindcss ${tw}${existsSync(join(nm, '@tailwindcss/vite')) ? '' : ' and no @tailwindcss/vite'}`, 'F5 cli (packages/cli devDependencies) / integrator: tailwindcss@^4 + @tailwindcss/vite@^4');
+      }
+      const r = run(node, [join(nm, 'vite/bin/vite.js'), 'build', 'web'], dir);
+      if (r.code !== 0) throw new StepFailure('vite build web failed', blameFrom(r.out, generated, 'templates/app/web'), r.out);
+      const css = readdirSync(join(dir, 'web/dist/assets')).filter((f) => f.endsWith('.css'));
+      const text = css.map((f) => readFileSync(join(dir, 'web/dist/assets', f), 'utf8')).join('');
+      if (!/\.min-h-screen\{/.test(text)) throw new StepFailure('the built CSS has no utilities (Tailwind did not run)', 'templates/app/web');
+      return `web/dist (${css.length} css)`;
+    },
+  };
+}
 
 /** `:new` runs on the template as `sb new` leaves it; the plain one after `sb generate`. */
 function typecheckStep(name, needs) {

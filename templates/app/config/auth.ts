@@ -1,10 +1,20 @@
 /**
  * Like Laravel's `config/auth.php`. `authProvider()` reads this section
  * (defaults ← this ← its argument) and validates the result at boot.
- * Change what app.json says (`auth`) and run `sb generate` to keep both in sync.
+ * app.json is the source of truth for what it declares (`auth.api_tokens.scopes`,
+ * `auth.verify_email`): change it there, not here.
  */
 import { defineConfig } from '@solobrand/core';
 import { z } from 'zod';
+import spec from '../app.json';
+
+interface AuthSpec {
+  readonly api_tokens?: false | { readonly scopes?: readonly string[] };
+  readonly verify_email?: boolean;
+}
+
+const declared: AuthSpec = (spec as { auth?: AuthSpec }).auth ?? {};
+const declaredScopes = declared.api_tokens === false || declared.api_tokens === undefined ? [] : [...(declared.api_tokens.scopes ?? [])];
 
 const schema = z.object({
   /** Where links in mails point (the app's own origin). */
@@ -39,9 +49,9 @@ export type AuthSettings = z.output<typeof schema>;
 export const authConfig = defineConfig('auth', schema, (env) => ({
   appUrl: typeof env['APP_URL'] === 'string' ? env['APP_URL'] : 'http://localhost:8787',
   session: { idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' as const },
-  tokens: { scopes: [], defaultTtlDays: 90 },
+  tokens: { scopes: declaredScopes, defaultTtlDays: 90 },
   passwords: { minLength: 12 },
-  verification: { required: false, ttlMinutes: 24 * 60 },
+  verification: { required: declared.verify_email === true, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },
 }));
