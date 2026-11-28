@@ -75,7 +75,12 @@ other sub-front (`src/schema`, `src/migrations`), see below; the real `createMig
     (`table.column` allowed, each part validated) and double-quoted; operators and order directions are
     checked at runtime too (JS callers).
   - `in` / `not in` take arrays (empty `in` matches nothing); `where(col, null)` → `IS NULL`.
-  - Soft-delete scope: user conditions are parenthesised so an `orWhere` can't escape `deleted_at IS NULL`.
+  - **`orWhere` ORs with the condition right before it** (SEC-004): `where(A).where(B).orWhere(C)` is
+    `A AND (B OR C)` — never `(A AND B) OR C` as in Laravel. An `orWhere` can't widen what came before it.
+    For other shapes use groups: `where(q => q.where(...).orWhere(...))`, `orWhere(q => ...)`.
+  - **`ownedBy(column, value)`**: the owner scope (`user_id = ctx.user.id`), ANDed outside every user
+    condition like the soft-delete scope; nothing lifts it (not `orWhere`, groups or `withTrashed()`);
+    a null owner is refused. Reads, counts, pages, updates and deletes all carry it.
   - `update`/`delete` with `limit`/`offset` only touch those rows (via a `rowid` subquery).
 - `Model`: `query(db)` (casts applied, soft-delete scope, `updated_at` touched on update), `find`, `findOrFail`,
   `create` (fillable; dropped keys reported via `logger.warn('db.mass_assignment.discarded')` when `dev`),
@@ -94,15 +99,20 @@ other sub-front (`src/schema`, `src/migrations`), see below; the real `createMig
   `WHERE key IN (SELECT … FROM pivot WHERE parent = ?)`) with `attach`, `detach`, `sync` (one batch, all or nothing)
   and `relatedIds`. Default pivot: both class names in snake_case, sorted, joined by `_`.
 - `Builder.whereInQuery(column, builder)`: `IN (subquery)`; only another `Builder` is accepted, never raw SQL.
+- **`hidden` on reads** (SEC-005): rows from `Model.query(db)`, `hasMany` and `belongsToMany` come back without the
+  model's `hidden` columns; `.withHidden()` keeps them for internal code. Instances (`find`, `create`, eager-loaded
+  relations) keep the attributes and hide them in `toJSON()`. `db.table()` knows no model and hides nothing.
 - Note: `Model.query` returns `Builder<T>` (a subtype of the frozen `QueryBuilder<T>`), so `withTrashed()` chains.
 
-**Tested** (`test/`, 94 tests, fake D1 over Node's built-in `node:sqlite` — no extra dependency): every builder
+**Tested** (`test/`, 113 tests, fake D1 over Node's built-in `node:sqlite` — no extra dependency): every builder
 method; identifier injection in every position (where/orWhere/whereNull/orderBy/select/table/insert/update keys,
 relation keys); unknown operators/directions; hostile values stored literally; soft-delete scope vs `orWhere`;
 batch rollback; conflict mapping; mass-assignment drops (id, flags, timestamps) and the dev report; every cast
 incl. money rejections; `hidden` never in `toJSON`/`JSON.stringify`; relations; eager loading (query counts,
 nesting, chunking under 100 params, hidden attributes of loaded relations, unknown/prototype relation names);
-belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hostile pivot names).
+belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hostile pivot names); SEC-004
+(`orWhere` grouping, `where(fn)`, `ownedBy` against every escape incl. update/delete/withTrashed) and SEC-005
+(hidden on every read path, `withHidden`, instances keep attributes) — plus `security/tests/db`.
 
 **Left**
 - Default relation keys come from the class name (`Cliente` → `cliente_id`): pass keys explicitly if the bundle
@@ -112,6 +122,10 @@ belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hos
 - A relation name that equals a column overwrites that attribute on load: name relations apart from columns.
 - `refresh()` drops loaded relations; call `load()` again.
 - Tests use `node:sqlite` (Node ≥ 22.5); the testing front may move them onto Miniflare's D1.
+- `where(fn)` / `orWhere(fn)` / `ownedBy` / `withHidden` are on `Builder` (what `Model.query()` returns), not yet on the
+  frozen `QueryBuilder` type that `db.table()` returns: proposed in `CONTRACT-CHANGES.md`.
+- F4 generator still has to emit the owner filter through `ownedBy()` and search all `searchable` fields in one group
+  (noted in `security/FINDINGS.md`, SEC-004).
 
 ### Sub-front SCHEMA + MIGRATIONS (`src/schema`, `src/migrations`)
 

@@ -16,8 +16,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-001 | Medium | F1 validation | Fixed | `exists` on a list passes with a missing value when the column is not unique |
 | SEC-002 | Low | F1 core | Fixed | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
 | SEC-003 | Medium | F1 core | Fixed | Logger writes secrets verbatim (no default redaction) |
-| SEC-004 | **High** | F2 db (+ F4 generator) | Open | Owner scope is escapable with `orWhere`; no way to group conditions |
-| SEC-005 | Medium | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
+| SEC-004 | **High** | F2 db (+ F4 generator) | Fixed (db; generator to adopt `ownedBy`) | Owner scope is escapable with `orWhere`; no way to group conditions |
+| SEC-005 | Medium | F2 db | Fixed | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
 | SEC-006 | **High** | F3 accounts | Fixed | Login lockout is check-then-act: concurrent guesses bypass it |
 | SEC-007 | Low | F3 accounts | Fixed | No per-account login cap: rotating IPs resets the budget |
 | SEC-008 | Low | F1 http kernel | Fixed | Errors raised by global middleware are rendered without the security headers |
@@ -120,6 +120,21 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
      `CONTRACT-CHANGES.md`), or at minimum wrap **all** user wheres in parentheses whenever
      any scope exists.
 
+- **Status: Fixed (F2 db, 2026-11-28).** Decision: the safest default without a contract change.
+  1. **`orWhere` binds to the condition right before it** (conditions are kept in conjunctive form:
+     `where` opens a group, `orWhere` joins the last one). `where(A).where(B).orWhere(C)` compiles to
+     `A AND (B OR C)`, so an `orWhere` can never widen conditions written before it — the hueco above
+     is now safe as written. This deliberately differs from Laravel's flat precedence; documented in
+     `packages/db/README.md`.
+  2. **`Builder.ownedBy(column, value)`**: an owner scope ANDed outside every user condition, like the
+     soft-delete scope; no `orWhere`, group or `withTrashed()` lifts it; null owner refused. Carried by
+     reads, counts, pages, updates and deletes.
+  3. **`where(fn)` / `orWhere(fn)`** for explicit groups (`where(q => q.where(...).orWhere(...))`).
+  On `Builder` / `Model.query()`; adding them to the frozen `QueryBuilder` interface is proposed in
+  `CONTRACT-CHANGES.md`. **F4 generator**: emit the owner filter as `.ownedBy('<owner>', user.id)` and
+  search every `searchable` field inside one group (`where(q => q.where(a, 'like', s).orWhere(b, 'like', s))`).
+  Tests: this suite's SEC-004 (now `it`), `packages/db/test/scopes.test.ts`.
+
 ## SEC-005 — `hidden` is not applied to `Model.query()` results
 
 - **Severity**: Medium (generated `index`/`show` serialize through `new Model(row).toJSON()`, which hides; huecos and hand-written routes that return query rows do not) · **Threat**: T-IN-4 (API3 BOPLA, ASVS 8.3.4) · **Owner**: F2 db
@@ -134,6 +149,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: in `builderFor`, make `decode` drop `meta.hidden` keys (or return hydrated
   instances whose `toJSON` hides them) for every read path of `Model.query`. Keep an explicit
   opt-in (`.withHidden()`) for internal code such as the auth service, which uses raw SQL anyway.
+- **Status: Fixed (F2 db, 2026-11-28).** `Model.query(db)` and the relation queries (`hasMany`,
+  `belongsToMany`) drop `hidden` columns from every row read (`get` / `first` / `firstOrFail` /
+  `paginate`); `.withHidden()` keeps them. Instances (`find`, `create`, eager-loaded relations) keep
+  the attributes and hide them in `toJSON()`. A plain `db.table()` builder knows no model and hides
+  nothing. Tests: this suite's SEC-005 (now `it`), `packages/db/test/scopes.test.ts`.
 
 ## SEC-006 — Login lockout is check-then-act: concurrent guesses bypass it
 

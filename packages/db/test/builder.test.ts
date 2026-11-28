@@ -167,7 +167,7 @@ describe('QueryBuilder · running', () => {
     const { db } = setup();
     await seed(db);
     const q = db.table('users').where('role', 'admin').orWhere('age', '<', 18);
-    expect(q.toSql().sql).toBe('SELECT * FROM "users" WHERE "role" = ? OR "age" < ?');
+    expect(q.toSql().sql).toBe('SELECT * FROM "users" WHERE ("role" = ? OR "age" < ?)');
     expect(await q.count()).toBe(2);
   });
 

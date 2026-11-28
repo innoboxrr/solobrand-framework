@@ -7,6 +7,7 @@ import {
   belongsToManyQuery,
   builderFor,
   eagerLoad,
+  publicBuilderFor,
   hasManyKeys,
   type BelongsToManyBuilder,
   type BelongsToManyOptions,
@@ -58,10 +59,12 @@ export abstract class Model<A extends Row = Row> {
 
   /**
    * A query over the model's table: casts applied to the rows, the soft-delete scope on
-   * (`withTrashed()` / `onlyTrashed()` to lift it), `updated_at` touched on `update()`, `with()` for relations.
+   * (`withTrashed()` / `onlyTrashed()` to lift it), `updated_at` touched on `update()`, `with()` for relations,
+   * `ownedBy(column, id)` for the owner scope. Rows come back WITHOUT the `hidden` columns
+   * (`withHidden()` keeps them, for internal code that never serialises the rows).
    */
   static query<T extends Row>(this: { table: string }, db: Database): Builder<T> {
-    return builderFor<T>(metaOf(this), db);
+    return publicBuilderFor<T>(metaOf(this), db);
   }
 
   /** Wraps rows returned by `Model.query(db)` (already cast) as instances bound to `db`. */
@@ -222,7 +225,7 @@ export abstract class Model<A extends Row = Row> {
     });
     const local = this.attrs[keys.localKey];
     if (typeof local !== 'string' && typeof local !== 'number') throw new AppError('internal', 'db.errors.model_without_key');
-    return builderFor<AttributesOf<R>>(metaOf(Related), this.db).where(keys.foreignKey, local);
+    return publicBuilderFor<AttributesOf<R>>(metaOf(Related), this.db).where(keys.foreignKey, local);
   }
 
   /**
