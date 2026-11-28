@@ -25,7 +25,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
 | SEC-011 | Medium | F3 accounts | Open | The account-wide login counter locks the owner out too (targeted lockout DoS) |
 | SEC-012 | Low | F5 app template | Fixed | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
-| SEC-013 | Low | F1 http (+ F3 auth) | Open | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
+| SEC-013 | Low | F1 http (+ F3 auth) | Fixed | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
 | SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
 
 ---
@@ -333,6 +333,19 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `createTestApp` passes (the production `authProvider` never does), so no env var can switch it on;
   (2) require the key to look like `generateTestKey()` output (`^[0-9a-f]{64}$`); (3) optionally refuse
   when `APP_URL` is not localhost / a test origin.
+- **Status**: **Fixed** (F1 http, per the integrator's decision). `readTestPrincipal` /
+  `testHookEnabled` return null unless `env.SOLOBRAND_TESTING === '1'` (exactly) and
+  `SOLOBRAND_TEST_KEY` passes `testKeyAcceptable`: the shape of ≥ 32 random bytes (64 hex or
+  ≥ 43 base64url chars), ≥ 8 distinct characters, no repeating pattern of period ≤ 16, no
+  placeholder word (`changeme`, `password`, `secret`, …); the header is compared in constant
+  time. `32 × "a"`, `'k'.repeat(40)`, `'0123456789abcdef' × 4` are refused; 1000 generated keys
+  pass. The kernel logs `http.test_hook_enabled` (warn, once, without the key) at boot when the
+  flag is on outside localhost / loopback / `.test`, or with a key the hook refuses. Tests:
+  `packages/http/src/context/test-principal.test.ts` («SEC-013 …», incl. «outside testing the
+  hook never authenticates» over every env shape), `packages/http/src/kernel/kernel.test.ts`
+  (boot warning), and this file's test is a plain `it`. Auth's own hook tests now use a
+  generated-shape key. Fix (1) (off by default in the token guard) stays with F3 auth as
+  defence in depth; the env gate plus an unguessable key is what the integrator chose.
 
 ## SEC-014 — `parseSpec` throws on a top-level `__proto__` / `constructor` key
 

@@ -42,9 +42,9 @@ describe('actingAs() hook is inert in production (T-AU-14)', () => {
     expect((await guard().authenticate(c))?.scopes).toEqual(['posts:read']);
   });
 
-  // SEC-013: the key is checked by length only, and the token guard reads the hook by default.
+  // SEC-013 (Fixed): the key used to be checked by length only; now it must look random.
   // A memorable key typed into the dashboard ("debug only") opens an HTTP auth bypass for any user id.
-  it.fails('SEC-013: a low-entropy key (32 × "a") does not enable the hook', async () => {
+  it('SEC-013: a low-entropy key (32 × "a") does not enable the hook', async () => {
     const weak = 'a'.repeat(32);
     expect(await forge({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: weak }, weak)).toBeNull();
   });
