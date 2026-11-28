@@ -245,11 +245,12 @@ export class DatabaseAccountService implements AccountService {
       lockKey = deviceKey;
       onSuccess = () => this.throttle.clear(deviceKey);
     } else {
+      // Each key is derived just before its counter: a locked request stops at the first one.
       const pairKey = await Throttle.key('login', normalized, source);
-      const ipKey = source === null ? null : await Throttle.key('login-ip', source);
-      const accountKey = await Throttle.key('login-account', normalized);
       if ((await this.throttle.hit(pairKey)) > maxAttempts) return this.lockedOut(pairKey);
+      const ipKey = source === null ? null : await Throttle.key('login-ip', source);
       if (ipKey !== null && (await this.throttle.hit(ipKey)) > wide) return this.lockedOut(ipKey);
+      const accountKey = await Throttle.key('login-account', normalized);
       if ((await this.throttle.hit(accountKey)) > wide) return this.lockedOut(accountKey);
       lockKey = pairKey;
       onSuccess = async () => {
