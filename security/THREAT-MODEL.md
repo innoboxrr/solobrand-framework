@@ -175,6 +175,14 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-MT-2 | Cookie scoping across tenants on a shared parent domain. | `__Host-` prefix (no `Domain`), see T-AU-5 / T-BR-2. | `TODO`. |
 | T-MT-3 | Rate-limit/D1 table names collide with app tables. | Framework tables are prefixed (`sb_`, `_migrations`) (http, db). | `owner:`. |
 
+### 2.11 Supply chain — the framework itself is a dependency of every app · ASVS V10.3, V14.2
+
+| ID | Threat | Defense (owner) | Proof |
+|---|---|---|---|
+| T-SC-1 | A compromised action, dependency install script or moving tag runs in the release job, which holds `contents: write`, `id-token: write` and `NPM_TOKEN`: a malicious `@solobrand/*` version reaches every app on `sb upgrade`. | Actions pinned to commit SHAs; `npm ci --ignore-scripts`; `persist-credentials: false`; least-privilege permissions; provenance (release workflow). | **SEC-010**; `sec:` ci/supply-chain.test.ts. |
+| T-SC-2 | Untrusted PR code runs with secrets (`pull_request_target`, `workflow_run`, `${{ github.event.* }}` in `run:`). | Only `pull_request` with a read token; expressions through `env:` (ci). | `sec:` ci/supply-chain.test.ts. |
+| T-SC-3 | `sb upgrade` codemods execute code from the new package version on the developer machine. | Codemods ship only inside `@solobrand/*` with provenance; runner shows what it will change (cli). | `TODO`. |
+
 ## 3. ASVS L2 coverage map
 
 | ASVS chapter | Threats |
@@ -188,11 +196,11 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | V7 Error handling and logging | T-SE-1/2, T-IN-9 |
 | V8 Data protection | T-IN-4, T-PL-5, T-SE-1 |
 | V9 Communication | T-BR-5 (HSTS), T-PL-2 (HTTPS only) |
-| V10 Malicious code | T-GE-2/4/5 |
+| V10 Malicious code | T-GE-2/4/5, T-SC-1/2/3 |
 | V11 Business logic | T-RC-4, T-AC-* |
 | V12 Files and resources | T-ST-*, T-RC-6, T-PL-1 |
 | V13 API and web service | T-BR-1/4, T-AC-5, T-PL-4 |
-| V14 Configuration | T-SE-3/4/5, T-BR-5 |
+| V14 Configuration | T-SE-3/4/5, T-BR-5, T-SC-1 |
 
 ## 4. OWASP API Top 10 (2023) map
 

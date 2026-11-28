@@ -22,6 +22,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-007 | Low | F3 accounts | Open | No per-account login cap: rotating IPs resets the budget |
 | SEC-008 | Low | F1 http kernel | Open | Errors raised by global middleware are rendered without the security headers |
 | SEC-009 | **High** | F4 generator | Open | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
+| SEC-010 | Medium | release / CI | Open | Release job runs mutable actions and dependency install scripts with publish + write credentials |
 
 ---
 
@@ -183,6 +184,26 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   writer refuse any `GeneratedFile.path` that is absolute, contains a `..` segment or a
   backslash. Field names are already safe in code (quoted with `q()`/`key()`, tested).
 
+## SEC-010 — Release job runs mutable code with publish + write credentials
+
+- **Severity**: Medium (needs a compromised upstream — but the blast radius is every app on the framework) · **Threat**: T-SC-1 (ASVS 10.3.2, 14.2.4) · **Owner**: release / CI (`.github/workflows/release.yml`)
+- **Where**: `.github/workflows/release.yml:36` `actions/checkout@v4`, `:40` `actions/setup-node@v4`,
+  `:63` `changesets/action@v1` — moving tags; `:57` `npm ci` — runs every dependency's
+  `preinstall`/`postinstall`; checkout keeps the `contents: write` token in `.git/config`.
+  The job holds `contents: write`, `pull-requests: write`, `id-token: write` and `NPM_TOKEN`.
+- **Attack**: whoever moves the `changesets/action` `v1` tag, or publishes a malicious patch
+  of any transitive devDependency (the tj-actions/changed-files and event-stream pattern), runs
+  code in the job: publishes a backdoored `@solobrand/*` with valid provenance (every app gets
+  it on `sb upgrade`) or pushes to `main`.
+- **Test**: `security/tests/ci/supply-chain.test.ts` → `SEC-010: every action in release.yml is pinned to a full commit SHA` and `SEC-010: npm ci runs with --ignore-scripts and checkout does not persist credentials`.
+- **Fix**: pin every `uses:` in `release.yml` to a 40-hex commit SHA (comment the version;
+  Dependabot/Renovate keeps them current); `npm ci --ignore-scripts` (nothing in this repo
+  needs install scripts — `better-sqlite3` is a devDependency only for tests, which do not run
+  here; if it must build, run `npm rebuild better-sqlite3` explicitly); `persist-credentials: false`
+  on checkout (changesets/action authenticates with `GITHUB_TOKEN` from `env`). Optionally
+  split build and publish so the publish job installs nothing. The CI workflow (read-only
+  token, no secrets) is fine with tags.
+
 ---
 
 ## Reviewed, no finding (so nobody re-reviews it)
@@ -222,6 +243,16 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `pick(fillable)`, FK `ownedBy` rule against IDOR through foreign keys, `index` serialized
   via `toJSON`, paginate clamped, identifiers checked again at runtime. Finding SEC-009;
   SEC-004 is invited by the single-field search.
+- **CI / release** @ `deb5cd4`: read-only default permissions, no `pull_request_target`,
+  expressions via `env:`, release restricted to the canonical repo, scripts spawn without a
+  shell. Finding SEC-010. *Info*: `ci.yml` interpolates `${{ matrix.package }}` (directory
+  names from the PR) into `run:` — read-only token and no secrets, so harmless today; quote
+  via `env:` if that job ever gets a secret.
+- **router** @ `dfec861`: no unprotected spelling of a protected path (slashes, case, dot
+  segments, `%2F`, `;`), unknown verbs never routed, HEAD runs GET's middleware, malformed
+  `%` → 404. Params are URI-decoded (see cross-front risks).
+- **db schema DDL** @ `bd1ae0f`: names allowlisted, DEFAULT literals SQL-escaped (`''`),
+  NUL/NaN/objects refused — round-trips hostile strings on real SQLite.
 - **http kernel/context** @ `dfec861`: closed `authorize`, generic 500s, own-property body
   parsing, body over query, `CF-Connecting-IP` only, stream-capped body. Finding SEC-008.
   *Info*: an `internal` AppError's `errors` map is rendered to the client (e.g. a boot-time
@@ -229,6 +260,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   dropping `errors` for 5xx.
 
 ## Cross-front risks to watch (not findings yet)
+
+- **T-ST-1**: the router URI-decodes params, so `GET /files/..%2F..%2Fusers%2F2%2Fx` hands a
+  route `key = "../../users/2/x"` (tested in `tests/http/router.test.ts`). `@solobrand/storage`
+  must refuse `..` segments, leading `/`, `\` and control characters in keys — never rely on
+  the route pattern.
 
 - **T-BR-3**: `csrf()` exempts any well-formed `Authorization: Bearer …`. The combined `auth`
   middleware (sessions sub-front) must then authenticate by the token **only** — never fall

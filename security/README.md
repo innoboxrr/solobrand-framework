@@ -31,15 +31,16 @@ npx vitest run --project security
 ## Status
 
 - **Implemented**: threat model (10 areas, ~60 threats, ASVS L2 + API Top 10 maps); findings
-  **SEC-001…SEC-009** (3 High: owner scope escapable via `orWhere`, login lockout race,
-  generator code/path injection from model names); ~245 attack tests over http security (CSRF incl.
+  **SEC-001…SEC-010** (3 High: owner scope escapable via `orWhere`, login lockout race,
+  generator code/path injection from model names); ~280 attack tests over http security (CSRF incl.
   same-site sibling tenants, CORS, secure headers, body limit, rate-limit bypass), the kernel
   (closed authorize, generic 500, `__proto__` bodies, headers on errors), auth (crypto/timing,
   passwords, API tokens, sessions: fixation/cookie/expiry/CSRF binding, accounts: brute force,
   enumeration, reset tokens, e-mail normalization), db (identifier and value injection,
   owner scope, hidden, fillable, pagination), the auth provider end to end (Bearer+cookie
   CSRF bypass, enumeration over HTTP, token minting), generator backend pieces (safe defaults,
-  code/path injection), validation and core.
+  code/path injection), router spellings, DDL literals, CI/release supply chain, validation
+  and core.
 - **Tested**: everything above, on real SQLite; each open finding as `it.fails('SEC-nnn')`
   (verified to fail on its assertion, not on setup).
 - **Left**: attacks for fronts not yet on main — gate, storage, platform, generator
