@@ -41,3 +41,7 @@ export { createKernel, createRouter } from '@solobrand/http';
 // not yet re-exported from @solobrand/auth (F3 sessions / accounts sub-fronts)
 export { createSessionManager, SessionGuard } from '../../packages/auth/src/sessions/index.js';
 export { DatabaseAccountService, memoryMailer } from '../../packages/auth/src/accounts/index.js';
+export { authProvider, authTokens, authRoutes, authMiddlewareMap, resolveAuthConfig } from '@solobrand/auth';
+
+// not yet re-exported from @solobrand/generator (F4 backend pieces)
+export { backendPieces } from '../../packages/generator/src/pieces/backend/index.js';

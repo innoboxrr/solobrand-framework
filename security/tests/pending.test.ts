@@ -4,9 +4,7 @@
  */
 import { describe, it } from 'vitest';
 
-describe('F3 auth provider/gate (T-AU-2, T-BR-3, T-AC-4/6)', () => {
-  it.todo('T-AU-2: the /auth routes answer the same (status, body) for known and unknown emails');
-  it.todo('T-BR-3: the combined `auth` middleware never falls back to the cookie when a Bearer header is present');
+describe('F3 auth gate (T-AC-4/6)', () => {
   it.todo('T-AC-4: Gate denies abilities a policy does not list, and a null user');
   it.todo('T-AC-6: verified middleware → 403 for unverified users');
 });
@@ -31,12 +29,10 @@ describe('F8 platform (T-PL-*)', () => {
   it.todo('T-PL-5: events.emit never forwards password/token keys in data');
 });
 
-describe('F4 generator (T-GE-*, T-AC-1/2/7)', () => {
-  it.todo('T-GE-2: parseSpec refuses model/field/event/scope names that are not identifiers (quotes, newlines, backticks, ${})');
-  it.todo('T-GE-3: no generated path escapes the root (app name or model name with / or ..)');
-  it.todo('T-GE-1: every non-public generated route has auth; owner column never in rules');
-  it.todo('T-AC-1: generated owner policy answers 404 to another user for show/update/destroy');
-  it.todo('T-AC-2: generated index is scoped to the owner');
+describe('F4 generator (T-GE-3/4, T-AC-1/7)', () => {
+  it.todo('T-GE-3: generate() refuses to write a path outside the root (app name with / or ..)');
+  it.todo('T-AC-1: a generated app answers 404 to another user for show/update/destroy (end to end, needs generate + testing)');
+  it.todo('T-GE-4: guard flags an edit outside a hueco (authorize changed to true)');
   it.todo('T-AC-7: only actions listed in policy.public get authorize() → true');
 });
 

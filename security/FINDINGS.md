@@ -17,10 +17,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-002 | Low | F1 core | Open | `deepMerge` assigns `__proto__`: merged object inherits attacker keys |
 | SEC-003 | Medium | F1 core | Open | Logger writes secrets verbatim (no default redaction) |
 | SEC-004 | **High** | F2 db (+ F4 generator) | Open | Owner scope is escapable with `orWhere`; no way to group conditions |
-| SEC-005 | **High** | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
+| SEC-005 | Medium | F2 db | Open | `hidden` is not applied to `Model.query()` results (`get`/`first`/`paginate`) |
 | SEC-006 | **High** | F3 accounts | Open | Login lockout is check-then-act: concurrent guesses bypass it |
 | SEC-007 | Low | F3 accounts | Open | No per-account login cap: rotating IPs resets the budget |
 | SEC-008 | Low | F1 http kernel | Open | Errors raised by global middleware are rendered without the security headers |
+| SEC-009 | **High** | F4 generator | Open | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
 
 ---
 
@@ -90,7 +91,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Attack**: the most natural hueco for a search box —
   `Note.query(db).where('user_id', user.id).where('title', 'like', q).orWhere('body', 'like', q)`
   — compiles to `WHERE user_id = ? AND title LIKE ? OR body LIKE ?`. Any user searching
-  `%secret%` reads **every other user's** matching rows. AI authors write exactly this.
+  `%secret%` reads **every other user's** matching rows. AI authors write exactly this — and
+  the generator invites it: with `searchable: ["titulo", "cuerpo"]` the generated index
+  searches **only the first** field (`packages/generator/src/pieces/backend/requests.ts:109`),
+  precisely because the builder cannot group, so the first "fix" an AI makes in the
+  `index.handle` hueco is the `orWhere` above.
 - **Test**: `security/tests/db/query-builder.test.ts` → `SEC-004: a search orWhere after the owner filter never returns another user's rows` (real SQLite; bob's row comes back for ana).
 - **Fix** (both needed):
   1. A *scope* clause kept outside the user's wheres, like soft deletes: e.g.
@@ -103,7 +108,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 
 ## SEC-005 — `hidden` is not applied to `Model.query()` results
 
-- **Severity**: High · **Threat**: T-IN-4 (API3 BOPLA, ASVS 8.3.4) · **Owner**: F2 db
+- **Severity**: Medium (generated `index`/`show` serialize through `new Model(row).toJSON()`, which hides; huecos and hand-written routes that return query rows do not) · **Threat**: T-IN-4 (API3 BOPLA, ASVS 8.3.4) · **Owner**: F2 db
 - **Where**: `packages/db/src/model/model.ts:88` / `:151` — `Model.query(db)` decodes rows
   with casts only; `hidden` is honoured solely by instance `toJSON()`. `get()`, `first()` and
   `paginate()` return plain rows.
@@ -157,6 +162,27 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   becomes a rendered Response before returning up the chain), or let `secureHeaders` catch,
   render via the kernel's renderer and decorate.
 
+## SEC-009 — Model names reach generated code and file paths unvalidated
+
+- **Severity**: High · **Threat**: T-GE-2, T-GE-3 (ASVS 5.2.8, 10.3.2, 12.3.1) · **Owner**: F4 generator
+- **Where**: `packages/generator/src/pieces/backend/model.ts:57` (`export class ${m.name} …`),
+  `:70` (`path: app/models/${m.name}.ts`), and the same pattern in requests, policy, routes,
+  factory, migration and test pieces. `modelInfo()` validates fields, owner, relations — not
+  the model name. `parseSpec`, which the contract names as the gate, is still `notImplemented`,
+  and `PieceGenerator.generate(app, model)` is public.
+- **Attack**: `app.json` is written by people, by the dev MCP's `generate` tool from prompt
+  content, and pasted from the internet (A5). A model named
+  `X {} ; globalThis.pwned = 1; export class Y` is emitted verbatim into seven TypeScript
+  files that run in the Worker (code execution in the app and in `sb test` on the developer's
+  machine); `../../../../tmp/Pwned` produces `app/models/../../../../tmp/Pwned.ts` — a write
+  outside the project root as soon as `generate()` writes through the FileSystem port.
+- **Test**: `security/tests/generator/pieces.test.ts` → `SEC-009: model name … is refused or never reaches code or paths` (5 payloads).
+- **Fix**: validate in `modelInfo()` too (defense in depth, not only in `parseSpec`): model
+  names `^[A-Z][A-Za-z0-9]{0,63}$`, field / owner / searchable names `^[a-z][a-z0-9_]{0,63}$`,
+  event names `^[a-z0-9]+(\.[a-z0-9_]+)+$`, scopes `^[a-z0-9_]+(:[a-z0-9_*]+)?$`; and make the
+  writer refuse any `GeneratedFile.path` that is absolute, contains a `..` segment or a
+  backslash. Field names are already safe in code (quoted with `q()`/`key()`, tested).
+
 ---
 
 ## Reviewed, no finding (so nobody re-reviews it)
@@ -186,6 +212,16 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   refused as values, `fillable` on create/update, paginate clamped to 100, soft-delete scope
   parenthesised. Findings SEC-004, SEC-005. *Info*: `like` values are not escaped (`%` / `_`
   match anything) — harmless inside a correct owner scope.
+- **auth provider** @ `06e40ce`: a request with `Authorization: Bearer` is judged by the
+  token guard only (T-BR-3 closed — proven end to end), `auth.csrf` requires the token only
+  for a *valid* session, register/forgot/login answer identically for known and unknown
+  e-mails, tokens are minted only by a session (never by a token) behind CSRF, with
+  `Cache-Control: no-store`, revoke/list owner-scoped.
+- **generator backend pieces** @ `c39e5ed`: routes behind `auth`, policies deny by default
+  with 404 for non-owners, owner column set from the session and refused as a field,
+  `pick(fillable)`, FK `ownedBy` rule against IDOR through foreign keys, `index` serialized
+  via `toJSON`, paginate clamped, identifiers checked again at runtime. Finding SEC-009;
+  SEC-004 is invited by the single-field search.
 - **http kernel/context** @ `dfec861`: closed `authorize`, generic 500s, own-property body
   parsing, body over query, `CF-Connecting-IP` only, stream-capped body. Finding SEC-008.
   *Info*: an `internal` AppError's `errors` map is rendered to the client (e.g. a boot-time

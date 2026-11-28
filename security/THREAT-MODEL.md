@@ -64,7 +64,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `TODO` generator "someone else gets 404". |
+| T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `sec:` generator/pieces.test.ts (policy hides). |
 | T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | **SEC-004**; `TODO` generator golden. |
 | T-AC-3 | FormRequest without `authorize()` is open. | `FormRequest.authorize` defaults to `false` (http contract). | `sec:` access-control.test.ts, kernel.test.ts (403). |
 | T-AC-4 | Policy ability not listed → allowed. | Gate: an ability a policy does not list is **denied**; `null` user denied (auth). | `TODO` auth gate; `it.todo` in sec. |
@@ -77,7 +77,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
 | T-AU-1 | Credential stuffing / brute force on `/auth/login`. | `throttle` per email+IP (`auth_attempts`), rate limiter (http). | `owner:`; `sec:` accounts.test.ts — **SEC-006** (concurrency), **SEC-007** (IP rotation). |
-| T-AU-2 | **Account enumeration** via login, register, reset: message, status or **timing**. | Same response for every branch; `fakeVerify()` on unknown user (auth passwords/accounts). | `sec:` passwords.test.ts, accounts.test.ts; `TODO` /auth routes (register). |
+| T-AU-2 | **Account enumeration** via login, register, reset: message, status or **timing**. | Same response for every branch; `fakeVerify()` on unknown user (auth passwords/accounts). | `sec:` passwords.test.ts, accounts.test.ts, provider-e2e.test.ts. |
 | T-AU-3 | Weak password storage. | PBKDF2-SHA256, 100 000 it. (Workers cap), 16 B salt, self-describing + `needsRehash`, constant-time verify; min 12, common list, max 1024 (DoS). | `owner:` passwords; `sec:` passwords.test.ts. |
 | T-AU-4 | **Session fixation**: attacker plants a session id, victim logs in, attacker rides it. | `SessionManager.login` rotates: the old id is invalidated (auth sessions). | `sec:` sessions.test.ts. |
 | T-AU-5 | Session theft via XSS/JS or plaintext transport. | Cookie `__Host-` prefix, `Secure`, `HttpOnly`, `Path=/`, no `Domain`, `SameSite=Lax/Strict` (auth sessions). | `sec:` sessions.test.ts. |
@@ -96,7 +96,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 |---|---|---|---|
 | T-BR-1 | **CSRF** on cookie-authenticated unsafe methods. | Origin / `Sec-Fetch-Site` check + per-session token in `X-CSRF-Token`, constant time → 419 (http csrf, auth sessions as token source). | `owner:` csrf.test.ts; `sec:` csrf.test.ts. |
 | T-BR-2 | **Same-site sibling tenant** (B5) forges requests: `SameSite` does not stop it. | `Sec-Fetch-Site: same-site` refused unless origin trusted; `__Host-` cookie cannot be set by a sibling. | `sec:` csrf.test.ts (sibling). |
-| T-BR-3 | CSRF bypass via the Bearer exemption: `Authorization: Bearer junk` + valid session cookie. | The `auth` guard must authenticate by token **only** when a bearer header is present, never fall back to the cookie (auth sessions/guard). | `sec:` it.todo until the combined `auth` middleware lands. |
+| T-BR-3 | CSRF bypass via the Bearer exemption: `Authorization: Bearer junk` + valid session cookie. | The `auth` guard must authenticate by token **only** when a bearer header is present, never fall back to the cookie (auth sessions/guard). | `sec:` auth/provider-e2e.test.ts. |
 | T-BR-4 | CORS reflects any origin with credentials; `null` origin; suffix match. | Exact allowlist, `*` never with credentials, handler-added grants stripped (http cors). | `owner:` + `sec:` cors.test.ts. |
 | T-BR-5 | Clickjacking, MIME sniffing, missing HSTS. | `secureHeaders` (http). Must also decorate **error** responses. | `sec:` headers.test.ts, kernel.test.ts — **SEC-008**. |
 | T-BR-6 | **XSS in the React kit** (`dangerouslySetInnerHTML`, `href="javascript:"`, unescaped i18n params, server messages rendered as HTML). | React escapes by default; kit never uses `dangerouslySetInnerHTML`; links only `http(s)`/relative; nonce CSP with `strict-dynamic` as backstop (react, http headers). | `TODO` react; `sec:` static scan of `packages/react/src`. |
@@ -161,9 +161,9 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-GE-1 | **Unsafe defaults in generated code**: routes without `auth`, `authorize() { return true }`, owner column in `rules`, raw SQL template strings. | Generator templates: `auth` on every non-public route, owner from `ctx.user`, rules from `fields` only (generator). | `TODO`; `sec:` generated-code scan once the generator lands. |
-| T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | `TODO`; `it.todo` in sec. |
-| T-GE-3 | Path traversal from `app.json` into the file system (`"app": "../../etc"`, model names with `/`). | Paths built only from validated identifiers; writer refuses paths outside root (generator, cli). | `TODO`. |
+| T-GE-1 | **Unsafe defaults in generated code**: routes without `auth`, `authorize() { return true }`, owner column in `rules`, raw SQL template strings. | Generator templates: `auth` on every non-public route, owner from `ctx.user`, rules from `fields` only (generator). | `sec:` generator/pieces.test.ts. |
+| T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | **SEC-009**; `sec:` generator/pieces.test.ts. |
+| T-GE-3 | Path traversal from `app.json` into the file system (`"app": "../../etc"`, model names with `/`). | Paths built only from validated identifiers; writer refuses paths outside root (generator, cli). | **SEC-009**; `TODO` writer. |
 | T-GE-4 | Skeleton edited outside huecos (AI "fixes" `authorize`). | `guard` with manifest hashes; `audit` flags hand-rolled routes without `// @a-mano` (generator). | `TODO`. |
 | T-GE-5 | Dev MCP tools write outside the project or run commands from prompt content. | MCP tools are read-only except `generate`, which goes through the same validated writer (mcp). | `TODO`. |
 

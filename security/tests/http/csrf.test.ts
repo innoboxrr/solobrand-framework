@@ -84,6 +84,6 @@ describe('Bearer exemption (T-BR-3)', () => {
     }
   });
 
-  // The exemption is only safe if the `auth` guard then authenticates by the token ALONE.
-  it.todo('T-BR-3: Bearer junk + valid session cookie on an `auth` route → 401, never the cookie user (needs combined auth middleware)');
+  // The exemption is only safe if the `auth` guard then authenticates by the token ALONE:
+  // proven end to end in tests/auth/provider-e2e.test.ts.
 });

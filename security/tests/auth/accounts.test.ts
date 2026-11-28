@@ -102,8 +102,8 @@ describe('enumeration (T-AU-2)', () => {
     expect(s.mailer.sent.map((m) => m.to)).toEqual(['ana@x.test']);
   });
 
-  // The service distinguishes register(existing) (conflict) by design; the HTTP layer must hide it.
-  it.todo('T-AU-2: POST /auth/register answers the same status and body for a taken and a free e-mail (needs the auth routes)');
+  // The service distinguishes register(existing) (conflict) by design; the HTTP layer hides it:
+  // see tests/auth/provider-e2e.test.ts.
 });
 
 describe('reset tokens (T-AU-8)', () => {

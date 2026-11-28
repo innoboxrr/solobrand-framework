@@ -1,0 +1,94 @@
+/** T-GE-1, T-GE-2, T-GE-3 — what an app.json (written by a person, an AI or a prompt) can make the generator emit. */
+import { describe, expect, it } from 'vitest';
+import type { AppSpec, GeneratedFile, ModelSpec } from '@solobrand/generator';
+import { backendPieces } from '../targets.js';
+
+function generateAll(app: AppSpec): { files: GeneratedFile[]; errors: string[] } {
+  const files: GeneratedFile[] = [];
+  const errors: string[] = [];
+  for (const piece of backendPieces) {
+    try {
+      files.push(...piece.generate(app, null));
+    } catch (e) {
+      errors.push(String(e));
+    }
+    for (const [name, spec] of Object.entries(app.models)) {
+      try {
+        files.push(...piece.generate(app, { name, spec }));
+      } catch (e) {
+        errors.push(String(e));
+      }
+    }
+  }
+  return { files, errors };
+}
+
+const owned = (fields: Record<string, string>): ModelSpec => ({ fields, policy: { owner: 'user_id' } });
+const spec = (models: Record<string, ModelSpec>): AppSpec => ({ app: 'demo', models });
+
+describe('safe defaults in generated code (T-GE-1)', () => {
+  const { files } = generateAll(spec({ Nota: { ...owned({ titulo: 'string|max:120', cuerpo: 'string' }), searchable: ['titulo', 'cuerpo'] } }));
+  const byPath = (re: RegExp) => files.filter((f) => re.test(f.path)).map((f) => f.contents).join('\n');
+
+  it('every generated route group is behind auth', () => {
+    const routes = byPath(/^app\/routes\//);
+    expect(routes).toMatch(/middleware: \['auth'\]/);
+  });
+
+  it('the owner column is never a validated (client-settable) field and is set from the session', () => {
+    const requests = byPath(/Store|Update/);
+    expect(requests).not.toMatch(/^\s+user_id: /m);
+    expect(requests).toMatch(/user_id: userOf\(ctx\)\.id/);
+  });
+
+  it('a field named like the owner column is refused', () => {
+    const { files: f, errors } = generateAll(spec({ Nota: owned({ user_id: 'integer' }) }));
+    expect(errors.length > 0 || f.length === 0).toBe(true);
+  });
+
+  it('every owned query starts from the owner filter; no generated orWhere (see SEC-004)', () => {
+    const requests = byPath(/requests\//);
+    expect(requests).not.toMatch(/orWhere/);
+    expect(requests).toMatch(/\.where\('user_id', user\.id\)/);
+  });
+
+  it('index serializes through the model (hidden applied, see SEC-005)', () => {
+    expect(byPath(/IndexNotaRequest/)).toMatch(/new Nota\(row\)\.toJSON\(\)/);
+  });
+
+  it('policies deny by default and answer 404 to non-owners (hide)', () => {
+    expect(byPath(/policies\/NotaPolicy/)).toMatch(/Deny by default/);
+    expect(byPath(/support\.ts$/)).toMatch(/hide: true/);
+  });
+});
+
+describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
+  const hostileModels = [
+    'X {} ; globalThis.pwned = 1; export class Y',
+    "X'); globalThis.pwned = 1; ('",
+    '../../../../tmp/Pwned',
+    'Nota/../../Escape',
+    'Nota\nglobalThis.pwned = 1',
+  ];
+
+  // SEC-009: model names reach `export class ${name}`, import specifiers and file paths unvalidated;
+  // parseSpec (the documented gate) is not implemented and the pieces trust their input.
+  it.fails.each(hostileModels)('SEC-009: model name %j is refused or never reaches code or paths', (name) => {
+    const { files } = generateAll(spec({ [name]: owned({ titulo: 'string' }) }));
+    for (const f of files) {
+      expect(f.path.split('/'), f.path).not.toContain('..');
+      expect(f.path).toMatch(/^[a-z0-9_./-]+$/i);
+      expect(f.contents).not.toMatch(/pwned/);
+    }
+  });
+
+  it.each([
+    "titulo'); globalThis.pwned = 1; ('",
+    'titulo: 1 }; globalThis.pwned = 1; const z = { a',
+  ])('a hostile FIELD name is quoted in code (%j)', (field) => {
+    const { files } = generateAll(spec({ Nota: owned({ [field]: 'string' }) }));
+    for (const f of files) expect(f.contents, f.path).not.toMatch(/^[^'/]*globalThis\.pwned = 1/m);
+  });
+
+  it.todo('T-GE-2: parseSpec refuses non-identifier model/field/event/scope names with their JSON path (when F4 lands it)');
+});
