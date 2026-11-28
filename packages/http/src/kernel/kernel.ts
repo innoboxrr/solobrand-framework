@@ -116,6 +116,7 @@ export function createKernel(options: KernelOptions): Kernel {
   const boot = async (): Promise<void> => {
     if (app.booted) return;
     // A failed boot may be transient (a binding, a fetch): the next request retries.
+    // createApplication's boot() is re-runnable and resumes where it stopped (AUD-35).
     booting ??= app.boot().catch((e: unknown) => {
       booting = null;
       throw e;

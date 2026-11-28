@@ -160,7 +160,7 @@ describe('Application lifecycle', () => {
     expect((caught as AppError).params).toEqual({ provider: 'late' });
   });
 
-  it('a failing provider fails boot, is logged, and boot keeps failing (no half-booted retry)', async () => {
+  it('a provider that keeps failing fails every boot, is logged, and nothing after it boots', async () => {
     const logger = silent();
     const boom = new AppError('unavailable');
     const second = vi.fn();
@@ -177,6 +177,60 @@ describe('Application lifecycle', () => {
     expect(app.booted).toBe(false);
     expect(second).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith('app.boot_failed', expect.objectContaining({ provider: 'bad', phase: 'boot' }));
+  });
+
+  it('a transient boot failure is retried on the next boot, resuming where it stopped (AUD-35)', async () => {
+    let attempts = 0;
+    const firstBoot = vi.fn();
+    const firstRegister = vi.fn();
+    const afterBoot = vi.fn();
+    const app = createApplication({
+      env: {},
+      logger: silent(),
+      providers: [
+        { name: 'first', register: firstRegister, boot: (a) => void (firstBoot(), a.events.on('ping', () => afterBoot())) },
+        {
+          name: 'flaky',
+          register: () => {},
+          boot: () => {
+            attempts++;
+            if (attempts === 1) throw new AppError('unavailable');
+          },
+        },
+      ],
+    });
+    await expect(app.boot()).rejects.toMatchObject({ code: 'unavailable' });
+    expect(app.booted).toBe(false);
+    await app.boot();
+    expect(app.booted).toBe(true);
+    expect(attempts).toBe(2);
+    // What already succeeded is not run twice: one registration, one boot, one listener.
+    expect(firstRegister).toHaveBeenCalledTimes(1);
+    expect(firstBoot).toHaveBeenCalledTimes(1);
+    await app.events.emit('ping', {});
+    expect(afterBoot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a transient register failure is retried too, and the failed provider registers again', async () => {
+    let attempts = 0;
+    const T = token<string>('flaky.value');
+    const app = createApplication({
+      env: {},
+      logger: silent(),
+      providers: [
+        {
+          name: 'flaky',
+          register: (a) => {
+            attempts++;
+            if (attempts === 1) throw new Error('binding not ready');
+            a.instance(T, 'ready');
+          },
+        },
+      ],
+    });
+    await expect(app.boot()).rejects.toThrow('binding not ready');
+    await app.boot();
+    expect(app.make(T)).toBe('ready');
   });
 
   it('a failing register stops before any boot', async () => {

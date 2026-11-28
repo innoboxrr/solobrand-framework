@@ -4,9 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { AppError, createApplication, createLogger, type ServiceProvider } from '@solobrand/core';
+import { createValidator, type RuleSet } from '@solobrand/validation';
 import { createKernel } from './kernel.js';
 import { execution } from './fakes.test.js';
-import type { KernelOptions, Router } from '../contracts.js';
+import { FormRequest, type HttpContext, type KernelOptions, type Router } from '../contracts.js';
+import { databaseLookup, validationLookupToken, validatorToken, type LookupDatabase } from './form-request.js';
 
 function realKernel(routes: (r: Router) => void, extra: Partial<KernelOptions> = {}, providers: ServiceProvider[] = []) {
   const lines: string[] = [];
@@ -74,5 +76,111 @@ describe('AUD-32: a 5xx says nothing but errors.internal', () => {
     );
     const body = (await (await call('/v')).json()) as { errors?: Record<string, string[]> };
     expect(body.errors?.email?.length).toBe(1);
+  });
+});
+
+describe('AUD-33: unique / exists work through runFormRequest when a lookup is bound', () => {
+  // Rows the fake database "has", by the value a rule looks up.
+  const emails = new Set(['taken@example.com']);
+  const servicios = new Set([7]);
+  const queries: { sql: string; params: readonly unknown[] }[] = [];
+  const db: LookupDatabase = {
+    async first(sql, params = []) {
+      queries.push({ sql, params });
+      if (sql.includes('"users"')) return { 'COUNT(*)': params.filter((p) => typeof p === 'string' && emails.has(p)).length };
+      return { 'COUNT(DISTINCT "id")': params.filter((p) => typeof p === 'number' && servicios.has(p)).length };
+    },
+  };
+  class StoreReserva extends FormRequest {
+    override authorize(): boolean {
+      return true;
+    }
+    override rules(): RuleSet {
+      return { email: 'required|email|unique:users,email', servicio_id: 'required|integer|exists:servicios,id' };
+    }
+    override status = 201;
+    handle(_ctx: HttpContext, input: Readonly<Record<string, unknown>>) {
+      return input;
+    }
+  }
+  const lookupProvider: ServiceProvider = {
+    name: 'test.db',
+    register(app) {
+      app.singleton(validationLookupToken, () => databaseLookup(db));
+    },
+  };
+  const post = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('a fresh value passes both rules (201), with bound parameters only', async () => {
+    const { call } = realKernel((r) => r.post('/reservas', StoreReserva), {}, [lookupProvider]);
+    const res = await call('/reservas', post({ email: 'new@example.com', servicio_id: 7 }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ data: { email: 'new@example.com', servicio_id: 7 } });
+    expect(queries.at(-2)?.params).toEqual(['new@example.com']);
+    expect(queries.every((q) => !q.sql.includes('new@example.com'))).toBe(true);
+  });
+
+  it('a taken value and a missing foreign key are 422 field errors, not 500', async () => {
+    const { call } = realKernel((r) => r.post('/reservas', StoreReserva), {}, [lookupProvider]);
+    const res = await call('/reservas', post({ email: 'taken@example.com', servicio_id: 999 }));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { errors: Record<string, string[]> };
+    expect(Object.keys(body.errors).sort()).toEqual(['email', 'servicio_id']);
+  });
+
+  it('a validator bound at validatorToken gets the lookup too', async () => {
+    const custom: ServiceProvider = {
+      name: 'test.validator',
+      register(app) {
+        app.singleton(validatorToken, () => createValidator());
+      },
+    };
+    const { call } = realKernel((r) => r.post('/reservas', StoreReserva), {}, [lookupProvider, custom]);
+    expect((await call('/reservas', post({ email: 'taken@example.com', servicio_id: 7 }))).status).toBe(422);
+  });
+
+  it('databaseLookup refuses anything that is not a count', async () => {
+    const bad = databaseLookup({ first: async () => ({ n: 'many' }) });
+    await expect(bad('SELECT COUNT(*) FROM "t" WHERE "c" = ?', ['x'])).rejects.toMatchObject({ code: 'internal' });
+    await expect(databaseLookup(db)('SELECT 1', [{ evil: true }])).rejects.toMatchObject({ code: 'internal' });
+    expect(await databaseLookup({ first: async () => null })('SELECT COUNT(*) FROM "t"', [])).toBe(0);
+  });
+});
+
+describe('AUD-35: a transient boot failure does not poison the isolate (real createApplication)', () => {
+  it('the first request is a 500, the next one boots and is served', async () => {
+    let attempts = 0;
+    const flaky: ServiceProvider = {
+      name: 'flaky.binding',
+      register() {},
+      boot() {
+        attempts++;
+        if (attempts === 1) throw new AppError('unavailable', 'flaky.not_ready');
+      },
+    };
+    const { app, call } = realKernel((r) => r.get('/', () => new Response('ok')), {}, [flaky]);
+    expect((await call('/')).status).toBe(503);
+    expect(app.booted).toBe(false);
+    const res = await call('/');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('ok');
+    expect(app.booted).toBe(true);
+    expect(attempts).toBe(2);
+  });
+
+  it('a provider that keeps failing keeps answering 500, and is tried on every request', async () => {
+    let attempts = 0;
+    const broken: ServiceProvider = {
+      name: 'broken',
+      register() {},
+      boot() {
+        attempts++;
+        throw new Error('still down');
+      },
+    };
+    const { call } = realKernel((r) => r.get('/', () => new Response('ok')), {}, [broken]);
+    expect((await call('/')).status).toBe(500);
+    expect((await call('/')).status).toBe(500);
+    expect(attempts).toBe(2);
   });
 });

@@ -32,7 +32,7 @@ const request = app.scope(); // per-request container: its singletons are its ow
 **Implemented**
 - `createApplication(options)` — `env`, `providers`, `config`, `locale`, plus (new, optional) `sections`, `messages`, `clock`, `logger`. Binds `app/config/events/i18n/clock/logger` under `tokens`.
 - Container (`ServiceContainer`, `createContainer`): `bind` / `singleton` / `instance` / `make` / `has` / `scope`. Unbound `make` → `AppError('internal', 'errors.container.unbound', { token })`. Circular dependencies → `errors.container.circular` with the path. A parent singleton is shared by scopes and built with the parent (never sees request data); scope singletons are per scope; a parent `bind` resolved from a scope gets the scope.
-- Application lifecycle: register phase for all providers (they may register more), then config validation, then boot phase in order; `boot()` idempotent and concurrency-safe (one shared promise); `booted` true only at the end; same provider/name twice is a no-op; `register` after boot → `invalid_state`; a failing provider is logged (`app.boot_failed`) and the boot stays failed.
+- Application lifecycle: register phase for all providers (they may register more), then config validation, then boot phase in order; `boot()` idempotent and concurrency-safe (one shared promise); `booted` true only at the end; same provider/name twice is a no-op; `register` after boot → `invalid_state`; a failing provider is logged (`app.boot_failed`) and fails that `boot()`; the next `boot()` retries, resuming where it stopped — providers whose register/boot already succeeded are not run again, so no binding or listener doubles (AUD-35).
 - Config (`ConfigRepository`, `defineConfig(key, schema, defaults)`, `registerConfig(app, …sections)`): raw values deep-merged over defaults(env), validated with zod at boot; invalid → `AppError('internal', 'errors.config.invalid', { path, issue })` with every bad path in `errors`. `get('a.b')` (throws `errors.config.missing` naming the path), `has`, `section()`; validated values frozen; no prototype lookups.
 - EventBus (`Events`): ordered, awaited listeners; a throwing/rejecting listener is logged as `events.listener_failed` and the rest run; `on` returns an idempotent unsubscribe; snapshot per emit.
 - Translator (`createTranslator`, `interpolate`, `coreMessages`): es/en core messages (every error code), `{param}` interpolation, fallback `es-MX → es → en → key`, `withLocale` shares the catalog, `add`.
@@ -46,7 +46,7 @@ const request = app.scope(); // per-request container: its singletons are its ow
 
 **Design decisions taken without the owner** (safest option, per CONTRIBUTING.md)
 - Registering after `boot()` throws `invalid_state` instead of late-booting (the contract's `register` is sync).
-- A failed `boot()` stays failed (same rejection on every call): no retry over a half-registered container.
+- A failed `boot()` is retried by the next call (AUD-35): a transient failure (a binding, a fetch) must not poison a Worker isolate. Only the provider that failed and those after it run again.
 - Logger redaction cannot be turned off; only extended. Repeated (non-cyclic) references to the same object are logged as `[Circular]` (safe, slightly lossy).
 - `config.get(path)` throws on a missing path (fail loudly) instead of returning `undefined`; use `has`.
 

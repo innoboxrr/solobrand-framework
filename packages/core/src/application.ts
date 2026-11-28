@@ -34,8 +34,9 @@ class App extends ServiceContainer implements Application {
 
   private readonly providers: ServiceProvider[] = [];
   private readonly registered = new Set<ServiceProvider>();
+  private readonly bootedProviders = new Set<ServiceProvider>();
   private phase: Phase = 'idle';
-  private booting?: Promise<void>;
+  private booting: Promise<void> | undefined;
 
   constructor(options: CreateApplicationOptions) {
     super();
@@ -72,8 +73,19 @@ class App extends ServiceContainer implements Application {
     this.providers.push(provider);
   }
 
+  /**
+   * Registers and boots every provider once; concurrent calls share one run. A failed
+   * boot is not final (AUD-35): a binding or a fetch may fail transiently, so the next
+   * call retries, resuming where it stopped. A provider whose register (or boot) already
+   * succeeded is not run again, so no binding or listener is ever doubled; the one that
+   * failed, and everything after it, runs again.
+   */
   boot(): Promise<void> {
-    this.booting ??= this.run();
+    this.booting ??= this.run().catch((error: unknown) => {
+      this.booting = undefined;
+      this.phase = 'idle';
+      throw error;
+    });
     return this.booting;
   }
 
@@ -92,15 +104,18 @@ class App extends ServiceContainer implements Application {
     for (let i = 0; i < this.providers.length; i++) {
       const provider = this.providers[i] as ServiceProvider;
       await this.registerOne(provider);
+      if (this.bootedProviders.has(provider)) continue;
       if (provider.boot) await this.step(provider, 'boot', () => provider.boot?.(this));
+      this.bootedProviders.add(provider);
     }
     this.phase = 'booted';
   }
 
   private async registerOne(provider: ServiceProvider): Promise<void> {
     if (this.registered.has(provider)) return;
-    this.registered.add(provider);
+    // Marked only once it succeeded: a register that threw runs again on the next boot.
     await this.step(provider, 'register', () => provider.register(this));
+    this.registered.add(provider);
   }
 
   private async step(provider: ServiceProvider, phase: 'register' | 'boot', fn: () => void | Promise<void>): Promise<void> {
