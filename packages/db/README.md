@@ -114,7 +114,17 @@ incl. money rejections; `hidden` never in `toJSON`/`JSON.stringify`; relations; 
 nesting, chunking under 100 params, hidden attributes of loaded relations, unknown/prototype relation names);
 belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hostile pivot names); SEC-004
 (`orWhere` grouping, `where(fn)`, `ownedBy` against every escape incl. update/delete/withTrashed) and SEC-005
-(hidden on every read path, `withHidden`, instances keep attributes) — plus `security/tests/db`.
+(hidden on every read path, `withHidden`, instances keep attributes) — plus `security/tests/db`; the audit
+regressions in `test/audit.test.ts` (each fails without its fix).
+
+**Audit 2026-11-28** (`security/AUDIT-2026-11-28.md`), fixed in 7deb71e:
+- AUD-01: `hasMany` / `belongsToMany` constrain by the parent key as a **scope** (`ownedBy` / `whereInQuery(…, { scope: true })`),
+  so `ana.hasMany(Note).orWhere(…)` can never reach bob's rows.
+- AUD-04: casts are validated in `metaOf` (unknown or non-string → `db.errors.invalid_cast`), looked up with
+  `Object.hasOwn`, and both cast switches throw on `default`: a typo or a column named `toString` never stores NULL.
+- AUD-06: `paginate()` clamps the page to `maxPage(perPage)`, so the offset is always a safe integer.
+- AUD-09: every `like` compiles with `ESCAPE '\'`; `escapeLike(term)` makes a user's `%` `_` `\` literal
+  (`` where('title', 'like', `%${escapeLike(q)}%`) ``).
 
 **Left**
 - Default relation keys come from the class name (`Cliente` → `cliente_id`): pass keys explicitly if the bundle
@@ -124,10 +134,12 @@ belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hos
 - A relation name that equals a column overwrites that attribute on load: name relations apart from columns.
 - `refresh()` drops loaded relations; call `load()` again.
 - Tests use `node:sqlite` (Node ≥ 22.5); the testing front may move them onto Miniflare's D1.
-- F4 generator still has to emit the owner filter through `ownedBy()` and search all `searchable` fields in one group
-  (noted in `security/FINDINGS.md`, SEC-004).
+- F4 generator still has to emit the owner filter through `ownedBy()`, search all `searchable` fields in one group
+  (SEC-004) and wrap the search term with `escapeLike()` (AUD-09).
 
 ### Sub-front SCHEMA + MIGRATIONS (`src/schema`, `src/migrations`)
+
+(Its console was archived; maintained by the queries + models console since the 2026-11-28 audit.)
 
 Full notes (DDL table, rebuild strategy, security rules → tests): [`src/migrations/README.md`](src/migrations/README.md).
 
@@ -141,20 +153,28 @@ Full notes (DDL table, rebuild strategy, security rules → tests): [`src/migrat
   A rebuild that would fire ON DELETE CASCADE / SET NULL on a child is refused (`db.schema.rebuild_would_cascade`).
 - `createMigrator(db, migrations, { now? })`: `_migrations` ledger (name, batch, applied_at); each migration and
   its ledger row in ONE `db.batch`; `rollback(steps)` by batch; read-only `status()` and `pending()`.
+- AUD-02 (fc62d4e): `migrate()` and `pending()` refuse ledger rows whose migration left the code
+  (`db.migrations.orphaned`); before each batch that rebuilds a table (and in `rollback`), the live
+  `pragma_table_info` must match the replayed state (`db.migrations.schema_drift`) and no live child may have
+  ON DELETE CASCADE / SET NULL / SET DEFAULT on it (`db.schema.rebuild_would_cascade`). `status()` still lists orphans.
+- AUD-03 (fc62d4e): a rebuild saves `sqlite_sequence` and restores `max(current, saved)` in the same batch, so the
+  ids of deleted rows are never handed out again.
 - `migrationName(date, slug)` (UTC `YYYY_MM_DD_HHMMSS_slug`), `sortMigrations` (refuses duplicate/malformed names),
   `schemaMessages` / `migrationMessages` (es + en).
 - Contract: `ForeignDefinition.nullable()/default()/unique()/index()` return `ForeignDefinition` (7acd39d).
 
-**Tested** (`src/schema/*.test.ts`, `src/migrations/*.test.ts`, `src/exports.test.ts`: 38 tests, in-memory SQLite via
+**Tested** (`src/schema/*.test.ts`, `src/migrations/*.test.ts`, `src/exports.test.ts`: 46 tests, in-memory SQLite via
 better-sqlite3, devDependency only): the DDL runs and its constraints bite; hostile identifiers and DEFAULT literals;
 rebuilds keep rows, indexes and FKs; the cascade refusal and the data loss it prevents; a failed migration leaves
 nothing; rollback restores `sqlite_master` exactly; `pending()` equals what `migrate()` sends. Red-team review of the
-DDL (security/FINDINGS.md, @ bd1ae0f): no findings.
+DDL (security/FINDINGS.md, @ bd1ae0f): no findings. Audit regressions in `src/migrations/audit.test.ts`: orphans,
+column drift, an unknown cascading child, drift on rollback, AUTOINCREMENT kept (each fails without its fix).
 
 **Left**
 - `pending()` lists the DDL, not the ledger `INSERT`.
 - No `change()` / `renameColumn` / `dropIndex` / `dropForeign` (not in the contract).
-- A rebuild resets `sqlite_sequence` to the table's current max id.
-- Run one rebuild migration on real D1 (Miniflare / `wrangler d1`) to confirm `defer_foreign_keys` matches SQLite.
+- Run one rebuild migration on real D1 (Miniflare / `wrangler d1`) to confirm `defer_foreign_keys`, the
+  `pragma_table_info` / `pragma_foreign_key_list` reads of the drift check and the `sqlite_sequence` restore behave as
+  in SQLite (tested on SQLite only).
 
 TERMINADO 2026-11-28
