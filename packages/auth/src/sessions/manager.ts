@@ -111,6 +111,16 @@ export function pendingSessionCookies(ctx: HttpContext): readonly string[] {
 }
 
 /**
+ * Empties what login/logout queued on this request (Set-Cookie lines and the
+ * login's CSRF header). Call it after `applySessionCookies` so a second pass
+ * (stacked middleware) writes nothing twice.
+ */
+export function clearPendingSessionCookies(ctx: HttpContext): void {
+  ctx.locals.delete(PENDING_COOKIES);
+  ctx.locals.delete(PENDING_CSRF);
+}
+
+/**
  * Copies the queued Set-Cookie lines onto a response (a new one if its headers
  * are immutable). After a login it also sends the new session's CSRF token in
  * the `X-CSRF-Token` response header, for the SPA to echo back.

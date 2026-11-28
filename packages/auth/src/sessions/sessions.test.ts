@@ -4,10 +4,12 @@ import type { Blueprint, ColumnDefinition, Database, ForeignDefinition, Primitiv
 import type { HttpContext } from '@solobrand/http';
 import type { User } from '../contracts.js';
 import { sha256Hex } from '../crypto/index.js';
-// The real hook (moving to @solobrand/http; source import avoids a testing → auth package cycle).
-import { encodeTestPrincipal, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER } from '../../../testing/src/hook.js';
+// The real actingAs() hook, from @solobrand/http.
+import { encodeTestPrincipal, readTestPrincipal, TEST_KEY_HEADER, TEST_PRINCIPAL_HEADER } from '@solobrand/http';
 import {
   applySessionCookies,
+  clearPendingSessionCookies,
+  pendingSessionCookies,
   createSessionManager,
   createSessionsTable,
   readCookie,
@@ -441,6 +443,20 @@ describe('cookie plumbing', () => {
     expect(out.status).toBe(302);
     expect(out.headers.get('Set-Cookie')).toMatch(/^__Host-sb_session=/);
     expect(out.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('clearPendingSessionCookies empties the queue: a second apply writes nothing', async () => {
+    const { sessions } = setup();
+    const ctx = ctxFor(null);
+    await sessions.login(ctx, alice);
+    const first = applySessionCookies(ctx, new Response('x'));
+    expect(first.headers.getSetCookie()).toHaveLength(1);
+    expect(first.headers.get('X-CSRF-Token')).not.toBeNull();
+    clearPendingSessionCookies(ctx);
+    expect(pendingSessionCookies(ctx)).toEqual([]);
+    const second = applySessionCookies(ctx, first);
+    expect(second).toBe(first);
+    expect(second.headers.getSetCookie()).toHaveLength(1);
   });
 
   it('login then logout in one request sends only the clearing cookie', async () => {

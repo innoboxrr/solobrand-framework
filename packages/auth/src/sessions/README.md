@@ -44,7 +44,7 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
 - `passwords/`: `Pbkdf2PasswordHasher` (implements `PasswordHasher`), `parsePasswordHash`,
   `checkPassword`, `isCommonPassword`, `COMMON_PASSWORDS`, `passwordMessages`.
 - `sessions/`: `DatabaseSessionManager` (implements `SessionManager` + `SessionCsrf`, whose `token(ctx)` is http's `CsrfTokenSource`),
-  `SessionGuard` (implements `Guard`), `sessionCookies` middleware / `applySessionCookies`,
+  `SessionGuard` (implements `Guard`), `sessionCookies` middleware / `applySessionCookies` / `clearPendingSessionCookies`,
   `createSessionsTable` migration, `readCookie`, `serializeSessionCookie`.
 
 **Tested** (`*.test.ts`, 55 tests)
@@ -64,9 +64,10 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
 **Left / notes**
 - Cloudflare Workers caps PBKDF2 at **100 000** iterations: the contract default is now 100 000
   (integrator decision, applied). The hasher refuses > `maxIterations` at construction.
-- `readTestPrincipal` still lives in `@solobrand/testing`; once `@solobrand/http` exports it, the
-  provider passes it as `new SessionGuard(sessions, { readTestPrincipal })` and the test imports
-  it from http instead of `testing/src/hook.ts`.
+- `@solobrand/http` now exports `readTestPrincipal` (the tests use it). The provider still has to
+  pass it: `new SessionGuard(sessions, { readTestPrincipal })`.
+- `clearPendingSessionCookies(ctx)`: the provider's `auth.cookies` should call it instead of
+  writing the private `Symbol.for('solobrand.auth.session.cookies')` key itself.
 - The provider (other sub-front) must bind `authTokens.hasher` / `authTokens.sessions`, register
   `sessionCookies` globally, and add `createSessionsTable` to the auth migrations
   (named `2026_11_28_000002_…`, so the `users` migration should sort before it).
