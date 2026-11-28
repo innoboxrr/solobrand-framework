@@ -34,14 +34,19 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@solobrand/auth": "0.0.0"
+    "@solobrand/auth": "0.0.0",
+    "@solobrand/db": "0.0.0"
   },
   "peerDependenciesMeta": {
     "@solobrand/auth": {
       "optional": true
+    },
+    "@solobrand/db": {
+      "optional": true
     }
   },
   "devDependencies": {
-    "@solobrand/auth": "0.0.0"
+    "@solobrand/auth": "0.0.0",
+    "@solobrand/db": "0.0.0"
   }
 }

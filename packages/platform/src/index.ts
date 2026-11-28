@@ -70,15 +70,31 @@ export function createPlatformClient(
 }
 
 export {
+  DEFAULT_DELIVERY_BUDGET_MS,
+  MAX_DELIVERY_BUDGET_MS,
   NAME_PATTERN,
   SECRET_KEY,
   errorForStatus,
   isValidName,
+  planDelivery,
   scrubData,
+  type DeliveryOutcome,
+  type DeliveryPlan,
   type EmitInput,
   type PlatformClientOptions,
   type SoloBrandPlatformClient,
 } from './client.js';
+export { flushPlatformOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
+export {
+  MAX_OUTBOX_ATTEMPTS,
+  OUTBOX_TABLE,
+  createPlatformOutboxTable,
+  databaseOutbox,
+  outboxDelayMs,
+  platformMigrations,
+  type EventOutbox,
+  type OutboxEvent,
+} from './outbox.js';
 export { MIN_EVENTS_KEY_LENGTH, PLATFORM_ENV_KEYS, readPlatformEnv, type PlatformEnv, type PlatformEnvKey } from './env.js';
 export { platformMailer } from './mailer.js';
 export { platformMessages } from './messages.js';

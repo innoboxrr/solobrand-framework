@@ -1,6 +1,7 @@
 import { AppError, createLogger, err, ok, redactString, SECRET_KEY_PATTERN, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
 import type { PlatformClient, SaleInput } from './index.js';
 import { readPlatformEnv, type PlatformEnv } from './env.js';
+import { outboxDelayMs, type EventOutbox } from './outbox.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
 import { ulid } from './ulid.js';
 
@@ -18,8 +19,23 @@ export interface PlatformClientOptions {
   backoffMs?: number;
   /** How the client waits between retries (tests pass a no-op). Default `setTimeout`. */
   sleep?: (ms: number) => Promise<void>;
-  /** Per-request timeout. Default 10 000 ms. */
+  /**
+   * Per-request timeout. Default 10 000 ms. For event delivery it is also capped so every
+   * attempt plus the backoffs fit in `deliveryBudgetMs`.
+   */
   timeoutMs?: number;
+  /**
+   * Worst-case time for ALL delivery attempts of one event, backoffs included. Default
+   * 24 000 ms, never more than 25 000: a Worker's `waitUntil` is cut at 30 s, and work past
+   * it is lost without a trace (AUD-05). Retries that would not fit are dropped.
+   */
+  deliveryBudgetMs?: number;
+  /**
+   * Durable outbox (AUD-05): the event is written here BEFORE the first attempt and removed
+   * once delivered; an event SoloBrand did not take waits there for `flushPlatformOutbox()`
+   * (the app's cron). Without it, an outage longer than the retries loses the event (logged).
+   */
+  outbox?: EventOutbox;
   /** Biggest services response read, in bytes. Default 1 MiB. */
   maxResponseBytes?: number;
 }
@@ -166,6 +182,96 @@ function errorName(error: unknown): string {
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+export const DEFAULT_DELIVERY_BUDGET_MS = 24_000;
+/** The hard ceiling: under the 30 s a Worker's `waitUntil` lives. */
+export const MAX_DELIVERY_BUDGET_MS = 25_000;
+const MIN_ATTEMPT_MS = 1_000;
+
+export interface DeliveryPlan {
+  /** Attempts in total (first + retries). */
+  readonly attempts: number;
+  /** Timeout of each attempt. */
+  readonly attemptTimeoutMs: number;
+  /** Wait before retry n (index n-1). */
+  readonly backoffs: readonly number[];
+  /** attempts * attemptTimeoutMs + the backoffs: never above the budget. */
+  readonly worstCaseMs: number;
+}
+
+/**
+ * How one event is delivered inside its budget: drops retries whose backoff would not leave
+ * at least 1 s per attempt, then shares what is left between the attempts (each at most
+ * `timeoutMs`). The worst case always fits in `min(budget, 25 s)`.
+ */
+export function planDelivery(options: { retries?: number | undefined; backoffMs?: number | undefined; timeoutMs?: number | undefined; deliveryBudgetMs?: number | undefined } = {}): DeliveryPlan {
+  const budget = Math.min(MAX_DELIVERY_BUDGET_MS, Math.max(0, options.deliveryBudgetMs ?? DEFAULT_DELIVERY_BUDGET_MS));
+  const backoffMs = Math.max(0, options.backoffMs ?? 250);
+  const timeoutMs = Math.max(1, options.timeoutMs ?? 10_000);
+  const backoffsFor = (n: number): number[] => Array.from({ length: n - 1 }, (_, i) => backoffMs * 2 ** i);
+  const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+  let attempts = Math.max(0, Math.floor(options.retries ?? 3)) + 1;
+  while (attempts > 1 && sum(backoffsFor(attempts)) + attempts * MIN_ATTEMPT_MS > budget) attempts--;
+  const backoffs = backoffsFor(attempts);
+  const attemptTimeoutMs = Math.max(1, Math.min(timeoutMs, Math.floor((budget - sum(backoffs)) / attempts)));
+  return { attempts, attemptTimeoutMs, backoffs, worstCaseMs: attempts * attemptTimeoutMs + sum(backoffs) };
+}
+
+/** What one delivery ended in. */
+export type DeliveryOutcome =
+  | { readonly ok: true; readonly attempts: number }
+  | { readonly ok: false; readonly attempts: number; readonly retryable: boolean; readonly reason: string };
+
+export interface Deliverer {
+  deliver(type: string, id: string, body: string, plan: DeliveryPlan): Promise<DeliveryOutcome>;
+}
+
+export function createDeliverer(config: PlatformEnv, deps: { doFetch: typeof fetch; logger: Logger; clock: Clock; sleep: (ms: number) => Promise<void> }): Deliverer {
+  const { doFetch, logger, clock, sleep } = deps;
+  return {
+    async deliver(type, id, body, plan) {
+      let last: { status: number } | { error: string } = { error: 'unknown' };
+      let retryable = true;
+      let made = 0;
+      for (let attempt = 1; attempt <= plan.attempts; attempt++) {
+        if (attempt > 1) await sleep(plan.backoffs[attempt - 2] ?? 0);
+        made = attempt;
+        try {
+          const timestamp = Math.floor(clock.now().getTime() / 1000);
+          const signal = timeoutSignal(plan.attemptTimeoutMs);
+          const init: RequestInit = {
+            method: 'POST',
+            redirect: 'manual',
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': id,
+              [SIGNATURE_HEADER]: await signEvent(config.eventsKey, timestamp, body),
+            },
+            body,
+          };
+          const response = await doFetch(config.eventsUrl.href, signal ? { ...init, signal } : init);
+          await response.body?.cancel();
+          if (response.ok) return { ok: true, attempts: made };
+          last = { status: response.status };
+          if (!RETRYABLE(response.status)) {
+            retryable = false;
+            break;
+          }
+        } catch (error) {
+          last = { error: errorName(error) };
+        }
+        if (attempt < plan.attempts) logger.warn('platform.event_retry', { type, id, attempt, ...last });
+      }
+      const reason = 'status' in last ? `status_${last.status}` : `error_${last.error}`;
+      return { ok: false, attempts: made, retryable, reason };
+    },
+  };
+}
+
+/** `status_503` → `{ status: 503 }`, `error_TypeError` → `{ error: 'TypeError' }` (for logs). */
+export function reasonFields(reason: string): { status: number } | { error: string } {
+  return reason.startsWith('status_') ? { status: Number(reason.slice(7)) } : { error: reason.replace(/^error_/, '') };
+}
+
 function timeoutSignal(ms: number): AbortSignal | undefined {
   return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
 }
@@ -185,8 +291,6 @@ export function buildPlatformClient(
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const logger = options.logger ?? createLogger();
   const clock = options.clock ?? systemClock;
-  const retries = Math.max(0, Math.floor(options.retries ?? 3));
-  const backoffMs = Math.max(0, options.backoffMs ?? 250);
   const sleep = options.sleep ?? defaultSleep;
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxResponseBytes = options.maxResponseBytes ?? 1024 * 1024;
@@ -197,37 +301,36 @@ export function buildPlatformClient(
   };
 
   // ── events ──
+  const plan = planDelivery({ retries: options.retries, backoffMs: options.backoffMs, timeoutMs, deliveryBudgetMs: options.deliveryBudgetMs });
+  const deliverer = createDeliverer(config, { doFetch, logger, clock, sleep });
+  const outbox = options.outbox;
+
   async function deliver(type: string, id: string, body: string): Promise<void> {
-    const attempts = retries + 1;
-    let last: Record<string, unknown> = {};
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      if (attempt > 1) await sleep(backoffMs * 2 ** (attempt - 2));
+    let kept = false;
+    if (outbox) {
       try {
-        const timestamp = Math.floor(clock.now().getTime() / 1000);
-        const response = await doFetch(
-          config.eventsUrl.href,
-          withTimeout({
-            method: 'POST',
-            redirect: 'manual',
-            headers: {
-              'Content-Type': 'application/json',
-              'Idempotency-Key': id,
-              [SIGNATURE_HEADER]: await signEvent(config.eventsKey, timestamp, body),
-            },
-            body,
-          }),
-        );
-        await response.body?.cancel();
-        if (response.ok) return;
-        last = { status: response.status };
-        if (!RETRYABLE(response.status)) break;
+        await outbox.save({ id, type, body }, clock.now());
+        kept = true;
       } catch (error) {
-        last = { error: errorName(error) };
+        // The outbox is down too: still try to deliver now.
+        logger.error('platform.outbox_failed', { type, id, step: 'save', error: errorName(error) });
       }
-      if (attempt < attempts) logger.warn('platform.event_retry', { type, id, attempt, ...last });
     }
+    const outcome = await deliverer.deliver(type, id, body, plan);
+    if (kept && outbox) {
+      try {
+        if (outcome.ok) await outbox.delivered(id);
+        else if (outcome.retryable) await outbox.retryLater(id, outcome.attempts, new Date(clock.now().getTime() + outboxDelayMs(1)), outcome.reason);
+        else await outbox.failed(id, outcome.attempts, clock.now(), outcome.reason);
+      } catch (error) {
+        logger.error('platform.outbox_failed', { type, id, step: 'update', error: errorName(error) });
+      }
+    }
+    if (outcome.ok) return;
     // Only the type, the id and why — never the contact or data (personal data).
-    logger.error('platform.event_failed', { type, id, attempts, ...last });
+    const why = reasonFields(outcome.reason);
+    if (kept && outcome.retryable) logger.warn('platform.event_queued', { type, id, attempts: outcome.attempts, ...why });
+    else logger.error('platform.event_failed', { type, id, attempts: outcome.attempts, ...why });
   }
 
   async function emit(event: EmitInput): Promise<void> {
@@ -338,6 +441,8 @@ export function buildPlatformClient(
       typeof message?.to !== 'string' ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(message.to) ||
       message.to.length > 320 ||
+      // One recipient only: `victim@x.com,attacker@y.com` (or `;`) would be a list to a mail API (AUD-10).
+      /[,;]/.test(message.to) ||
       typeof message.subject !== 'string' ||
       lineBreak.test(message.subject) ||
       typeof message.text !== 'string' ||

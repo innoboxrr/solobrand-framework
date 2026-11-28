@@ -1,0 +1,107 @@
+/**
+ * The durable event outbox (AUD-05). `events.emit()` writes the event to the app's own D1
+ * BEFORE the first delivery attempt, removes it once SoloBrand took it, and leaves it there
+ * when SoloBrand is down. The app's cron (`scheduled`) then calls `flushPlatformOutbox()`,
+ * which retries what is due. Rows are keyed by the event id, which is also the
+ * `Idempotency-Key`: a row written twice is one row, and an event delivered twice (a flush
+ * overlapping a late `waitUntil`) is counted once by SoloBrand.
+ *
+ * Runtime-pure (Workers): only the `Database` contract, no driver. `@solobrand/db` is a
+ * type-only import (an optional peer, like `@solobrand/auth`).
+ */
+import type { Database, Migration } from '@solobrand/db';
+
+export const OUTBOX_TABLE = 'platform_event_outbox';
+
+/** Run it with the app's migrations (`allMigrations`), after the auth ones. */
+export const createPlatformOutboxTable: Migration = {
+  name: '2026_11_28_000100_create_platform_event_outbox_table',
+  up(schema) {
+    schema.create(OUTBOX_TABLE, (t) => {
+      t.id();
+      t.string('event_id', 128).unique();
+      t.string('type', 100);
+      // The signed envelope's body (contact + scrubbed data): it stays in the app's own D1
+      // only until SoloBrand takes it.
+      t.text('body');
+      t.integer('attempts').default(0);
+      // Unix ms; due rows are the ones at or before now.
+      t.integer('next_attempt_at').index();
+      t.string('last_error', 64).nullable();
+      // Set when it will never be delivered (a 4xx, or MAX_OUTBOX_ATTEMPTS): kept, not deleted, so it can be looked at.
+      t.datetime('failed_at').nullable();
+      t.datetime('created_at');
+    });
+  },
+  down(schema) {
+    schema.dropIfExists(OUTBOX_TABLE);
+  },
+};
+
+/** Every migration @solobrand/platform needs. */
+export const platformMigrations: readonly Migration[] = [createPlatformOutboxTable];
+
+export interface OutboxEvent {
+  readonly id: string;
+  readonly type: string;
+  readonly body: string;
+  /** Delivery attempts made so far. */
+  readonly attempts: number;
+}
+
+/** Where pending events live. `databaseOutbox(db)` is the D1 one; tests may pass their own. */
+export interface EventOutbox {
+  /** Keeps the event until it is delivered. Writing the same id again changes nothing. */
+  save(event: { readonly id: string; readonly type: string; readonly body: string }, now: Date): Promise<void>;
+  /** SoloBrand took it: the row goes. */
+  delivered(id: string): Promise<void>;
+  /** Not taken yet: try again at `at`. */
+  retryLater(id: string, attempts: number, at: Date, reason: string): Promise<void>;
+  /** Will never be taken (a 4xx or too many attempts): kept with `failed_at`, never retried. */
+  failed(id: string, attempts: number, at: Date, reason: string): Promise<void>;
+  /** The events due at `now`, oldest first. */
+  due(now: Date, limit: number): Promise<OutboxEvent[]>;
+}
+
+const reasonText = (reason: string): string => reason.slice(0, 64);
+
+/** The outbox on the app's D1 (through `@solobrand/db`'s `Database`). */
+export function databaseOutbox(db: Pick<Database, 'execute' | 'select'>): EventOutbox {
+  const t = `"${OUTBOX_TABLE}"`;
+  return {
+    async save(event, now) {
+      await db.execute(
+        `INSERT INTO ${t} ("event_id", "type", "body", "attempts", "next_attempt_at", "created_at") VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT ("event_id") DO NOTHING`,
+        [event.id, event.type, event.body, now.getTime(), now.toISOString()],
+      );
+    },
+    async delivered(id) {
+      await db.execute(`DELETE FROM ${t} WHERE "event_id" = ?`, [id]);
+    },
+    async retryLater(id, attempts, at, reason) {
+      await db.execute(`UPDATE ${t} SET "attempts" = ?, "next_attempt_at" = ?, "last_error" = ? WHERE "event_id" = ? AND "failed_at" IS NULL`, [
+        attempts,
+        at.getTime(),
+        reasonText(reason),
+        id,
+      ]);
+    },
+    async failed(id, attempts, at, reason) {
+      await db.execute(`UPDATE ${t} SET "attempts" = ?, "failed_at" = ?, "last_error" = ? WHERE "event_id" = ?`, [attempts, at.toISOString(), reasonText(reason), id]);
+    },
+    async due(now, limit) {
+      const rows = await db.select<{ event_id: string; type: string; body: string; attempts: number }>(
+        `SELECT "event_id", "type", "body", "attempts" FROM ${t} WHERE "failed_at" IS NULL AND "next_attempt_at" <= ? ORDER BY "next_attempt_at", "id" LIMIT ?`,
+        [now.getTime(), Math.max(1, Math.floor(limit))],
+      );
+      return rows.map((r) => ({ id: r.event_id, type: r.type, body: r.body, attempts: Number(r.attempts) }));
+    },
+  };
+}
+
+/** After this many attempts an event is marked failed (kept, never retried). */
+export const MAX_OUTBOX_ATTEMPTS = 20;
+/** Wait before the k-th outbox retry: 1 min · 2^(k-1), at most 1 h. */
+export function outboxDelayMs(attempts: number): number {
+  return Math.min(60 * 60 * 1000, 60 * 1000 * 2 ** Math.max(0, attempts - 1));
+}

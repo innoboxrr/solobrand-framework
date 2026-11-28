@@ -383,6 +383,10 @@ describe('mail', () => {
     { to: 'nope', subject: 's', text: 't' },
     { to: 'a@b.co', subject: 's\r\nBcc: x@y.z', text: 't' },
     { to: 'a@b.co\nBcc: x@y.z', subject: 's', text: 't' },
+    // AUD-10: one recipient only — a list would mail someone else too.
+    { to: 'victim@x.com,attacker', subject: 's', text: 't' },
+    { to: 'victim@x.com;attacker@y.com', subject: 's', text: 't' },
+    { to: 'victim@x.com,attacker@y.com', subject: 's', text: 't' },
   ])('refuses %j without calling SoloBrand', async (m) => {
     const t = harness();
     expect(await t.client.mail.send(m)).toMatchObject({ ok: false, error: { code: 'validation_failed', messageKey: 'platform.mail_invalid' } });

@@ -64,6 +64,10 @@ X-SoloBrand-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(SOLOBRAND_EVENTS_KEY
 - Delivery runs in `ctx.waitUntil`; `emit()` resolves right away and never throws. Up to 3 retries
   on 5xx / 429 / network errors, backoff 250 ms · 2ⁿ (`retries`, `backoffMs` options). Other 4xx are
   not retried. Redirects are not followed.
+- **All attempts of one event fit in 24 s** (`deliveryBudgetMs`, never above 25 s): a Worker's
+  `waitUntil` is cut at 30 s, and anything still running then is lost without a log line. Each
+  attempt's timeout is `min(timeoutMs, (budget − backoffs) / attempts)` — 5.5 s with the defaults —
+  and retries that would not leave 1 s each are dropped (`planDelivery()` shows the plan).
 - Logged on failure: `platform.event_retry` / `platform.event_failed` with `{ type, id, attempt(s),
   status | error name }` only — never contact, data, the key or the token.
 - `data` and `contact` are deep-copied without secret-named keys (`password*`, `*token`, `*secret*`,
@@ -71,6 +75,41 @@ X-SoloBrand-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(SOLOBRAND_EVENTS_KEY
 - `type` must match `^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$`; a bad type/id/occurredAt, or a
   sale with a non-integer/negative `amount_minor` or a non-ISO-4217 `currency`, is logged
   (`platform.event_invalid`) and not sent.
+
+## Durable outbox — an outage never loses an event
+
+Retries inside `waitUntil` cover a blip, not an outage: when SoloBrand is down for minutes, a
+`crm.sale.paid` would be gone. With an outbox the event is written to the app's own D1 **before**
+the first attempt, removed once SoloBrand takes it, and otherwise retried by the app's cron:
+
+```ts
+// database/index.ts — the table comes from a platform migration
+import { platformMigrations } from '@solobrand/platform';
+export const allMigrations = [...authMigrations, ...platformMigrations, ...migrations];
+
+// bootstrap/app.ts
+import { dbTokens } from '@solobrand/db';
+import { databaseOutbox, platformProvider } from '@solobrand/platform';
+platformProvider({ ctx: () => currentExecutionContext, outbox: (app) => databaseOutbox(app.make(dbTokens.database)) });
+
+// src/worker.ts — and `"triggers": { "crons": ["*/5 * * * *"] }` in wrangler.jsonc
+async scheduled(_controller, env, ctx) {
+  const app = appFor(env); // the booted app
+  ctx.waitUntil(flushPlatformOutbox(env, { outbox: databaseOutbox(app.make(dbTokens.database)), logger: app.logger }));
+}
+```
+
+- Table `platform_event_outbox` (`createPlatformOutboxTable`, in `platformMigrations`): one row per
+  **event id**, which is also the `Idempotency-Key` — saving the same event twice is one row, and a
+  flush that overlaps a late `waitUntil` is still counted once by SoloBrand. It holds the envelope
+  (contact and scrubbed data) only until it is delivered.
+- After the in-request retries fail with 5xx / 429 / network, the row waits 1 min; each cron run
+  tries every due row once (`limit`, default 50) and doubles the wait (at most 1 h). A 4xx, or
+  `MAX_OUTBOX_ATTEMPTS` (20) attempts, marks it `failed_at` and logs `platform.event_failed`: kept to
+  be looked at, never retried, never deleted silently.
+- If the outbox itself fails (D1 down), the event is still sent now and `platform.outbox_failed`
+  is logged. `flushPlatformOutbox()` returns `{ delivered, retried, failed }`.
+- Logs while queued: `platform.event_queued` (warn) — type, id, attempts and why, never the data.
 
 ## Services
 
@@ -92,8 +131,9 @@ Success: `{ ok: true, value }` (or `data`), or any other JSON body as the value.
 | `{ ok:false }` with an unknown reason | `unavailable` / `platform.service_failed` (the reason is not echoed) |
 | invalid service name | `internal` / `platform.service_invalid` (no request made) |
 
-`mail.send({ to, subject, text, html? })` calls the `mail.send` service; a bad address or a line
-break in `to`/`subject` is `validation_failed` / `platform.mail_invalid` without calling SoloBrand.
+`mail.send({ to, subject, text, html? })` calls the `mail.send` service; a bad address, a line
+break in `to`/`subject`, or more than one recipient (`,` or `;` in `to`) is `validation_failed` /
+`platform.mail_invalid` without calling SoloBrand.
 `platformMailer(client)` implements `@solobrand/auth`'s `Mailer` port (type-only import; auth is an
 optional peer dependency).
 
