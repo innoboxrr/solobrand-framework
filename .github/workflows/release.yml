@@ -1,47 +1,124 @@
 name: release
 
-# On every push to main:
-#   - there are pending .changeset/*.md  -> open / update the "Version Packages" PR
-#   - there are none (that PR was merged) -> publish every @solobrand/* version not yet on
-#     npm, with provenance, then tag and create GitHub releases.
-# Publishing needs the repository secret NPM_TOKEN. Without it the job stays green: the
-# Version Packages PR still works and the publish step is skipped with a notice.
-# See RELEASING.md.
+# Three jobs, each with only the credentials it needs (SEC-010):
+#
+#   version-pr  push to main     contents+PR write, NO npm token, NO OIDC.
+#               Opens / updates the "Version Packages" PR from .changeset/*.md. Never publishes.
+#   pack        dispatch / tag   read-only, no secrets. Install (no install scripts), build,
+#               pre-publish gate, `npm pack` of every version not yet on npm -> artifact.
+#   publish     dispatch / tag   NPM_TOKEN + OIDC (provenance) + contents write (releases).
+#               Installs and builds NOTHING: publishes the tarballs from `pack`.
+#
+# Nothing reaches npm without the owner's explicit yes: publishing only happens on a manual
+# "Run workflow" from main (typing `publish`) or on pushing a `v*` tag that is on main, and
+# only while the NPM_TOKEN secret exists (otherwise it is skipped with a notice, never red).
+# Every action is pinned to a full commit SHA (the tag is in the comment). See RELEASING.md.
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "publish" to publish every @solobrand/* version not yet on npm'
+        required: true
+        default: ''
+      dry_run:
+        description: 'Dry run (pack and npm publish --dry-run, nothing is published)'
+        type: boolean
+        default: false
 
-# Never two releases at once, and never cancel one half-way through a publish.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  release:
-    name: version PR / publish
-    # Forks have no secrets and must not try to release.
-    if: github.repository == 'innoboxrr/solobrand-framework'
+  version-pr:
+    name: version packages PR
+    if: github.repository == 'innoboxrr/solobrand-framework' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
-      contents: write       # push the changeset-release/main branch, tags, GitHub releases
-      pull-requests: write  # open / update the Version Packages PR
-      id-token: write       # npm provenance (OIDC)
+      contents: write       # push the changeset-release/main branch
+      pull-requests: write  # open / update the PR
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Version Packages PR
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+        with:
+          version: node scripts/release/version.mjs
+          # No publish input: this job can only manage the PR.
+          title: 'chore(release): version packages'
+          commit: 'chore(release): version packages'
+          createGithubReleases: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  pack:
+    name: pack (gate + tarballs)
+    if: >-
+      github.repository == 'innoboxrr/solobrand-framework' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.confirm == 'publish' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      count: ${{ steps.pack.outputs.count }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit being released is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error title=Not on main::$GITHUB_SHA is not on main; refusing to release it."
+            exit 1
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Gate + npm pack
+        id: pack
+        run: |
+          node scripts/release/pack.mjs --out "$RUNNER_TEMP/release"
+          echo "count=$(node -e "console.log(require(process.argv[1]).length)" "$RUNNER_TEMP/release/plan.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to npm
+    needs: pack
+    if: needs.pack.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm   # optional: add required reviewers to this environment for a second yes
+    permissions:
+      contents: write  # tags + GitHub releases
+      id-token: write  # npm provenance (OIDC)
+    steps:
       - name: Is publishing configured?
         id: npm
         env:
@@ -49,51 +126,44 @@ jobs:
         run: |
           if [ -z "$NPM_TOKEN" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=npm publish skipped::The NPM_TOKEN secret is not set, so nothing will be published. The Version Packages PR is still maintained. To enable publishing: create the npm org 'solobrand', an automation token with publish rights, and add it as the repository secret NPM_TOKEN (see RELEASING.md)."
+            echo "::notice title=npm publish skipped::The NPM_TOKEN secret is not set, so nothing was published. Create the npm org 'solobrand' and an automation token, and add it as the secret NPM_TOKEN (see RELEASING.md)."
+            echo "### npm publish skipped: \`NPM_TOKEN\` is not set (see RELEASING.md)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - run: npm ci
-
-      - run: npm run build
-
-      - name: Version Packages PR, or publish
-        id: changesets
-        uses: changesets/action@v1
+      - if: steps.npm.outputs.ready == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          version: node scripts/release/version.mjs
-          # Empty publish = changesets/action only manages the PR and never publishes.
-          publish: ${{ steps.npm.outputs.ready == 'true' && 'node scripts/release/publish.mjs' || '' }}
-          title: 'chore(release): version packages'
-          commit: 'chore(release): version packages'
-          createGithubReleases: ${{ steps.npm.outputs.ready == 'true' }}
+          persist-credentials: false
+          sparse-checkout: scripts/release
+      - if: steps.npm.outputs.ready == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - if: steps.npm.outputs.ready == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release
+      - name: npm publish --provenance --access public
+        if: steps.npm.outputs.ready == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
-
-      - name: Summary
-        if: always()
-        env:
-          READY: ${{ steps.npm.outputs.ready }}
-          HAS_CHANGESETS: ${{ steps.changesets.outputs.hasChangesets }}
-          PUBLISHED: ${{ steps.changesets.outputs.published }}
-          PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
-          PR: ${{ steps.changesets.outputs.pullRequestNumber }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
-          {
-            echo "## Release"
-            if [ "$HAS_CHANGESETS" = "true" ]; then
-              echo "Pending changesets: the Version Packages PR is up to date${PR:+ (#$PR)}. Merge it to release."
-            elif [ "$READY" != "true" ]; then
-              echo "No pending changesets. **Publishing skipped: the \`NPM_TOKEN\` secret is not set.** See RELEASING.md."
-            elif [ "$PUBLISHED" = "true" ]; then
-              echo "Published:"
-              echo '```json'
-              echo "$PACKAGES"
-              echo '```'
-            else
-              echo "No pending changesets and nothing new to publish."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          # shellcheck disable=SC2086 # DRY_RUN is empty or one flag
+          node scripts/release/publish.mjs --plan "$RUNNER_TEMP/release/plan.json" --tags-file "$RUNNER_TEMP/tags.txt" $DRY_RUN
+      - name: Tags + GitHub releases
+        if: steps.npm.outputs.ready == 'true' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f "$RUNNER_TEMP/tags.txt" ] || exit 0
+          while IFS=$'\t' read -r tag dir; do
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+              --notes "Published to npm with provenance. Changes: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/$dir/CHANGELOG.md" \
+              || echo "::warning::could not create release $tag"
+            echo "- \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/tags.txt"

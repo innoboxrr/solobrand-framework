@@ -31,15 +31,14 @@ describe('workflow hygiene (T-SC-1)', () => {
 });
 
 describe('release job runs nothing mutable with write + publish credentials (T-SC-1)', () => {
-  // SEC-010: `changesets/action@v1`, `actions/checkout@v4`, `actions/setup-node@v4` are moving
-  // tags; whoever controls the tag runs code with NPM_TOKEN and a write GITHUB_TOKEN.
-  it.fails('SEC-010: every action in release.yml is pinned to a full commit SHA', () => {
+  // SEC-010 (Fixed): every action is pinned to a 40-hex commit SHA; a moved tag runs nothing.
+  it('SEC-010: every action in release.yml is pinned to a full commit SHA', () => {
     for (const u of uses(release)) expect(u, u).toMatch(/@[0-9a-f]{40}$/);
   });
 
-  // SEC-010: `npm ci` runs every dependency's install scripts in the job that holds the
-  // credentials; checkout leaves the write token in .git/config for them to read.
-  it.fails('SEC-010: npm ci runs with --ignore-scripts and checkout does not persist credentials', () => {
+  // SEC-010 (Fixed): install scripts never run in release.yml and checkout keeps no token in
+  // .git/config; the job holding NPM_TOKEN installs nothing at all.
+  it('SEC-010: npm ci runs with --ignore-scripts and checkout does not persist credentials', () => {
     expect(release).toMatch(/npm ci --ignore-scripts/);
     expect(release).toMatch(/persist-credentials: false/);
   });

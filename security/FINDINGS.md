@@ -22,7 +22,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-007 | Low | F3 accounts | Fixed | No per-account login cap: rotating IPs resets the budget |
 | SEC-008 | Low | F1 http kernel | Open | Errors raised by global middleware are rendered without the security headers |
 | SEC-009 | **High** | F4 generator | Open | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
-| SEC-010 | Medium | release / CI | Open | Release job runs mutable actions and dependency install scripts with publish + write credentials |
+| SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
 
 ---
 
@@ -221,6 +221,14 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   on checkout (changesets/action authenticates with `GITHUB_TOKEN` from `env`). Optionally
   split build and publish so the publish job installs nothing. The CI workflow (read-only
   token, no secrets) is fine with tags.
+- **Status**: **Fixed** — `release.yml` is split into three jobs: `version-pr` (push to main;
+  contents + PR write, no npm token, no OIDC, never publishes), `pack` (read-only, no
+  secrets: `npm ci --ignore-scripts`, build, pre-publish gate, `npm pack` → artifact) and
+  `publish` (NPM_TOKEN + `id-token`; installs and builds nothing, publishes the packed
+  tarballs). Every `uses:` is pinned to a 40-hex SHA, every checkout has
+  `persist-credentials: false`, and publishing needs an explicit yes: a manual dispatch from
+  main typing `publish`, or a `v*` tag on main. Tests: the two SEC-010 tests above are now
+  `it`, plus `scripts/release/release.test.mjs` → `release.yml (SEC-010 …)`.
 
 ---
 

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { checkRepo, findStubCalls, hasStatusSection } from './prepublish-check.mjs';
-import { isPublished, publishArgs } from './publish.mjs';
+import { isPublished, publishArgs, validatePlan } from './publish.mjs';
+import { readFileSync } from 'node:fs';
 import { topoSort } from './lib.mjs';
 
 const tmp = [];
@@ -148,6 +149,7 @@ describe('checkRepo (the publish gate)', () => {
 describe('publish', () => {
   it('publishes with provenance and public access by default', () => {
     assert.deepEqual(publishArgs(), ['publish', '--provenance', '--access', 'public']);
+    assert.deepEqual(publishArgs({ target: '/t/solobrand-core-0.1.0.tgz' }), ['publish', '/t/solobrand-core-0.1.0.tgz', '--provenance', '--access', 'public']);
     assert.deepEqual(publishArgs({ dryRun: true, provenance: false }), ['publish', '--access', 'public', '--dry-run']);
   });
 
@@ -171,5 +173,71 @@ describe('publish', () => {
   it('detects a dependency cycle', () => {
     const p = (name, deps) => ({ name, manifest: { dependencies: deps } });
     assert.throws(() => topoSort([p('a', { b: '1' }), p('b', { a: '1' })]), /cycle/);
+  });
+});
+
+describe('publish plan (the tarballs the publish job trusts)', () => {
+  const ok = { name: '@solobrand/core', version: '0.1.0', dir: 'packages/core', tarball: 'solobrand-core-0.1.0.tgz' };
+  it('accepts a well-formed plan', () => assert.deepEqual(validatePlan([ok]), [ok]));
+  it('accepts an empty plan', () => assert.deepEqual(validatePlan([]), []));
+  it('refuses a package outside @solobrand', () => assert.throws(() => validatePlan([{ ...ok, name: 'evil' }])));
+  it('refuses a tarball path that escapes the plan folder', () => {
+    for (const tarball of ['../x.tgz', '/tmp/x.tgz', 'sub/x.tgz', 'x.tar']) assert.throws(() => validatePlan([{ ...ok, tarball }]), /tarball/);
+  });
+  it('refuses a plan off lockstep', () => {
+    assert.throws(() => validatePlan([ok, { ...ok, name: '@solobrand/db', version: '0.2.0', dir: 'packages/db' }]), /lockstep/);
+  });
+});
+
+describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes to publish)', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  /** Text of one job, from its key to the next top-level job key. */
+  const job = (name) => {
+    const m = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z-]+:\\n|(?![\\s\\S]))`, 'm').exec(yml);
+    assert.ok(m, `job ${name} exists`);
+    return m[1];
+  };
+
+  it('pins every action to a full commit SHA', () => {
+    const uses = [...yml.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+    assert.ok(uses.length >= 5);
+    for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, u);
+  });
+
+  it('every npm ci skips install scripts and no checkout persists credentials', () => {
+    assert.doesNotMatch(yml, /npm (ci|install)(?! --ignore-scripts)/);
+    const checkouts = yml.match(/actions\/checkout@/g).length;
+    assert.equal(yml.match(/persist-credentials: false/g).length, checkouts);
+  });
+
+  it('the job with NPM_TOKEN / OIDC installs and builds nothing', () => {
+    const p = job('publish');
+    assert.match(p, /id-token: write/);
+    assert.doesNotMatch(p, /npm (ci|install)|npm run|changesets\/action/);
+    assert.match(p, /--plan/);
+  });
+
+  it('only the publish job sees NPM_TOKEN or id-token', () => {
+    for (const j of ['version-pr', 'pack']) {
+      assert.doesNotMatch(job(j), /NPM_TOKEN|id-token|NODE_AUTH_TOKEN/, j);
+    }
+    assert.doesNotMatch(job('pack'), /contents: write|pull-requests: write/);
+    assert.doesNotMatch(job('version-pr'), /publish:/);
+  });
+
+  it('publishing needs a manual dispatch from main typing "publish", or a v* tag on main', () => {
+    const p = job('pack');
+    assert.match(p, /github\.event_name == 'workflow_dispatch' && inputs\.confirm == 'publish' && github\.ref == 'refs\/heads\/main'/);
+    assert.match(p, /startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+    assert.match(p, /merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
+    assert.match(job('publish'), /needs: pack/);
+    // a plain push to main never reaches pack/publish
+    assert.match(job('version-pr'), /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  });
+
+  it('a missing NPM_TOKEN skips with a notice instead of failing', () => {
+    const p = job('publish');
+    assert.match(p, /::notice title=npm publish skipped::/);
+    for (const step of p.split(/\n      - /).slice(2)) assert.match(step, /if: steps\.npm\.outputs\.ready == 'true'/);
   });
 });

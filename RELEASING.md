@@ -10,9 +10,12 @@ How `@solobrand/*` versions are decided, cut and published, and how apps upgrade
 2. When it lands on `main`, the **release** workflow opens (or updates) a PR titled
    **“chore(release): version packages”**. It bumps every `@solobrand/*` to the same new version,
    writes each `CHANGELOG.md` and refreshes `package-lock.json`.
-3. Merging that PR publishes: every `@solobrand/*` version not yet on npm is published with
-   `npm publish --provenance --access public`, in dependency order, then tagged
-   (`@solobrand/core@0.2.0`, …) with a GitHub release per package.
+3. Merge that PR. **Merging does not publish.** Publishing is the owner's explicit yes:
+   **Actions → release → Run workflow** on `main`, type `publish` (optionally tick *dry run*),
+   or push a tag `v<version>` that points at a commit on `main`.
+4. That run packs every `@solobrand/*` version not yet on npm (after the pre-publish gate) and
+   publishes the tarballs with `npm publish --provenance --access public`, in dependency
+   order, then creates a tag + GitHub release per package (`@solobrand/core@0.2.0`, …).
 
 Nobody runs `npm publish` from a laptop.
 
@@ -126,90 +129,59 @@ The runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by h
 `node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd my-app --dry-run`. See
 `codemods/README.md`.
 
+## How the release workflow is locked down (SEC-010)
+
+| Job | Runs on | Can | Cannot |
+|---|---|---|---|
+| `version-pr` | push to `main` | push `changeset-release/main`, open the PR | see `NPM_TOKEN`, mint OIDC, publish |
+| `pack` | dispatch `publish` from `main` / `v*` tag on `main` | read the repo; install (no scripts), build, gate, `npm pack` | write anything, see any secret |
+| `publish` | after `pack`, only if something is new | `NPM_TOKEN`, OIDC for provenance, create releases | install or build anything (it only publishes the packed tarballs) |
+
+- Every `uses:` is pinned to a full commit SHA, with the version in a comment. Update them
+  on purpose (Dependabot/Renovate PR, or `git ls-remote --tags https://github.com/<action>`).
+- Every `npm ci` is `--ignore-scripts`; every checkout is `persist-credentials: false`.
+- The commit being released must be on `main` (checked with `git merge-base`).
+- Without `NPM_TOKEN` the `publish` job ends green with a notice; nothing is published.
+- Optional second yes: the `publish` job runs in the GitHub environment `npm`; add
+  *required reviewers* to it (Settings → Environments → npm) and every publish waits for them.
+- Tests: `scripts/release/release.test.mjs` (`release.yml (SEC-010 …)`) and
+  `security/tests/ci/supply-chain.test.ts`.
+
 ## The pre-publish gate
 
-`node scripts/release/prepublish-check.mjs` (also run by `publish.mjs` before anything is
-published, and informationally in CI) **refuses to publish** if, for any `@solobrand/*`:
+`node scripts/release/prepublish-check.mjs` (run by `pack.mjs` before anything is packed, by
+`publish.mjs` in manual mode, and informationally in CI) **refuses to publish** if, for any `@solobrand/*`:
 
 - `dist/` is missing, or any built `.js` still **calls `notImplemented(`** (an F0 stub left in
   place — the definition `@solobrand/core` exports is allowed);
-- `README.md` is missing or has **no `## Status` section** with content (implemented / tested
-  / left);
-- `main`, `types` or `bin` point at files the build did not produce, `files` lacks `dist`,
-  or `license` / `repository` (needed for provenance) is missing;
-- the packages are not all on one version, or an internal dependency is not on it.
+- `README.md` is missing or has **no `## Status
 
-`--only @solobrand/core` checks one package; `--json` for machines.
-
-## One-time setup (repository owner)
-
-1. **npm**: create the npm organization **`solobrand`** (free, public packages). Create a
-   granular **automation** access token with *Read and write* on the `@solobrand` scope
-   (or a classic *Automation* token).
-2. **GitHub → Settings → Secrets and variables → Actions → New repository secret**:
-   `NPM_TOKEN` = that token. Until it exists, the release workflow stays green, keeps the
-   Version Packages PR up to date and prints “npm publish skipped”.
-3. **GitHub → Settings → Actions → General → Workflow permissions**: enable *“Allow GitHub
-   Actions to create and approve pull requests”* (the workflow opens the Version Packages
-   PR with `GITHUB_TOKEN`).
-4. Provenance needs the repository to be **public** (npm only accepts provenance from public
-   source) — it already links each package to the exact commit and workflow run.
-5. Optional: repository variable `GOLDEN_REQUIRED=true` makes the golden-app job blocking in
-   CI. Flip it when `golden/` passes (that is also the gate for 1.0).
-
-Note: PRs opened with `GITHUB_TOKEN` do not trigger other workflows, so CI does not start by
-itself on the Version Packages PR. Run **ci** on its branch (`changeset-release/main`) from
-the Actions tab (*Run workflow*) before merging; it only changes versions, changelogs and the
-lockfile.
-
-## Manual / emergency publish
-
-Only if the workflow cannot run (and with the same gate):
-
-```bash
-npm ci && npm run build
-node scripts/release/prepublish-check.mjs
-NPM_TOKEN=… node scripts/release/publish.mjs --no-provenance --dry-run   # look first
-NPM_TOKEN=… node scripts/release/publish.mjs --no-provenance
-git push origin --tags
-```
-
-A half-failed publish is safe to re-run: versions already on npm are skipped. A broken
-release is never unpublished; it is fixed forward with a new patch and, if harmful,
-`npm deprecate @solobrand/<pkg>@<version> "<reason>"`.
-
-## Files
-
-| Path | What |
-|---|---|
-| `.changeset/config.json` | fixed group `@solobrand/*`, public access, base `main` |
-| `.github/workflows/release.yml` | Version Packages PR / publish |
-| `.github/workflows/ci.yml` | actionlint, LF check, build + test on Node 20/22, a job per package, golden (allowed to fail), release readiness |
-| `scripts/release/version.mjs` | `changeset version` + lockfile refresh |
-| `scripts/release/publish.mjs` | gate → `npm publish --provenance --access public` in dependency order → tags |
-| `scripts/release/prepublish-check.mjs` | the gate |
-| `codemods/runner.mjs` | codemod runner and format reference |
-| `.gitattributes` | LF everywhere |
-
-## Status
-
-- **Implemented**: fixed-version Changesets config; release workflow (Version Packages PR,
-  publish with provenance, tags + GitHub releases, clean skip without `NPM_TOKEN`, fork
-  guard, no concurrent releases); hardened CI (actionlint, CRLF guard, Node 20 + 22 matrix,
-  npm cache, one job per discovered package, golden allowed to fail behind
-  `GOLDEN_REQUIRED`, informational release-readiness); pre-publish gate; version + publish
-  scripts; codemod runner with ledger, dry run, atomic writes and path confinement;
-  `.gitattributes`; this policy; `SECURITY.md`.
-- **Tested** (`node --test scripts/release/*.test.mjs codemods/*.test.mjs`, run in CI): the
-  gate refuses stub calls, missing/empty Status, missing README, unbuilt dist, version drift,
-  off-version internal deps, no repository, missing `main`; allows core's own
-  `notImplemented` definition and private packages. Publish args carry `--provenance
-  --access public`; E404 vs real registry errors; dependency order and cycle detection.
-  Codemods: semver ordering incl. pre-releases, range selection, downgrade refusal, path
-  escape refusal (declaration, read and write), idempotent ledger, dry run, atomic failure,
-  skipped dirs. Workflows pass `actionlint` 1.7.
-- **Left**: `sb upgrade` in `@solobrand/cli` must call `runCodemods()` (the CLI front /
-  integrator decides whether to vendor `codemods/runner.mjs` into the CLI package or move it
-  into a published package); `docs/upgrade/` guides start at the first breaking release; the
-  first real publish waits for the npm org, the `NPM_TOKEN` secret, and every package
-  passing the gate.
+- **Implemented**: fixed-version Changesets config; release workflow split by privilege
+  (`version-pr` without npm credentials; `pack` read-only with no secrets; `publish` that
+  installs nothing and only runs on a manual dispatch typing `publish` from `main` or a `v*`
+  tag on `main`); every action pinned by SHA, `npm ci --ignore-scripts`,
+  `persist-credentials: false`, released commit must be on `main`, clean green skip without
+  `NPM_TOKEN`, optional reviewer gate via the `npm` environment, tags + GitHub releases;
+  hardened CI (actionlint, CRLF guard, Node 20 + 22, npm cache, one job per package, golden
+  allowed to fail behind `GOLDEN_REQUIRED`, informational release readiness); pre-publish
+  gate; `version.mjs`, `pack.mjs`, `publish.mjs`; codemod runner with ledger, dry run,
+  atomic writes and path confinement; `.gitattributes`; this policy; `SECURITY.md`.
+  **SEC-010: Fixed.**
+- **Tested** (`node --test scripts/release/*.test.mjs codemods/*.test.mjs`, 50 tests, in
+  CI; plus `security/tests/ci/supply-chain.test.ts` in `npm test`): the gate refuses stub
+  calls, missing/empty Status, missing README, unbuilt dist, version drift, off-version
+  internal deps, no repository, missing `main`; allows core's own `notImplemented`
+  definition and private packages. Publish args carry `--provenance --access public`; plans
+  refuse foreign packages, escaping tarball paths and version drift; E404 vs real registry
+  errors; dependency order and cycles. `release.yml`: SHA pins, no install scripts, no
+  persisted credentials, the NPM_TOKEN job installs nothing, only it sees NPM_TOKEN/OIDC,
+  publishing only on dispatch-`publish`-from-main or a `v*` tag on main, missing token =
+  notice. Codemods: semver order incl. pre-releases, range selection, downgrade refusal,
+  path escape refusal, idempotent ledger, dry run, atomic failure, skipped dirs. Both
+  workflows pass `actionlint` 1.7.
+- **Not verified on GitHub**: Actions does not start on this account today (billing), so no
+  workflow has run end to end yet.
+- **Left**: `sb upgrade` must call `runCodemods()` (CLI front / integrator); `docs/upgrade/`
+  starts at the first breaking release; the first publish waits for the npm org, the
+  `NPM_TOKEN` secret, a public repository (npm provenance), every package passing the gate,
+  and the owner's explicit run.
