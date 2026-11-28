@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import type { HttpContext } from '../contracts.js';
+import { csrf, generateCsrfToken, timingSafeEqual, type CsrfTokenSource } from './index.js';
+import { fakeContext, ok } from './fake-context.test-helper.js';
+
+// Two sessions, each with its own server-side token.
+const TOKENS: Record<string, string> = { alice: generateCsrfToken(), bob: generateCsrfToken() };
+const source: CsrfTokenSource = {
+  token(ctx: HttpContext) {
+    const sid = /sid=(\w+)/.exec(ctx.request.headers.get('Cookie') ?? '')?.[1];
+    return sid ? (TOKENS[sid] ?? null) : null;
+  },
+};
+const mw = csrf({ tokens: source, trustedOrigins: ['https://admin.example.com'] });
+const APP = 'https://app.example.com';
+
+function post(headers: Record<string, string>, method = 'POST') {
+  return fakeContext(new Request(`${APP}/posts`, { method, headers }));
+}
+const expect419 = (p: Promise<Response>) => expect(p).rejects.toMatchObject({ code: 'csrf_mismatch', status: 419 });
+
+describe('csrf', () => {
+  it('lets a same-origin cookie request with the session token through', async () => {
+    const res = await mw(post({ Cookie: 'sid=alice', Origin: APP, 'Sec-Fetch-Site': 'same-origin', 'X-CSRF-Token': TOKENS.alice! }), ok);
+    expect(res.status).toBe(200);
+  });
+
+  it('blocks a cross-origin form post even with a valid token (Origin)', async () => {
+    await expect419(mw(post({ Cookie: 'sid=alice', Origin: 'https://evil.com', 'X-CSRF-Token': TOKENS.alice! }), ok));
+  });
+
+  it('blocks by Sec-Fetch-Site cross-site / same-site when Origin is absent', async () => {
+    await expect419(mw(post({ Cookie: 'sid=alice', 'Sec-Fetch-Site': 'cross-site', 'X-CSRF-Token': TOKENS.alice! }), ok));
+    await expect419(mw(post({ Cookie: 'sid=alice', 'Sec-Fetch-Site': 'same-site', 'X-CSRF-Token': TOKENS.alice! }), ok));
+    await expect419(mw(post({ Cookie: 'sid=alice', 'Sec-Fetch-Site': 'CROSS-SITE', 'X-CSRF-Token': TOKENS.alice! }), ok));
+  });
+
+  it('blocks the opaque "null" origin (sandboxed iframe, data: URL) and look-alike origins', async () => {
+    for (const origin of ['null', 'https://app.example.com.evil.com', 'http://app.example.com', 'https://app.example.com:444']) {
+      await expect419(mw(post({ Cookie: 'sid=alice', Origin: origin, 'X-CSRF-Token': TOKENS.alice! }), ok));
+    }
+  });
+
+  it('accepts an explicitly trusted origin', async () => {
+    const res = await mw(
+      post({ Cookie: 'sid=alice', Origin: 'https://admin.example.com', 'Sec-Fetch-Site': 'same-site', 'X-CSRF-Token': TOKENS.alice! }),
+      ok,
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects a missing, empty or wrong token', async () => {
+    await expect419(mw(post({ Cookie: 'sid=alice', Origin: APP }), ok));
+    await expect419(mw(post({ Cookie: 'sid=alice', Origin: APP, 'X-CSRF-Token': '' }), ok));
+    await expect419(mw(post({ Cookie: 'sid=alice', Origin: APP, 'X-CSRF-Token': 'x'.repeat(43) }), ok));
+  });
+
+  it("rejects replaying one session's token in another session", async () => {
+    await expect419(mw(post({ Cookie: 'sid=bob', Origin: APP, 'X-CSRF-Token': TOKENS.alice! }), ok));
+  });
+
+  it('rejects when the session has no token (e.g. expired session)', async () => {
+    await expect419(mw(post({ Cookie: 'sid=ghost', Origin: APP, 'X-CSRF-Token': TOKENS.alice! }), ok));
+  });
+
+  it('header tricks: name case is irrelevant; duplicated header values never match', async () => {
+    const lower = await mw(post({ cookie: 'sid=alice', origin: APP, 'x-csrf-token': TOKENS.alice! }), ok);
+    expect(lower.status).toBe(200);
+    const h = new Headers({ Cookie: 'sid=alice', Origin: APP });
+    h.append('X-CSRF-Token', 'garbage');
+    h.append('X-CSRF-Token', TOKENS.alice!);
+    await expect419(mw(fakeContext(new Request(`${APP}/posts`, { method: 'POST', headers: h })), ok));
+    // A token with different case is a different token.
+    await expect419(mw(post({ Cookie: 'sid=alice', Origin: APP, 'X-CSRF-Token': TOKENS.alice!.toUpperCase() + 'A' }), ok));
+  });
+
+  it('protects every unsafe method, not only POST', async () => {
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      await expect419(mw(post({ Cookie: 'sid=alice', Origin: APP }, method), ok));
+    }
+  });
+
+  it('does not check safe methods', async () => {
+    const res = await mw(fakeContext(new Request(`${APP}/posts`, { headers: { Cookie: 'sid=alice', Origin: 'https://evil.com' } })), ok);
+    expect(res.status).toBe(200);
+  });
+
+  it('exempts Bearer-token requests (any scheme case), but not an empty or malformed Bearer', async () => {
+    for (const auth of ['Bearer abc.def-123', 'bearer abc', 'BEARER abc']) {
+      const res = await mw(post({ Authorization: auth }), ok);
+      expect(res.status).toBe(200);
+    }
+    for (const auth of ['Bearer', 'Bearer ', 'Basic dXNlcjpwYXNz', 'Bearer a b']) {
+      await expect419(mw(post({ Authorization: auth, Cookie: 'sid=alice', Origin: APP }), ok));
+    }
+  });
+
+  it('still runs the origin check on cookie-less requests (login CSRF from another site)', async () => {
+    await expect419(mw(post({ Origin: 'https://evil.com' }), ok));
+    const res = await mw(post({ Origin: APP }), ok);
+    expect(res.status).toBe(200);
+  });
+
+  it('compares in constant time semantics', () => {
+    expect(timingSafeEqual('abc', 'abc')).toBe(true);
+    expect(timingSafeEqual('abc', 'abd')).toBe(false);
+    expect(timingSafeEqual('abc', 'abcd')).toBe(false);
+    expect(timingSafeEqual('', 'a')).toBe(false);
+    expect(timingSafeEqual('ñ', 'n')).toBe(false);
+  });
+
+  it('generates 256-bit url-safe tokens', () => {
+    const t = generateCsrfToken();
+    expect(t).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(generateCsrfToken()).not.toBe(t);
+  });
+});
