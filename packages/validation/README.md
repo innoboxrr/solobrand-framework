@@ -49,7 +49,7 @@ r.value.data;                 // only name, email, age, password — never other
   input length before matching and uses linear-time patterns.
 - **Container**: `validationTokens.validator` is the `Token<Validator>` an app provider binds
   (`app.singleton(validationTokens.validator, () => createValidator())`, with a D1 `lookup`
-  passed per call); `@solobrand/http`'s `validatorToken` is meant to re-export it.
+  passed per call); `@solobrand/http`'s `validatorToken` is this same symbol (3c3d70a).
 - **Bad rules** (unknown name, `max:abc`, a table name with `;`) are bugs in app code and throw
   `AppError('internal')`; they are never reported as input errors.
 - `extend(name, factory)`: names are lowercase identifiers; built-ins cannot be overridden.
@@ -79,9 +79,7 @@ r.value.data;                 // only name, email, age, password — never other
   typed rules, 5 MB strings and a ReDoS-shaped email, message key round-trips, the token,
   es/en key and placeholder parity, JSON files equal to the exported objects, rendering with
   core's `createTranslator`.
-- **Left to other fronts**: F1 http makes `validatorToken` the same symbol as
-  `validationTokens.validator` (today it is a separate `token('validation.validator')`, so a
-  binding on one is not seen through the other); F1 core documents the `key?param=value`
+- **Left to other fronts**: F1 core documents the `key?param=value`
   format in the comment of `AppErrorShape.errors`; F6 react renders with `translateErrors`.
 - **Not in this version**: nested/wildcard fields (`address.city`, `items.*`), conditional
   rules (`required_if`, `required_with`), `file`/`image` rules, quoted values with commas in
