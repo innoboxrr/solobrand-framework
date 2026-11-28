@@ -215,3 +215,13 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 Y una regla nueva: **el framework corre en Windows también** (el dueño desarrolla en Windows).
 Nada de `spawn('npm')` sin `.cmd`/`shell` en win32, nada de rutas con `/` fijas: `node:path`
 y prueba que pase en `win32` (los paquetes de Node: cli, mcp, generator).
+
+## core: código de error `unsupported_media_type` → 415 (F1 http, AUD-38)
+
+- **Qué**: añadir `'unsupported_media_type'` a `ErrorCode` en `packages/core/src/contracts.ts` y
+  `unsupported_media_type: 415` a `STATUS`.
+- **Por qué**: un cuerpo en un tipo que el kernel no lee (`text/xml`, `text/plain`) es un 415,
+  no un 422. Mientras tanto http lanza `UnsupportedMediaTypeError` (código `validation_failed`,
+  `status` 415) y `renderAppError` responde 415 sólo para esa clase suya; el `status` de
+  cualquier otro error sigue saliendo de `STATUS[code]`, nunca del objeto.
+- **Quién lo necesita**: F1 http (para quitar la excepción del renderer).

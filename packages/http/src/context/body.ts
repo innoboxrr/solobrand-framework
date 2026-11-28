@@ -6,6 +6,18 @@ import { AppError } from '@solobrand/core';
 import type { Input } from '@solobrand/validation';
 
 /** Defines an own property: `__proto__` from a form is a key, never a prototype. */
+/**
+ * 415: a body in a media type the kernel does not read (AUD-38). Core's error codes have no
+ * 415 (proposed in CONTRACT-CHANGES.md), so the code stays `validation_failed` and the
+ * status says 415; the renderer honours it.
+ */
+export class UnsupportedMediaTypeError extends AppError {
+  constructor(type: string) {
+    super('validation_failed', 'errors.unsupported_media_type', { params: { type } });
+    Object.defineProperty(this, 'status', { value: 415, enumerable: true });
+  }
+}
+
 export function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
@@ -91,5 +103,5 @@ export async function parseBody(request: Request, max: number): Promise<Input> {
     }
     return entriesToInput(form.entries() as Iterable<[string, unknown]>);
   }
-  throw new AppError('validation_failed', 'errors.unsupported_media_type', { params: { type: type || 'none' } });
+  throw new UnsupportedMediaTypeError(type || 'none');
 }

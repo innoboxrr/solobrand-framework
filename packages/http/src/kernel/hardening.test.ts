@@ -218,3 +218,31 @@ describe('AUD-36: unknown verbs answer through the global pipeline', () => {
     expect(ran).toBe(0);
   });
 });
+
+describe('AUD-38: a body in a media type the kernel does not read is 415', () => {
+  class Store extends FormRequest {
+    override authorize(): boolean {
+      return true;
+    }
+    override rules(): RuleSet {
+      return { nombre: 'required|string' };
+    }
+    handle() {
+      return null;
+    }
+  }
+
+  it.each(['text/xml', 'text/plain', 'application/octet-stream'])('%s → 415 with the translated message', async (type) => {
+    const { call } = realKernel((r) => r.post('/x', Store));
+    const res = await call('/x', { method: 'POST', headers: { 'content-type': type }, body: '<nombre>x</nombre>' });
+    expect(res.status).toBe(415);
+    expect(((await res.json()) as { message: string }).message).toBe('Unsupported content type.');
+  });
+
+  it('JSON, forms and an empty body are still read', async () => {
+    const { call } = realKernel((r) => r.post('/x', Store));
+    expect((await call('/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"nombre":"a"}' })).status).toBe(200);
+    expect((await call('/x', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'nombre=a' })).status).toBe(200);
+    expect((await call('/x', { method: 'POST' })).status).toBe(422);
+  });
+});
