@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Theme tokens (RGB channels). Change --sb-brand for your brand. */
+:root {
+  --sb-surface: 248 250 252;
+  --sb-raised: 255 255 255;
+  --sb-ink: 15 23 42;
+  --sb-muted: 100 116 139;
+  --sb-line: 226 232 240;
+  --sb-brand: 79 70 229;
+  color-scheme: light;
+}
+
+:root.dark {
+  --sb-surface: 2 6 23;
+  --sb-raised: 15 23 42;
+  --sb-ink: 241 245 249;
+  --sb-muted: 148 163 184;
+  --sb-line: 30 41 59;
+  --sb-brand: 129 140 248;
+  color-scheme: dark;
+}

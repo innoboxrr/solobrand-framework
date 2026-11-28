@@ -1,0 +1,32 @@
+/**
+ * Like Laravel's `bootstrap/app.php`: builds the application with its
+ * configuration and service providers. Add your own providers to the list.
+ *
+ * Every section in `config/` is validated once, at boot: a bad value stops
+ * the app naming its path (`app.url`), never halfway through a request.
+ */
+import { authProvider } from '@solobrand/auth';
+import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
+import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
+import { AuthServiceProvider } from '../app/providers/AuthServiceProvider.js';
+import { DatabaseServiceProvider } from '../app/providers/DatabaseServiceProvider.js';
+import { appConfig, configSections } from '../config/index.js';
+import { messages } from '../lang/index.js';
+
+/** The service providers, in order. `register()` binds, `boot()` uses. */
+export function providers(): ServiceProvider[] {
+  return [
+    new DatabaseServiceProvider(),
+    // Reads `config/auth.ts` (the `auth` section).
+    authProvider(),
+    new AuthServiceProvider(),
+    new AppServiceProvider(),
+  ];
+}
+
+export function createApp(env: Readonly<Record<string, unknown>>): Application {
+  const app = createApplication({ env, sections: configSections, messages, locale: appConfig.schema.parse(appConfig.defaults(env)).locale, providers: providers() });
+  // Validate every section now (the kernel reads some before the first request).
+  for (const section of configSections) app.config.section(section);
+  return app;
+}

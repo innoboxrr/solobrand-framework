@@ -1,0 +1,26 @@
+// Local development only (`sb dev`). On deploy SoloBrand creates the app's
+// own D1 and R2 and binds them with these same names: DB and FILES.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "{{app_name}}",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // The API and the account endpoints go to the Worker. The two pages the
+    // auth e-mails link to are frontend pages, served by the SPA.
+    "run_worker_first": ["/api/*", "/auth/*", "!/auth/reset-password", "!/auth/verify-email"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "{{app_name}}-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": ".solobrand/migrations" }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "{{app_name}}-local" }],
+  "vars": {
+    "APP_URL": "http://localhost:8787",
+    "APP_LOCALE": "es",
+    "APP_DEBUG": "true"
+  }
+  // Secrets (APP_KEY, …) go in .dev.vars locally, never here. `sb dev` writes one.
+}

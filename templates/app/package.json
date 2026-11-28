@@ -1,0 +1,48 @@
+{
+  "name": "{{app_name}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "sb dev",
+    "test": "sb test",
+    "build": "sb build",
+    "deploy": "sb deploy",
+    "generate": "sb generate",
+    "migrate": "sb migrate",
+    "verify": "sb verify && sb guard",
+    "typecheck": "tsc --noEmit && tsc -p web --noEmit"
+  },
+  "dependencies": {
+    "@solobrand/auth": "{{framework_version}}",
+    "@solobrand/core": "{{framework_version}}",
+    "@solobrand/db": "{{framework_version}}",
+    "@solobrand/http": "{{framework_version}}",
+    "@solobrand/platform": "{{framework_version}}",
+    "@solobrand/react": "{{framework_version}}",
+    "@solobrand/storage": "{{framework_version}}",
+    "@solobrand/validation": "{{framework_version}}",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.0.0",
+    "@solobrand/cli": "{{framework_version}}",
+    "@solobrand/testing": "{{framework_version}}",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^3.0.0",
+    "wrangler": "^3.95.0"
+  }
+}

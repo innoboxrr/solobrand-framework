@@ -1,0 +1,12 @@
+{
+  "app.name": "{{app_title}}",
+  "app.errors.binding_missing": "Falta el binding {binding} en wrangler.jsonc.",
+  "app.errors.app_key_missing": "Falta APP_KEY (32 caracteres o más) en los secretos de la app.",
+  "app.errors.json_only": "Envía el cuerpo como JSON.",
+  "web.nav.dashboard": "Panel",
+  "web.nav.logout": "Cerrar sesión",
+  "web.theme.toggle": "Cambiar tema",
+  "web.dashboard.title": "Hola",
+  "web.dashboard.empty": "Aún no hay nada aquí. Describe tus modelos en app.json y ejecuta sb generate.",
+  "web.not_found": "Esta página no existe."
+}

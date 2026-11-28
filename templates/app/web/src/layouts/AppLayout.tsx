@@ -1,0 +1,45 @@
+import { useAuth } from '@solobrand/react';
+import { NavLink, Outlet } from 'react-router-dom';
+import { t } from '../i18n.js';
+import { modules } from '../modules/index.js';
+import { toggleTheme } from '../theme.js';
+
+const link = ({ isActive }: { isActive: boolean }): string =>
+  `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-brand/10 text-brand font-medium' : 'text-muted hover:text-ink'}`;
+
+export function AppLayout() {
+  const { user, logout } = useAuth();
+  return (
+    <div className="min-h-screen md:flex">
+      <aside className="border-line bg-raised border-b md:w-60 md:border-b-0 md:border-r">
+        <div className="px-4 py-4 text-lg font-semibold">{t('app.name')}</div>
+        <nav className="space-y-1 px-2 pb-4">
+          <NavLink to="/app" end className={link}>
+            {t('web.nav.dashboard')}
+          </NavLink>
+          {modules
+            .filter((m) => m.hidden !== true)
+            .map((m) => (
+              <NavLink key={m.name} to={`/app/${m.name}`} className={link}>
+                {t(m.label)}
+              </NavLink>
+            ))}
+        </nav>
+      </aside>
+      <div className="flex-1">
+        <header className="border-line flex items-center justify-end gap-3 border-b px-4 py-3 text-sm">
+          <span className="text-muted">{user?.email}</span>
+          <button type="button" className="text-muted hover:text-ink" onClick={toggleTheme} aria-label={t('web.theme.toggle')}>
+            ◐
+          </button>
+          <button type="button" className="text-muted hover:text-ink" onClick={() => void logout()}>
+            {t('web.nav.logout')}
+          </button>
+        </header>
+        <main className="p-4 md:p-8">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

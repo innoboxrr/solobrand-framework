@@ -1,0 +1,2 @@
+# Copy to .dev.vars (never commit it). `sb dev` creates one with a random key.
+APP_KEY=change-me-to-32-or-more-random-characters

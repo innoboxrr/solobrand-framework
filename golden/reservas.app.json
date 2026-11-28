@@ -1,0 +1,38 @@
+{
+  "app": "reservas",
+  "locales": ["es", "en"],
+  "auth": {
+    "sessions": true,
+    "api_tokens": { "scopes": ["reservas:read", "reservas:write"] },
+    "verify_email": false,
+    "registration": "open"
+  },
+  "models": {
+    "Servicio": {
+      "fields": {
+        "nombre": "string|max:120",
+        "duracion_minutos": "integer|min:5|max:480",
+        "precio": "money",
+        "activo": "boolean"
+      },
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id", "public": ["index", "show"] },
+      "has_many": ["Reserva"],
+      "searchable": ["nombre"]
+    },
+    "Reserva": {
+      "fields": {
+        "cliente_nombre": "string|max:120",
+        "cliente_email": "email",
+        "inicia_en": "datetime",
+        "estado": "enum:pendiente,confirmada,cancelada",
+        "notas": "text|nullable"
+      },
+      "belongs_to": ["Servicio"],
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id", "scopes": { "index": "reservas:read", "show": "reservas:read", "store": "reservas:write", "update": "reservas:write", "destroy": "reservas:write" } },
+      "events": { "store": "reserva.creada", "update": "reserva.actualizada" },
+      "soft_deletes": true
+    }
+  }
+}

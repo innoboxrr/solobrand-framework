@@ -1,0 +1,10 @@
+{
+  "name": "solobrand-golden",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end golden test: template → link → sb generate → typecheck → app tests.",
+  "scripts": {
+    "golden": "node run.mjs",
+    "golden:fast": "node run.mjs --skip-build"
+  }
+}
