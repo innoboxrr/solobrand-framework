@@ -37,8 +37,13 @@ const CSRF_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const CSRF_LABEL = new TextEncoder().encode('solobrand.csrf.v1');
 const MAX_USER_AGENT = 512;
 
-/** The `CsrfTokenSource` idea of the security middleware: issue and check the token. */
-export interface CsrfTokenSource {
+/**
+ * The session's CSRF API. `token(ctx)` is the shape of @solobrand/http's
+ * `CsrfTokenSource`, so `csrf({ tokens: sessions })` works as is.
+ */
+export interface SessionCsrf {
+  /** The token bound to this request's session, or null without one. */
+  token(ctx: HttpContext): Promise<string | null>;
   csrfToken(ctx: HttpContext): Promise<string>;
   verifyCsrf(ctx: HttpContext, token?: string | null): Promise<boolean>;
 }
@@ -88,6 +93,7 @@ interface ResolvedSession {
 
 const STATE = Symbol.for('solobrand.auth.session.state');
 const PENDING_COOKIES = Symbol.for('solobrand.auth.session.cookies');
+const PENDING_CSRF = Symbol.for('solobrand.auth.session.csrf');
 
 function toPrincipal(user: Pick<User, 'id' | 'email' | 'email_verified_at'>): Principal {
   return { id: user.id, email: user.email, emailVerifiedAt: user.email_verified_at, via: 'session', scopes: '*' };
@@ -104,12 +110,18 @@ export function pendingSessionCookies(ctx: HttpContext): readonly string[] {
   return Array.isArray(v) ? (v as string[]) : [];
 }
 
-/** Copies the queued Set-Cookie lines onto a response (a new one if its headers are immutable). */
+/**
+ * Copies the queued Set-Cookie lines onto a response (a new one if its headers
+ * are immutable). After a login it also sends the new session's CSRF token in
+ * the `X-CSRF-Token` response header, for the SPA to echo back.
+ */
 export function applySessionCookies(ctx: HttpContext, response: Response): Response {
   const cookies = pendingSessionCookies(ctx);
   if (cookies.length === 0) return response;
   const out = new Response(response.body, response);
   for (const c of cookies) out.headers.append('Set-Cookie', c);
+  const csrf = ctx.locals.get(PENDING_CSRF);
+  if (typeof csrf === 'string') out.headers.set(CSRF_HEADER, csrf);
   out.headers.set('Cache-Control', 'no-store');
   return out;
 }
@@ -117,7 +129,7 @@ export function applySessionCookies(ctx: HttpContext, response: Response): Respo
 /** Middleware: runs the route, then writes the session cookies login/logout queued. */
 export const sessionCookies: Middleware = async (ctx, next) => applySessionCookies(ctx, await next());
 
-export class DatabaseSessionManager implements SessionManager, CsrfTokenSource {
+export class DatabaseSessionManager implements SessionManager, SessionCsrf {
   readonly config: SessionConfig;
   private readonly db: Database;
   private readonly now: () => Date;
@@ -166,6 +178,7 @@ export class DatabaseSessionManager implements SessionManager, CsrfTokenSource {
     const principal = toPrincipal(user);
     ctx.locals.set(STATE, { token, row, principal } satisfies ResolvedSession);
     ctx.user = principal;
+    ctx.locals.set(PENDING_CSRF, await deriveCsrf(token));
     this.queueCookie(ctx, serializeSessionCookie(this.cookieOptions(), token, (expiresAt.getTime() - now.getTime()) / 1000));
   }
 
@@ -173,6 +186,7 @@ export class DatabaseSessionManager implements SessionManager, CsrfTokenSource {
     const incoming = this.incomingToken(ctx);
     if (incoming) await this.db.execute(SQL.deleteOne, [await sha256Hex(incoming)]);
     ctx.locals.set(STATE, null);
+    ctx.locals.delete(PENDING_CSRF);
     if (ctx.user?.via === 'session') ctx.user = null;
     this.queueCookie(ctx, serializeSessionCookie(this.cookieOptions(), '', 0));
   }
@@ -187,12 +201,21 @@ export class DatabaseSessionManager implements SessionManager, CsrfTokenSource {
     if (ctx.locals.has(STATE)) return (ctx.locals.get(STATE) as ResolvedSession | null) ?? null;
     const resolved = await this.resolve(ctx);
     ctx.locals.set(STATE, resolved);
+    // A cookie that names no live session is told to go away.
+    if (!resolved && ctx.request.headers.get('Cookie')?.includes(`${this.config.cookie}=`)) {
+      this.queueCookie(ctx, serializeSessionCookie(this.cookieOptions(), '', 0));
+    }
     return resolved;
   }
 
   /** The principal behind the session cookie, or null. Never throws for a bad cookie. */
   async user(ctx: HttpContext): Promise<Principal | null> {
     return (await this.current(ctx))?.principal ?? null;
+  }
+
+  async token(ctx: HttpContext): Promise<string | null> {
+    const session = await this.current(ctx);
+    return session ? deriveCsrf(session.token) : null;
   }
 
   async csrfToken(ctx: HttpContext): Promise<string> {

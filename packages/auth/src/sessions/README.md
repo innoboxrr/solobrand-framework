@@ -35,7 +35,7 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
   its SHA-256. Idle and absolute expiry, rotation on login (old id deleted in the same D1 batch as the
   insert), `last_seen_at` written at most once a minute, `logout`, `logoutEverywhere`, `pruneExpired`.
   CSRF token = HMAC-SHA256(session token, `solobrand.csrf.v1`), stored as SHA-256 in `csrf_hash`,
-  rotates with the session; `csrfToken(ctx)` / `verifyCsrf(ctx, token?)` implement `CsrfTokenSource`.
+  rotates with the session; `token(ctx)` is @solobrand/http's `CsrfTokenSource` (`csrf({ tokens: sessions })`); `csrfToken(ctx)` / `verifyCsrf(ctx, token?)` for app code. The login response also carries the token in an `X-CSRF-Token` header (the testing front's proposal), and a cookie naming no live session is cleared (`Max-Age=0`).
 
 ## Status
 
@@ -43,11 +43,11 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
 - `crypto/`: all helpers above.
 - `passwords/`: `Pbkdf2PasswordHasher` (implements `PasswordHasher`), `parsePasswordHash`,
   `checkPassword`, `isCommonPassword`, `COMMON_PASSWORDS`, `passwordMessages`.
-- `sessions/`: `DatabaseSessionManager` (implements `SessionManager` + `CsrfTokenSource`),
+- `sessions/`: `DatabaseSessionManager` (implements `SessionManager` + `SessionCsrf`, whose `token(ctx)` is http's `CsrfTokenSource`),
   `SessionGuard` (implements `Guard`), `sessionCookies` middleware / `applySessionCookies`,
   `createSessionsTable` migration, `readCookie`, `serializeSessionCookie`.
 
-**Tested** (`*.test.ts`, 49 tests)
+**Tested** (`*.test.ts`, 52 tests)
 - Crypto: entropy/length, base64url round-trip, SHA-256 vector, timing-safe compare reads every byte.
 - Passwords: format, salting, OpenSSL vector, tampered/malformed hashes, planted high-iteration hash
   refused, needsRehash, boot-time refusal above the Workers cap, oversized input, policy (length,
@@ -69,3 +69,9 @@ await sessions.verifyCsrf(ctx);              // reads X-CSRF-Token; constant tim
   real `@solobrand/db` on D1/SQLite is for the integrator.
 - Guests have no session, so `csrfToken` throws `unauthenticated` for them; login forms rely on
   `SameSite=Lax` plus the security middleware's origin check.
+- **For the integrator:** http's `csrf()` treats any request with a `Cookie` header as
+  cookie-authenticated. A browser whose session expired still sends the stale cookie with its next
+  POST to the login form, and that POST gets a 419. We clear a dead cookie on the first response
+  that sees it. That does not help a login POST that comes before any GET, so pass
+  `isCookieAuthenticated: (ctx) => readCookie(ctx.request.headers.get('Cookie'), cookieName) !== null`
+  and exempt the guest login route, or make the `/auth/login` page do a GET first.

@@ -305,6 +305,18 @@ describe('attack: tampered cookie', () => {
     expect(await guard.authenticate(ctxFor(`sb_session=${token}`))).toBeNull(); // wrong name
   });
 
+  it('a cookie that names no live session is cleared on the response; a live one is left alone', async () => {
+    const { clock, sessions } = setup({ idleMinutes: 10 });
+    const { cookie } = await loginAs(sessions, alice);
+    const live = ctxFor(cookie);
+    const ok = await sessionCookies(live, async () => ((await sessions.user(live)), new Response('x')));
+    expect(ok.headers.get('Set-Cookie')).toBeNull();
+    clock.advance(11 * 60_000);
+    const dead = ctxFor(cookie);
+    const res = await sessionCookies(dead, async () => ((await sessions.user(dead)), new Response('x')));
+    expect(res.headers.get('Set-Cookie')).toMatch(/^__Host-sb_session=; .*Max-Age=0/);
+  });
+
   it('a duplicated cookie with different values (cookie tossing) is refused', async () => {
     const { sessions } = setup();
     const a = await loginAs(sessions, alice);
@@ -359,6 +371,32 @@ describe('CSRF bound to the session', () => {
     expect(await sessions.verifyCsrf(ctxFor(second.cookie), old)).toBe(false);
     const fresh = await sessions.csrfToken(second.ctx);
     expect(await sessions.verifyCsrf(ctxFor(second.cookie), fresh)).toBe(true);
+  });
+
+  it('token(ctx) fits @solobrand/http CsrfTokenSource: the token with a session, null without', async () => {
+    const { sessions } = setup();
+    const source: { token(ctx: HttpContext): Promise<string | null> | string | null } = sessions;
+    const a = await loginAs(sessions, alice);
+    expect(await source.token(ctxFor(a.cookie))).toBe(await sessions.csrfToken(ctxFor(a.cookie)));
+    expect(await source.token(ctxFor(null))).toBeNull();
+    expect(await source.token(ctxFor('__Host-sb_session=garbage'))).toBeNull();
+  });
+
+  it('the login response carries the new CSRF token in X-CSRF-Token; logout does not', async () => {
+    const { sessions } = setup();
+    const ctx = ctxFor(null);
+    const res = await sessionCookies(ctx, async () => {
+      await sessions.login(ctx, alice);
+      return new Response('ok');
+    });
+    const cookie = (res.headers.get('Set-Cookie') ?? '').split(';')[0] ?? '';
+    expect(res.headers.get('X-CSRF-Token')).toBe(await sessions.csrfToken(ctxFor(cookie)));
+    const out = ctxFor(cookie);
+    const bye = await sessionCookies(out, async () => {
+      await sessions.logout(out);
+      return new Response('bye');
+    });
+    expect(bye.headers.get('X-CSRF-Token')).toBeNull();
   });
 
   it('csrfToken without a session is unauthenticated; the CSRF token does not reveal the session token', async () => {
