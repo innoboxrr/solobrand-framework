@@ -1,0 +1,248 @@
+/**
+ * app.json → AppSpec. Two passes: the zod shape (types, unknown keys, names),
+ * then the meaning (field specs, relations, owner, scopes, searchable). Every
+ * problem is collected with its JSON path; nothing stops at the first one.
+ */
+import { AppError, err, ok, type Result } from '@solobrand/core';
+import { z } from 'zod';
+import type { ActionName, AppSpec, ModelSpec } from '../contracts.js';
+import { parseFieldSpec, type ParsedField } from './fields.js';
+import { renderMessage, type GeneratorMessageKey } from './messages.js';
+
+export const ACTIONS = ['index', 'show', 'store', 'update', 'destroy'] as const satisfies readonly ActionName[];
+
+/** The auth users table (F3): `belongs_to: ["User"]` points at it without declaring a model. */
+export const USER_MODEL = 'User';
+
+/** Columns the framework writes itself. */
+export const RESERVED_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted_at'] as const;
+
+export const APP_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const MODEL_NAME = /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$/;
+export const FIELD_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+export const EVENT_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
+export const SCOPE_NAME = /^[a-z][a-z0-9_-]*(?::[a-z0-9_*-]+)*$/;
+
+export interface SpecIssue {
+  /** JSON path, like `models.Reserva.fields.total` or `models.Mesa.actions[2]`. */
+  readonly path: string;
+  readonly key: GeneratorMessageKey;
+  readonly params: Readonly<Record<string, string | number>>;
+  /** The same issue rendered in English, for logs and AI tools. */
+  readonly message: string;
+}
+
+const action = z.enum(ACTIONS);
+const actionMap = <T extends z.ZodTypeAny>(value: T) => z.object({ index: value, show: value, store: value, update: value, destroy: value }).partial().strict();
+
+const modelSchema = z
+  .object({
+    fields: z.record(z.string()),
+    belongs_to: z.array(z.string()).optional(),
+    has_many: z.array(z.string()).optional(),
+    actions: z.array(action).optional(),
+    policy: z
+      .object({
+        owner: z.string().optional(),
+        public: z.array(action).optional(),
+        scopes: actionMap(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+    events: actionMap(z.string()).optional(),
+    soft_deletes: z.boolean().optional(),
+    searchable: z.array(z.string()).optional(),
+    ui: z.boolean().optional(),
+  })
+  .strict();
+
+export const appSpecSchema = z
+  .object({
+    $schema: z.string().optional(),
+    app: z.string(),
+    framework: z.string().optional(),
+    locales: z.array(z.enum(['es', 'en'])).optional(),
+    auth: z
+      .object({
+        sessions: z.boolean().optional(),
+        api_tokens: z.union([z.literal(false), z.object({ scopes: z.array(z.string()) }).strict()]).optional(),
+        verify_email: z.boolean().optional(),
+        registration: z.enum(['open', 'invite', 'closed']).optional(),
+      })
+      .strict()
+      .optional(),
+    models: z.record(modelSchema),
+  })
+  .strict();
+
+export function formatPath(path: readonly (string | number)[]): string {
+  let out = '';
+  for (const part of path) {
+    if (typeof part === 'number') out += `[${part}]`;
+    else out += out === '' ? part : `.${part}`;
+  }
+  return out === '' ? '$' : out;
+}
+
+function issue(path: readonly (string | number)[], key: GeneratorMessageKey, params: Record<string, string | number> = {}): SpecIssue {
+  const p = formatPath(path);
+  return { path: p, key, params, message: `${p}: ${renderMessage(key, params)}` };
+}
+
+function zodIssues(error: z.ZodError): SpecIssue[] {
+  const out: SpecIssue[] = [];
+  for (const i of error.issues) {
+    switch (i.code) {
+      case 'unrecognized_keys':
+        for (const k of i.keys) out.push(issue([...i.path, k], 'generator.spec.unknown_key', { key: k }));
+        break;
+      case 'invalid_type':
+        out.push(i.received === 'undefined' ? issue(i.path, 'generator.spec.required') : issue(i.path, 'generator.spec.wrong_type', { expected: i.expected }));
+        break;
+      case 'invalid_enum_value':
+        out.push(issue(i.path, 'generator.spec.invalid_value', { options: i.options.join(', ') }));
+        break;
+      case 'invalid_union':
+        out.push(issue(i.path, 'generator.spec.wrong_type', { expected: 'false or { "scopes": [...] }' }));
+        break;
+      case 'invalid_literal':
+        out.push(issue(i.path, 'generator.spec.invalid_value', { options: String(i.expected) }));
+        break;
+      default:
+        out.push(issue(i.path, 'generator.spec.wrong_type', { expected: i.message }));
+    }
+  }
+  return out;
+}
+
+function duplicates(list: readonly string[], path: readonly (string | number)[], out: SpecIssue[]): void {
+  const seen = new Set<string>();
+  list.forEach((v, i) => {
+    if (seen.has(v)) out.push(issue([...path, i], 'generator.spec.duplicate', { value: v }));
+    seen.add(v);
+  });
+}
+
+function snakeOf(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+}
+
+function semanticIssues(spec: AppSpec): SpecIssue[] {
+  const out: SpecIssue[] = [];
+  if (!APP_NAME.test(spec.app)) out.push(issue(['app'], 'generator.spec.app_name'));
+  if (spec.locales) duplicates(spec.locales, ['locales'], out);
+
+  const tokens = spec.auth?.api_tokens;
+  const scopes = tokens === undefined || tokens === false ? [] : tokens.scopes;
+  scopes.forEach((s, i) => {
+    if (!SCOPE_NAME.test(s)) out.push(issue(['auth', 'api_tokens', 'scopes', i], 'generator.spec.invalid_value', { options: 'resource:verb' }));
+  });
+  duplicates(scopes, ['auth', 'api_tokens', 'scopes'], out);
+
+  const names = Object.keys(spec.models);
+  if (names.length === 0) out.push(issue(['models'], 'generator.spec.no_models'));
+  const known = names.join(', ') || '-';
+
+  for (const [name, model] of Object.entries(spec.models)) {
+    const at = ['models', name];
+    if (!MODEL_NAME.test(name) || name === USER_MODEL) out.push(issue(at, 'generator.spec.model_name'));
+    const owner = model.policy?.owner;
+    const belongs = model.belongs_to ?? [];
+    const foreignKeys = new Map(belongs.map((b) => [`${snakeOf(b)}_id`, b]));
+
+    const fieldNames = Object.keys(model.fields);
+    for (const [field, fs] of Object.entries(model.fields)) {
+      const fat = [...at, 'fields', field];
+      if (!FIELD_NAME.test(field)) out.push(issue(fat, 'generator.spec.field_name'));
+      if ((RESERVED_COLUMNS as readonly string[]).includes(field)) out.push(issue(fat, 'generator.spec.reserved_field', { field }));
+      if (owner !== undefined && field === owner) out.push(issue(fat, 'generator.spec.owner_declared', { field }));
+      const fk = foreignKeys.get(field);
+      if (fk !== undefined) out.push(issue(fat, 'generator.spec.foreign_key_field', { field, model: fk }));
+      const parsed = parseFieldSpec(field, fs);
+      if (!parsed.ok) for (const i of parsed.issues) out.push(issue(fat, i.key, i.params));
+    }
+
+    for (const rel of ['belongs_to', 'has_many'] as const) {
+      const list = model[rel] ?? [];
+      duplicates(list, [...at, rel], out);
+      list.forEach((target, i) => {
+        const allowed = target in spec.models || (rel === 'belongs_to' && target === USER_MODEL);
+        if (!allowed) out.push(issue([...at, rel, i], 'generator.spec.unknown_model', { model: target, known }));
+        else if (target === name) out.push(issue([...at, rel, i], 'generator.spec.self_relation'));
+      });
+    }
+
+    if (model.actions) duplicates(model.actions, [...at, 'actions'], out);
+    const actions: readonly ActionName[] = model.actions ?? ACTIONS;
+
+    if (owner !== undefined && !FIELD_NAME.test(owner)) out.push(issue([...at, 'policy', 'owner'], 'generator.spec.field_name'));
+    const pub = model.policy?.public ?? [];
+    duplicates(pub, [...at, 'policy', 'public'], out);
+    pub.forEach((a, i) => {
+      if (!actions.includes(a)) out.push(issue([...at, 'policy', 'public', i], 'generator.spec.action_not_declared', { action: a }));
+    });
+    for (const [a, scope] of Object.entries(model.policy?.scopes ?? {}) as [ActionName, string][]) {
+      const sat = [...at, 'policy', 'scopes', a];
+      if (!actions.includes(a)) out.push(issue(sat, 'generator.spec.action_not_declared', { action: a }));
+      if (!scopes.includes(scope)) out.push(issue(sat, 'generator.spec.unknown_scope', { scope }));
+    }
+    for (const [a, event] of Object.entries(model.events ?? {}) as [ActionName, string][]) {
+      const eat = [...at, 'events', a];
+      if (!actions.includes(a)) out.push(issue(eat, 'generator.spec.action_not_declared', { action: a }));
+      if (!EVENT_NAME.test(event)) out.push(issue(eat, 'generator.spec.event_name'));
+    }
+    const searchable = model.searchable ?? [];
+    duplicates(searchable, [...at, 'searchable'], out);
+    searchable.forEach((f, i) => {
+      if (!fieldNames.includes(f)) out.push(issue([...at, 'searchable', i], 'generator.spec.unknown_field', { field: f, model: name }));
+    });
+  }
+  return out;
+}
+
+/** Every problem in an app.json value, with its path. Empty means valid. */
+export function validateSpec(json: unknown): SpecIssue[] {
+  const shape = appSpecSchema.safeParse(json);
+  if (!shape.success) return zodIssues(shape.error);
+  return semanticIssues(shape.data as AppSpec);
+}
+
+/** The `validation_failed` error parseSpec returns: `errors` maps each JSON path to message keys. */
+export function specError(issues: readonly SpecIssue[]): AppError {
+  const errors: Record<string, string[]> = {};
+  for (const i of issues) (errors[i.path] ??= []).push(i.key);
+  const error = new AppError('validation_failed', 'generator.spec_invalid', { params: { count: issues.length }, errors });
+  error.message = [renderMessage('generator.spec_invalid', { count: issues.length }), ...issues.map((i) => `  - ${i.message}`)].join('\n');
+  return error;
+}
+
+/** Validates app.json (a parsed value, or its text) and says every problem with its path. */
+export function parseSpec(json: unknown): Result<AppSpec> {
+  let value = json;
+  if (typeof json === 'string') {
+    try {
+      value = JSON.parse(json) as unknown;
+    } catch {
+      return err(specError([issue([], 'generator.spec.not_json')]));
+    }
+  }
+  const issues = validateSpec(value);
+  if (issues.length > 0) return err(specError(issues));
+  return ok(appSpecSchema.parse(value) as AppSpec);
+}
+
+/** The typed fields of a model (the spec must already be valid). */
+export function modelFields(model: ModelSpec): ParsedField[] {
+  return Object.entries(model.fields).map(([name, spec]) => {
+    const parsed = parseFieldSpec(name, spec);
+    if (!parsed.ok) throw specError(parsed.issues.map((i) => issue(['fields', name], i.key, i.params)));
+    return parsed.field;
+  });
+}
+
+/** Every model's typed fields, keyed by model name, in spec order. */
+export function specFields(spec: AppSpec): Record<string, ParsedField[]> {
+  const out: Record<string, ParsedField[]> = {};
+  for (const [name, model] of Object.entries(spec.models)) out[name] = modelFields(model);
+  return out;
+}

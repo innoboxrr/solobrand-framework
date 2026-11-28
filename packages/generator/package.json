@@ -10,10 +10,12 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./schema/app.schema.json": "./schema/app.schema.json"
   },
   "files": [
     "dist",
+    "schema",
     "README.md"
   ],
   "sideEffects": false,

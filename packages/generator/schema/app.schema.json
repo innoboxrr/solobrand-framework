@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://solobrand.dev/schema/app.json",
+  "title": "SoloBrand app.json",
+  "description": "The spec @solobrand/generator turns into an app: models, policies, events and auth. Business logic goes in the huecos of the generated files, never here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "app",
+    "models"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "app": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "kebab-case app name; becomes the package name.",
+      "examples": [
+        "reservas",
+        "mi-tienda"
+      ]
+    },
+    "framework": {
+      "type": "string",
+      "description": "semver range of @solobrand/* the spec was written for.",
+      "examples": [
+        "^0.1.0"
+      ]
+    },
+    "locales": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "es",
+          "en"
+        ]
+      },
+      "description": "The first locale also drives table plurals."
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "type": "boolean"
+        },
+        "api_tokens": {
+          "description": "false, or the scopes API tokens may carry.",
+          "oneOf": [
+            {
+              "const": false
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "scopes"
+              ],
+              "properties": {
+                "scopes": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]*(?::[a-z0-9_*-]+)*$"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "verify_email": {
+          "type": "boolean"
+        },
+        "registration": {
+          "enum": [
+            "open",
+            "invite",
+            "closed"
+          ]
+        }
+      }
+    },
+    "models": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "PascalCase singular model names.",
+      "propertyNames": {
+        "pattern": "^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$",
+        "not": {
+          "const": "User"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/model"
+      }
+    }
+  },
+  "$defs": {
+    "action": {
+      "enum": [
+        "index",
+        "show",
+        "store",
+        "update",
+        "destroy"
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "modelName": {
+      "type": "string",
+      "pattern": "^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$"
+    },
+    "fieldSpec": {
+      "type": "string",
+      "description": "type[|modifier...]: \"string|max:120\", \"integer|min:1\", \"money\", \"enum:a,b,c\", \"datetime|nullable\". Modifiers: nullable, unique, index, hidden, min:n, max:n, default:v, required; plus validation rules (between, in, not_in, regex, confirmed, same, different, alpha, alpha_num, alpha_dash, starts_with, ends_with, exists, numeric, sometimes).",
+      "pattern": "^(?:(?:string|text|email|url|phone|phone_e164|uuid|integer|int|bigint|boolean|bool|date|datetime|json|money)|enum:[^|]+)(?:\\|(?:nullable|unique|index|hidden|required|sometimes|alpha|alpha_num|alpha_dash|numeric|confirmed|(?:min|max):-?[0-9.]+|default:[^|]*|(?:between|in|not_in|regex|same|different|starts_with|ends_with|exists):[^|]+))*$",
+      "examples": [
+        "string|max:120",
+        "integer|min:1|max:20",
+        "money",
+        "enum:pendiente,confirmada",
+        "datetime|nullable"
+      ]
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fields"
+      ],
+      "properties": {
+        "fields": {
+          "type": "object",
+          "description": "snake_case field → field spec. id, created_at, updated_at, deleted_at, the owner column and belongs_to keys are added by the framework.",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+            "not": {
+              "enum": [
+                "id",
+                "created_at",
+                "updated_at",
+                "deleted_at"
+              ]
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/fieldSpec"
+          }
+        },
+        "belongs_to": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/modelName"
+          },
+          "description": "Declared models, or User (the auth users table)."
+        },
+        "has_many": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/modelName"
+          }
+        },
+        "actions": {
+          "$ref": "#/$defs/actions",
+          "description": "Default: all five."
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Anything not granted is denied.",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+              "description": "Column holding the user id: only the owner sees and changes the row; anyone else gets 404."
+            },
+            "public": {
+              "$ref": "#/$defs/actions",
+              "description": "Actions anyone may call."
+            },
+            "scopes": {
+              "type": "object",
+              "description": "Action → API token scope (declared in auth.api_tokens.scopes).",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "string"
+                },
+                "show": {
+                  "type": "string"
+                },
+                "store": {
+                  "type": "string"
+                },
+                "update": {
+                  "type": "string"
+                },
+                "destroy": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "events": {
+          "type": "object",
+          "description": "Action → CRM event emitted after it succeeds, like \"reserva.creada\".",
+          "additionalProperties": false,
+          "properties": {
+            "index": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+            },
+            "show": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+            },
+            "store": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+            },
+            "update": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+            },
+            "destroy": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+            }
+          }
+        },
+        "soft_deletes": {
+          "type": "boolean"
+        },
+        "searchable": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "Fields of this model."
+        },
+        "ui": {
+          "type": "boolean",
+          "description": "Generate the React module (default true)."
+        }
+      }
+    }
+  }
+}

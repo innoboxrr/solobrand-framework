@@ -1,29 +1,60 @@
 export type * from './contracts.js';
 export { MANIFEST_PATH } from './contracts.js';
-import { notImplemented, type Result } from '@solobrand/core';
-import type { AppSpec, FileSystem, Finding, GenerateOptions, GenerateReport } from './contracts.js';
 
-/** Implemented by F4 (P24-59). Validates app.json and says every problem with its path. */
-export function parseSpec(_json: unknown): Result<AppSpec> {
-  return notImplemented('F4 generator');
-}
+export {
+  parseSpec,
+  validateSpec,
+  specError,
+  specFields,
+  modelFields,
+  parseFieldSpec,
+  canonicalJson,
+  generatorMessages,
+  renderMessage,
+  appSpecSchema,
+  ACTIONS,
+  USER_MODEL,
+  RESERVED_COLUMNS,
+  FIELD_TYPES,
+  MODIFIERS,
+  PASS_THROUGH_RULES,
+  type SpecIssue,
+  type FieldType,
+  type ParsedField,
+  type FieldParse,
+  type FieldIssue,
+  type DefaultValue,
+  type GeneratorMessageKey,
+} from './spec/index.js';
 
-/** Implemented by F4 (P24-59). */
-export function generate(_spec: AppSpec, _fs: FileSystem, _options: GenerateOptions): Promise<GenerateReport> {
-  return notImplemented('F4 generator');
-}
+export {
+  generate,
+  generateWith,
+  collectFiles,
+  planFiles,
+  orphanPath,
+  ORPHANS_DIR,
+  BROKEN_FILE,
+  scanHuecos,
+  mapHuecos,
+  emptyHuecos,
+  restoreHuecos,
+  huecoBodies,
+  MemoryFileSystem,
+  memoryFileSystem,
+  joinPath,
+  listFiles,
+  isSafeRelativePath,
+  type EngineReport,
+  type OrphanHueco,
+  type PlannedFile,
+  type Hueco,
+  type HuecoProblem,
+  type HuecoScan,
+} from './engine/index.js';
 
-/** verify: everything the manifest lists exists and matches app.json. */
-export function verify(_fs: FileSystem, _root: string): Promise<Finding[]> {
-  return notImplemented('F4 generator');
-}
+export { sha256, skeletonHash, specHash, manifestEntry, buildManifest, serializeManifest, parseManifest, generatorVersion, GENERATOR_VERSION } from './manifest/index.js';
 
-/** guard: no generated file was edited outside its huecos. */
-export function guard(_fs: FileSystem, _root: string): Promise<Finding[]> {
-  return notImplemented('F4 generator');
-}
+export { verify, verifyWith, guard, guardWith, audit, fix, fixWith, AUDITED_DIRS, HAND_MARK, firstDifference, readSpec, SPEC_PATH, type FixReport, type CheckFinding } from './checks/index.js';
 
-/** audit: hand-written routes, requests or policies without `// @a-mano`. */
-export function audit(_fs: FileSystem, _root: string): Promise<Finding[]> {
-  return notImplemented('F4 generator');
-}
+export { registeredPieces, piecesOf, PIECE_MODULES } from './pieces/registry.js';

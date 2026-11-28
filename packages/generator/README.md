@@ -14,3 +14,55 @@ SEC-009 is closed on this side: the pieces refuse unsafe names and paths on thei
 whatever `parseSpec` lets through. Details, conventions and what is left:
 [`src/pieces/backend/README.md`](src/pieces/backend/README.md).
 
+## How it works (core: spec · engine · manifest · checks)
+
+```ts
+import { parseSpec, generate, verify, guard, audit, fix, memoryFileSystem } from '@solobrand/generator';
+
+const spec = parseSpec(appJsonText);           // Result<AppSpec>: validation_failed, errors keyed by JSON path
+if (!spec.ok) console.error(spec.error);       // e.g. models.Reserva.fields.total: ['generator.spec.unknown_type']
+const report = await generate(spec.value, fs, { root: '.' }); // { written, unchanged, skipped, orphans, obsolete, files }
+```
+
+- **app.json** — `parseSpec` (zod, strict: unknown keys are errors) then meaning checks: kebab app name,
+  PascalCase models, snake_case fields, every field spec parsed into a typed field (`parseFieldSpec`: type,
+  modifiers, rules; an unknown rule such as `nulable` is an error), relations to declared models (or `User`),
+  owner/reserved/foreign-key columns not declared as fields, scopes declared in `auth.api_tokens`, events
+  and policy actions among the model's actions, searchable fields that exist. Every problem has its path.
+  Editors and AIs: `schema/app.schema.json` (`"$schema"` in app.json).
+- **Engine** — pieces from `src/pieces/registry.ts` (backend, frontend; a folder not landed yet is skipped)
+  run once with `model = null` and once per model; files sorted by path; duplicate or unsafe paths
+  (`../`, absolute, the manifest, orphans) are refused. `once` files are written only if missing.
+  Huecos (`// @hueco name` … `// @fin-hueco`; also `{/* */}`, `/* */`, `#`, `<!-- -->` markers) are put back by
+  name. A hueco that no longer exists, or a file the spec no longer produces, or a file with broken markers
+  (kept whole as `__file__.txt`) goes to `.solobrand/orphans/<path>/<name>.txt` and is reported — never
+  lost, never overwritten (a second different orphan is numbered). `dryRun` writes nothing.
+- **Manifest** — `.solobrand/manifest.json`: per file sha256 of the contents with huecos emptied, kind,
+  generator, hueco names; sha256 of canonical app.json; `GENERATOR_VERSION` (a test keeps it equal to
+  package.json — bump both together).
+- **Checks** (Findings with `path`, `line` where known, `messageKey`/`params`, English `message`):
+  `verify` (missing files, invalid app.json with JSON path and line, `stale` when app.json changed:
+  the app.json itself, each file whose skeleton would change, files not generated yet, obsolete files),
+  `guard` (generated file edited outside huecos — with the first differing line when app.json still
+  matches —, smuggled `unknown_hueco`, broken markers; `once` files are the app's), `audit`
+  (`app/routes`, `app/http/requests`, `app/policies` files not in the manifest and without `// @a-mano`),
+  `fix` (regenerates the skeletons from app.json keeping huecos; returns what it fixed and what remains).
+  `*With(fs, root, pieces)` variants take explicit pieces.
+- `FileSystem.list(dir)` returns files under `dir` recursively; entries may be relative to `dir` or prefixed
+  with it. `memoryFileSystem()` is the in-memory one for tests and the MCP. All texts: `generatorMessages`
+  (es, en).
+
+## Status (core sub-front)
+
+- **Implemented**: `parseSpec`, `validateSpec`, `parseFieldSpec`, `specFields`, JSON Schema, engine
+  `generate`/`generateWith`, hueco scan/restore, orphans, manifest, `verify`, `guard`, `audit`, `fix`,
+  pieces registry, es/en messages.
+- **Tested** (`src/spec`, `src/engine`, `src/checks`): regenerate twice = identical bytes (fake pieces and the
+  real backend pieces on `fixtures/reservas.app.json`); dryRun; `once` never overwritten; edit inside a hueco
+  survives regeneration; renamed hueco → orphan; removed file → orphans; broken markers → whole file kept;
+  duplicate/unsafe piece paths refused; guard catches an `authorize` edit outside a hueco with its line and a
+  smuggled hueco, fix undoes it and keeps hueco code; renamed field → stale; audit flags unmarked hand-rolled
+  requests/policies; field parser agrees with the backend pieces' `parseField`; es/en keys match.
+- **Left**: the integrator turns the guarded frontend import in `pieces/registry.ts` into a static one once
+  `src/pieces/frontend` lands; a Node `FileSystem` lives in the CLI (this package's build has no `@types/node`);
+  `generate` leaves obsolete files on disk (reported in `obsolete`) for the CLI to delete after the user agrees.

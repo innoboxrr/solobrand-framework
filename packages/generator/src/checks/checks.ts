@@ -1,0 +1,128 @@
+/**
+ * verify · guard · audit · fix. Each returns Findings with root-relative paths
+ * and, where it can tell, the 1-based line.
+ */
+import { MANIFEST_PATH, type FileSystem, type PieceGenerator } from '../contracts.js';
+import { joinPath, listFiles } from '../engine/fs.js';
+import { collectFiles, generateWith, planFiles } from '../engine/generate.js';
+import { scanHuecos } from '../engine/huecos.js';
+import { skeletonHash, specHash } from '../manifest/manifest.js';
+import { registeredPieces } from '../pieces/registry.js';
+import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
+
+/** verify: every file the manifest lists exists, and the manifest matches app.json (else `stale`). */
+export async function verifyWith(fs: FileSystem, root: string, pieces: readonly PieceGenerator[]): Promise<CheckFinding[]> {
+  const out: CheckFinding[] = [];
+  const manifest = await readManifest(fs, root);
+  if (!manifest) return [finding('missing_file', MANIFEST_PATH, 'generator.finding.missing_manifest')];
+
+  for (const path of Object.keys(manifest.files)) {
+    if ((await fs.read(joinPath(root, path))) === null) out.push(finding('missing_file', path, 'generator.finding.missing_file'));
+  }
+
+  const spec = await readSpec(fs, root);
+  if (!spec.ok) return sortFindings([...out, ...spec.findings]);
+
+  if ((await specHash(spec.spec)) !== manifest.spec) out.push(finding('stale', SPEC_PATH, 'generator.finding.stale'));
+  const files = collectFiles(spec.spec, pieces);
+  const produced = new Set<string>();
+  for (const f of files) {
+    produced.add(f.path);
+    const entry = manifest.files[f.path];
+    if (!entry) out.push(finding('stale', f.path, 'generator.finding.not_generated'));
+    else if (f.kind === 'generated' && entry.hash !== (await skeletonHash(f.contents))) out.push(finding('stale', f.path, 'generator.finding.stale'));
+  }
+  for (const path of Object.keys(manifest.files)) if (!produced.has(path)) out.push(finding('stale', path, 'generator.finding.obsolete'));
+  return sortFindings(out);
+}
+
+/** guard: no generated file was edited outside its huecos (code inside huecos is free). */
+export async function guardWith(fs: FileSystem, root: string, pieces: readonly PieceGenerator[]): Promise<CheckFinding[]> {
+  const manifest = await readManifest(fs, root);
+  if (!manifest) return [finding('missing_file', MANIFEST_PATH, 'generator.finding.missing_manifest')];
+
+  // When app.json still matches the manifest, the expected bytes are known and the exact line can be named.
+  const spec = await readSpec(fs, root);
+  const expected = new Map<string, string>();
+  if (spec.ok && (await specHash(spec.spec)) === manifest.spec) {
+    const files = collectFiles(spec.spec, pieces).filter((f) => f.kind === 'generated' && manifest.files[f.path] !== undefined);
+    for (const p of await planFiles(files, fs, root)) if (p.contents !== null) expected.set(p.file.path, p.contents);
+  }
+
+  const out: CheckFinding[] = [];
+  for (const [path, entry] of Object.entries(manifest.files)) {
+    if (entry.kind !== 'generated') continue;
+    const current = await fs.read(joinPath(root, path));
+    if (current === null) continue; // verify reports it
+    const scan = scanHuecos(current);
+    for (const p of scan.problems) out.push(finding('edited_outside_hueco', path, 'generator.finding.broken_hueco', {}, p.line));
+    for (const h of scan.huecos) {
+      if (!entry.huecos.includes(h.name)) out.push(finding('unknown_hueco', path, 'generator.finding.unknown_hueco', { name: h.name }, h.line));
+    }
+    if (scan.problems.length > 0) continue;
+    if ((await skeletonHash(current)) !== entry.hash) {
+      const want = expected.get(path);
+      const line = want === undefined ? undefined : firstDifference(current, want);
+      out.push(finding('edited_outside_hueco', path, 'generator.finding.edited_outside_hueco', { line: line ?? '?' }, line));
+    }
+  }
+  return sortFindings(out);
+}
+
+/** Folders whose files must come from app.json or say `// @a-mano`. */
+export const AUDITED_DIRS: readonly { dir: string; what: string }[] = [
+  { dir: 'app/routes', what: 'route' },
+  { dir: 'app/http/requests', what: 'request' },
+  { dir: 'app/policies', what: 'policy' },
+];
+
+export const HAND_MARK = /^[ \t]*(?:\/\/|\/\*|\*)[ \t]*@a-mano\b/m;
+
+/** audit: a route, request or policy that is neither in the manifest nor marked `// @a-mano`. */
+export async function audit(fs: FileSystem, root: string): Promise<CheckFinding[]> {
+  const manifest = await readManifest(fs, root);
+  const listed = new Set(Object.keys(manifest?.files ?? {}));
+  const out: CheckFinding[] = [];
+  for (const { dir, what } of AUDITED_DIRS) {
+    for (const path of await listFiles(fs, root, dir)) {
+      if (listed.has(path) || !/\.(ts|tsx|js|mjs)$/.test(path) || /\.test\.(ts|tsx|js)$/.test(path)) continue;
+      const text = await fs.read(joinPath(root, path));
+      if (text === null || HAND_MARK.test(text)) continue;
+      out.push(finding('hand_rolled_without_mark', path, 'generator.finding.hand_rolled_without_mark', { what }, 1));
+    }
+  }
+  return sortFindings(out);
+}
+
+export interface FixReport {
+  /** What guard found before the fix. */
+  readonly fixed: readonly CheckFinding[];
+  /** What guard still finds after it (empty when app.json is valid). */
+  readonly remaining: readonly CheckFinding[];
+  readonly written: readonly string[];
+}
+
+/**
+ * fix: puts every generated skeleton back from app.json, keeping the code in
+ * huecos (an unknown or broken hueco goes to .solobrand/orphans, never lost).
+ */
+export async function fixWith(fs: FileSystem, root: string, pieces: readonly PieceGenerator[]): Promise<FixReport> {
+  const before = await guardWith(fs, root, pieces);
+  const spec = await readSpec(fs, root);
+  if (!spec.ok) return { fixed: [], remaining: [...before, ...spec.findings], written: [] };
+  if (before.length === 0) return { fixed: [], remaining: [], written: [] };
+  const report = await generateWith(spec.spec, fs, { root }, pieces);
+  return { fixed: before, remaining: await guardWith(fs, root, pieces), written: report.written };
+}
+
+export async function verify(fs: FileSystem, root: string): Promise<CheckFinding[]> {
+  return verifyWith(fs, root, await registeredPieces());
+}
+
+export async function guard(fs: FileSystem, root: string): Promise<CheckFinding[]> {
+  return guardWith(fs, root, await registeredPieces());
+}
+
+export async function fix(fs: FileSystem, root: string): Promise<FixReport> {
+  return fixWith(fs, root, await registeredPieces());
+}
