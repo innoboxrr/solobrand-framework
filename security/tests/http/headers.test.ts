@@ -36,5 +36,5 @@ describe('secure headers by default (T-BR-5, T-SE-3)', () => {
     expect(() => secureHeaders({ csp: { 'script-src': ["'self'\r\nX-Evil: 1"] } })).toThrow();
   });
 
-  it.todo('T-BR-5: error responses rendered by the kernel (419/429/404/500) carry the same headers (needs createKernel)');
+  // T-BR-5 on error responses (404/403/500/413/419/429): proven through the kernel in tests/http/kernel.test.ts.
 });

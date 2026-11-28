@@ -9,5 +9,7 @@
     "baseUrl": ".",
     "paths": { "@solobrand/*": ["../packages/*/src/index.ts"] }
   },
-  "include": ["tests"]
+  "include": ["tests"],
+  // Node/DOM-only suites (React kit, CLI, generator on disk) import sources typed for another runtime; vitest runs them.
+  "exclude": ["tests/react", "tests/cli", "tests/generator/fs-and-guard.test.ts"]
 }

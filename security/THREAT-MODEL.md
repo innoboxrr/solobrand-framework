@@ -10,7 +10,7 @@ Status legend for the "Proof" column:
 
 - `owner:` a test in the owning package (`packages/<pkg>/src/**.test.ts`).
 - `sec:` a black-box test in this suite (`security/tests/**`).
-- `TODO` — the front has not landed yet; the test is listed as `it.todo` in this suite so the
+- `TODO` — (none left on 2026-11-28) the front has not landed yet; the test is listed as `it.todo` in this suite so the
   integrator sees the gap.
 - `SEC-nnn` — an open finding in [`FINDINGS.md`](FINDINGS.md) (its test is `it.fails`).
 
@@ -65,12 +65,12 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
 | T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `sec:` generator/pieces.test.ts (policy hides). |
-| T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | **SEC-004**; `TODO` generator golden. |
+| T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | SEC-004 fixed + verified; `sec:` db/verify-fixes.test.ts, generator/fs-and-guard.test.ts. |
 | T-AC-3 | FormRequest without `authorize()` is open. | `FormRequest.authorize` defaults to `false` (http contract). | `sec:` access-control.test.ts, kernel.test.ts (403). |
 | T-AC-4 | Policy ability not listed → allowed. | Gate: an ability a policy does not list is **denied**; `null` user denied (auth). | `sec:` auth/gate.test.ts. |
 | T-AC-5 | Token holder uses an endpoint outside its scopes (BFLA). | `scope:<name>` middleware; token scopes re-filtered against config on every request (auth tokens). | `owner:` tokens.test.ts; `sec:` api-tokens.test.ts. |
-| T-AC-6 | Unverified user reaches `verified` routes. | `verified` middleware → 403 (auth). | `TODO`. |
-| T-AC-7 | `public` actions in app.json open more than declared. | Generator emits `authorize() { return true }` only for listed actions. | `TODO` generator. |
+| T-AC-6 | Unverified user reaches `verified` routes. | `verified` middleware → 403 (auth). | `sec:` auth/provider-e2e.test.ts (verified → 403). |
+| T-AC-7 | `public` actions in app.json open more than declared. | Generator emits `authorize() { return true }` only for listed actions. | `sec:` generator/fs-and-guard.test.ts. |
 
 ### 2.2 Authentication & sessions — API2 · ASVS V2, V3
 
@@ -88,8 +88,8 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-AU-10 | Bearer token accepted from query string / cookie (logged, leaked via Referer). | Read **only** from `Authorization: Bearer` (auth tokens). | `owner:` + `sec:` api-tokens.test.ts. |
 | T-AU-11 | Revoked / expired / deleted-user token still works. | Checked on every request; unreadable expiry fails closed (auth tokens). | `owner:` + `sec:`. |
 | T-AU-12 | Email case/Unicode confusion: `Ana@x.com` and `ana@x.com` become two accounts, or reset goes to the wrong one. | Normalize (trim + lowercase) before store, lookup and `unique` (auth accounts). | `sec:` accounts.test.ts. |
-| T-AU-14 | A test-only impersonation hook (`actingAs`) reachable over HTTP in production. | Hook off unless explicitly enabled by the test harness; strong key (http, auth). | **SEC-013**; `sec:` auth/test-hook.test.ts. |
-| T-AU-13 | Password change without current password; no re-auth for sensitive changes. | `changePassword(userId, current, next)` (auth accounts). | `TODO`. |
+| T-AU-14 | A test-only impersonation hook (`actingAs`) reachable over HTTP in production. | Hook off unless explicitly enabled by the test harness; strong key (http, auth). | SEC-013 fixed; **SEC-016** (`CHANGE_ME_` key, non-local origins). |
+| T-AU-13 | Password change without current password; no re-auth for sensitive changes. | `changePassword(userId, current, next)` (auth accounts). | `owner:` accounts (`changePassword(userId, current, next)`); `sec:` accounts.test.ts. |
 
 ### 2.3 CSRF, CORS, browser — ASVS V3.5, V13.2, V14.4, V14.5
 
@@ -100,8 +100,8 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-BR-3 | CSRF bypass via the Bearer exemption: `Authorization: Bearer junk` + valid session cookie. | The `auth` guard must authenticate by token **only** when a bearer header is present, never fall back to the cookie (auth sessions/guard). | `sec:` auth/provider-e2e.test.ts. |
 | T-BR-4 | CORS reflects any origin with credentials; `null` origin; suffix match. | Exact allowlist, `*` never with credentials, handler-added grants stripped (http cors). | `owner:` + `sec:` cors.test.ts. |
 | T-BR-5 | Clickjacking, MIME sniffing, missing HSTS. | `secureHeaders` (http). Must also decorate **error** responses. | `sec:` headers.test.ts, kernel.test.ts — **SEC-008**. |
-| T-BR-6 | **XSS in the React kit** (`dangerouslySetInnerHTML`, `href="javascript:"`, unescaped i18n params, server messages rendered as HTML). | React escapes by default; kit never uses `dangerouslySetInnerHTML`; links only `http(s)`/relative; nonce CSP with `strict-dynamic` as backstop (react, http headers). | `TODO` react; `sec:` static scan of `packages/react/src`. |
-| T-BR-7 | Open redirect after login (`?next=https://evil`). | Only same-origin relative paths (react RequireAuth / auth routes). | `TODO`. |
+| T-BR-6 | **XSS in the React kit** (`dangerouslySetInnerHTML`, `href="javascript:"`, unescaped i18n params, server messages rendered as HTML). | React escapes by default; kit never uses `dangerouslySetInnerHTML`; links only `http(s)`/relative; nonce CSP with `strict-dynamic` as backstop (react, http headers). | `sec:` react/react.test.ts (kit scan + generated frontend). |
+| T-BR-7 | Open redirect after login (`?next=https://evil`). | Only same-origin relative paths (react RequireAuth / auth routes). | `sec:` react/react.test.ts (`safeRedirect`, `intendedPath`). |
 | T-BR-8 | Login CSRF (attacker logs victim into attacker's account). | Origin check runs for unauthenticated unsafe requests too (http csrf). | `sec:` csrf.test.ts. |
 
 ### 2.4 Input, injection, mass assignment — API3 BOPLA, API8 · ASVS V5
@@ -125,34 +125,34 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-RC-1 | Huge bodies / chunked lies exhaust the isolate. | `bodyLimit` + `ctx.body()` via `readLimited` (http). | `owner:`; `sec:` resource.test.ts. |
 | T-RC-2 | Unbounded pagination (`perPage=1e9`). | `paginate` clamps perPage (db). | `sec:` db/query-builder.test.ts. |
 | T-RC-3 | Password hashing DoS (1 MB password). | Max 1024 chars, refused before hashing (auth). | `sec:` passwords.test.ts. |
-| T-RC-4 | Abuse of business flows (mass sign-ups, reset mail bombing → credits). | Throttles on register/reset (per IP and per email); platform credits (auth, platform). | `TODO`. |
+| T-RC-4 | Abuse of business flows (mass sign-ups, reset mail bombing → credits). | Throttles on register/reset (per IP and per email); platform credits (auth, platform). | `owner:` accounts (reset/verify throttles); not attacked further. |
 | T-RC-5 | Rate-limit key collision or bypass via `X-Forwarded-For`. | Key from `CF-Connecting-IP` only, namespaced and encoded (http). | `owner:`; `sec:` resource.test.ts. |
-| T-RC-6 | Upload size/MIME bypass (lying `Content-Type`, streamed body larger than declared). | `maxBytes` counted on the stream, MIME allowlist (storage). | `TODO` storage. |
+| T-RC-6 | Upload size/MIME bypass (lying `Content-Type`, streamed body larger than declared). | `maxBytes` counted on the stream, MIME allowlist (storage). | `sec:` storage/storage.test.ts. |
 
 ### 2.6 Storage (R2) — ASVS V12
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-ST-1 | **Path traversal / key confusion**: `../other-user/file`, `%2e%2e`, absolute keys, NUL, backslashes, overlong keys. | Keys normalized and refused if they contain `..` segments, leading `/`, control chars; app scopes keys under `users/<id>/` (storage, generator). | `TODO` storage; `it.todo` in sec. |
-| T-ST-2 | Signed URL forgery, never-expiring, or not bound to the key. | HMAC-SHA256(secret, key + expiry), constant-time verify, expiry enforced, TTL capped (storage). | `TODO`. |
-| T-ST-3 | Stored XSS by uploading HTML/SVG served inline from the app origin. | Serve with `Content-Disposition: attachment` unless allowlisted image type, `X-Content-Type-Options: nosniff`, CSP `sandbox` on file responses (storage). | `TODO`. |
-| T-ST-4 | `list(prefix)` with `''` lists every user's files. | Require a non-empty, scoped prefix (storage). | `TODO`. |
+| T-ST-1 | **Path traversal / key confusion**: `../other-user/file`, `%2e%2e`, absolute keys, NUL, backslashes, overlong keys. | Keys normalized and refused if they contain `..` segments, leading `/`, control chars; app scopes keys under `users/<id>/` (storage, generator). | `sec:` storage/storage.test.ts, http/router.test.ts. |
+| T-ST-2 | Signed URL forgery, never-expiring, or not bound to the key. | HMAC-SHA256(secret, key + expiry), constant-time verify, expiry enforced, TTL capped (storage). | `sec:` storage/storage.test.ts — **SEC-017**. |
+| T-ST-3 | Stored XSS by uploading HTML/SVG served inline from the app origin. | Serve with `Content-Disposition: attachment` unless allowlisted image type, `X-Content-Type-Options: nosniff`, CSP `sandbox` on file responses (storage). | `sec:` storage/storage.test.ts. |
+| T-ST-4 | `list(prefix)` with `''` lists every user's files. | Require a non-empty, scoped prefix (storage). | `sec:` storage/storage.test.ts. |
 
 ### 2.7 Platform (SoloBrand) — API7 SSRF, API10 · ASVS V12.6, V13
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-PL-1 | **SSRF**: `services.call(service)` with a user-controlled service name builds `https://api/…/${service}` → path/host injection (`../`, `@evil`, `//evil`). | Service names validated (`^[a-z0-9][a-z0-9._-]*$`), base URL fixed from config, never from input; no redirects followed to other hosts (platform). | `TODO` platform; `it.todo` in sec. |
-| T-PL-2 | App token leaks to a non-SoloBrand host (redirect, misconfigured base URL, logs). | Token only sent to the configured HTTPS origin; `redirect: 'manual'`; never logged (platform). | `TODO`. |
-| T-PL-3 | CRM event forgery / replay. | Events signed (HMAC with app token), id for idempotency, timestamp (platform). | `TODO`. |
-| T-PL-4 | Unsafe consumption: trusting SoloBrand responses blindly (huge, wrong type). | Size cap and schema check on responses; failures are `Result`, never thrown at the user (platform). | `TODO`. |
-| T-PL-5 | PII over-sharing to CRM (passwords, tokens in `data`). | Events carry declared fields only; redaction of secret-named keys (platform, generator). | `TODO`. |
+| T-PL-1 | **SSRF**: `services.call(service)` with a user-controlled service name builds `https://api/…/${service}` → path/host injection (`../`, `@evil`, `//evil`). | Service names validated (`^[a-z0-9][a-z0-9._-]*$`), base URL fixed from config, never from input; no redirects followed to other hosts (platform). | `sec:` platform/platform.test.ts. |
+| T-PL-2 | App token leaks to a non-SoloBrand host (redirect, misconfigured base URL, logs). | Token only sent to the configured HTTPS origin; `redirect: 'manual'`; never logged (platform). | `sec:` platform/platform.test.ts. |
+| T-PL-3 | CRM event forgery / replay. | Events signed (HMAC with app token), id for idempotency, timestamp (platform). | `sec:` platform/platform.test.ts. |
+| T-PL-4 | Unsafe consumption: trusting SoloBrand responses blindly (huge, wrong type). | Size cap and schema check on responses; failures are `Result`, never thrown at the user (platform). | `sec:` platform/platform.test.ts. |
+| T-PL-5 | PII over-sharing to CRM (passwords, tokens in `data`). | Events carry declared fields only; redaction of secret-named keys (platform, generator). | `sec:` platform/platform.test.ts — **SEC-015** (platform side). |
 
 ### 2.8 Secrets, logging, errors, config — ASVS V7, V8, V14
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-SE-1 | **Secrets in logs**: hueco code logs `input` with `password`, headers with `Authorization`/`Cookie`, the app token. | Logger redacts well-known secret keys by default (core). | **SEC-003**. |
+| T-SE-1 | **Secrets in logs**: hueco code logs `input` with `password`, headers with `Authorization`/`Cookie`, the app token. | Logger redacts well-known secret keys by default (core). | SEC-003 fixed + verified; **SEC-015** (`current_password` & co.). |
 | T-SE-2 | Stack traces / SQL in error responses. | Kernel renders `AppError` as `{ message: t(key), errors }`; unknown errors → 500 with a generic key, details only in logs (http kernel). | `sec:` kernel.test.ts. |
 | T-SE-3 | Insecure defaults reachable by omission (no CSP, no HSTS, CORS `*`, sessions `SameSite=None`). | Defaults are the secure ones; disabling is explicit and named (http, auth). | `owner:`; `sec:` defaults.test.ts. |
 | T-SE-4 | Config pollution / wrong values accepted at runtime. | Validated once at boot with zod, frozen (core). | `owner:`; `sec:` prototype-pollution.test.ts. |
@@ -164,16 +164,16 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 |---|---|---|---|
 | T-GE-1 | **Unsafe defaults in generated code**: routes without `auth`, `authorize() { return true }`, owner column in `rules`, raw SQL template strings. | Generator templates: `auth` on every non-public route, owner from `ctx.user`, rules from `fields` only (generator). | `sec:` generator/pieces.test.ts. |
 | T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | SEC-009 fixed + verified; `sec:` generator/pieces.test.ts, parse-spec.test.ts — **SEC-014**. |
-| T-GE-3 | Path traversal from `app.json` into the file system (`"app": "../../etc"`, model names with `/`). | Paths built only from validated identifiers; writer refuses paths outside root (generator, cli). | **SEC-009**; `TODO` writer. |
-| T-GE-4 | Skeleton edited outside huecos (AI "fixes" `authorize`). | `guard` with manifest hashes; `audit` flags hand-rolled routes without `// @a-mano` (generator). | `TODO`. |
-| T-GE-5 | Dev MCP tools write outside the project or run commands from prompt content. | MCP tools are read-only except `generate`, which goes through the same validated writer (mcp). | `TODO`. |
+| T-GE-3 | Path traversal from `app.json` into the file system (`"app": "../../etc"`, model names with `/`). | Paths built only from validated identifiers; writer refuses paths outside root (generator, cli). | **SEC-019**; `sec:` generator/fs-and-guard.test.ts. |
+| T-GE-4 | Skeleton edited outside huecos (AI "fixes" `authorize`). | `guard` with manifest hashes; `audit` flags hand-rolled routes without `// @a-mano` (generator). | `sec:` generator/fs-and-guard.test.ts (incl. a forged manifest). |
+| T-GE-5 | Dev MCP tools write outside the project or run commands from prompt content. | MCP tools are read-only except `generate`, which goes through the same validated writer (mcp). | **SEC-019**; `sec:` generator/fs-and-guard.test.ts. |
 
 ### 2.10 Multi-tenancy (Workers for Platforms)
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-MT-1 | Module-level state shared between requests in one isolate (user A's data in user B's response). | Request-scoped container; no module-level caches of user data (core container, http kernel). | `owner:` container.test.ts; `sec:` request-scope test (`TODO` kernel). |
-| T-MT-2 | Cookie scoping across tenants on a shared parent domain. | `__Host-` prefix (no `Domain`), see T-AU-5 / T-BR-2. | `TODO`. |
+| T-MT-1 | Module-level state shared between requests in one isolate (user A's data in user B's response). | Request-scoped container; no module-level caches of user data (core container, http kernel). | `sec:` http/kernel.test.ts (40 concurrent requests). |
+| T-MT-2 | Cookie scoping across tenants on a shared parent domain. | `__Host-` prefix (no `Domain`), see T-AU-5 / T-BR-2. | `sec:` auth/sessions.test.ts (`__Host-`, no Domain). |
 | T-MT-3 | Rate-limit/D1 table names collide with app tables. | Framework tables are prefixed (`sb_`, `_migrations`) (http, db). | `owner:`. |
 
 ### 2.11 Supply chain — the framework itself is a dependency of every app · ASVS V10.3, V14.2
@@ -182,7 +182,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 |---|---|---|---|
 | T-SC-1 | A compromised action, dependency install script or moving tag runs in the release job, which holds `contents: write`, `id-token: write` and `NPM_TOKEN`: a malicious `@solobrand/*` version reaches every app on `sb upgrade`. | Actions pinned to commit SHAs; `npm ci --ignore-scripts`; `persist-credentials: false`; least-privilege permissions; provenance (release workflow). | **SEC-010**; `sec:` ci/supply-chain.test.ts. |
 | T-SC-2 | Untrusted PR code runs with secrets (`pull_request_target`, `workflow_run`, `${{ github.event.* }}` in `run:`). | Only `pull_request` with a read token; expressions through `env:` (ci). | `sec:` ci/supply-chain.test.ts. |
-| T-SC-3 | `sb upgrade` codemods execute code from the new package version on the developer machine. | Codemods ship only inside `@solobrand/*` with provenance; runner shows what it will change (cli). | `TODO`. |
+| T-SC-3 | `sb upgrade` codemods execute code from the new package version on the developer machine. | Codemods ship only inside `@solobrand/*` with provenance; runner shows what it will change (cli). | `sec:` cli/commands.test.ts (hooks confined to their package). |
 
 ## 3. ASVS L2 coverage map
 

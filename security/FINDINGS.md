@@ -27,6 +27,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-012 | Low | F5 app template | Fixed | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
 | SEC-013 | Low | F1 http (+ F3 auth) | Fixed | The `actingAs()` test hook ships in the production guards, on by default, gated by key *length* only |
 | SEC-014 | Low | F4 generator | Fixed | `parseSpec` throws (instead of returning a Result) on a top-level `__proto__` / `constructor` key |
+| SEC-015 | Medium | F1 core (+ F8 platform) | Open | Secret-key pattern misses `current_password` & co.: logged in clear and sent to the CRM |
+| SEC-016 | Low | F1 http | Open | `actingAs()` hook: `CHANGE_ME_…` key accepted, and still active on non-local origins (warning only) |
+| SEC-017 | Low | F8 storage | Open | `isStrongSecret` accepts typed signing secrets (`CHANGE_ME_…`, repeated words) |
+| SEC-018 | Low | F6 react | Open | API client: a path with TAB/CR/LF passes `isAppRelative` and is fetched from another host |
+| SEC-019 | Medium | F5 cli + F7 mcp (+ F4 generator) | Open | `sb generate` / MCP `generate` write through symlinks to files outside the app |
 
 ---
 
@@ -76,6 +81,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   override), reads only own `base` keys and writes with `defineProperty`; config section keys
   naming them are rejected (`errors.config.bad_key`). Test flipped to `it`; more in
   `packages/core/src/config.test.ts`.
+- **Verified (red team)**: `__proto__` / `constructor.prototype` in the override, nested, inside arrays and in a hostile *base* inherit nothing and pollute nothing.
 
 ## SEC-003 — Logger writes secrets verbatim (no default redaction)
 
@@ -99,6 +105,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   arrays and child loggers included; `Bearer …` / `Basic …` inside any string (message and
   error messages too) become `Bearer [REDACTED]`. `LoggerOptions.redact` only extends the
   defaults. Tests flipped to `it`; more in `packages/core/src/clock-logger.test.ts`.
+- **Verified (red team)**: nested/array keys, `accessToken`, `x-auth-token`, `client_secret`, Bearer in strings, in Error messages and in the message itself are redacted. Gap: SEC-015.
 
 ## SEC-004 — Owner scope is escapable with `orWhere`; no way to group conditions
 
@@ -145,6 +152,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `security/tests/generator/pieces.test.ts` (owner scope + orWhere only inside the group), the
   generated `?q= … never returns another user's rows` test, run end to end against real SQLite in
   `packages/generator/src/pieces/backend/e2e.test.ts` (removing `ownedBy` makes it fail).
+- **Verified (red team)**: `ownedBy` survives orWhere chains, orWhere groups, a leading orWhere, nested groups and `withTrashed()`, and scopes count/paginate/update/forceDelete with a limit; a hostile column is refused (`tests/db/verify-fixes.test.ts`, each paired with the unscoped query that WOULD leak).
 
 ## SEC-005 — `hidden` is not applied to `Model.query()` results
 
@@ -165,6 +173,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `paginate`); `.withHidden()` keeps them. Instances (`find`, `create`, eager-loaded relations) keep
   the attributes and hide them in `toJSON()`. A plain `db.table()` builder knows no model and hides
   nothing. Tests: this suite's SEC-005 (now `it`), `packages/db/test/scopes.test.ts`.
+- **Verified (red team)**: no hidden column on `get`/`first`/`firstOrFail`/`paginate`/`find`, eager `belongsTo`, nested `hasMany.belongsTo`, `load()`; `withHidden()` is the explicit opt-in.
 
 ## SEC-006 — Login lockout is check-then-act: concurrent guesses bypass it
 
@@ -309,6 +318,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   Fix's acceptance ("the owner from a known device gets in", from an address never seen) and also
   asserts a stranger stays capped. A step-up for the owner on a NEW device during an attack (mailed
   one-time login link) is not built: that owner can still reset the password.
+- **Verified (red team)**: the owner's known device gets in while 20 /64s keep the account counter full; an attacker presenting the device token of *their own* account stays capped (trust is bound to email + password hash); a known device has its own 5-attempt budget; a password reset untrusts every device.
 
 ## SEC-012 — The `.dev.vars.example` APP_KEY placeholder passes the 32-character check
 
@@ -329,6 +339,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   anything else (`app.errors.app_key_missing`). `generateAppKey()` (WebCrypto) is what `sb new` /
   `sb dev` should write into `.dev.vars` (F5 cli, not built yet). Test flipped from `it.fails` to `it`,
   plus a random key accepted.
+- **Verified (red team)**: `CHANGE_ME`, the old sentence, `your-app-key…`, repeated and periodic keys are refused. *Info*: the check is a heuristic — a 43-char alphabet or pangram still passes; only `sb new`/`sb dev` generating the key closes that.
 
 ## SEC-013 — The `actingAs()` test hook ships in the production guards
 
@@ -365,6 +376,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   otherwise, so production guards never consult the hook
   (`packages/auth/src/provider/provider.test.ts` → «actingAs() hook in the guards (SEC-013)»).
 
+- **Verified (red team)**: weak, short, repeated and periodic keys are refused; the token guard filters forged scopes. Two gaps remain → SEC-016.
+
 ## SEC-014 — `parseSpec` throws on a top-level `__proto__` / `constructor` key
 
 - **Severity**: Low (fails closed: nothing is generated) · **Threat**: T-IN-5, T-GE-5 · **Owner**: F4 generator
@@ -383,8 +396,36 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `packages/generator/src/spec/security.test.ts` → `SEC-014: a top-level … key is an err Result`.
 
 ---
+- **Verified (red team)**: `__proto__`/`constructor`/`prototype`/`toString`/`hasOwnProperty`/`valueOf` at the top level, in a model and in a policy, malformed text, scalars and 500-deep nesting all return a `Result`.
 
 ## Reviewed, no finding (so nobody re-reviews it)
+
+- **storage** @ `cccd993`: key validation (dot/empty segments, leading `/`, `\\`, `%`, controls, U+2028,
+  BOM, length), `userKey` confinement, HMAC over context+key+expiry with constant-time verify, single
+  `expires`/`signature`, TTL capped at mint and verify, only raster images inline (SVG/HTML/XML/JS/PDF as
+  attachment, text as `text/plain` attachment) with `nosniff` + CSP `sandbox`, safe `Content-Disposition`,
+  magic-byte check for image/PDF types and markup sniffing (BOM, UTF-16) for the rest, `image/*` never
+  reaches SVG, streamed size cap with a hard 100 MiB ceiling, `list('')` refused, limit clamped. 57 attacks.
+  Finding SEC-017. *Info*: a zero-width-space segment (`users/1/\u200B/x`) is accepted — R2 keys are flat,
+  so it is a look-alike, not a traversal.
+- **platform** @ `20281f6`: service names allowlisted (no `/`, `..`, `@`, `:`, spaces), fixed https origin
+  from env (no credentials/query), `redirect: 'manual'` + redirect refused, token only on service calls and
+  never logged, events HMAC-signed over the exact body with a 300 s window, CR/LF ids cannot inject headers,
+  responses capped at 1 MiB / non-JSON / `ok:false` become `Result`s, error maps skip `__proto__`. 48 attacks.
+  Finding: SEC-015 (platform side).
+- **react** @ `0bd95ad`/`650f495`: `safeRedirect`/`intendedPath` refuse `//`, `/\\`, schemes and control
+  characters; the client sends `credentials: 'same-origin'` and the CSRF token only on unsafe methods; no
+  `dangerouslySetInnerHTML`/`innerHTML`/`eval` and no data-built `href`/`src` in the kit; the generated
+  frontend renders url/text/json fields as text. Finding SEC-018.
+- **mcp** @ `2ba9a1a`: `insideRoot` refuses `../`, absolute and NUL paths; `resolveInside` refuses an
+  existing symlink out of the app. Finding SEC-019 (writes, missing paths).
+- **sb commands** @ `982a75d`: `sb add` only `@solobrand/<name>`, install hooks realpath-confined to the
+  package; `make:*` names are PascalCase / snake_case only; `sb deploy` refuses symlinks (d38b63d).
+  Finding SEC-019 (`sb generate`).
+- **generator generate()/guard** @ `cb70559`/`cdfdf02`: generate re-validates the spec itself; only
+  `policy.public` actions are open; generated tests assert 404 for another user; `guard` flags an
+  `authorize()` loosened outside a hueco even when the manifest hash is forged to match, and ignores code
+  inside huecos. Finding SEC-019 (writer).
 
 - **http security** (`csrf`, `cors`, `secureHeaders`, `rateLimit`, `bodyLimit`) @ `1b1d25a`:
   origin + Sec-Fetch-Site + constant-time token; exact CORS allowlist; CSP injection checked at
