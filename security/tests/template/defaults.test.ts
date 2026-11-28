@@ -43,22 +43,22 @@ describe('secrets in the template (T-SE-5)', () => {
   });
 
   it('a short APP_KEY is refused before storage is built', () => {
-    expect(storageWith('short')).toBe('storage.errors.app_key_missing');
+    expect(storageWith('short')).toBe('app.errors.app_key_missing');
   });
 
   // SEC-012 (Fixed): the example's placeholder is `CHANGE_ME`, and the provider accepts only
   // base64url of ≥ 32 random bytes — a sentence of the right length is refused too.
   it('SEC-012: the placeholder APP_KEY from .dev.vars.example is refused', () => {
     const placeholder = /^APP_KEY=(\S*)/m.exec(read('.dev.vars.example'))?.[1] ?? '';
-    expect(storageWith(placeholder)).toBe('storage.errors.app_key_missing');
-    expect(storageWith('change-me-to-32-or-more-random-characters')).toBe('storage.errors.app_key_missing');
-    expect(storageWith('a'.repeat(64))).toBe('storage.errors.app_key_missing');
+    expect(storageWith(placeholder)).toBe('app.errors.app_key_missing');
+    expect(storageWith('change-me-to-32-or-more-random-characters')).toBe('app.errors.app_key_missing');
+    expect(storageWith('a'.repeat(64))).toBe('app.errors.app_key_missing');
   });
 
   it('SEC-012: a random 32-byte base64url key is accepted', () => {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    expect(storageWith(key)).not.toBe('storage.errors.app_key_missing');
+    expect(storageWith(key)).not.toBe('app.errors.app_key_missing');
   });
 });
 
