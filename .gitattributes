@@ -1,0 +1,24 @@
+# The repo was started on Windows: normalize everything to LF, in the index and on checkout.
+* text=auto eol=lf
+
+# Binary: never touch.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.avif binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.wasm binary
+*.zip binary
+*.gz binary
+*.pdf binary
+*.sqlite binary
+*.db binary
+
+# Generated: collapse in diffs.
+package-lock.json linguist-generated=true

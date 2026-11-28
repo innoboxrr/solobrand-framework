@@ -1,0 +1,99 @@
+name: release
+
+# On every push to main:
+#   - there are pending .changeset/*.md  -> open / update the "Version Packages" PR
+#   - there are none (that PR was merged) -> publish every @solobrand/* version not yet on
+#     npm, with provenance, then tag and create GitHub releases.
+# Publishing needs the repository secret NPM_TOKEN. Without it the job stays green: the
+# Version Packages PR still works and the publish step is skipped with a notice.
+# See RELEASING.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Never two releases at once, and never cancel one half-way through a publish.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: version PR / publish
+    # Forks have no secrets and must not try to release.
+    if: github.repository == 'innoboxrr/solobrand-framework'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write       # push the changeset-release/main branch, tags, GitHub releases
+      pull-requests: write  # open / update the Version Packages PR
+      id-token: write       # npm provenance (OIDC)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Is publishing configured?
+        id: npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=npm publish skipped::The NPM_TOKEN secret is not set, so nothing will be published. The Version Packages PR is still maintained. To enable publishing: create the npm org 'solobrand', an automation token with publish rights, and add it as the repository secret NPM_TOKEN (see RELEASING.md)."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Version Packages PR, or publish
+        id: changesets
+        uses: changesets/action@v1
+        with:
+          version: node scripts/release/version.mjs
+          # Empty publish = changesets/action only manages the PR and never publishes.
+          publish: ${{ steps.npm.outputs.ready == 'true' && 'node scripts/release/publish.mjs' || '' }}
+          title: 'chore(release): version packages'
+          commit: 'chore(release): version packages'
+          createGithubReleases: ${{ steps.npm.outputs.ready == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: 'true'
+
+      - name: Summary
+        if: always()
+        env:
+          READY: ${{ steps.npm.outputs.ready }}
+          HAS_CHANGESETS: ${{ steps.changesets.outputs.hasChangesets }}
+          PUBLISHED: ${{ steps.changesets.outputs.published }}
+          PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+          PR: ${{ steps.changesets.outputs.pullRequestNumber }}
+        run: |
+          {
+            echo "## Release"
+            if [ "$HAS_CHANGESETS" = "true" ]; then
+              echo "Pending changesets: the Version Packages PR is up to date${PR:+ (#$PR)}. Merge it to release."
+            elif [ "$READY" != "true" ]; then
+              echo "No pending changesets. **Publishing skipped: the \`NPM_TOKEN\` secret is not set.** See RELEASING.md."
+            elif [ "$PUBLISHED" = "true" ]; then
+              echo "Published:"
+              echo '```json'
+              echo "$PACKAGES"
+              echo '```'
+            else
+              echo "No pending changesets and nothing new to publish."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

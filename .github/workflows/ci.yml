@@ -1,16 +1,133 @@
 name: ci
+
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
   pull_request:
-concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: false }
+  workflow_dispatch:
+
+# A new push to the same PR cancels the old run; pushes to main all run to completion.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: '1'
+  NPM_CONFIG_FUND: 'false'
+  NPM_CONFIG_AUDIT: 'false'
+
 jobs:
-  check:
+  # Repo hygiene that needs no install: workflow syntax, line endings, release tooling.
+  hygiene:
+    name: hygiene (actionlint, eol, release + codemod tooling)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: 22
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color
+      - name: Every tracked text file is LF (see .gitattributes)
+        run: |
+          bad="$(git ls-files --eol | awk '$1 ~ /crlf|mixed/ {print $NF}')"
+          if [ -n "$bad" ]; then
+            echo "::error title=CRLF line endings::These files are not LF in the index:"
+            echo "$bad"
+            echo "Fix: git add --renormalize . && commit"
+            exit 1
+          fi
+      - name: Release scripts and codemod runner tests
+        run: node --test scripts/release/*.test.mjs codemods/*.test.mjs
+
+  # Build + typecheck + the whole suite, on every supported Node.
+  build:
+    name: build + test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
       - run: npm ci
       - run: npm run build
       - run: npm test
+
+  # One job per package: a red package is visible at a glance and reruns alone.
+  packages:
+    name: discover packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.ls.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ls
+        run: echo "list=$(find packages -mindepth 1 -maxdepth 1 -type d -exec test -f '{}/package.json' ';' -printf '%f\n' | sort | jq -R -s -c 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: ${{ matrix.package }}
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.packages.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: build (with its project references)
+        run: npx tsc -b "packages/${{ matrix.package }}"
+      - name: test
+        run: npx vitest run "packages/${{ matrix.package }}" --passWithNoTests
+
+  # The golden app, end to end. Allowed to fail until the integrator flips
+  # GOLDEN_REQUIRED to 'true' (then a red golden blocks the merge).
+  golden:
+    name: golden app
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ vars.GOLDEN_REQUIRED != 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       - run: npm run golden
+
+  # What would block a publish right now (stubs left, READMEs without Status).
+  # Informational until 0.1.0: the release workflow enforces it for real.
+  release-readiness:
+    name: release readiness (informational)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/release/prepublish-check.mjs
