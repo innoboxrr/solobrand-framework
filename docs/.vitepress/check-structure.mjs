@@ -48,7 +48,7 @@ for (const p of paths) {
 for (const lang of ['es', 'en']) {
   for (const file of walk(join(root, lang))) {
     const rel = relative(join(root, lang), file).replace(/\\/g, '/').replace(/\.md$/, '');
-    if (rel !== 'index' && !paths.includes(rel)) errors.push(`${lang}/${rel}.md is not in STRUCTURE.md`);
+    if (rel !== 'index' && !rel.endsWith('README') && !paths.includes(rel)) errors.push(`${lang}/${rel}.md is not in STRUCTURE.md`);
   }
 }
 

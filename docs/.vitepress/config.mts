@@ -1,5 +1,19 @@
 import { defineConfig, type DefaultTheme } from 'vitepress';
-import { sidebar } from './structure';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { groups, sidebar } from './structure';
+
+const docsDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const missingEn = new Set(
+  groups.flatMap((g) => g.pages.map((p) => p.path)).filter((p) => !existsSync(join(docsDir, 'en', `${p}.md`))),
+);
+/** `./../testing`, `/en/auth/`, `../auth/tokens#scopes` → `testing`, `auth/index`, `auth/tokens`. */
+function normalize(url: string): string {
+  const path = url.replace(/[?#].*$/, '').replace(/\.(md|html)$/, '').replace(/^\/en\//, '');
+  const clean = path.split('/').filter((s) => s !== '' && s !== '.' && s !== '..').join('/');
+  return path.endsWith('/') || clean === 'auth' ? `${clean}/index`.replace(/^\//, '') : clean;
+}
 
 const repo = 'https://github.com/innoboxrr/solobrand-framework';
 
@@ -26,8 +40,10 @@ export default defineConfig({
   lastUpdated: true,
   // Repo-internal files that are not pages.
   srcExclude: ['**/README.md', 'STRUCTURE.md'],
-  // The en locale is written by another console; until it lands, links into it are expected to dangle.
-  ignoreDeadLinks: [/^\/en\//],
+  // The en locale is written by another console in parallel: an en page may link to an en page
+  // that does not exist yet. Only links to STRUCTURE.md pages still missing in en are ignored; every
+  // es page exists, so a dead link in es (or to a page outside STRUCTURE.md) still fails the build.
+  ignoreDeadLinks: [(url: string) => missingEn.has(normalize(url))],
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
     ['meta', { name: 'theme-color', content: '#4f46e5' }],
