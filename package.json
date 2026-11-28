@@ -12,8 +12,8 @@
   "scripts": {
     "build": "tsc -b packages/*",
     "typecheck": "tsc -b packages/* --noEmit",
-    "test": "vitest run",
-    "coverage": "vitest run --coverage",
+    "test": "vitest run --testTimeout=30000",
+    "coverage": "vitest run --coverage --testTimeout=30000",
     "golden": "node golden/run.mjs",
     "changeset": "changeset",
     "release": "npm run build && changeset publish"

@@ -143,7 +143,9 @@ describe('verifySignedUrl (T-ST-2)', () => {
 
   it('compares in constant time (WebCrypto verify, never ===)', async () => {
     const { readFileSync } = await import('node:fs');
-    const src = readFileSync(new URL('./signing.ts', import.meta.url).pathname, 'utf8');
+    const { fileURLToPath } = await import('node:url');
+    // fileURLToPath, not URL.pathname: on Windows the pathname is `/D:/…` and resolves to `D:\D:\…`.
+    const src = readFileSync(fileURLToPath(new URL('./signing.ts', import.meta.url)), 'utf8');
     expect(src).toContain("crypto.subtle.verify('HMAC'");
     expect(src).not.toMatch(/signature\s*[!=]==|[!=]==\s*signature|expected\s*[!=]==/);
   });
