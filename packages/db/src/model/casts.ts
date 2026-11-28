@@ -9,6 +9,19 @@ function invalid(column: string, cast: Cast, key = 'db.errors.cast_invalid'): Ap
   });
 }
 
+/** Every cast a model may declare. Anything else is refused when the model is read (AUD-04). */
+export const CASTS: ReadonlySet<string> = new Set<Cast>(['integer', 'boolean', 'datetime', 'json', 'money', 'string']);
+
+/** A cast outside {@link CASTS} (a typo like `'date'`): a programming error, never a silent NULL. */
+export function unknownCast(column: string, cast: unknown): AppError {
+  return new AppError('internal', 'db.errors.invalid_cast', { params: { column, cast: String(cast).slice(0, 32) } });
+}
+
+/** The cast of `column`, own keys only: a column named `toString` or `__proto__` has no cast. */
+export function castOf(casts: Readonly<Record<string, Cast>>, column: string): Cast | undefined {
+  return Object.hasOwn(casts, column) ? casts[column] : undefined;
+}
+
 /** App side → column: what the model writes for `value` under `cast`. Invalid values throw `validation_failed`. */
 export function encodeCast(column: string, cast: Cast | undefined, value: unknown): Primitive {
   if (value === null || value === undefined) return null;
@@ -45,6 +58,8 @@ export function encodeCast(column: string, cast: Cast | undefined, value: unknow
     case 'string':
       if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
       throw invalid(column, cast);
+    default:
+      throw unknownCast(column, cast);
   }
 }
 
@@ -74,6 +89,8 @@ export function decodeCast(cast: Cast | undefined, value: unknown): unknown {
       }
     case 'string':
       return String(value);
+    default:
+      throw unknownCast('', cast);
   }
 }
 
@@ -81,13 +98,13 @@ export function encodeRow(casts: Readonly<Record<string, Cast>>, values: Readonl
   const out: Record<string, Primitive> = {};
   for (const [column, value] of Object.entries(values)) {
     if (value === undefined) continue;
-    out[column] = encodeCast(column, casts[column], value);
+    out[column] = encodeCast(column, castOf(casts, column), value);
   }
   return out;
 }
 
 export function decodeRow(casts: Readonly<Record<string, Cast>>, row: Row): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [column, value] of Object.entries(row)) out[column] = decodeCast(casts[column], value);
+  for (const [column, value] of Object.entries(row)) out[column] = decodeCast(castOf(casts, column), value);
   return out;
 }

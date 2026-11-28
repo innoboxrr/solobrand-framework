@@ -26,16 +26,19 @@ export function formatMoney(cents: number, locale?: string): string {
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** UTC ISO from the API → the local `YYYY-MM-DDTHH:mm` a datetime-local input holds. */
+/**
+ * UTC ISO from the API → the local `YYYY-MM-DDTHH:mm:ss` a datetime-local input (step 1) holds.
+ * Seconds are kept, so saving an untouched form sends back the same instant.
+ */
 export function toDateTimeLocal(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 }
 
-/** A datetime-local value (local time) → UTC ISO for the API. Null if it is not a date. */
+/** A datetime-local value (local time; seconds and milliseconds optional, as browsers normalize it) → UTC ISO for the API. Null if it is not a date. */
 export function fromDateTimeLocal(value: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(value)) return null;
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }

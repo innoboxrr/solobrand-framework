@@ -42,6 +42,20 @@ interface Condition {
 export type WhereGroup<T extends Row> = (query: Builder<T>) => void;
 
 /** A value without a cast: primitives as-is, booleans 1/0, Dates as UTC ISO; everything else is refused. */
+/**
+ * Escapes `%`, `_` and `\` so a user's text matches literally inside a LIKE pattern (AUD-09):
+ * `where('title', 'like', `%${escapeLike(search)}%`)`. Every LIKE compiles with `ESCAPE '\'`.
+ */
+export function escapeLike(value: string): string {
+  if (typeof value !== 'string') throw new AppError('internal', 'db.errors.invalid_value');
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/** The highest page `paginate()` serves for a page size, so the offset stays a safe integer (AUD-06). */
+export function maxPage(perPage: number): number {
+  return Math.floor(Number.MAX_SAFE_INTEGER / perPage);
+}
+
 export function encodeValue(value: unknown): Primitive {
   if (value === null || typeof value === 'string') return value;
   if (typeof value === 'number') {
@@ -227,13 +241,16 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
 
   /**
    * `column IN (subquery)`: the subquery must be another Builder (selecting one column), so its SQL
-   * is compiled by the builder itself and its values stay bound parameters.
+   * is compiled by the builder itself and its values stay bound parameters. With `{ scope: true }` it is
+   * a scope like `ownedBy` (ANDed outside the user's conditions, never widened by an `orWhere`).
    */
-  whereInQuery(column: string, sub: Builder<Row>): this {
+  whereInQuery(column: string, sub: Builder<Row>, options: { readonly scope?: boolean } = {}): this {
     const col = quoteIdentifier(column);
     if (!(sub instanceof Builder)) throw new AppError('internal', 'db.errors.invalid_value');
     const { sql, params } = sub.toSql();
-    this.push('AND', { sql: `${col} IN (${sql})`, params });
+    const condition = { sql: `${col} IN (${sql})`, params };
+    if (options.scope === true) this.scopes.push(condition);
+    else this.push('AND', condition);
     return this;
   }
 
@@ -262,7 +279,9 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
     } else if (param === null && (op === '!=' || op === 'is not')) {
       this.push(boolean, { sql: `${col} IS NOT NULL`, params: [] });
     } else {
-      this.push(boolean, { sql: `${col} ${op.toUpperCase()} ?`, params: [param] });
+      // `\` is the LIKE escape character (see escapeLike), so a user's `%` / `_` can be made literal.
+      const tail = op === 'like' ? " ESCAPE '\\'" : '';
+      this.push(boolean, { sql: `${col} ${op.toUpperCase()} ?${tail}`, params: [param] });
     }
     return this;
   }
@@ -399,8 +418,9 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
 
   /** `page` is 1-based (bad input falls back to 1); `perPage` is clamped to 1..{@link MAX_PER_PAGE}. */
   async paginate(page: number, perPage: number = DEFAULT_PER_PAGE): Promise<Page<T>> {
-    const p = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
     const size = Number.isFinite(perPage) ? Math.min(MAX_PER_PAGE, Math.max(1, Math.floor(perPage))) : DEFAULT_PER_PAGE;
+    // Clamped so (p - 1) * size stays a safe integer: paginate(1e20) is an empty page, not a 500.
+    const p = Number.isFinite(page) ? Math.min(maxPage(size), Math.max(1, Math.floor(page))) : 1;
     const savedLimit = this.limitValue;
     const savedOffset = this.offsetValue;
     this.limitValue = null;

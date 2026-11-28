@@ -1,5 +1,6 @@
 import { AppError, type Logger } from '@solobrand/core';
 import type { Cast, Database, Row } from '../contracts.js';
+import { CASTS, unknownCast } from './casts.js';
 import type { Model, ModelClass } from './model.js';
 import type { RelationDef } from './relations.js';
 
@@ -73,7 +74,11 @@ export function metaOf(ctor: object): ModelMeta {
     casts[UPDATED_AT] = 'datetime';
   }
   if (softDeletes) casts[DELETED_AT] = 'datetime';
-  Object.assign(casts, read(s, 'casts', isRecord<Cast>, {}));
+  // Validated here, once per model use: an unknown cast throws instead of storing NULL (AUD-04).
+  for (const [column, cast] of Object.entries(read(s, 'casts', isRecord<unknown>, {}))) {
+    if (typeof cast !== 'string' || !CASTS.has(cast)) throw unknownCast(column, cast);
+    casts[column] = cast as Cast;
+  }
   return {
     name: read(s, 'name', isString, table),
     table,

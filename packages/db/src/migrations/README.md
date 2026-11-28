@@ -77,6 +77,18 @@ a rebuild (`db.schema.rebuild_needs_state`).
   reference it without ON DELETE action».
 - `status()` and `pending()` are read-only (no ledger is created). → «pending
   returns the SQL migrate() would run, without running anything».
+- No migration runs on a wrong replayed state (AUD-02): `migrate()` / `pending()`
+  refuse ledger rows whose migration left the code (`db.migrations.orphaned`). →
+  `audit.test.ts` «migrate() and pending() refuse while an applied migration is gone».
+- A rebuild never drops a live column or fires a live child's ON DELETE (AUD-02):
+  before each batch that rebuilds (and in `rollback`), `pragma_table_info` must
+  equal the replayed columns (`db.migrations.schema_drift`) and no live child may
+  have CASCADE / SET NULL / SET DEFAULT on the table. → «a rebuild is refused when
+  the live table has a column the migrations do not know», «…when a live child …
+  would cascade», «rollback() checks drift too».
+- A rebuild keeps the AUTOINCREMENT counter (AUD-03): `sqlite_sequence` is saved to
+  `__sb_rebuild_seq_<table>` and `max(current, saved)` restored in the same batch.
+  → «ids of deleted rows are not handed out again».
 
 ## Status
 
@@ -88,7 +100,7 @@ batch, `status`, `pending`); `migrationName(date, slug)` (UTC
 names); translation keys `db.schema.*` / `db.migrations.*` in es and en
 (`schemaMessages`, `migrationMessages`).
 
-**Tested:** 38 tests (incl. `src/exports.test.ts`) on in-memory SQLite (better-sqlite3, devDependency only,
+**Tested:** 46 tests (incl. `src/exports.test.ts`) on in-memory SQLite (better-sqlite3, devDependency only,
 via `migrations/sqlite-database.testkit.js`, plain JS so it never reaches `dist`):
 DDL runs, constraints bite, rebuilds keep rows/indexes/FKs, failed migrations
 leave nothing, rollback restores `sqlite_master` exactly, `pending()` equals
@@ -99,8 +111,9 @@ what `migrate()` sends.
   `migrate()` and is not in the list.
 - No `change()` / `renameColumn` / `dropIndex` / `dropForeign`: the frozen
   contract has none. Adding them later fits the same rebuild path.
-- A rebuild resets `sqlite_sequence` to the table's max id (AUTOINCREMENT may
-  reuse ids above the current maximum that were deleted before the rebuild).
+- ~~A rebuild resets `sqlite_sequence`~~ — fixed (AUD-03, fc62d4e).
 - The integrator should run one rebuild migration on real D1 (`wrangler d1
-  migrations` / Miniflare) to confirm `defer_foreign_keys` there matches SQLite.
+  migrations` / Miniflare) to confirm `defer_foreign_keys`, the drift check's
+  `pragma_table_info` / `pragma_foreign_key_list` reads and the `sqlite_sequence`
+  restore behave there as in SQLite.
 - ~~Proposal: `ForeignDefinition.nullable()` returns `ForeignDefinition`~~ — applied in 7acd39d.

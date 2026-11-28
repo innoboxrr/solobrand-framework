@@ -22,6 +22,8 @@ export interface UiRelation {
   readonly labelField: string | null;
   /** True when the related resource has an index the form can load options from. */
   readonly loadable: boolean;
+  /** The related index's `?q` field (its first `searchable`), or null: then the options cannot be searched. */
+  readonly search: string | null;
 }
 
 export interface UiField {
@@ -160,6 +162,7 @@ export function uiModel(app: AppSpec, name: string, spec: ModelSpec): UiModel {
           path: `/api/${relatedInfo?.resource ?? ''}`,
           labelField: related === null ? null : labelFieldOf(app, b.model),
           loadable: relatedInfo !== null && relatedInfo.actions.includes('index'),
+          search: relatedInfo?.searchable[0] ?? null,
         },
         tsType: 'number',
       } satisfies UiField;

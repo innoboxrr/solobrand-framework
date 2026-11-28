@@ -1,7 +1,7 @@
 import { AppError } from '@solobrand/core';
 import type { Blueprint, Schema } from '../contracts.js';
 import { columnSql, indexSql, TableBlueprint } from './blueprint.js';
-import { ident } from './sql.js';
+import { ident, literal } from './sql.js';
 import { SchemaState, type ColumnSpec, type IndexSpec, type TableState } from './state.js';
 
 /** Prefix of the scratch table of a rebuild. Reserved: never name a table like this. */
@@ -41,6 +41,15 @@ function droppableWithAlter(c: ColumnSpec | undefined): boolean {
 
 class SqliteSchema implements Schema {
   private readonly statements: string[] = [];
+  private readonly rebuiltTables: string[] = [];
+
+  /**
+   * Tables this schema rebuilds, in order. The migrator checks each against the live database
+   * before it runs the batch (AUD-02): a rebuild only keeps the columns the replayed state knows.
+   */
+  get rebuilds(): readonly string[] {
+    return [...this.rebuiltTables];
+  }
 
   constructor(readonly state: SchemaState) {}
 
@@ -91,6 +100,7 @@ class SqliteSchema implements Schema {
       added.some((c) => !addableWithAlter(c)) || drops.some((d) => !droppableWithAlter(known.columns.find((c) => c.name === d)));
 
     if (rebuild) {
+      if (!this.rebuiltTables.includes(table)) this.rebuiltTables.push(table);
       this.statements.push(...this.rebuildSql(table, known, next));
     } else {
       for (const i of droppedIdx) this.statements.push(`DROP INDEX ${ident(i.name)}`);
@@ -133,14 +143,30 @@ class SqliteSchema implements Schema {
     const scratch = `${REBUILD_PREFIX}${table}`;
     const common = after.columns.filter((c) => before.columns.some((b) => b.name === c.name)).map((c) => ident(c.name));
     const keep = common.length > 0 ? common.join(', ') : 'NULL AS "_"';
+    // DROP TABLE also drops the table's sqlite_sequence row, so ids of deleted rows would be handed out
+    // again (AUD-03). When the table is AUTOINCREMENT before and after, save the counter and restore
+    // max(current, saved) in the same batch.
+    const autoincrement = before.columns.some((c) => c.kind === 'id') && after.columns.some((c) => c.kind === 'id');
+    const seqScratch = ident(`${REBUILD_PREFIX}seq_${table}`);
+    const name = literal(table, 'name');
+    const saveSeq = autoincrement ? [`CREATE TABLE ${seqScratch} AS SELECT "seq" FROM "sqlite_sequence" WHERE "name" = ${name}`] : [];
+    const restoreSeq = autoincrement
+      ? [
+          `INSERT INTO "sqlite_sequence" ("name", "seq") SELECT ${name}, 0 WHERE NOT EXISTS (SELECT 1 FROM "sqlite_sequence" WHERE "name" = ${name})`,
+          `UPDATE "sqlite_sequence" SET "seq" = MAX("seq", COALESCE((SELECT MAX("seq") FROM ${seqScratch}), 0)) WHERE "name" = ${name}`,
+          `DROP TABLE ${seqScratch}`,
+        ]
+      : [];
     return [
       'PRAGMA defer_foreign_keys = ON',
+      ...saveSeq,
       `CREATE TABLE ${ident(scratch)} AS SELECT ${keep} FROM ${ident(table)}`,
       `DROP TABLE ${ident(table)}`,
       createTableSql(table, after.columns),
       ...(common.length > 0
         ? [`INSERT INTO ${ident(table)} (${common.join(', ')}) SELECT ${common.join(', ')} FROM ${ident(scratch)}`]
         : []),
+      ...restoreSeq,
       `DROP TABLE ${ident(scratch)}`,
       ...after.indexes.map((i: IndexSpec) => indexSql(table, i)),
     ];
@@ -194,6 +220,8 @@ class SqliteSchema implements Schema {
  * (the migrator does) so `table()` can rebuild tables when ALTER cannot;
  * the state is updated in place as statements are collected.
  */
-export function createSchema(state: SchemaState = new SchemaState()): Schema & { readonly state: SchemaState } {
+export function createSchema(
+  state: SchemaState = new SchemaState(),
+): Schema & { readonly state: SchemaState; readonly rebuilds: readonly string[] } {
   return new SqliteSchema(state);
 }

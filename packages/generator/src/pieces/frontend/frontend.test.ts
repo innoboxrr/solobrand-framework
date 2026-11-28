@@ -104,7 +104,14 @@ describe('security and conventions', () => {
   });
 
   it('imports from @solobrand/react only what its contract names', () => {
-    const allowed = new Set(['Button', 'Input', 'Card', 'Table', 'Modal', 'EmptyState', 'Badge', 'RequireAuth', 'createApiClient', 'type ApiClient', 'type ApiError']);
+    // Everything the package exports (frozen contract + F6's kit), read from its source.
+    const exported = new Set<string>();
+    for (const f of ['packages/react/src/index.ts', 'packages/react/src/kit/index.ts']) {
+      for (const m of readFileSync(join(repo, f), 'utf8').matchAll(/^export (?:type )?\{ ([^}]*) \}/gm)) for (const n of (m[1] ?? '').split(',')) exported.add(n.trim());
+      for (const m of readFileSync(join(repo, f), 'utf8').matchAll(/^export interface (\w+)/gm)) exported.add(m[1] ?? '');
+    }
+    const allowed = new Set([...exported].flatMap((n) => [n, `type ${n}`]));
+    expect(allowed.has('Select') && allowed.has('Textarea') && allowed.has('Pagination')).toBe(true);
     for (const spec of [fixture(), KITCHEN_SINK]) {
       for (const [path, src] of byPath(spec)) {
         for (const m of src.matchAll(/^import \{ (.*) \} from '@solobrand\/react';$/gm)) {
@@ -118,9 +125,9 @@ describe('security and conventions', () => {
     const api = file(fixture(), 'web/src/modules/reservas/api.ts');
     const support = file(fixture(), 'web/src/modules/support.ts');
     // base '' keeps the client's CSRF endpoint at /auth/csrf (a base would prefix it too)
-    expect(support).toContain('createApiClient();');
-    expect(support).toContain("credentials: 'same-origin'");
-    expect(api).toContain("getPage<Reserva>('/api/reservas', query)");
+    expect(support).toContain("createApiClient('', { locale: currentLocale });");
+    expect(support).not.toContain('fetch(');
+    expect(api).toContain("api.get<Page<Reserva>>('/api/reservas', { ...query })");
     expect(api).toContain('api.get<Reserva>(`/api/reservas/${id}`)');
     expect(api).toContain('api.patch<Reserva>(`/api/reservas/${id}`, input)');
     expect(api).toContain('api.delete(`/api/reservas/${id}`)');
@@ -183,9 +190,9 @@ describe('security and conventions', () => {
 describe('huecos', () => {
   const expected: Record<string, string[]> = {
     'api.ts': ['api.record', 'api.input', 'api.methods'],
-    'ListReservaPage.tsx': ['list.columns', 'list.actions', 'list.row-actions'],
+    'ListReservaPage.tsx': ['list.columns', 'list.row-actions', 'list.actions'],
     'ShowReservaPage.tsx': ['show.fields', 'show.actions'],
-    'ReservaForm.tsx': ['form.values', 'form.payload', 'form.fields'],
+    'ReservaForm.tsx': ['form.shown', 'form.values', 'form.payload', 'form.fields'],
     'routes.tsx': ['routes.extra'],
   };
   for (const [name, huecos] of Object.entries(expected)) {
@@ -260,11 +267,13 @@ describe('form inputs follow the field spec', () => {
     expect(f).toContain('type="date"');
     expect(f).toContain('type="datetime-local"');
     expect(f).toMatch(/name="stock"\n\s+type="number"/);
-    expect(f).toContain('<select name="kind"');
-    expect(f).toContain('<select name="category_id"');
-    expect(f).toContain("const categoryIdOptions = useOptions('/api/categories', 'name');");
-    expect(f).toContain('<input type="checkbox" name="active"');
-    expect(f).toContain('<textarea name="body"');
+    expect(f).toMatch(/<Select\n\s+label=\{t\('web.products.fields.kind'\)\}\n\s+name="kind"/);
+    expect(f).toMatch(/<Select\n\s+label=\{t\('web.products.fields.category_id'\)\}\n\s+name="category_id"/);
+    expect(f).toContain("const categoryIdOptions = useOptions('/api/categories', 'name', '', values['category_id'] ?? '');");
+    expect(f).toMatch(/<Checkbox\n\s+label=\{t\('web.products.fields.active'\)\}\n\s+name="active"/);
+    expect(f).toMatch(/<Textarea\n\s+label=\{t\('web.products.fields.body'\)\}\n\s+name="body"/);
+    expect(f).toMatch(/name="at"\n\s+type="datetime-local"[\s\S]*?step=\{1\}/);
+    expect(f).not.toMatch(/<(select|textarea|input)[ \n]/); // only kit controls
     expect(f).toContain('maxLength={2000}');
     expect(f).toContain('minLength={2}');
     expect(f).toContain("const KIND_OPTIONS = ['a', 'b', 'señal'] as const;");
@@ -283,7 +292,9 @@ describe('form inputs follow the field spec', () => {
 
   it('a relation whose model has no index falls back to a number input', () => {
     const review = file(KITCHEN_SINK, 'web/src/modules/reviews/ReviewForm.tsx');
-    expect(review).toContain('<select name="product_id"');
+    expect(review).toMatch(/<Select\n\s+label=\{t\('web.reviews.fields.product_id'\)\}/);
+    expect(review).toContain("const productIdOptions = useOptions('/api/products', 'title', productIdSearch, values['product_id'] ?? '');");
+    expect(review).toContain("label={t('web.crud.search_options', { field: t('web.reviews.fields.product_id') })}");
     expect(review).toMatch(/name="audit_id"\n\s+type="number"/);
   });
 
@@ -359,7 +370,11 @@ describe('format.ts (generated) converts exactly', async () => {
   it('datetime-local (local) ↔ UTC ISO, round trip', () => {
     const iso = f.fromDateTimeLocal('2026-03-05T09:30');
     expect(iso).toMatch(/^2026-03-0\dT\d{2}:30:00\.000Z$/);
-    expect(f.toDateTimeLocal(iso ?? '')).toBe('2026-03-05T09:30');
+    expect(f.toDateTimeLocal(iso ?? '')).toBe('2026-03-05T09:30:00');
+    const withSeconds = f.fromDateTimeLocal('2026-03-05T09:30:45');
+    expect(f.toDateTimeLocal(withSeconds ?? '')).toBe('2026-03-05T09:30:45');
+    expect(f.fromDateTimeLocal('2026-03-05T09:30:45.000')).toBe(withSeconds); // as browsers normalize it
+    expect(f.fromDateTimeLocal('2026-03-05T09:30:45.1234')).toBeNull();
     expect(f.fromDateTimeLocal('2026-03-05')).toBeNull();
     expect(f.fromDateTimeLocal('2026-13-45T99:99')).toBeNull();
     expect(f.toDateTimeLocal('nope')).toBe('');

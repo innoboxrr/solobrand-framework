@@ -35,7 +35,7 @@ describe('SEC-004 · orWhere binds to the condition before it', () => {
   it('where(A).where(B).orWhere(C) is A AND (B OR C)', async () => {
     const db = setup();
     const q = Note.query(db).where('user_id', 1).where('title', 'like', '%diary%').orWhere('body', 'like', '%secret%');
-    expect(q.toSql().sql).toBe('SELECT * FROM "notes" WHERE "user_id" = ? AND ("title" LIKE ? OR "body" LIKE ?) AND "deleted_at" IS NULL');
+    expect(q.toSql().sql).toBe('SELECT * FROM "notes" WHERE "user_id" = ? AND ("title" LIKE ? ESCAPE \'\\\' OR "body" LIKE ? ESCAPE \'\\\') AND "deleted_at" IS NULL');
     expect(ids(await q.orderBy('id').get())).toEqual([1, 4]); // never bob's 2 or 3
   });
 
@@ -68,7 +68,7 @@ describe('SEC-004 · where(fn) groups', () => {
       .where((q) => q.where('title', 'like', '%a%').where('body', 'like', '%b%'))
       .orWhere((q) => q.where('title', 'c').where('body', 'd'))
       .toSql();
-    expect(sql).toBe('SELECT * FROM "notes" WHERE "user_id" = ? AND (("title" LIKE ? AND "body" LIKE ?) OR ("title" = ? AND "body" = ?))');
+    expect(sql).toBe('SELECT * FROM "notes" WHERE "user_id" = ? AND (("title" LIKE ? ESCAPE \'\\\' AND "body" LIKE ? ESCAPE \'\\\') OR ("title" = ? AND "body" = ?))');
     expect(params).toEqual([1, '%a%', '%b%', 'c', 'd']);
   });
 
@@ -174,7 +174,7 @@ describe('contract · db.table() (typed as the frozen QueryBuilder) has groups, 
       .where((g) => g.where('title', 'like', '%diary%').orWhere('body', 'like', '%secret%'))
       .withHidden();
     expect(q.toSql()).toEqual({
-      sql: 'SELECT * FROM "notes" WHERE ("title" LIKE ? OR "body" LIKE ?) AND "user_id" = ?',
+      sql: 'SELECT * FROM "notes" WHERE ("title" LIKE ? ESCAPE \'\\\' OR "body" LIKE ? ESCAPE \'\\\') AND "user_id" = ?',
       params: ['%diary%', '%secret%', 1],
     });
     expect(ids(await q.orderBy('id').get())).toEqual([1, 4]);

@@ -225,7 +225,8 @@ export abstract class Model<A extends Row = Row> {
     });
     const local = this.attrs[keys.localKey];
     if (typeof local !== 'string' && typeof local !== 'number') throw new AppError('internal', 'db.errors.model_without_key');
-    return publicBuilderFor<AttributesOf<R>>(metaOf(Related), this.db).where(keys.foreignKey, local);
+    // A scope, not a condition (AUD-01): `ana.hasMany(Note).orWhere(...)` can never reach bob's notes.
+    return publicBuilderFor<AttributesOf<R>>(metaOf(Related), this.db).ownedBy(keys.foreignKey, local);
   }
 
   /**

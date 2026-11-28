@@ -41,6 +41,7 @@ const CRUD: Readonly<Record<string, Readonly<Record<Locale, string>>>> = {
   save: { es: 'Guardar', en: 'Save' },
   saving: { es: 'Guardando…', en: 'Saving…' },
   search: { es: 'Buscar', en: 'Search' },
+  search_options: { es: 'Buscar en {field}', en: 'Search {field}' },
   total: { es: '{total} en total', en: '{total} in total' },
   yes: { es: 'Sí', en: 'Yes' },
 };

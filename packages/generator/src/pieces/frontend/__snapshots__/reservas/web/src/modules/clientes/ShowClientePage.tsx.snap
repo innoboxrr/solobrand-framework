@@ -2,7 +2,7 @@
 import { Button, Card, EmptyState, Modal } from '@solobrand/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { failure, t } from '../support.js';
+import { t, useFailure } from '../support.js';
 import { clienteApi, clientesPath, type Cliente } from './api.js';
 
 interface Row {
@@ -27,6 +27,8 @@ export function ShowClientePage() {
   const [record, setRecord] = useState<Cliente | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const fail = useFailure();
 
   useEffect(() => {
     let alive = true;
@@ -38,7 +40,9 @@ export function ShowClientePage() {
         if (alive) setRecord(r);
       })
       .catch((e: unknown) => {
-        if (alive) setError(failure(e));
+        if (!alive) return;
+        const message = fail(e);
+        if (message !== null) setError(message);
       });
     return () => {
       alive = false;
@@ -46,13 +50,16 @@ export function ShowClientePage() {
   }, [id]);
 
   const confirmDelete = async (): Promise<void> => {
-    if (record === null) return;
+    if (record === null || removing) return;
+    setRemoving(true);
     try {
       await clienteApi.destroy(record.id);
       navigate(clientesPath);
     } catch (e: unknown) {
       setConfirming(false);
-      setError(failure(e));
+      setRemoving(false);
+      const message = fail(e);
+      if (message !== null) setError(message);
     }
   };
 
@@ -94,17 +101,25 @@ export function ShowClientePage() {
           ))}
         </dl>
       </Card>
-      <Modal open={confirming} title={t('web.crud.confirm_delete_title')} onClose={() => setConfirming(false)}>
-        <p className="text-sm">{t('web.crud.confirm_delete')}</p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setConfirming(false)}>
-            {t('web.crud.cancel')}
-          </Button>
-          <Button variant="danger" onClick={() => void confirmDelete()}>
-            {t('web.crud.delete')}
-          </Button>
-        </div>
-      </Modal>
+      <Modal
+        open={confirming}
+        role="alertdialog"
+        title={t('web.crud.confirm_delete_title')}
+        description={t('web.crud.confirm_delete')}
+        onClose={() => {
+          if (!removing) setConfirming(false);
+        }}
+        footer={
+          <>
+            <Button variant="secondary" disabled={removing} onClick={() => setConfirming(false)}>
+              {t('web.crud.cancel')}
+            </Button>
+            <Button variant="danger" loading={removing} onClick={() => void confirmDelete()}>
+              {t('web.crud.delete')}
+            </Button>
+          </>
+        }
+      />
     </section>
   );
 }
