@@ -328,9 +328,12 @@ function generatedTestStep(name, needs) {
       const summary = r.out.match(/Tests\s+[^\n]+/)?.[0] ?? '';
       if (r.code === 0) return summary || 'passed';
       // actingAs() only authenticates once the auth guards read the test hook (CONTRACT-CHANGES: F1 http + F3 auth + F2 testing).
-      const hookWired = walk(join(repo, 'packages/auth/src')).some((f) => !/\.test\.ts$/.test(f) && /readTestPrincipal/.test(readFileSync(f, 'utf8')));
-      if (!hookWired && /expected 401 to be/.test(r.out)) {
-        throw new Blocked(`generated tests answer 401 under actingAs() ${summary}`, 'actingAs() hook not read by the auth guards yet: F1 http (move readTestPrincipal) + F3 auth sessions/tokens (read it) + F2 testing (re-export)');
+      // The hook is live only once http exports readTestPrincipal (F1) AND the auth provider hands it to the guards (F3).
+      const httpExports = /readTestPrincipal/.test(readFileSync(join(repo, 'packages/http/src/index.ts'), 'utf8'));
+      const authProviderUses = walk(join(repo, 'packages/auth/src/provider')).some((f) => !/\.test\.ts$/.test(f) && /readTestPrincipal/.test(readFileSync(f, 'utf8')));
+      if ((!httpExports || !authProviderUses) && /expected 401 to be/.test(r.out)) {
+        const waits = [!httpExports && 'F1 http: export readTestPrincipal from @solobrand/http', !authProviderUses && 'F3 auth provider: pass it to the session/token guards (SessionGuard already accepts readTestPrincipal)'].filter(Boolean).join(' + ');
+        throw new Blocked(`generated tests answer 401 under actingAs() ${summary}`, waits);
       }
       throw new StepFailure(`generated tests failed ${summary}`, blameFrom(r.out, generated, '@solobrand/generator (generated tests)'), r.out);
     },
