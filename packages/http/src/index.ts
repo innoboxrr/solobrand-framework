@@ -7,7 +7,7 @@ export { createKernel } from './kernel/kernel.js';
 export { routeKey, throttleKey, THROTTLE_MIDDLEWARE, type RouteInfo, type ThrottleInfo } from './kernel/keys.js';
 export { throttle } from './kernel/throttle.js';
 export { createKernelRegistry, kernelRegistry, kernelRegistryToken, type KernelRegistry, type MiddlewareFactory } from './kernel/registry.js';
-export { validatorToken } from './kernel/form-request.js';
+export { validatorToken, validationLookupToken, databaseLookup, type ValidationLookup, type LookupDatabase } from './kernel/form-request.js';
 export { httpMessages, registerHttpMessages } from './kernel/messages.js';
 export { createRouter } from './router/router.js';
 export { createContext, DEFAULT_MAX_BODY, type CreateContextOptions } from './context/context.js';

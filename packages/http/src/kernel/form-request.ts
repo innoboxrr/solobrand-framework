@@ -3,8 +3,8 @@
  * `true`) → parse the body once → validate with the container's validator →
  * handle. Data is wrapped with `respond`; a Response passes through.
  */
-import { AppError, type Token } from '@solobrand/core';
-import { createValidator, validationTokens, type Input, type Validator } from '@solobrand/validation';
+import { AppError, token, type Token } from '@solobrand/core';
+import { createValidator, validationTokens, type Input, type ValidationContext, type Validator } from '@solobrand/validation';
 import { FormRequest, type Action, type FormRequestClass, type Handler, type HttpContext } from '../contracts.js';
 import { entriesToInput, setOwn } from '../context/body.js';
 import { isAppError } from './errors.js';
@@ -15,6 +15,45 @@ import { isAppError } from './errors.js';
  * `exists`). Unbound, the stock `createValidator()` is used.
  */
 export const validatorToken: Token<Validator> = validationTokens.validator;
+
+/** What `unique` / `exists` call to count rows (`ValidationContext.lookup`). */
+export type ValidationLookup = NonNullable<ValidationContext['lookup']>;
+
+/**
+ * Where the kernel finds the query runner for `unique` / `exists` (AUD-33). When
+ * bound, `runFormRequest` passes it to the validator — the stock one or the one at
+ * `validatorToken` — on every validation. Bind it next to the database:
+ *
+ *   app.singleton(validationLookupToken, (c) => databaseLookup(c.make(dbTokens.database)));
+ *
+ * (`@solobrand/http` does not import `@solobrand/db`: the dependency goes app → both.)
+ */
+export const validationLookupToken: Token<ValidationLookup> = token<ValidationLookup>('http.validation_lookup');
+
+type LookupParam = string | number | boolean | null;
+
+/** The one method of `@solobrand/db`'s `Database` a lookup needs (a real Database satisfies it). */
+export interface LookupDatabase {
+  first(sql: string, params?: readonly LookupParam[]): Promise<Readonly<Record<string, unknown>> | null>;
+}
+
+/**
+ * A lookup over a database: runs the rule's `SELECT COUNT(...)` (always with bound
+ * parameters) and returns the count. Anything but a count is a 500, never a pass.
+ */
+export function databaseLookup(db: LookupDatabase): ValidationLookup {
+  return async (sql, params) => {
+    const bound = params.map((p): LookupParam => {
+      if (p === null || typeof p === 'string' || typeof p === 'number' || typeof p === 'boolean') return p;
+      throw new AppError('internal', 'errors.lookup_param_invalid');
+    });
+    const row = await db.first(sql, bound);
+    const raw: unknown = row === null ? 0 : Object.values(row)[0];
+    const count = typeof raw === 'bigint' ? Number(raw) : typeof raw === 'string' && /^[0-9]{1,15}$/.test(raw) ? Number(raw) : raw;
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new AppError('internal', 'errors.lookup_bad_result');
+    return count;
+  };
+}
 
 let stock: Validator | null = null;
 function defaultValidator(): Validator {
@@ -46,7 +85,8 @@ export async function runFormRequest(Cls: FormRequestClass, ctx: HttpContext): P
   if (Object.keys(rules).length > 0) {
     const input = requestInput(ctx, await ctx.body());
     const validator = ctx.container.has(validatorToken) ? ctx.container.make(validatorToken) : defaultValidator();
-    const result = await validator.validate(input, rules);
+    const lookup = ctx.container.has(validationLookupToken) ? ctx.container.make(validationLookupToken) : undefined;
+    const result = await validator.validate(input, rules, lookup ? { lookup } : {});
     if (!result.ok) {
       const e = result.error;
       if (!isAppError(e)) throw new AppError('internal', 'errors.validator_bad_result');
