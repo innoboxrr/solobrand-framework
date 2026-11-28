@@ -1,6 +1,6 @@
 export type * from './contracts.js';
-import { notImplemented, token } from '@solobrand/core';
-import type { Database, DbTokens, Migration, Migrator } from './contracts.js';
+import { token } from '@solobrand/core';
+import type { Database, DbTokens, Migrator } from './contracts.js';
 
 export const dbTokens: DbTokens = {
   database: token<Database>('db.database'),
@@ -24,7 +24,29 @@ export {
   type AttributesOf,
 } from './model/model.js';
 
-/** Implemented by F2 (P24-57). */
-export function createMigrator(_db: Database, _migrations: readonly Migration[]): Migrator {
-  return notImplemented('F2 db');
-}
+// Schema + migrations sub-front. Named exports, not `export *`: the schema's
+// identifier quoter would clash with the query builder's `quoteIdentifier`
+// (that one also accepts `table.column`; DDL only takes plain names).
+export {
+  createSchema,
+  SchemaState,
+  REBUILD_PREFIX,
+  guessTable,
+  indexName,
+  sqlLiteral,
+  schemaMessages,
+  type ColumnKind,
+  type ColumnSpec,
+  type IndexSpec,
+  type OnDelete,
+  type TableState,
+} from './schema/index.js';
+export {
+  createMigrator,
+  LEDGER_TABLE,
+  migrationName,
+  sortMigrations,
+  MIGRATION_NAME,
+  migrationMessages,
+  type MigratorOptions,
+} from './migrations/index.js';
