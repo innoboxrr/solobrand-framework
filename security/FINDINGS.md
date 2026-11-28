@@ -21,8 +21,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-006 | **High** | F3 accounts | Fixed | Login lockout is check-then-act: concurrent guesses bypass it |
 | SEC-007 | Low | F3 accounts | Fixed | No per-account login cap: rotating IPs resets the budget |
 | SEC-008 | Low | F1 http kernel | Fixed | Errors raised by global middleware are rendered without the security headers |
-| SEC-009 | **High** | F4 generator | Open | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
+| SEC-009 | **High** | F4 generator | Fixed | Model names reach generated code and file paths unvalidated (code injection, path traversal) |
 | SEC-010 | Medium | release / CI | Fixed | Release job runs mutable actions and dependency install scripts with publish + write credentials |
+| SEC-011 | Medium | F3 accounts | Open | The account-wide login counter locks the owner out too (targeted lockout DoS) |
+| SEC-012 | Low | F5 app template | Open | The `.dev.vars.example` APP_KEY placeholder passes the 32-character check |
 
 ---
 
@@ -44,6 +46,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `SELECT COUNT(DISTINCT ${c}) FROM ${t} WHERE ${c} IN (…)` and keep `=== values.length`
   (values are already de-duplicated). Note: SQLite compares `1` and `'1'` differently by
   column affinity; de-duplicate after `lookupValue` normalization, as today.
+- **Verified (red team)**: `COUNT(DISTINCT …)` with `=== values.length`; mixed `1`/`'1'` fail safe.
 - **Status**: **Fixed** — `exists` now sends `SELECT COUNT(DISTINCT "c") FROM "t" WHERE "c" IN (…)`
   over the de-duplicated values and passes only when the count equals the number of values
   (`=== values.length`). Unit test in `packages/validation/src/validator.test.ts`
@@ -148,6 +151,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: count first, atomically, then decide: `const n = await throttle.hit(pairKey)`
   (the upsert already returns the count) and refuse **before** verifying when
   `n > maxAttempts`; on success `clear(pairKey)`. Same for the IP key and `changePassword`.
+- **Verified (red team)**: counts before verifying via the atomic upsert; `release()` gives back only the
+  attempt a success spent (no budget farming by logging into one's own account). 50 concurrent → ≤ 5.
 - **Status**: **Fixed** — `attempt()` hits the email+IP, IP and account counters (atomic upsert) *before*
   verifying and refuses once a count passes its budget; `changePassword` counts first too.
 
@@ -163,6 +168,8 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Fix**: add a third key `login-account|email` with a wider budget (e.g. `maxAttempts × 10`
   per window) that slows the account down (lockout or exponential delay) without a full
   denial-of-service lever; group IPv6 by /64 in the IP key.
+- **Verified (red team)**: 200 distinct IPv4 sources and 200 distinct /64s → ≤ 50 verifications; IPv6
+  spellings of one /64 share a bucket. The fix opens SEC-011 (the counter also refuses the owner).
 - **Status**: **Fixed** — a `login-account|email` counter with a `maxAttempts × 10` budget per window;
   IPv6 is bucketed by /64 (`ipBucket`); a password reset clears the account counter, so an attacker's
   lockout ends as soon as the owner proves control of the inbox.
@@ -207,6 +214,11 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   event names `^[a-z0-9]+(\.[a-z0-9_]+)+$`, scopes `^[a-z0-9_]+(:[a-z0-9_*]+)?$`; and make the
   writer refuse any `GeneratedFile.path` that is absolute, contains a `..` segment or a
   backslash. Field names are already safe in code (quoted with `q()`/`key()`, tested).
+- **Status**: **Fixed** (ea8f49d) — `assertSafeModel` validates model, field, owner, relation, event,
+  scope, searchable and enum names; every `GeneratedFile.path` must match a safe relative pattern.
+- **Verified (red team)**: the 5 model payloads, 4 hostile *app* names (16 files generated, the name
+  reaches none), and code in enum values / events / scopes are all refused or inert.
+  `tests/generator/pieces.test.ts`. Still open on the generator side: `parseSpec` and the writer.
 
 ## SEC-010 — Release job runs mutable code with publish + write credentials
 
@@ -235,6 +247,39 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `persist-credentials: false`, and publishing needs an explicit yes: a manual dispatch from
   main typing `publish`, or a `v*` tag on main. Tests: the two SEC-010 tests above are now
   `it`, plus `scripts/release/release.test.mjs` → `release.yml (SEC-010 …)`.
+
+## SEC-011 — The account-wide login counter locks the owner out too
+
+- **Severity**: Medium · **Threat**: T-AU-1, T-RC-4 (ASVS 2.2.1: anti-automation must not enable denial of service; API6) · **Owner**: F3 accounts
+- **Where**: `packages/auth/src/accounts/service.ts:153-158` (the SEC-007 fix) — `login-account|email`
+  is hit and checked **before** the password is verified, for every source, with a budget of
+  `maxAttempts × 10` per window.
+- **Attack**: 11 source addresses × 5 wrong guesses (the email+IP key stops each source at 5) push
+  the account counter past 50; from then on the owner — any IP, **correct password** — gets
+  `auth.throttled` for the whole window. Repeat every 15 minutes and the account is locked
+  indefinitely. An IPv6 /48 (free from tunnel brokers) holds 65 536 /64 buckets. The reset that
+  clears the counter is undone by the next 55 requests.
+- **Test**: `security/tests/auth/accounts.test.ts` → `SEC-011: the owner with the right password still gets in while an attacker keeps the account locked`.
+- **Fix** (keep SEC-007 closed): make the account counter *not* a hard pre-verification refusal for
+  sources with a good history — e.g. a signed "known device" cookie set on each successful login
+  (OWASP device cookies) that exempts that browser from the account-wide counter (it keeps its own
+  email+IP budget); for unknown sources over the account budget, add a step-up (e-mailed one-time
+  login link) or a progressive delay instead of a flat refusal. Test both: the attacker stays
+  capped (SEC-007) and the owner from a known device gets in (SEC-011).
+
+## SEC-012 — The `.dev.vars.example` APP_KEY placeholder passes the 32-character check
+
+- **Severity**: Low (needs the placeholder to reach a deployed app) · **Threat**: T-SE-5, T-ST-2 (ASVS 6.4.1, 14.1.3) · **Owner**: F5 app template
+- **Where**: `templates/app/.dev.vars.example` (`APP_KEY=change-me-to-32-or-more-random-characters`,
+  42 chars) and `templates/app/app/providers/DatabaseServiceProvider.ts:34`
+  (`secret.length < 32` is the only check).
+- **Attack**: a developer copies the example (or sets the same value as the production secret).
+  The storage signing key is then a string printed in every generated repository: anyone can
+  mint valid signed URLs for any key in the bucket (other users' files).
+- **Test**: `security/tests/template/defaults.test.ts` → `SEC-012: the placeholder APP_KEY from .dev.vars.example is refused`.
+- **Fix**: refuse any key containing `change-me` (or equal to the example) and require entropy:
+  e.g. decode as base64url and demand ≥ 32 random bytes, which a sentence never is. Make the
+  example value invalid on purpose (`APP_KEY=` empty) so `sb dev` must write a random one.
 
 ---
 
@@ -275,6 +320,19 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `pick(fillable)`, FK `ownedBy` rule against IDOR through foreign keys, `index` serialized
   via `toJSON`, paginate clamped, identifiers checked again at runtime. Finding SEC-009;
   SEC-004 is invited by the single-field search.
+- **auth gate** @ `dd02761`: deny by default (unknown ability, subject without policy, no fallback from
+  a subject to `define`), inherited names never abilities, only `=== true` allows, a throwing check or
+  hook denies (a broken reporter too), guests need `guest()`, a token's required scope beats policies
+  and `before` hooks, strict ownership compares, `hide` → 404. 12 attacks, `tests/auth/gate.test.ts`.
+- **sb build / deploy** @ `f24faa5`: assets refuse symlinks, dot segments, control chars and
+  backslashes; deploy only over https (http only on localhost), no credentials in the URL,
+  `redirect: 'error'` (the token never replays to another host), token redacted from errors,
+  bundle.json re-validated (app slug pattern, module/asset paths confined to the build dir).
+- **app template** @ `b7b18ff`: secure headers first in the global middleware, no CORS unless exact
+  origins are configured, `web/public/_headers` gives the static SPA (login page included) a CSP
+  with `script-src 'self'` and `frame-ancestors 'none'`, `.dev.vars`/`.env` ignored, no secret in
+  `wrangler.jsonc`. Finding SEC-012. *Info*: `_headers` has no `Strict-Transport-Security` (the API
+  responses set it, so browsers still pin the host) and allows `style-src 'unsafe-inline'`.
 - **CI / release** @ `deb5cd4`: read-only default permissions, no `pull_request_target`,
   expressions via `env:`, release restricted to the canonical repo, scripts spawn without a
   shell. Finding SEC-010. *Info*: `ci.yml` interpolates `${{ matrix.package }}` (directory
@@ -292,6 +350,12 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   dropping `errors` for 5xx.
 
 ## Cross-front risks to watch (not findings yet)
+
+- **Deploy vs. local assets config** (functional, F5 cli): `sb build` ships
+  `run_worker_first: ['/api/*', '/auth/*']` (`packages/cli/src/bundle/build.ts:20`), but the template's
+  `wrangler.jsonc` excludes `/auth/reset-password` and `/auth/verify-email` so the SPA serves the
+  pages the e-mails link to. Deployed, those links hit the Worker (405) — password reset breaks in
+  production, and the reset token in the URL lands in the Worker's request logs.
 
 - **T-ST-1**: the router URI-decodes params, so `GET /files/..%2F..%2Fusers%2F2%2Fx` hands a
   route `key = "../../users/2/x"` (tested in `tests/http/router.test.ts`). `@solobrand/storage`

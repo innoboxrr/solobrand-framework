@@ -26,6 +26,7 @@ function world() {
     routes: (r) => {
       authRoutes(r);
       r.post('/api/transfer', () => respond({ moved: true })).middleware('auth');
+      r.get('/api/billing', () => respond({ card: '4242' })).middleware('auth', 'verified');
       r.get('/api/posts', () => respond({ ok: true })).middleware('auth', 'scope:posts:read');
       r.post('/api/posts', () => respond({ ok: true })).middleware('auth', 'scope:posts:write');
     },
@@ -89,6 +90,18 @@ describe('Bearer exemption cannot carry a cookie session (T-BR-3)', () => {
     const w = world();
     await w.signIn('ana@x.test', 'ana');
     expect((await w.send('POST', '/api/transfer', { as: 'ana', origin: 'https://attacker.solobrand.app', headers: { 'Sec-Fetch-Site': 'same-site' } })).status).toBe(419);
+  });
+});
+
+describe('verified (T-AC-6)', () => {
+  it('an unverified user is 403 on a verified route; a token of that user is too', async () => {
+    const w = world();
+    await w.signIn('ana@x.test', 'ana');
+    const res = await w.send('GET', '/api/billing', { as: 'ana' });
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('4242');
+    const minted = (await (await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read'] } })).json()) as { data: { token: string } };
+    expect((await w.send('GET', '/api/billing', { bearer: minted.data.token })).status).toBe(403);
   });
 });
 

@@ -67,7 +67,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `sec:` generator/pieces.test.ts (policy hides). |
 | T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | **SEC-004**; `TODO` generator golden. |
 | T-AC-3 | FormRequest without `authorize()` is open. | `FormRequest.authorize` defaults to `false` (http contract). | `sec:` access-control.test.ts, kernel.test.ts (403). |
-| T-AC-4 | Policy ability not listed → allowed. | Gate: an ability a policy does not list is **denied**; `null` user denied (auth). | `TODO` auth gate; `it.todo` in sec. |
+| T-AC-4 | Policy ability not listed → allowed. | Gate: an ability a policy does not list is **denied**; `null` user denied (auth). | `sec:` auth/gate.test.ts. |
 | T-AC-5 | Token holder uses an endpoint outside its scopes (BFLA). | `scope:<name>` middleware; token scopes re-filtered against config on every request (auth tokens). | `owner:` tokens.test.ts; `sec:` api-tokens.test.ts. |
 | T-AC-6 | Unverified user reaches `verified` routes. | `verified` middleware → 403 (auth). | `TODO`. |
 | T-AC-7 | `public` actions in app.json open more than declared. | Generator emits `authorize() { return true }` only for listed actions. | `TODO` generator. |
@@ -76,7 +76,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-AU-1 | Credential stuffing / brute force on `/auth/login`. | `throttle` per email+IP (`auth_attempts`), rate limiter (http). | `owner:`; `sec:` accounts.test.ts — **SEC-006** (concurrency), **SEC-007** (IP rotation). |
+| T-AU-1 | Credential stuffing / brute force on `/auth/login`. | `throttle` per email+IP (`auth_attempts`), rate limiter (http). | `sec:` accounts.test.ts — SEC-006/007 fixed + verified; **SEC-011** (account lockout DoS). |
 | T-AU-2 | **Account enumeration** via login, register, reset: message, status or **timing**. | Same response for every branch; `fakeVerify()` on unknown user (auth passwords/accounts). | `sec:` passwords.test.ts, accounts.test.ts, provider-e2e.test.ts. |
 | T-AU-3 | Weak password storage. | PBKDF2-SHA256, 100 000 it. (Workers cap), 16 B salt, self-describing + `needsRehash`, constant-time verify; min 12, common list, max 1024 (DoS). | `owner:` passwords; `sec:` passwords.test.ts. |
 | T-AU-4 | **Session fixation**: attacker plants a session id, victim logs in, attacker rides it. | `SessionManager.login` rotates: the old id is invalidated (auth sessions). | `sec:` sessions.test.ts. |
@@ -114,7 +114,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-IN-5 | **Prototype pollution** via JSON body (`__proto__`, `constructor.prototype`) into validated data, config or merges. | Own-property reads, `defineProperty` writes (validation); `deepMerge` must skip `__proto__` (core). | `sec:` mass-assignment/kernel tests; **SEC-002**. |
 | T-IN-6 | Type confusion: arrays/objects where scalars expected (`email[]=`, `{ "$gt": "" }`). | Type rules reject; bodies that are arrays/null have no fields (validation). | `sec:` validation-attacks.test.ts. |
 | T-IN-7 | ReDoS in built-in formats. | Linear patterns + length caps (validation). | `sec:` validation-attacks.test.ts. |
-| T-IN-8 | `exists`/`unique` logic errors let invalid foreign keys through. | Correct SQL semantics (validation). | **SEC-001**. |
+| T-IN-8 | `exists`/`unique` logic errors let invalid foreign keys through. | Correct SQL semantics (validation). | SEC-001 fixed + verified. |
 | T-IN-9 | Log injection / forged log lines. | One JSON object per line, reserved fields win (core logger). | `sec:` logging.test.ts. |
 
 ### 2.5 Resource consumption — API4, API6 · ASVS V11, V12.1
@@ -155,14 +155,14 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-SE-2 | Stack traces / SQL in error responses. | Kernel renders `AppError` as `{ message: t(key), errors }`; unknown errors → 500 with a generic key, details only in logs (http kernel). | `sec:` kernel.test.ts. |
 | T-SE-3 | Insecure defaults reachable by omission (no CSP, no HSTS, CORS `*`, sessions `SameSite=None`). | Defaults are the secure ones; disabling is explicit and named (http, auth). | `owner:`; `sec:` defaults.test.ts. |
 | T-SE-4 | Config pollution / wrong values accepted at runtime. | Validated once at boot with zod, frozen (core). | `owner:`; `sec:` prototype-pollution.test.ts. |
-| T-SE-5 | Secrets committed in generated code or `wrangler.toml`. | Generator never writes secrets; `sb doctor` checks; template `.gitignore` covers `.dev.vars` (generator, cli). | `TODO`. |
+| T-SE-5 | Secrets committed in generated code or `wrangler.toml`. | Generator never writes secrets; `sb doctor` checks; template `.gitignore` covers `.dev.vars` (generator, cli). | `sec:` template/defaults.test.ts — **SEC-012** (placeholder APP_KEY). |
 
 ### 2.9 Generated code and huecos — B2, B6 · ASVS V1, V10
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
 | T-GE-1 | **Unsafe defaults in generated code**: routes without `auth`, `authorize() { return true }`, owner column in `rules`, raw SQL template strings. | Generator templates: `auth` on every non-public route, owner from `ctx.user`, rules from `fields` only (generator). | `sec:` generator/pieces.test.ts. |
-| T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | **SEC-009**; `sec:` generator/pieces.test.ts. |
+| T-GE-2 | **Code injection into generated files** from `app.json` (model name `X'; process.exit()//`, field names with quotes/newlines, event names, scopes). | `parseSpec` validates every identifier (PascalCase/snake_case regex) before any template; values emitted with `JSON.stringify` (generator). | SEC-009 fixed + verified; `sec:` generator/pieces.test.ts; `TODO` parseSpec. |
 | T-GE-3 | Path traversal from `app.json` into the file system (`"app": "../../etc"`, model names with `/`). | Paths built only from validated identifiers; writer refuses paths outside root (generator, cli). | **SEC-009**; `TODO` writer. |
 | T-GE-4 | Skeleton edited outside huecos (AI "fixes" `authorize`). | `guard` with manifest hashes; `audit` flags hand-rolled routes without `// @a-mano` (generator). | `TODO`. |
 | T-GE-5 | Dev MCP tools write outside the project or run commands from prompt content. | MCP tools are read-only except `generate`, which goes through the same validated writer (mcp). | `TODO`. |

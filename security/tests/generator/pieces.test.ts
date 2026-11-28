@@ -25,6 +25,7 @@ function generateAll(app: AppSpec): { files: GeneratedFile[]; errors: string[] }
 
 const owned = (fields: Record<string, string>): ModelSpec => ({ fields, policy: { owner: 'user_id' } });
 const spec = (models: Record<string, ModelSpec>): AppSpec => ({ app: 'demo', models });
+const spec_ = spec;
 
 describe('safe defaults in generated code (T-GE-1)', () => {
   const { files } = generateAll(spec({ Nota: { ...owned({ titulo: 'string|max:120', cuerpo: 'string' }), searchable: ['titulo', 'cuerpo'] } }));
@@ -87,6 +88,29 @@ describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
   ])('a hostile FIELD name is quoted in code (%j)', (field) => {
     const { files } = generateAll(spec({ Nota: owned({ [field]: 'string' }) }));
     for (const f of files) expect(f.contents, f.path).not.toMatch(/^[^'/]*globalThis\.pwned = 1/m);
+  });
+
+  it.each(["demo'); globalThis.pwned = 1; ('", '../../../tmp/pwned', 'demo\nglobalThis.pwned = 1', 'demo`${globalThis.pwned = 1}`'])(
+    'SEC-009 (verify): a hostile APP name %j never reaches code or paths',
+    (appName) => {
+      const { files } = generateAll({ app: appName, models: { Nota: owned({ titulo: 'string' }) } });
+      for (const f of files) {
+        expect(f.path.split('/'), f.path).not.toContain('..');
+        expect(f.contents, f.path).not.toMatch(/^[^'`"/]*globalThis\.pwned = 1/m);
+        expect(f.contents, f.path).not.toContain('${globalThis.pwned');
+      }
+    },
+  );
+
+  it('SEC-009 (verify): enum values, events and scopes with code are refused', () => {
+    for (const spec of [
+      { fields: { estado: "enum:a,b'); globalThis.pwned = 1; ('" }, policy: { owner: 'user_id' } },
+      { fields: { titulo: 'string' }, policy: { owner: 'user_id' }, events: { store: "x.y'); globalThis.pwned = 1; ('" } },
+      { fields: { titulo: 'string' }, policy: { owner: 'user_id', scopes: { index: "a'); globalThis.pwned = 1; ('" } } },
+    ] as ModelSpec[]) {
+      const { files } = generateAll(spec_({ Nota: spec }));
+      for (const f of files) expect(f.contents, f.path).not.toMatch(/^[^'/]*globalThis\.pwned = 1/m);
+    }
   });
 
   it.todo('T-GE-2: parseSpec refuses non-identifier model/field/event/scope names with their JSON path (when F4 lands it)');

@@ -94,3 +94,44 @@ describe('secure headers on errors (T-BR-5)', () => {
     expect(res.headers.get('Content-Security-Policy')).toBeTruthy();
   });
 });
+
+describe('request isolation and body cap through the kernel (T-MT-1, T-RC-1)', () => {
+  it('request-scoped singletons and ctx.user never leak between concurrent requests', async () => {
+    const { token } = await import('@solobrand/core');
+    const who = token<{ id: string }>('test.who');
+    const app = createApplication({ env: {}, logger: { debug() {}, info() {}, warn() {}, error() {} } });
+    const k = createKernel({
+      app,
+      routes: (r) =>
+        r.get('/me/:id', async (ctx) => {
+          if (!ctx.container.has(who)) ctx.container.singleton(who, () => ({ id: ctx.params['id'] ?? '' }));
+          await new Promise((res) => setTimeout(res, Math.random() * 5));
+          return Response.json({ id: ctx.container.make(who).id, user: ctx.user });
+        }),
+    });
+    const ids = Array.from({ length: 40 }, (_, i) => String(i));
+    const out = await Promise.all(ids.map(async (id) => (await (await k.fetch(new Request(`${APP}/me/${id}`), {}, exec)).json()) as { id: string; user: unknown }));
+    expect(out.map((o) => o.id)).toEqual(ids);
+    expect(out.every((o) => o.user === null)).toBe(true);
+  });
+
+  it('ctx.body() stops a chunked body without Content-Length at maxBody (413), reading little past it', async () => {
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (sent > 64 * 1024 * 1024) return c.close();
+        sent += 65536;
+        c.enqueue(new TextEncoder().encode('"'.padEnd(65536, 'a')));
+      },
+    });
+    const app = createApplication({ env: {}, logger: { debug() {}, info() {}, warn() {}, error() {} } });
+    const k = createKernel({ app, routes: (r) => r.post('/api/open', Open), maxBody: 1024 * 1024 });
+    const res = await k.fetch(
+      new Request(`${APP}/api/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, duplex: 'half' } as RequestInit),
+      {},
+      exec,
+    );
+    expect(res.status).toBe(413);
+    expect(sent).toBeLessThan(4 * 1024 * 1024);
+  });
+});

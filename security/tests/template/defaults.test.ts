@@ -43,9 +43,9 @@ describe('secrets in the template (T-SE-5)', () => {
     expect(storageWith('short')).toBe('app.errors.app_key_missing');
   });
 
-  // SEC-013: the example's placeholder is 42 characters, so the length check accepts it; an app
+  // SEC-012: the example's placeholder is 42 characters, so the length check accepts it; an app
   // that ships it signs storage URLs with a key printed in every generated repository.
-  it.fails('SEC-013: the placeholder APP_KEY from .dev.vars.example is refused', () => {
+  it.fails('SEC-012: the placeholder APP_KEY from .dev.vars.example is refused', () => {
     const placeholder = /APP_KEY=(\S+)/.exec(read('.dev.vars.example'))?.[1] ?? '';
     expect(placeholder.length).toBeGreaterThanOrEqual(32);
     expect(storageWith(placeholder)).toBe('app.errors.app_key_missing');

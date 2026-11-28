@@ -4,16 +4,6 @@
  */
 import { describe, it } from 'vitest';
 
-describe('F3 auth gate (T-AC-4/6)', () => {
-  it.todo('T-AC-4: Gate denies abilities a policy does not list, and a null user');
-  it.todo('T-AC-6: verified middleware → 403 for unverified users');
-});
-
-describe('F1 http kernel (T-MT-1, T-RC-1)', () => {
-  it.todo('T-MT-1: request-scoped state never leaks between two concurrent requests');
-  it.todo('T-RC-1: ctx.body() enforces maxBody on chunked bodies');
-});
-
 describe('F8 storage (T-ST-*)', () => {
   it.todo('T-ST-1: put/get/delete refuse ../, %2e%2e, leading /, backslash, NUL and control chars in keys');
   it.todo('T-ST-2: signed URLs: tampered key/expiry rejected, expired rejected, constant-time compare');
