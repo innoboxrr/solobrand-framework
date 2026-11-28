@@ -62,9 +62,11 @@ export default createKernel({
   the input, and validating first would let an unauthorized caller probe `unique` rules.
 - **HEAD** runs GET without a body; **OPTIONS** → 204 with `Allow` (CORS preflights are
   answered earlier by `cors()`); **405** with `Allow`; unknown verbs never routed.
-- **Errors**: an `AppError` → `{ data: null, message, errors? }` translated by
-  `Accept-Language` (es/en), error `headers` (e.g. `RateLimitError`) copied; anything else →
-  500 `errors.internal`, logged with its stack via `app.logger`, never in the response.
+- **Errors**: a 4xx `AppError` → `{ data: null, message, errors? }` translated by
+  `Accept-Language` (es/en), error `headers` (e.g. `RateLimitError`) copied. **Every 5xx**
+  (`AppError('internal' | 'unavailable')` or anything thrown) → `{ data: null, message }` with
+  the generic `errors.internal` only — never its key, params or `errors` (AUD-32); those, and
+  the stack, go to `app.logger` (`http.unhandled`).
 - **Per request**: `app.scope()` container with `httpTokens.context` and `httpTokens.router`;
   `ctx.ip` = `CF-Connecting-IP` only; `ctx.locals.get(routeKey)` = matched route.
 - **Throttle**: `route.throttle('login')` runs the middleware named `throttle` with

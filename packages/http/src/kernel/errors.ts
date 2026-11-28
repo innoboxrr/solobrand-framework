@@ -1,6 +1,9 @@
 /**
- * Errors → responses. An AppError renders as the envelope with its translated
- * message; anything else is a 500 that says nothing about what broke.
+ * Errors → responses. A 4xx AppError renders as the envelope with its translated
+ * message and field errors; every 5xx (an AppError('internal' | 'unavailable') or
+ * anything else) is the generic `errors.internal` and nothing more (AUD-32): its
+ * message key, params and `errors` (binding names, config issues, rule names) go
+ * to the log only.
  */
 import { STATUS, type AppErrorShape, type Application, type Translator } from '@solobrand/core';
 import { parseMessageKey } from '@solobrand/validation';
@@ -35,11 +38,13 @@ export function envelopeResponse(status: number, body: Envelope<null>, headers?:
 
 export function renderAppError(error: AppErrorShape, t: Translator): Response {
   const status = STATUS[error.code];
+  // A server error is the server's business: the client learns that it failed, not why.
+  const internal = status >= 500;
   const body: { data: null; message: string; errors?: Record<string, string[]> } = {
     data: null,
-    message: t.t(error.messageKey, error.params),
+    message: internal ? t.t('errors.internal') : t.t(error.messageKey, error.params),
   };
-  if (error.errors) {
+  if (error.errors && !internal) {
     const errors: Record<string, string[]> = {};
     for (const [field, keys] of Object.entries(error.errors)) {
       // Entries may carry params (`validation.max.string?max=255`, see @solobrand/validation).
@@ -67,7 +72,7 @@ export function renderError(error: unknown, app: Application, request: Request):
   try {
     const t = translatorFor(app, request);
     if (isAppError(error)) {
-      if (error.code === 'internal') logUnhandled(app, error);
+      if (STATUS[error.code] >= 500) logUnhandled(app, error);
       return renderAppError(error, t);
     }
     logUnhandled(app, error);
@@ -81,7 +86,12 @@ export function renderError(error: unknown, app: Application, request: Request):
 function logUnhandled(app: Application, error: unknown): void {
   try {
     const context: Record<string, unknown> = { error: error instanceof Error ? error.message : String(error) };
-    if (isAppError(error) && error.params) context.params = error.params;
+    if (isAppError(error)) {
+      context.code = error.code;
+      context.messageKey = error.messageKey;
+      if (error.params) context.params = error.params;
+      if (error.errors) context.errors = error.errors;
+    }
     if (error instanceof Error && error.stack) context.stack = error.stack;
     app.logger.error('http.unhandled', context);
   } catch {
