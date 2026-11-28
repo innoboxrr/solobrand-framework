@@ -201,3 +201,17 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
   y esa clave vive en el catálogo del módulo: el menú muestra la clave. Dentro de los módulos ya
   se traduce todo (su `t` mira primero sus catálogos y luego el de la app).
 - **Quién lo necesita**: F5 plantilla.
+
+## Decisiones del integrador, segunda tanda (2026-11-28)
+
+| Propuesta | Decisión | Lo aplica |
+|---|---|---|
+| react: el cliente conserva `meta` (paginación) | Aceptada | F6 react cliente (+ F4 frontend pasa de `getPage` a `api.get`) |
+| react: props del kit (`Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState`, `Badge`) tal como las propone F4 frontend | Aceptada: el kit exporta esos nombres con esas props | F6 react kit |
+| plantilla: `t` lee los catálogos de los módulos generados | Aceptada | F5 plantilla |
+| platform: `events.sale` en `PlatformClient` | Aceptada | F8 platform |
+| db: `where(fn)` / `orWhere(fn)` / `ownedBy` / `withHidden` en `QueryBuilder` | Aceptada (ya decidida) | F2 db consultas |
+
+Y una regla nueva: **el framework corre en Windows también** (el dueño desarrolla en Windows).
+Nada de `spawn('npm')` sin `.cmd`/`shell` en win32, nada de rutas con `/` fijas: `node:path`
+y prueba que pase en `win32` (los paquetes de Node: cli, mcp, generator).
