@@ -109,7 +109,7 @@ check: removing the bearer rule or the verification-owner rule turns those tests
   `global` (keep them there only to fix their order). Nothing breaks if it waits: both are now no-ops.
 - `actingAs()` hook: wired — the guards get `readTestPrincipal` only under `testHookAllowed(env)`
   (SEC-013, provider part); `auth.csrf` asks for the token only for a real cookie session, never for a
-  hook principal. Open for others: http's length-only key check, the token guard's default.
+  hook principal. SEC-013 is Fixed (http's `testKeyAcceptable` + this provider gate).
 - SEC-011: the owner on a NEW device during an attack is still capped (no mailed one-time login link
   yet); a password reset lifts it.
 - `register` hashes in both branches, but a new account does two more writes than a taken one; the
