@@ -23,7 +23,7 @@ export interface AuthConfig {
   };
   readonly passwords: {
     readonly minLength: number; // default 12
-    readonly iterations: number; // PBKDF2-SHA256, default 210_000
+    readonly iterations: number; // PBKDF2-SHA256, default 100_000 (the Cloudflare Workers cap)
   };
   readonly verification: { readonly required: boolean; readonly ttlMinutes: number };
   readonly reset: { readonly ttlMinutes: number }; // default 60, single use
