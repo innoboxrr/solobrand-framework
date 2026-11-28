@@ -89,3 +89,25 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   añadir. Hoy la app tiene que llamar `authRoutes(r)` y `authMiddlewareMap(config)` a mano, y
   `scope:*` sólo existe para los scopes declarados.
 - **Quién lo necesita**: F3 auth, F5 plantilla (una línea menos en cada app), F8 platform.
+
+## core/validation: los params de un error de validación viajan dentro de la clave (F1 validation)
+
+- **Qué**: `AppErrorShape.errors` está congelado como `Record<string, readonly string[]>`, así
+  que un mensaje con params no tiene dónde llevarlos. `@solobrand/validation` los codifica en
+  la misma cadena, estilo query string: `validation.max.string?max=255`,
+  `validation.between.numeric?min=1&max=10`, `validation.same?other=password` (nombre y valor
+  con `encodeURIComponent`; sin params, la clave sola). Exporta `parseMessageKey(entry)` →
+  `{ key, params }`, `formatMessageKey(key, params)` y `translateErrors(errors, t)`. Propuesta,
+  una de dos:
+  1. **Fijar este formato** como el contrato de `errors` (documentarlo en el comentario de
+     `AppErrorShape.errors`) y que `http` y `react` usen `parseMessageKey`/`translateErrors`.
+  2. **Cambiar el tipo** a `Record<string, readonly (string | { key: string; params?: Record<string, string | number> })[]>`
+     o añadir `errorParams?: Record<string, readonly (Record<string, string | number> | undefined)[]>`
+     en paralelo. Rompe a quien hoy trata cada entrada como `string`.
+  Prefiero la 1: no rompe nada, la clave sigue siendo una cadena serializable en el sobre
+  `{ errors }` y un cliente que no la entienda aún muestra algo con sentido.
+- **Por qué**: sin params, «Debe tener al menos {min} caracteres» no se puede renderizar.
+  Las claves de reglas propias (`extend`) usan el mismo formato cuando devuelven `params`.
+- **Quién lo necesita**: F1 http (renderiza `errors` al responder 422, si traduce en el
+  servidor), F6 react (formularios: mostrar el mensaje por campo), F4/F5 (tests generados que
+  comparan `errors`).
