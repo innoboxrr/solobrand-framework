@@ -32,7 +32,7 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   owner/reserved/foreign-key columns not declared as fields, scopes declared in `auth.api_tokens`, events
   and policy actions among the model's actions, searchable fields that exist. Every problem has its path.
   Editors and AIs: `schema/app.schema.json` (`"$schema"` in app.json).
-- **Engine** — pieces from `src/pieces/registry.ts` (backend, frontend; a folder not landed yet is skipped)
+- **Engine** — pieces from `src/pieces/registry.ts` (backend, then frontend; static imports)
   run once with `model = null` and once per model; files sorted by path; duplicate or unsafe paths
   (`../`, absolute, the manifest, orphans) are refused. `once` files are written only if missing.
   Huecos (`// @hueco name` … `// @fin-hueco`; also `{/* */}`, `/* */`, `#`, `<!-- -->` markers) are put back by
