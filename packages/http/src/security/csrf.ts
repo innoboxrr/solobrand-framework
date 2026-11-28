@@ -28,10 +28,29 @@ export interface CsrfOptions {
   /** Extra origins (exact) trusted for unsafe requests besides the app's own. */
   readonly trustedOrigins?: readonly string[];
   /**
+   * The session cookie name(s) (default `__Host-sb_session`, the auth session's). With the
+   * default `isCookieAuthenticated`, only a request carrying one of THESE is cookie-
+   * authenticated (AUD-38): an analytics or preference cookie is not ambient authority.
+   */
+  readonly sessionCookie?: string | readonly string[];
+  /**
    * Whether the request is authenticated by cookie (default: it carries a
-   * `Cookie` header). Only those need the token; the origin check always runs.
+   * `sessionCookie`). Only those need the token; the origin check always runs.
    */
   readonly isCookieAuthenticated?: (ctx: HttpContext) => boolean;
+}
+
+export const DEFAULT_SESSION_COOKIE = '__Host-sb_session';
+
+/** The names of the cookies a `Cookie` header carries (values ignored). */
+export function cookieNames(header: string | null): Set<string> {
+  const names = new Set<string>();
+  for (const part of (header ?? '').split(';')) {
+    const at = part.indexOf('=');
+    const name = (at === -1 ? '' : part.slice(0, at)).trim();
+    if (name !== '') names.add(name);
+  }
+  return names;
 }
 
 /** A fresh CSRF token (256 random bits, base64url) for a new session. */
@@ -98,7 +117,14 @@ export function csrf(options: CsrfOptions): Middleware {
   const field = options.field === undefined ? '_token' : options.field;
   const maxFormBytes = options.maxFormBytes ?? 1024 * 1024;
   const trusted = new Set(options.trustedOrigins ?? []);
-  const isCookieAuthenticated = options.isCookieAuthenticated ?? ((ctx: HttpContext) => ctx.request.headers.has('Cookie'));
+  const sessionCookies: readonly string[] =
+    options.sessionCookie === undefined ? [DEFAULT_SESSION_COOKIE] : typeof options.sessionCookie === 'string' ? [options.sessionCookie] : options.sessionCookie;
+  const isCookieAuthenticated =
+    options.isCookieAuthenticated ??
+    ((ctx: HttpContext) => {
+      const names = cookieNames(ctx.request.headers.get('Cookie'));
+      return sessionCookies.some((name) => names.has(name));
+    });
 
   return async (ctx, next) => {
     if (SAFE_METHODS.has(ctx.request.method.toUpperCase())) return next();

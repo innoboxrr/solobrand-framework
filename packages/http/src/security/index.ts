@@ -6,7 +6,7 @@ export { secureHeaders, cspNonce, buildCsp, DEFAULT_CSP, DEFAULT_PERMISSIONS_POL
 export type { SecureHeadersOptions, CspDirectives, HstsOptions } from './headers.js';
 export { cors } from './cors.js';
 export type { CorsOptions } from './cors.js';
-export { csrf, generateCsrfToken, hasBearerToken, readFormToken } from './csrf.js';
+export { csrf, generateCsrfToken, hasBearerToken, readFormToken, cookieNames, DEFAULT_SESSION_COOKIE } from './csrf.js';
 export type { CsrfOptions, CsrfTokenSource } from './csrf.js';
 export {
   rateLimit,

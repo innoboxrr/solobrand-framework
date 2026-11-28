@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HttpContext } from '../contracts.js';
-import { csrf, generateCsrfToken, timingSafeEqual, type CsrfTokenSource } from './index.js';
+import { cookieNames, csrf, generateCsrfToken, timingSafeEqual, type CsrfTokenSource } from './index.js';
 import { fakeContext, ok } from './fake-context.test-helper.js';
 
 // Two sessions, each with its own server-side token.
@@ -11,7 +11,7 @@ const source: CsrfTokenSource = {
     return sid ? (TOKENS[sid] ?? null) : null;
   },
 };
-const mw = csrf({ tokens: source, trustedOrigins: ['https://admin.example.com'] });
+const mw = csrf({ tokens: source, sessionCookie: 'sid', trustedOrigins: ['https://admin.example.com'] });
 const APP = 'https://app.example.com';
 
 function post(headers: Record<string, string>, method = 'POST') {
@@ -173,7 +173,7 @@ describe('csrf', () => {
     });
 
     it('reads at most maxFormBytes: an oversized form is 413, not buffered', async () => {
-      const small = csrf({ tokens: source, maxFormBytes: 64 });
+      const small = csrf({ tokens: source, sessionCookie: 'sid', maxFormBytes: 64 });
       await expect(small(urlencoded(`pad=${'a'.repeat(10_000)}&_token=${TOKENS.alice!}`), ok)).rejects.toMatchObject({
         code: 'payload_too_large',
         status: 413,
@@ -181,14 +181,43 @@ describe('csrf', () => {
     });
 
     it('field: false accepts the header only', async () => {
-      const headerOnly = csrf({ tokens: source, field: false });
+      const headerOnly = csrf({ tokens: source, sessionCookie: 'sid', field: false });
       await expect419(headerOnly(urlencoded(`_token=${TOKENS.alice!}`), ok));
     });
 
     it('honours a custom field name', async () => {
-      const custom = csrf({ tokens: source, field: 'csrf' });
+      const custom = csrf({ tokens: source, sessionCookie: 'sid', field: 'csrf' });
       expect((await custom(urlencoded(`csrf=${TOKENS.alice!}`), ok)).status).toBe(200);
       await expect419(custom(urlencoded(`_token=${TOKENS.alice!}`), ok));
     });
+  });
+});
+
+describe('AUD-38: only the configured session cookie makes a request cookie-authenticated', () => {
+  const sessions: CsrfTokenSource = { token: (ctx) => (cookieNames(ctx.request.headers.get('Cookie')).has('__Host-sb_session') ? TOKENS.alice! : null) };
+  const byDefault = csrf({ tokens: sessions });
+
+  it('an unrelated cookie does not demand the token', async () => {
+    const res = await byDefault(post({ Cookie: '_ga=GA1.2.3; theme=dark', Origin: APP }), ok);
+    expect(res.status).toBe(200);
+  });
+
+  it('the default session cookie does, among others', async () => {
+    await expect419(byDefault(post({ Cookie: '_ga=1; __Host-sb_session=abc', Origin: APP }), ok));
+    expect((await byDefault(post({ Cookie: '_ga=1; __Host-sb_session=abc', Origin: APP, 'X-CSRF-Token': TOKENS.alice! }), ok)).status).toBe(200);
+  });
+
+  it('a name that only contains the session name is not it', async () => {
+    expect((await byDefault(post({ Cookie: 'x__Host-sb_session=abc; __Host-sb_session_old=1', Origin: APP }), ok)).status).toBe(200);
+  });
+
+  it('a configured list of names', async () => {
+    const mw2 = csrf({ tokens: source, sessionCookie: ['sid', 'legacy_sid'] });
+    await expect419(mw2(post({ Cookie: 'legacy_sid=alice', Origin: APP }), ok));
+  });
+
+  it('cookieNames reads names only', () => {
+    expect([...cookieNames('a=1; b = 2;c;  =x; d=')]).toEqual(['a', 'b', 'd']);
+    expect(cookieNames(null).size).toBe(0);
   });
 });
