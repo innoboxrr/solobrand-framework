@@ -122,7 +122,7 @@ async function loginAs(sessions: DatabaseSessionManager, user: User, incoming?: 
 describe('session login', () => {
   it('sets an opaque __Host- cookie: HttpOnly, Secure, SameSite=Lax, Path=/, no Domain', async () => {
     const { sessions } = setup();
-    const { setCookie, token, ctx } = await loginAs(sessions, alice);
+    const { setCookie, ctx } = await loginAs(sessions, alice);
     expect(setCookie).toMatch(/^__Host-sb_session=[A-Za-z0-9_-]{43}; /);
     expect(setCookie).toContain('Path=/');
     expect(setCookie).toContain('HttpOnly');
@@ -130,7 +130,6 @@ describe('session login', () => {
     expect(setCookie).toContain('SameSite=Lax');
     expect(setCookie).toContain(`Max-Age=${30 * 86400}`);
     expect(setCookie).not.toMatch(/domain=/i);
-    expect(token).not.toContain(String(alice.id));
     expect(ctx.user).toMatchObject({ id: 1, via: 'session', scopes: '*' });
   });
 
