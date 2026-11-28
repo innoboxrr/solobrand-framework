@@ -81,53 +81,55 @@ The temp app is kept on failure (path printed) for inspection.
 - Placeholders: `{{app_name}}`, `{{app_title}}`, `{{framework_version}}` (in `package.json`, `app.json`,
   `wrangler.jsonc`, `config/app.ts`, `lang/*.json`, `web/index.html`, the manifest, README).
 
-## Blocked on other fronts (exact errors, 2026-11-28, second pass)
+## Open items on other fronts (2026-11-28, third pass)
 
-| Step | Owner | Exact error |
+Nothing blocks the golden any more. Two items remain, each owned elsewhere:
+
+| Item | Owner | Exact state |
 |---|---|---|
-| `web` (after generate) | **F6 react kit** | `TS2305: Module '"@solobrand/react"' has no exported member 'Button'` (also `Card`, `EmptyState`, `Badge`, `Modal`, `Input`, `Table`): the generated modules import the kit by the names CONTRACT-CHANGES accepted; `packages/react/src/index.ts` does not re-export them yet |
-| Tailwind v4 (integrator item 1) | **F5 cli** (`packages/cli/package.json` devDependencies) | **not applied yet.** The template on v4 makes `packages/cli/src/bundle/template.test.ts` fail (`BundleError: cli.build.web_failed`), because the repo resolves `tailwindcss` 3.4.19 (from `@solobrand/cli` devDeps) and has no `@tailwindcss/vite`; my edit of the CLI's devDeps was refused (another front's package), so pushing v4 would turn `npm test` red. The change is ready: [`patches/tailwind-v4.patch`](./patches/tailwind-v4.patch) (`git apply golden/patches/tailwind-v4.patch`) moves the template to `@tailwindcss/vite` + `@import 'tailwindcss'` + the kit's `theme.css`/`kit.css`/`tailwind.css`, `data-theme` light/dark, kit token classes, and drops `postcss.config.js`/`tailwind.config.ts`. Apply it together with `npm install -w @solobrand/cli -D tailwindcss@^4.1.0 @tailwindcss/vite@^4.1.0`. Verified by hand (v4 in a scratch dir): `vite build web` → 27.6 kB CSS with `.bg-bg`, `.text-fg-muted`, `.bg-primary-soft`, `dark` via `data-theme`. Golden's `web:build` step builds whichever version the template uses and goes BLOCKED with this owner if v4 deps are missing |
+| Tailwind v4 (integrator item 1) | **F5 cli** (`packages/cli/package.json` devDependencies) | **ready, not applied.** The repo resolves `tailwindcss` 3.4.19 (a devDependency of `@solobrand/cli`) and has no `@tailwindcss/vite`; with the template on v4, `packages/cli/src/bundle/template.test.ts` fails (`BundleError: cli.build.web_failed`). My edit of the CLI's devDependencies was refused (another front's package), so pushing v4 would turn `npm test` red. Apply together: `npm install -w @solobrand/cli -D tailwindcss@^4.1.0 @tailwindcss/vite@^4.1.0` and `git apply golden/patches/tailwind-v4.patch` (template on `@tailwindcss/vite` + `@import 'tailwindcss'` + the kit's `theme.css`/`kit.css`/`tailwind.css`, `data-theme` light/dark, kit token classes; drops `postcss.config.js`/`tailwind.config.ts`). Verified by hand with v4 in a scratch dir: `vite build web` → 27.6 kB CSS with `.bg-bg`, `.text-fg-muted`, `.bg-primary-soft`, `dark` via `data-theme`. Golden's `web:build` builds whichever version the template uses (BLOCKED with this owner if the template is on v4 and the deps are missing). |
+| `{scope}` not interpolated | **F3 auth** / **F1 validation** | a token request with an undeclared scope answers `El permiso «{scope}» no está declarado en la configuración.` (param left in the message) |
 
-Fixed in this pass (template seams): `tests/support.ts` now exports what the generated tests import
-(`signIn`, `tokenFor`, `createUser` by real registration, `PASSWORD`); `config/auth.ts` reads
-`auth.api_tokens.scopes` and `auth.verify_email` from `app.json` (generated scope tests got
-`422 scopes: not declared`); the template's generated files are byte-identical to the generator's
-zero-model output (`app/http/support.ts`, `web/src/modules/{format,support,messages}.ts`,
-`i18n.{es,en}.json`, indexes); storage via `storageProvider()`; `t` reads the module catalogs.
-Seen in passing, owner F3 auth / F1 validation: the 422 above rendered
-`El permiso «{scope}» no está declarado` — the `{scope}` param is not interpolated.
+Fixed in the template during these passes: `tests/support.ts` exports what the generated tests
+import (`signIn`, `tokenFor`, `createUser` by real registration, `PASSWORD`); `config/auth.ts`
+reads `auth.api_tokens.scopes` and `auth.verify_email` from `app.json`; generated files are
+byte-identical to the generator's zero-model output; storage is `storageProvider()` wrapped by
+the template's random-bytes APP_KEY rule (`app/providers/StorageServiceProvider.ts`) — storage's own
+check lets `your-app-key-goes-here-your-app-key-goes-here` through, the template refuses it;
+`t` reads the module catalogs; `sb build` from the app root built web without utilities (Tailwind 3
+looked for its config in the cwd) — the PostCSS config now names it and `content` is relative.
 
-## Status — TERMINADO 2026-11-28 (backend end to end; web waits on the kit)
+## Status — TERMINADO 2026-11-28
 
-`npm run golden` exits 0 on `main`: build → template → link → `typecheck:new` → `test:new` (22) →
-`web:new` → `sb generate` (47 files; the FALLBACK is gone) → `sb verify`/`guard`/`audit` (no
-findings) → `typecheck` → `test` (25: template + the golden scenario) → `test:generated` (14: the
-generator's own tests, real sign-in and API tokens with scopes) — all PASS. One step BLOCKED:
-`web` (generated modules need the kit's `Button`/`Card`/`EmptyState`/`Badge`/`Modal`/`Input`/
-`Table` from `@solobrand/react`, F6), then `web:build`. Tailwind v4 is ready as a patch, waiting on
-the CLI's devDependencies (table above). `tsc`, `npm test` (1938) and `npm run coverage` (99.1 %
-lines, 93.7 % branches) green at push.
+`npm run golden` exits 0 end to end on `main` with **no BLOCKED steps**: build → template → link →
+`typecheck:new` → `test:new` (22) → `web:new` → `sb generate` (47 files, no fallback) →
+`sb verify`/`guard`/`audit` (no findings) → `typecheck` → `test` (25: template + the golden
+scenario) → `test:generated` (14: the generator's tests, real sign-in, API tokens with scopes) →
+`web` (generated React modules against the kit) → `web:build` (`vite build web` as `sb build` does,
+utilities present). `tsc`, `npm test` (2025) and `npm run coverage` (99.2 % lines, 93.8 % branches)
+green at push. Open, owned elsewhere: Tailwind v4 (ready patch, needs the CLI's devDependencies)
+and an un-interpolated `{scope}` message (table above).
 
 **Implemented**
 - `templates/app`: `app.json` (auth on, no models), `src/worker.ts`, `bootstrap/app.ts`
-  (providers: Database, `storageProvider()`, `authProvider()`, Auth, App), `config/{app,auth,cors,
-  database}.ts` (zod, validated at boot; `auth` reads scopes and `verify_email` from app.json),
-  `app/kernel.ts` (auth via KernelRegistry), `app/support/appKey.ts` (SEC-012), routes, middleware,
-  policies, services, `database/` (`allMigrations`), `lang/{es,en}.json`, `web/` (Vite + React +
-  `@solobrand/react`, account routes, dashboard placeholder, modules hook, `t` over app + module
-  catalogs, light/dark, `_headers` with a strict CSP), generated files byte-identical to the
-  generator's zero-model output, `tests/` (support with the generator's helpers, auth smoke,
-  config, APP_KEY, lang), `wrangler.jsonc`, manifest, `package.json`, `.gitignore`,
-  `.dev.vars.example` (`CHANGE_ME`), README, `AGENTS.md` / `CLAUDE.md`.
+  (providers: Database, storage, `authProvider()`, Auth, App), `config/{app,auth,cors,database}.ts`
+  (zod, validated at boot; `auth` follows app.json), `app/kernel.ts` (auth via KernelRegistry),
+  `app/providers/StorageServiceProvider.ts` + `app/support/appKey.ts` (SEC-012), routes,
+  middleware, policies, services, `database/` (`allMigrations`), `lang/{es,en}.json`, `web/` (Vite +
+  React + `@solobrand/react`, account routes, dashboard placeholder, modules hook, `t` over app +
+  module catalogs, light/dark, `_headers` with a strict CSP; builds from the app root), generated
+  files byte-identical to the generator's zero-model output, `tests/` (support with the generator's
+  helpers, auth smoke, config, APP_KEY, lang), `wrangler.jsonc`, manifest, `package.json`,
+  `.gitignore`, `.dev.vars.example` (`CHANGE_ME`), README, `AGENTS.md` / `CLAUDE.md`.
 - `golden/run.mjs` (PASS/FAIL/BLOCKED per step, blame per package/front, JSON report),
   `golden/e2e/golden.e2e.test.ts`, `golden/reservas.app.json`, `golden/patches/tailwind-v4.patch`,
   root `npm run golden`.
 
-**Tested** — green: guests 401, session isolation, no enumeration on forgot-password, 419 on a forged
-CSRF token, 422 on a short password, secure headers, no CORS by default, config and APP_KEY
-refusals (SEC-012), and the golden scenario (another user's record 404 on show/update/delete, list
-scoped to its owner, 422 on a foreign `servicio_id`, public read / owner-only write) plus the 14
-generated tests (owner policies, scopes on real API tokens, `user_id` from the session).
+**Tested** — green: guests 401, session isolation, no enumeration on forgot-password, 419 on a
+forged CSRF token, 422 on a short password, secure headers, no CORS by default, config refusals,
+APP_KEY refusals (SEC-012 and its verify cases), the golden scenario (another user's record 404 on
+show/update/delete, list scoped to its owner, 422 on a foreign `servicio_id`, public read /
+owner-only write) and the 14 generated tests (owner policies, scopes on real API tokens, `user_id`
+from the session).
 
-**Left** (other fronts): F6 kit exports → `web`/`web:build`; F5 cli devDeps → apply the Tailwind v4
-patch; F3/F1: `{scope}` not interpolated in the scope validation message.
+**Left**: the two open items above (other fronts).

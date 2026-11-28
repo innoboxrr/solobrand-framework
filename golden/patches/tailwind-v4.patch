@@ -32,11 +32,19 @@ index a9b095b..6e335e4 100644
    </body>
 diff --git a/templates/app/web/postcss.config.js b/templates/app/web/postcss.config.js
 deleted file mode 100644
-index 99417eb..0000000
+index aac2ac2..0000000
 --- a/templates/app/web/postcss.config.js
 +++ /dev/null
-@@ -1 +0,0 @@
--export default { plugins: { tailwindcss: {}, autoprefixer: {} } };
+@@ -1,9 +0,0 @@
+-import { fileURLToPath } from 'node:url';
+-
+-// The config path is explicit: `sb build` runs Vite from the app root, not from web/.
+-export default {
+-  plugins: {
+-    tailwindcss: { config: fileURLToPath(new URL('./tailwind.config.ts', import.meta.url)) },
+-    autoprefixer: {},
+-  },
+-};
 diff --git a/templates/app/web/src/index.css b/templates/app/web/src/index.css
 index 04b193a..7044d6c 100644
 --- a/templates/app/web/src/index.css
@@ -189,16 +197,17 @@ index 4ed205e..24a29fe 100644
  }
 diff --git a/templates/app/web/tailwind.config.ts b/templates/app/web/tailwind.config.ts
 deleted file mode 100644
-index db64e3d..0000000
+index 0542b15..0000000
 --- a/templates/app/web/tailwind.config.ts
 +++ /dev/null
-@@ -1,19 +0,0 @@
+@@ -1,20 +0,0 @@
 -import type { Config } from 'tailwindcss';
 -
 -// Colors are CSS variables (src/index.css) so light/dark and your brand change in one place.
 -export default {
 -  darkMode: 'class',
--  content: ['./index.html', './src/**/*.{ts,tsx}', './node_modules/@solobrand/react/dist/**/*.js'],
+-  // Relative to this file: `sb build` runs Vite from the app root, not from web/.
+-  content: { relative: true, files: ['./index.html', './src/**/*.{ts,tsx}', '../node_modules/@solobrand/react/dist/**/*.js'] },
 -  theme: {
 -    extend: {
 -      colors: {
