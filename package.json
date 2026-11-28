@@ -13,7 +13,7 @@
     "build": "tsc -b packages/*",
     "typecheck": "tsc -b packages/* --noEmit",
     "test": "vitest run",
-    "golden": "npm run -w @solobrand/cli golden --if-present",
+    "golden": "node golden/run.mjs",
     "changeset": "changeset",
     "release": "npm run build && changeset publish"
   },
