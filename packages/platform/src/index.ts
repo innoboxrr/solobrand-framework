@@ -6,7 +6,8 @@
  * (secret `SOLOBRAND_APP_TOKEN`), and SoloBrand charges credits.
  * An app IS an event source of the CRM: `events.emit()` posts signed events.
  */
-import { notImplemented, token, type Result, type Token } from '@solobrand/core';
+import { token, type Result, type Token } from '@solobrand/core';
+import { buildPlatformClient, type PlatformClientOptions, type SoloBrandPlatformClient } from './client.js';
 
 export interface PlatformEvent {
   /** Declared in the app's event source, e.g. 'reserva.creada', 'crm.sale.paid'. */
@@ -33,6 +34,41 @@ export interface PlatformClient {
 
 export const platformToken: Token<PlatformClient> = token<PlatformClient>('platform');
 
-export function createPlatformClient(_env: Readonly<Record<string, unknown>>, _ctx: ExecutionContext): PlatformClient {
-  return notImplemented('F8 platform');
+/**
+ * The client for this request. Throws at once (`platform.env_missing` / `platform.env_invalid`)
+ * when a `SOLOBRAND_*` var is missing or wrong. `options` is an F8 addition (fetch, logger, retries…).
+ */
+export function createPlatformClient(
+  env: Readonly<Record<string, unknown>>,
+  ctx: ExecutionContext,
+  options?: PlatformClientOptions,
+): SoloBrandPlatformClient {
+  return buildPlatformClient(env, ctx, options);
 }
+
+export {
+  NAME_PATTERN,
+  SECRET_KEY,
+  errorForStatus,
+  isValidName,
+  scrubData,
+  type EmitInput,
+  type PlatformClientOptions,
+  type SaleEvents,
+  type SaleInput,
+  type SoloBrandPlatformClient,
+} from './client.js';
+export { MIN_EVENTS_KEY_LENGTH, PLATFORM_ENV_KEYS, readPlatformEnv, type PlatformEnv, type PlatformEnvKey } from './env.js';
+export { platformMailer } from './mailer.js';
+export { platformMessages } from './messages.js';
+export { platformProvider, type PlatformProviderOptions } from './provider.js';
+export { saleEvents } from './sale.js';
+export {
+  SIGNATURE_HEADER,
+  SIGNATURE_TOLERANCE_SECONDS,
+  SIGNATURE_VERSION,
+  parseSignatureHeader,
+  signEvent,
+  verifyEventSignature,
+} from './signature.js';
+export { ULID_PATTERN, ulid } from './ulid.js';

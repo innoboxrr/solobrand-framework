@@ -1,0 +1,33 @@
+/** The messages @solobrand/platform ships, in es and en. `platformProvider()` adds them. */
+export const platformMessages: Readonly<Record<'es' | 'en', Readonly<Record<string, string>>>> = {
+  en: {
+    'platform.env_missing': 'SoloBrand platform is not configured. Missing: {missing}.',
+    'platform.env_invalid': 'SoloBrand platform configuration is invalid: {invalid}.',
+    'platform.no_credits': 'You have run out of SoloBrand credits. Top up to continue.',
+    'platform.unavailable': 'SoloBrand is unavailable right now. Try again later.',
+    'platform.bad_response': 'SoloBrand answered something unexpected. Try again later.',
+    'platform.unauthorized': 'This app is not authorized with SoloBrand (check SOLOBRAND_APP_TOKEN).',
+    'platform.forbidden': 'This app is not allowed to use that SoloBrand service.',
+    'platform.rate_limited': 'Too many requests to SoloBrand. Try again later.',
+    'platform.invalid_input': 'SoloBrand rejected the data sent.',
+    'platform.service_invalid': 'Invalid SoloBrand service name "{service}".',
+    'platform.service_not_found': 'The SoloBrand service "{service}" does not exist.',
+    'platform.service_failed': 'The SoloBrand service failed.',
+    'platform.mail_invalid': 'The email message is not valid.',
+  },
+  es: {
+    'platform.env_missing': 'La plataforma SoloBrand no está configurada. Falta: {missing}.',
+    'platform.env_invalid': 'La configuración de la plataforma SoloBrand no es válida: {invalid}.',
+    'platform.no_credits': 'Te quedaste sin créditos de SoloBrand. Recarga para continuar.',
+    'platform.unavailable': 'SoloBrand no está disponible ahora. Inténtalo más tarde.',
+    'platform.bad_response': 'SoloBrand respondió algo inesperado. Inténtalo más tarde.',
+    'platform.unauthorized': 'Esta app no está autorizada en SoloBrand (revisa SOLOBRAND_APP_TOKEN).',
+    'platform.forbidden': 'Esta app no tiene permiso para usar ese servicio de SoloBrand.',
+    'platform.rate_limited': 'Demasiadas peticiones a SoloBrand. Inténtalo más tarde.',
+    'platform.invalid_input': 'SoloBrand rechazó los datos enviados.',
+    'platform.service_invalid': 'Nombre de servicio de SoloBrand inválido «{service}».',
+    'platform.service_not_found': 'El servicio de SoloBrand «{service}» no existe.',
+    'platform.service_failed': 'El servicio de SoloBrand falló.',
+    'platform.mail_invalid': 'El mensaje de correo no es válido.',
+  },
+};

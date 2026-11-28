@@ -2,4 +2,117 @@
 
 Bridge to SoloBrand: CRM events, the services layer, measurement.
 
-Part of the [SoloBrand framework](../../README.md). Public API: `src/contracts.ts` (frozen, see CONTRIBUTING.md).
+Part of the [SoloBrand framework](../../README.md). Public API: `src/index.ts` (frozen types, see CONTRIBUTING.md).
+
+An app never holds a provider key. Mail, AI, images… are asked of SoloBrand with the app's own
+token, and SoloBrand charges credits. An app **is** an event source of the CRM.
+
+## Env (Worker vars / secrets) — all required
+
+| Name | What |
+|---|---|
+| `SOLOBRAND_EVENTS_URL` | Where events are POSTed (https; http only to `localhost`). |
+| `SOLOBRAND_EVENTS_KEY` | The event source's signing key (secret, ≥ 16 chars). |
+| `SOLOBRAND_SERVICES_URL` | Base of the services layer (https). |
+| `SOLOBRAND_APP_TOKEN` | The app's token (secret), sent as `Authorization: Bearer` to services only. |
+
+A missing one fails at once (`createPlatformClient`, or `platformProvider()`'s boot) with
+`AppError('internal', 'platform.env_missing', { params: { missing: 'A, B' } })` listing **every**
+missing name (never values); a bad URL/short key gives `platform.env_invalid`.
+
+## Use
+
+```ts
+import { platformMailer, platformProvider, platformToken, saleEvents } from '@solobrand/platform';
+import { authTokens } from '@solobrand/auth';
+
+app.register(platformProvider({ ctx: () => currentExecutionContext }));
+app.singleton(authTokens.mailer, (c) => platformMailer(c.make(platformToken))); // auth mails via SoloBrand
+
+const platform = app.make(platformToken);
+await platform.events.emit({ type: 'reserva.creada', contact: { email }, data: { seats: 2 } });
+await saleEvents(platform).paid({ amount_minor: 1999, currency: 'MXN', sale_id: 's_1' }); // crm.sale.paid
+const r = await platform.services.call<{ text: string }>('ai.complete', { prompt });
+if (!r.ok) return r; // AppError shape: e.g. 402 → { code: 'unavailable', messageKey: 'platform.no_credits' }
+```
+
+Or directly: `createPlatformClient(env, ctx, options?)` — its result also has `events.sale.paid / refunded / failed`.
+
+## Events — the wire format (SoloBrand aligns to this)
+
+`POST ${SOLOBRAND_EVENTS_URL}`, `Content-Type: application/json`, body:
+
+```json
+{ "id": "01JDZ…(ULID)", "type": "crm.sale.paid", "occurredAt": "2026-11-28T12:00:00.000Z",
+  "contact": { "email": "…", "phone": "…", "name": "…" }, "data": { "amount_minor": 1999, "currency": "MXN" } }
+```
+
+Headers:
+
+```
+Idempotency-Key: <id>
+X-SoloBrand-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(SOLOBRAND_EVENTS_KEY, `${t}.${rawBody}`)>
+```
+
+- Exported as constants/functions: `SIGNATURE_HEADER`, `SIGNATURE_VERSION` (`v1`),
+  `SIGNATURE_TOLERANCE_SECONDS` (300), `signEvent()`, `parseSignatureHeader()`,
+  `verifyEventSignature()` (constant-time, rejects stale `t`). The receiver verifies the raw body
+  **before** parsing, rejects `t` outside ±300 s and dedupes on `id`.
+- `id` is a ULID unless given, and is the **same** on every retry; `t` is fresh per attempt.
+- Delivery runs in `ctx.waitUntil`; `emit()` resolves right away and never throws. Up to 3 retries
+  on 5xx / 429 / network errors, backoff 250 ms · 2ⁿ (`retries`, `backoffMs` options). Other 4xx are
+  not retried. Redirects are not followed.
+- Logged on failure: `platform.event_retry` / `platform.event_failed` with `{ type, id, attempt(s),
+  status | error name }` only — never contact, data, the key or the token.
+- `data` and `contact` are deep-copied without secret-named keys (`password*`, `*token`, `*secret*`,
+  `api_key`, `authorization`, `cookie`, `*_hash`, `cvv`, `card_number`, …) and prototype keys.
+- `type` must match `^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$`; a bad type/id/occurredAt, or a
+  sale with a non-integer/negative `amount_minor` or a non-ISO-4217 `currency`, is logged
+  (`platform.event_invalid`) and not sent.
+
+## Services
+
+`services.call(name, input)` → `POST ${SOLOBRAND_SERVICES_URL}/${name}` with
+`Authorization: Bearer ${SOLOBRAND_APP_TOKEN}`, `redirect: 'manual'`, 10 s timeout, response capped
+at 1 MiB. `name` uses the same pattern as event types (no `/`, `..`, `@`, `:`, `%`, spaces).
+Success: `{ ok: true, value }` (or `data`), or any other JSON body as the value.
+
+| SoloBrand says | Result error (`code` / `messageKey`) |
+|---|---|
+| HTTP 402, or `reason: no_credits` | `unavailable` / `platform.no_credits` |
+| `reason: rate_limited`, HTTP 429 | `rate_limited` / `platform.rate_limited` |
+| `reason: invalid_input`, HTTP 400/422 | `validation_failed` / `platform.invalid_input` (+ `errors` when well-formed) |
+| `reason: forbidden`, HTTP 403 | `forbidden` / `platform.forbidden` |
+| HTTP 401 | `internal` / `platform.unauthorized` (the app token is wrong — not the user's fault) |
+| HTTP 404, `reason: not_found` | `internal` / `platform.service_not_found` |
+| 5xx, network error, timeout | `unavailable` / `platform.unavailable` |
+| 3xx, non-JSON 2xx, too large | `unavailable` / `platform.bad_response` |
+| `{ ok:false }` with an unknown reason | `unavailable` / `platform.service_failed` (the reason is not echoed) |
+| invalid service name | `internal` / `platform.service_invalid` (no request made) |
+
+`mail.send({ to, subject, text, html? })` calls the `mail.send` service; a bad address or a line
+break in `to`/`subject` is `validation_failed` / `platform.mail_invalid` without calling SoloBrand.
+`platformMailer(client)` implements `@solobrand/auth`'s `Mailer` port (type-only import; auth is an
+optional peer dependency).
+
+Messages: `platformMessages` (es, en), added by `platformProvider()`.
+
+## Status
+
+F8 platform — 2026-11-28.
+
+- **Implemented**: `createPlatformClient` (events with HMAC signature, ULID ids, waitUntil
+  delivery, 3 retries with backoff, PII-free logs, secret-key scrubbing; services with error
+  mapping incl. `platform.no_credits`; mail), `events.sale.paid/refunded/failed` and `saleEvents()`,
+  `platformMailer`, `platformProvider()` (binds `platformToken`, adds messages, checks env at boot),
+  `readPlatformEnv`, signature helpers (`signEvent` / `verifyEventSignature`), `ulid`.
+- **Tested** (`src/platform.test.ts`, fetch mock, 57 tests, ~99 % lines): signature verifiable and
+  checked against an independent HMAC vector; tampered/stale/wrong-key rejected; retries and
+  backoff; idempotency id and body stable across retries; no retry on 4xx; no PII / key / token in
+  logs; T-PL-1 (service names), T-PL-2 (no redirects, token only to the configured origin),
+  T-PL-4 (oversized / non-JSON responses), T-PL-5 (secret keys never forwarded); every error
+  mapping; missing/invalid env; provider boot.
+- **Left**: `events.sale` on the frozen `PlatformClient` type (proposal in CONTRACT-CHANGES.md;
+  meanwhile `saleEvents(client)`); measurement (not in the contract yet); the SoloBrand receiver
+  must adopt the signature format above; `security/tests/pending.test.ts` T-PL todos can now be
+  turned into attack tests by the security front.

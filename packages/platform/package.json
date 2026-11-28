@@ -32,5 +32,16 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependencies": {
+    "@solobrand/auth": "0.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@solobrand/auth": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@solobrand/auth": "0.0.0"
   }
 }
