@@ -194,6 +194,9 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   now; unit tests in `packages/http/src/kernel/kernel.test.ts` (“SEC-008”) cover the global
   and the route chains.
 
+- **Verified (red team)**: 419 (csrf), 429 (rate limit, with `Retry-After`) and 413 (body limit)
+  raised by global middleware all carry nosniff + CSP through the real kernel (`tests/http/kernel.test.ts`).
+
 ## SEC-009 — Model names reach generated code and file paths unvalidated
 
 - **Severity**: High · **Threat**: T-GE-2, T-GE-3 (ASVS 5.2.8, 10.3.2, 12.3.1) · **Owner**: F4 generator
@@ -247,6 +250,10 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `persist-credentials: false`, and publishing needs an explicit yes: a manual dispatch from
   main typing `publish`, or a `v*` tag on main. Tests: the two SEC-010 tests above are now
   `it`, plus `scripts/release/release.test.mjs` → `release.yml (SEC-010 …)`.
+
+- **Verified (red team)**: every `uses:` is a 40-hex SHA and each one matches its commented tag on
+  GitHub (`git ls-remote`); `npm ci --ignore-scripts` and `persist-credentials: false` everywhere; the
+  job holding `NPM_TOKEN` installs nothing and publishes tarballs packed by a job without secrets.
 
 ## SEC-011 — The account-wide login counter locks the owner out too
 

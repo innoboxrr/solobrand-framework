@@ -135,3 +135,27 @@ describe('request isolation and body cap through the kernel (T-MT-1, T-RC-1)', (
     expect(sent).toBeLessThan(4 * 1024 * 1024);
   });
 });
+
+describe('SEC-008 (verify): every global-middleware error carries the headers', () => {
+  it('429 from a global rate limit and 413 from a global body limit carry nosniff, CSP and Retry-After', async () => {
+    const { rateLimit, MemoryRateLimitStore, bodyLimit } = await import('../targets.js');
+    const app = createApplication({ env: {}, logger: { debug() {}, info() {}, warn() {}, error() {} } });
+    const k = createKernel({
+      app,
+      routes: (r) => r.post('/api/open', Open),
+      middleware: { headers: secureHeaders(), limit: rateLimit({ max: 1, perSeconds: 60 }, new MemoryRateLimitStore()), body: bodyLimit(10) },
+      global: ['headers', 'limit', 'body'],
+    });
+    const post = (body: string) =>
+      k.fetch(new Request(`${APP}/api/open`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.1' }, body }), {}, exec);
+    const big = await post('{"title":"far more than ten bytes"}');
+    expect(big.status).toBe(413);
+    const limited = await post('{}');
+    expect(limited.status).toBe(429);
+    for (const res of [big, limited]) {
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(res.headers.get('Content-Security-Policy')).toBeTruthy();
+    }
+    expect(limited.headers.get('Retry-After')).toBeTruthy();
+  });
+});
