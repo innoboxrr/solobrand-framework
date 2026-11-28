@@ -1,7 +1,7 @@
 import { AppError } from '@solobrand/core';
 import type { Database, Migration, MigrationStatus, Migrator, Primitive } from '../contracts.js';
 import { createSchema } from '../schema/schema.js';
-import { SchemaState } from '../schema/state.js';
+import { SchemaState, type TableState } from '../schema/state.js';
 import { sortMigrations } from './names.js';
 
 export const LEDGER_TABLE = '_migrations';
@@ -26,6 +26,15 @@ export interface MigratorOptions {
 }
 
 type Statement = { sql: string; params?: readonly Primitive[] };
+
+interface Planned {
+  readonly migration: Migration;
+  readonly sql: string[];
+  /** Tables the migration rebuilds (checked against the live database first). */
+  readonly rebuilds: readonly string[];
+  /** The replayed state before the migration. */
+  readonly before: SchemaState;
+}
 
 function failed(name: string, cause: unknown): AppError {
   const e = new AppError('internal', 'db.migrations.failed', { params: { name } });
@@ -68,19 +77,61 @@ export function createMigrator(db: Database, migrations: readonly Migration[], o
     return schema.state;
   }
 
-  /** Plans every pending migration: name, its DDL, and the state after it. */
-  function plan(rows: readonly LedgerRow[]): { migration: Migration; sql: string[] }[] {
+  /**
+   * Ledger rows whose migration left the code make the replayed state wrong (their tables and columns
+   * are missing from it), and a rebuild planned on that state drops live columns: refuse (AUD-02).
+   */
+  function assertNoOrphans(rows: readonly LedgerRow[]): void {
+    const orphan = rows.find((r) => !byName.has(r.name));
+    if (orphan) throw new AppError('invalid_state', 'db.migrations.orphaned', { params: { name: orphan.name } });
+  }
+
+  /** Plans every pending migration: name, its DDL, the tables it rebuilds and the state before it. */
+  function plan(rows: readonly LedgerRow[]): Planned[] {
     const applied = new Set(rows.map((r) => r.name));
     let state = replay(rows);
-    const out: { migration: Migration; sql: string[] }[] = [];
+    const out: Planned[] = [];
     for (const m of sorted) {
       if (applied.has(m.name)) continue;
+      const before = state.clone();
       const schema = createSchema(state.clone());
       m.up(schema);
-      out.push({ migration: m, sql: schema.toSql() });
+      out.push({ migration: m, sql: schema.toSql(), rebuilds: schema.rebuilds, before });
       state = schema.state;
     }
     return out;
+  }
+
+  /**
+   * Before a rebuild, the live table must be the one the replayed state describes (AUD-02): same
+   * columns (a rebuild copies only the known ones; any other is dropped with its data), and no live
+   * child with ON DELETE CASCADE / SET NULL / SET DEFAULT (DROP TABLE would fire it). Refuse on drift.
+   */
+  async function assertNoDrift(rebuilds: readonly string[], before: SchemaState): Promise<void> {
+    for (const table of rebuilds) {
+      const expected: TableState | undefined = before.get(table);
+      const live = (await db.select<{ name: string }>('SELECT name FROM pragma_table_info(?)', [table])).map((r) => String(r.name));
+      const known = (expected?.columns ?? []).map((c) => c.name);
+      const same = live.length === known.length && known.every((c) => live.includes(c));
+      if (!same) {
+        const extra = live.filter((c) => !known.includes(c));
+        const missing = known.filter((c) => !live.includes(c));
+        throw new AppError('invalid_state', 'db.migrations.schema_drift', {
+          params: { table, extra: extra.join(', ') || '-', missing: missing.join(', ') || '-' },
+        });
+      }
+      const children = await db.select<{ child: string; on_delete: string }>(
+        `SELECT m.name AS child, f.on_delete AS on_delete FROM sqlite_master AS m, pragma_foreign_key_list(m.name) AS f ` +
+          `WHERE m.type = 'table' AND m.name <> ? AND f."table" = ? COLLATE NOCASE`,
+        [table, table],
+      );
+      for (const c of children) {
+        const action = String(c.on_delete).toUpperCase();
+        if (action === 'CASCADE' || action === 'SET NULL' || action === 'SET DEFAULT') {
+          throw new AppError('invalid_state', 'db.schema.rebuild_would_cascade', { params: { table, child: String(c.child), action } });
+        }
+      }
+    }
   }
 
   return {
@@ -100,17 +151,22 @@ export function createMigrator(db: Database, migrations: readonly Migration[], o
     },
 
     async pending(): Promise<{ name: string; sql: string[] }[]> {
-      return plan(await ledger()).map((p) => ({ name: p.migration.name, sql: p.sql }));
+      const rows = await ledger();
+      assertNoOrphans(rows); // the deploy rehearses with pending(): fail there, before migrate()
+      return plan(rows).map((p) => ({ name: p.migration.name, sql: p.sql }));
     },
 
     async migrate(): Promise<string[]> {
       await db.execute(LEDGER_DDL);
       const rows = await ledger();
+      assertNoOrphans(rows);
       const steps = plan(rows);
       if (steps.length === 0) return [];
       const batch = rows.reduce((max, r) => Math.max(max, Number(r.batch)), 0) + 1;
       const done: string[] = [];
-      for (const { migration, sql } of steps) {
+      for (const { migration, sql, rebuilds, before } of steps) {
+        // Checked right before each batch: earlier steps of this run are live by now.
+        await assertNoDrift(rebuilds, before);
         const statements: Statement[] = [
           ...sql.map((s) => ({ sql: s })),
           {
@@ -143,8 +199,10 @@ export function createMigrator(db: Database, migrations: readonly Migration[], o
         const migration = byName.get(t.name);
         if (!migration) continue; // checked above
         const upTo = rows.slice(0, rows.indexOf(t) + 1);
-        const schema = createSchema(replay(upTo));
+        const before = replay(upTo);
+        const schema = createSchema(before.clone());
         migration.down(schema);
+        await assertNoDrift(schema.rebuilds, before);
         const statements: Statement[] = [
           ...schema.toSql().map((s) => ({ sql: s })),
           { sql: `DELETE FROM "${LEDGER_TABLE}" WHERE name = ?`, params: [t.name] },
