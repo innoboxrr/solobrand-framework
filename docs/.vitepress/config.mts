@@ -25,7 +25,7 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   // Repo-internal files that are not pages.
-  srcExclude: ['README.md', 'STRUCTURE.md'],
+  srcExclude: ['**/README.md', 'STRUCTURE.md'],
   // The en locale is written by another console; until it lands, links into it are expected to dangle.
   ignoreDeadLinks: [/^\/en\//],
   head: [
