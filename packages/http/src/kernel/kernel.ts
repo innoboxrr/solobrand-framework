@@ -168,6 +168,15 @@ export function createKernel(options: KernelOptions): Kernel {
     return runPipeline(kernel.chains.get(match.route) ?? [], ctx, () => runAction(match.route.action, ctx), render);
   };
 
+  // A verb outside the contract (PROPFIND, TRACE, made-up ones) is never routed: 405 with
+  // what the path does allow, or 404. It still runs inside the global pipeline (AUD-36).
+  const unrouted = async (ctx: Context, kernel: Built): Promise<Response> => {
+    const found = kernel.router.match('OPTIONS', ctx.url.pathname);
+    if (found.kind === 'not_found') throw new AppError('not_found');
+    const t = translatorFor(app, ctx.request);
+    return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow: found.allowed.join(', ') });
+  };
+
   return {
     async fetch(request: Request, _env: Readonly<Record<string, unknown>>, execution: ExecutionContext): Promise<Response> {
       const isHead = request.method.toUpperCase() === 'HEAD';
@@ -181,18 +190,18 @@ export function createKernel(options: KernelOptions): Kernel {
       } catch (error) {
         return finish(render(error));
       }
-      const method = request.method.toUpperCase();
-      if (!isMethod(method)) {
-        // TRACE, CONNECT, made-up verbs: never routed.
-        const found = kernel.router.match('OPTIONS', new URL(request.url).pathname);
-        if (found.kind === 'not_found') return render(new AppError('not_found'));
-        const t = translatorFor(app, request);
-        return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow: found.allowed.join(', ') });
-      }
+      const routable = isMethod(request.method.toUpperCase());
       let ctx: Context;
       try {
         const container = app.scope();
-        ctx = new Context({ request, app, container, execution, ...(options.maxBody !== undefined ? { maxBody: options.maxBody } : {}) });
+        ctx = new Context({
+          request,
+          app,
+          container,
+          execution,
+          ...(options.maxBody !== undefined ? { maxBody: options.maxBody } : {}),
+          ...(routable ? {} : { allowUnknownMethod: true }),
+        });
         container.instance<HttpContext>(httpTokens.context, ctx);
         container.instance(httpTokens.router, kernel.router);
       } catch (error) {
@@ -201,7 +210,8 @@ export function createKernel(options: KernelOptions): Kernel {
       try {
         // Errors from routing and from inner global steps come back rendered
         // through `next()`, so secureHeaders & co. decorate them (SEC-008).
-        const res = await runPipeline(kernel.global, ctx, () => dispatch(ctx, kernel).catch(render), render);
+        const inner = routable ? () => dispatch(ctx, kernel) : () => unrouted(ctx, kernel);
+        const res = await runPipeline(kernel.global, ctx, () => inner().catch(render), render);
         return finish(res);
       } catch (error) {
         return finish(render(error));

@@ -61,7 +61,9 @@ export default createKernel({
   *Authorize runs before validation* (unlike the brief's order): `authorize(ctx)` never sees
   the input, and validating first would let an unauthorized caller probe `unique` rules.
 - **HEAD** runs GET without a body; **OPTIONS** → 204 with `Allow` (CORS preflights are
-  answered earlier by `cors()`); **405** with `Allow`; unknown verbs never routed.
+  answered earlier by `cors()`); **405** with `Allow`; unknown verbs (PROPFIND, TRACE…) never
+  routed, but their 404/405 runs inside the global middleware like any other (security
+  headers, CORS; AUD-36).
 - **Errors**: a 4xx `AppError` → `{ data: null, message, errors? }` translated by
   `Accept-Language` (es/en), error `headers` (e.g. `RateLimitError`) copied. **Every 5xx**
   (`AppError('internal' | 'unavailable')` or anything thrown) → `{ data: null, message }` with

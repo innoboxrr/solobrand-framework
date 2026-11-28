@@ -26,6 +26,13 @@ export interface CreateContextOptions {
   /** Body cap in bytes (default 1 MiB). */
   readonly maxBody?: number;
   readonly user?: Principal | null;
+  /**
+   * Accept a verb outside `Method` (PROPFIND, a made-up one). The kernel sets it so an
+   * unknown verb still runs the GLOBAL middleware (security headers, CORS) before its
+   * 404/405 (AUD-36); such a context never reaches a route. `ctx.method` is then the
+   * verb as sent, upper-cased.
+   */
+  readonly allowUnknownMethod?: boolean;
 }
 
 const noopExecution = {
@@ -51,10 +58,13 @@ export class Context implements HttpContext {
 
   constructor(options: CreateContextOptions) {
     const method = options.request.method.toUpperCase();
-    if (!isMethod(method)) throw new AppError('internal', 'errors.method_unsupported', { params: { method } });
+    if (!isMethod(method) && options.allowUnknownMethod !== true) {
+      throw new AppError('internal', 'errors.method_unsupported', { params: { method } });
+    }
     this.request = options.request;
     this.url = new URL(options.request.url);
-    this.method = method;
+    // Only an unrouted context (allowUnknownMethod) holds a verb outside Method.
+    this.method = method as Method;
     this.params = options.params ?? {};
     this.query = this.url.searchParams;
     this.app = options.app;

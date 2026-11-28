@@ -9,6 +9,7 @@ import { createKernel } from './kernel.js';
 import { execution } from './fakes.test.js';
 import { FormRequest, type HttpContext, type KernelOptions, type Router } from '../contracts.js';
 import { databaseLookup, validationLookupToken, validatorToken, type LookupDatabase } from './form-request.js';
+import { cors, secureHeaders } from '../security/index.js';
 
 function realKernel(routes: (r: Router) => void, extra: Partial<KernelOptions> = {}, providers: ServiceProvider[] = []) {
   const lines: string[] = [];
@@ -182,5 +183,38 @@ describe('AUD-35: a transient boot failure does not poison the isolate (real cre
     expect((await call('/')).status).toBe(500);
     expect((await call('/')).status).toBe(500);
     expect(attempts).toBe(2);
+  });
+});
+
+describe('AUD-36: unknown verbs answer through the global pipeline', () => {
+  const ORIGIN = 'https://web.app.test';
+  const make = () =>
+    realKernel((r) => r.get('/a', () => new Response('a')), {
+      middleware: { 'secure-headers': secureHeaders(), cors: cors({ origins: [ORIGIN] }) },
+      global: ['secure-headers', 'cors'],
+    });
+
+  // (Node's Request refuses TRACE/CONNECT; Workers deliver them. PURGE and a made-up verb stand in.)
+  it.each(['PROPFIND', 'PURGE', 'FOO'])('%s on a known path is a 405 with security headers and CORS', async (method) => {
+    const { call } = make();
+    const res = await call('/a', { method, headers: { origin: ORIGIN } });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+  });
+
+  it('an unknown verb on an unknown path is a 404 with the same headers, and nothing is routed', async () => {
+    let ran = 0;
+    const { call } = realKernel((r) => r.get('/a', () => (ran++, new Response('a'))), {
+      middleware: { 'secure-headers': secureHeaders(), cors: cors({ origins: [ORIGIN] }) },
+      global: ['secure-headers', 'cors'],
+    });
+    const res = await call('/zz', { method: 'PROPFIND', headers: { origin: ORIGIN } });
+    expect(res.status).toBe(404);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+    expect((await call('/a', { method: 'PROPFIND' })).status).toBe(405);
+    expect(ran).toBe(0);
   });
 });
