@@ -2,7 +2,8 @@
 
 The whole framework, end to end, the way a user meets it: the app template, the local
 `@solobrand/*` packages, `sb generate` on a real spec ([`reservas.app.json`](./reservas.app.json):
-services and bookings, owner policies, public actions, scopes, CRM events, soft deletes), then
+services and bookings, owner policies, public actions, scopes, CRM events, soft deletes, and
+rooms with a `unique` code and a foreign key to a site checked by `exists`), then
 typecheck and the app's own tests.
 
 ```bash
@@ -28,7 +29,8 @@ node golden/run.mjs --keep --only=generate,verify   # keep the temp app to inspe
 The golden scenario uses real HTTP only (no test hooks): Ana signs up, logs in, creates a service
 and a booking, reads and lists them; Beto, in another browser with his own account, gets 404 on
 show/update/delete, an empty list, and 422 booking on Ana's service; Ana's booking is untouched;
-guests get 401; services are public to read but only the owner changes them (404 for others).
+guests get 401; services are public to read but only the owner changes them (404 for others);
+a room code already taken (by anyone) and a site that does not exist are 422 field errors, never 500.
 
 Every step prints `PASS`/`FAIL`/`BLOCKED`/`SKIP (needs …)`. **BLOCKED** means the step waits on
 a piece another front owns (named in the `waits on:` line); it does not fail the run. A failure prints a **blame** line — the
@@ -57,7 +59,8 @@ The temp app is kept on failure (path printed) for inspection.
 ## Template notes (templates/app) — what the other fronts must match
 
 - Storage: `bootstrap/app.ts` registers `storageProvider({ binding: files })` (R2 + APP_KEY);
-  `DatabaseServiceProvider` binds only D1.
+  `DatabaseServiceProvider` binds D1 and, next to it, the validation lookup
+  (`validationLookupToken` → `databaseLookup(db)`) that `unique` / `exists` count rows with (AUD-33).
 - `web/src/i18n.ts` merges `modules/messages.ts` (generated catalogs) under `lang/*.json` (app keys win).
 - `app/kernel.ts` exports `kernel(env): Kernel` (what the generator's `tests/support.ts` imports).
   It wires `app/routes/api.ts` (hand-written, `// @a-mano`) and the generated `registerRoutes`;

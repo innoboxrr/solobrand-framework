@@ -56,7 +56,10 @@ export default createKernel({
   (JSON / urlencoded / multipart, `maxBody` default 1 MiB, counted on the stream) →
   validated (query + body, only ruled fields pass, frozen) with the validator bound at
   `validatorToken` (= `validationTokens.validator`, same symbol), else the stock
-  `createValidator()` → `handle`. Data → `{ data }` with
+  `createValidator()`, given the lookup bound at `validationLookupToken` when there is one
+  (`unique` / `exists` count rows through it; `databaseLookup(db)` builds it over a
+  `Database`; the app template binds it next to `dbTokens.database` — http never imports db,
+  AUD-33) → `handle`. Data → `{ data }` with
   `status` (204 → empty body); a `Response` passes through.
   *Authorize runs before validation* (unlike the brief's order): `authorize(ctx)` never sees
   the input, and validating first would let an unauthorized caller probe `unique` rules.

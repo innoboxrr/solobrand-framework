@@ -33,6 +33,23 @@
       "policy": { "owner": "user_id", "scopes": { "index": "reservas:read", "show": "reservas:read", "store": "reservas:write", "update": "reservas:write", "destroy": "reservas:write" } },
       "events": { "store": "reserva.creada", "update": "reserva.actualizada" },
       "soft_deletes": true
+    },
+    "Sede": {
+      "fields": {
+        "nombre": "string|max:120"
+      },
+      "actions": ["index", "show", "store"],
+      "policy": { "scopes": { "index": "reservas:read", "show": "reservas:read", "store": "reservas:write" } },
+      "has_many": ["Sala"]
+    },
+    "Sala": {
+      "fields": {
+        "codigo": "string|max:20|unique",
+        "capacidad": "integer|min:1|max:500"
+      },
+      "belongs_to": ["Sede"],
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id" }
     }
   }
 }

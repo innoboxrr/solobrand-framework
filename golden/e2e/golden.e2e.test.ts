@@ -79,4 +79,28 @@ describe('golden: reservas', () => {
     expect((await beto.request(`/api/servicios/${servicio}`, { method: 'PATCH', json: { nombre: 'Mío' } })).status).toBe(404);
     expect((await beto.request(`/api/servicios/${servicio}`, { method: 'DELETE' })).status).toBe(404);
   });
+
+  it('unique and exists run against the real database: a taken code and a missing foreign key are 422, never 500 (AUD-33)', async () => {
+    const ana = await makeApp();
+    await registerAndLogin(ana, 'ana@example.com');
+    const sede = await json<{ data: { id: number } }>(await ana.request('/api/sedes', { method: 'POST', json: { nombre: 'Centro' } }), 201);
+
+    const sala = await ana.request('/api/salas', { method: 'POST', json: { sede_id: sede.data.id, codigo: 'A-1', capacidad: 12 } });
+    await json<{ data: { id: number } }>(sala, 201);
+
+    // unique: the same code again, even from someone else, is a field error.
+    const beto = ana.anotherClient();
+    await registerAndLogin(beto, 'beto@example.com');
+    const taken = await beto.request('/api/salas', { method: 'POST', json: { sede_id: sede.data.id, codigo: 'A-1', capacidad: 4 } });
+    expect(taken.status).toBe(422);
+    expect(Object.keys((await taken.json<{ errors: Record<string, string[]> }>()).errors)).toEqual(['codigo']);
+
+    // exists: a sede that is not there is a field error.
+    const missing = await ana.request('/api/salas', { method: 'POST', json: { sede_id: sede.data.id + 1000, codigo: 'B-2', capacidad: 4 } });
+    expect(missing.status).toBe(422);
+    expect(Object.keys((await missing.json<{ errors: Record<string, string[]> }>()).errors)).toEqual(['sede_id']);
+
+    // And a fresh code on a real sede still goes through.
+    await json<{ data: { id: number } }>(await beto.request('/api/salas', { method: 'POST', json: { sede_id: sede.data.id, codigo: 'B-2', capacidad: 4 } }), 201);
+  });
 });
