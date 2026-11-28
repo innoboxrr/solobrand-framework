@@ -57,17 +57,25 @@ const api = createApiClient('/api'); // your own endpoints; AuthProvider makes o
 - **i18n** — `useT()`, `useI18n()`, `<I18nProvider locale? messages?>`; strings in
   `src/i18n/es.json` / `en.json` (mirrored in `messages.ts`, a test keeps them equal).
 
-## Status — client + auth screens (F6 sub-front)
+## Status — client + auth screens (F6 sub-front): TERMINADO
 
-- **Implemented:** `createApiClient`, `ApiClientError` / `isApiError`, `AuthProvider` / `useAuth`,
-  `RequireAuth`, `GuestOnly`, `LoginPage`, `RegisterPage`, `ForgotPasswordPage`,
-  `ResetPasswordPage`, `VerifyEmailPage`, i18n (es/en).
-- **Tested** (vitest + Testing Library + jsdom, fetch mocked; 82 tests): CSRF fetched once and only
-  from the header, rotation, 419 retried exactly once, guest without token, URLs outside the app
-  refused, typed errors with a `__proto__`-safe field map, open-redirect guard, no-enumeration on
-  register / forgot / resend (202, 404 and 409 read the same), single POST per verify token,
-  token stripped from the URL, loading and double-submit, StrictMode.
-- **Left:** `src/auth/ui.tsx` holds placeholder Card / Button / Input / Alert until the kit
-  (`src/kit/`, the other F6 sub-front) lands; then the screens import `../kit/index.js`, that file
-  goes away, and `index.ts` re-exports the kit. An end-to-end run against the real `/auth` routes
-  is for the integrator.
+- **Implemented:** `createApiClient` (keeps `meta` on paginated bodies), `ApiClientError` /
+  `isApiError`, `AuthProvider` / `useAuth`, `RequireAuth`, `GuestOnly`, `LoginPage`,
+  `RegisterPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `VerifyEmailPage`, i18n (es/en).
+  The screens are built from the kit (Card, Field, Input, Button, Alert); the package index
+  re-exports the kit.
+- **Tested** (vitest + Testing Library + jsdom): unit tests with fetch mocked for CSRF fetched
+  once and only from the header, rotation, 419 retried exactly once, guest without token, URLs
+  outside the app refused, typed errors with a `__proto__`-safe field map, `meta` kept,
+  open-redirect guard, no enumeration on register / forgot / resend (202, 404 and 409 read the
+  same), one POST per verify token, token stripped from the URL, loading and double submits,
+  StrictMode.
+- **End to end** (`src/e2e/auth.e2e.test.tsx`): the screens and the client against the REAL
+  `/auth` routes (core + http kernel with `auth.cookies` / `auth.csrf` + db over in-memory D1 +
+  `authProvider` + a memory mailer). Covers register, then verify by the mailed link, sign in,
+  a protected POST carrying the `X-CSRF-Token` from the login response, forged and missing
+  tokens refused (419), and logout. A stale token after the session rotates gets one 419, one
+  refresh and goes through. Also: a wrong password gives the generic field error, and
+  register / forgot-password look the same for known and unknown addresses. The reset link from
+  the mail sets a new password, works only once, and the new password signs in.
+- **Left:** nothing in this sub-front.
