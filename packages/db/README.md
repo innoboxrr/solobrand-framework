@@ -61,7 +61,7 @@ Merge `dbMessages` (es/en) into the Translator.
 ## Status
 
 Sub-front QUERIES + MODELS (`src/database`, `src/query`, `src/model`). Schema/Blueprint/Migrator belong to the
-other sub-front (`src/schema`, `src/migrations`); `createMigrator` is still the F0 stub until the integrator wires it.
+other sub-front (`src/schema`, `src/migrations`), see below; the real `createMigrator` is exported from the index (8d40277).
 
 **Implemented**
 - `createDatabase(d1)`: `select` / `first` / `execute` (changes + lastRowId) / `batch` (D1 batch, all or nothing) / `table()`.
@@ -112,3 +112,35 @@ belongsToMany (subquery SQL, both sides, attach/detach/sync, sync atomicity, hos
 - A relation name that equals a column overwrites that attribute on load: name relations apart from columns.
 - `refresh()` drops loaded relations; call `load()` again.
 - Tests use `node:sqlite` (Node ≥ 22.5); the testing front may move them onto Miniflare's D1.
+
+### Sub-front SCHEMA + MIGRATIONS (`src/schema`, `src/migrations`)
+
+Full notes (DDL table, rebuild strategy, security rules → tests): [`src/migrations/README.md`](src/migrations/README.md).
+
+**Implemented**
+- `createSchema(state?)`: every frozen `Schema` / `Blueprint` method as SQLite/D1 DDL: `id` autoincrement,
+  `string` with a length CHECK, `money` / `integer` / `bigInteger` / `foreignId` integral by CHECK, `boolean` 0/1,
+  `json` `json_valid`, `foreignId().constrained()` (table guessed) + `cascadeOnDelete` / `nullOnDelete`,
+  `timestamps`, `softDeletes`, Laravel index names (`table_col_unique`, `table_a_b_index`).
+- `table()`: native `ALTER TABLE ADD/DROP COLUMN` when SQLite can; otherwise a table rebuild inside the
+  migration's batch (`defer_foreign_keys`, the table is never renamed so children keep their REFERENCES).
+  A rebuild that would fire ON DELETE CASCADE / SET NULL on a child is refused (`db.schema.rebuild_would_cascade`).
+- `createMigrator(db, migrations, { now? })`: `_migrations` ledger (name, batch, applied_at); each migration and
+  its ledger row in ONE `db.batch`; `rollback(steps)` by batch; read-only `status()` and `pending()`.
+- `migrationName(date, slug)` (UTC `YYYY_MM_DD_HHMMSS_slug`), `sortMigrations` (refuses duplicate/malformed names),
+  `schemaMessages` / `migrationMessages` (es + en).
+- Contract: `ForeignDefinition.nullable()/default()/unique()/index()` return `ForeignDefinition` (7acd39d).
+
+**Tested** (`src/schema/*.test.ts`, `src/migrations/*.test.ts`, `src/exports.test.ts`: 38 tests, in-memory SQLite via
+better-sqlite3, devDependency only): the DDL runs and its constraints bite; hostile identifiers and DEFAULT literals;
+rebuilds keep rows, indexes and FKs; the cascade refusal and the data loss it prevents; a failed migration leaves
+nothing; rollback restores `sqlite_master` exactly; `pending()` equals what `migrate()` sends. Red-team review of the
+DDL (security/FINDINGS.md, @ bd1ae0f): no findings.
+
+**Left**
+- `pending()` lists the DDL, not the ledger `INSERT`.
+- No `change()` / `renameColumn` / `dropIndex` / `dropForeign` (not in the contract).
+- A rebuild resets `sqlite_sequence` to the table's current max id.
+- Run one rebuild migration on real D1 (Miniflare / `wrangler d1`) to confirm `defer_foreign_keys` matches SQLite.
+
+TERMINADO 2026-11-28

@@ -88,7 +88,7 @@ batch, `status`, `pending`); `migrationName(date, slug)` (UTC
 names); translation keys `db.schema.*` / `db.migrations.*` in es and en
 (`schemaMessages`, `migrationMessages`).
 
-**Tested:** 36 tests on in-memory SQLite (better-sqlite3, devDependency only,
+**Tested:** 38 tests (incl. `src/exports.test.ts`) on in-memory SQLite (better-sqlite3, devDependency only,
 via `migrations/sqlite-database.testkit.js`, plain JS so it never reaches `dist`):
 DDL runs, constraints bite, rebuilds keep rows/indexes/FKs, failed migrations
 leave nothing, rollback restores `sqlite_master` exactly, `pending()` equals
@@ -103,5 +103,4 @@ what `migrate()` sends.
   reuse ids above the current maximum that were deleted before the rebuild).
 - The integrator should run one rebuild migration on real D1 (`wrangler d1
   migrations` / Miniflare) to confirm `defer_foreign_keys` there matches SQLite.
-- Proposal in `CONTRACT-CHANGES.md`: `ForeignDefinition.nullable()` should return
-  `ForeignDefinition` (Laravel's `->nullable()->constrained()` order).
+- ~~Proposal: `ForeignDefinition.nullable()` returns `ForeignDefinition`~~ — applied in 7acd39d.
