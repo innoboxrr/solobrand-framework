@@ -1,0 +1,31 @@
+/** Translation keys of the schema builder (es + en). Errors carry the key, never the sentence. */
+export const schemaMessages = {
+  es: {
+    'db.schema.invalid_identifier': 'El nombre «{name}» no es un identificador SQL válido (letras, dígitos y _; empieza por letra o _).',
+    'db.schema.invalid_default': 'El valor por defecto de «{column}» no es válido (números finitos, texto, booleano o null).',
+    'db.schema.invalid_length': 'La longitud de «{column}» debe ser un entero positivo.',
+    'db.schema.duplicate_column': 'La columna «{column}» aparece dos veces en «{table}».',
+    'db.schema.table_exists': 'La tabla «{table}» ya existe.',
+    'db.schema.unknown_column': 'La tabla «{table}» no tiene la columna «{column}».',
+    'db.schema.drop_in_create': 'dropColumn no tiene sentido dentro de create() («{table}»).',
+    'db.schema.empty_index': 'Un índice de «{table}» necesita al menos una columna.',
+    'db.schema.on_delete_needs_constrained': '«{column}» define ON DELETE sin constrained().',
+    'db.schema.null_on_delete_needs_nullable': '«{column}» usa nullOnDelete() pero no es nullable().',
+    'db.schema.rebuild_would_cascade': 'Reconstruir «{table}» borraría o anularía filas de «{child}» (ON DELETE {action}); haz el cambio de otra forma.',
+    'db.schema.rebuild_needs_state': 'Cambiar «{table}» exige reconstruirla y no se conoce su esquema (créala con una migración).',
+  },
+  en: {
+    'db.schema.invalid_identifier': '"{name}" is not a valid SQL identifier (letters, digits and _; starts with a letter or _).',
+    'db.schema.invalid_default': 'The default value of "{column}" is not valid (finite numbers, text, boolean or null).',
+    'db.schema.invalid_length': 'The length of "{column}" must be a positive integer.',
+    'db.schema.duplicate_column': 'Column "{column}" appears twice in "{table}".',
+    'db.schema.table_exists': 'Table "{table}" already exists.',
+    'db.schema.unknown_column': 'Table "{table}" has no column "{column}".',
+    'db.schema.drop_in_create': 'dropColumn makes no sense inside create() ("{table}").',
+    'db.schema.empty_index': 'An index on "{table}" needs at least one column.',
+    'db.schema.on_delete_needs_constrained': '"{column}" sets ON DELETE without constrained().',
+    'db.schema.null_on_delete_needs_nullable': '"{column}" uses nullOnDelete() but is not nullable().',
+    'db.schema.rebuild_would_cascade': 'Rebuilding "{table}" would delete or null rows of "{child}" (ON DELETE {action}); make the change another way.',
+    'db.schema.rebuild_needs_state': 'Changing "{table}" requires rebuilding it and its schema is unknown (create it with a migration).',
+  },
+} as const satisfies Record<'es' | 'en', Record<string, string>>;
