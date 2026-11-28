@@ -111,3 +111,22 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
 - **Quién lo necesita**: F1 http (renderiza `errors` al responder 422, si traduce en el
   servidor), F6 react (formularios: mostrar el mensaje por campo), F4/F5 (tests generados que
   comparan `errors`).
+
+---
+
+## Decisiones del integrador (2026-11-28)
+
+Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
+(el congelamiento se levanta sólo para ese cambio) y marca aquí «Aplicado — <sha>».
+
+| Propuesta | Decisión | Lo aplica |
+|---|---|---|
+| auth `passwords.iterations` 100 000 | Aceptada | F3 auth (sesiones y contraseñas) |
+| testing: hook de `actingAs()` | Aceptada, opción «mover a http»: `readTestPrincipal` vive en `@solobrand/http` (export nuevo), testing lo re-exporta, los guards de sesión y token lo leen primero | F1 http kernel (mover) + F3 auth sesiones y tokens (leerlo) + F2 testing (re-exportar) |
+| testing `Factory.createMany` / `makeMany` | Aceptada (añadir al tipo) | F2 testing |
+| testing: el kernel entrega su `Application` | Aceptada: `kernel: (env) => Kernel \| { kernel; app }` | F2 testing |
+| CSRF: dónde se entrega | Aceptada: cabecera `X-CSRF-Token` en la respuesta del login y de `GET /auth/csrf`; el cliente de test y el kit de react leen SÓLO ahí | F3 auth sesiones (+ F2 testing y F6 react lo leen) |
+| validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta) |
+| db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) | F2 db migraciones |
+| http: los proveedores aportan rutas y middleware | Aceptada: `KernelRegistry` en el contenedor (`routes(fn)`, `middleware(name, mw)`, `middlewareFactory(prefix, fn)` para `scope:*`, `global(name)`), leído por `createKernel` al arrancar | F1 http kernel (+ F3 auth provider lo usa) |
+| validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react) |
