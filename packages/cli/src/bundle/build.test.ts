@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createSchema } from '../../../db/src/schema/index.js';
+import { createSchema } from '@solobrand/db';
 import type { CommandContext, DeployBundle } from '../index.js';
 import { buildCommand } from '../commands/build/index.js';
 import {
@@ -17,6 +17,7 @@ import {
   bundleMessages,
   collectMigrations,
   compileMigrations,
+  defaultSchemaFactory,
   resolveEntry,
   resolveSchemaFactory,
   sourceFingerprint,
@@ -260,9 +261,19 @@ describe('migrations', () => {
     const factory = await resolveSchemaFactory(dir);
     expect(factory()).toEqual({ marker: true });
     await rm(pkg, { recursive: true });
-    // the workspace @solobrand/db does not export createSchema from its root yet → clear error, or a function once integrated
-    const fallback = await resolveSchemaFactory(dir).then((f) => typeof f, (x: unknown) => (x as BundleError).key);
-    expect(['function', 'cli.build.no_schema']).toContain(fallback);
+    // no @solobrand/db in the app → the CLI's own createSchema, which really compiles
+    expect(await resolveSchemaFactory(dir)).toBe(defaultSchemaFactory);
+    // an app db without createSchema (another dir: ESM caches modules by URL)
+    const old = await tempDir();
+    await writeFile(join(old, 'package.json'), '{"name":"y"}');
+    const oldPkg = join(old, 'node_modules', '@solobrand', 'db');
+    await mkdir(oldPkg, { recursive: true });
+    await writeFile(join(oldPkg, 'package.json'), '{"name":"@solobrand/db","type":"module","exports":"./index.js"}');
+    await writeFile(join(oldPkg, 'index.js'), 'export const other = 1;');
+    expect(await resolveSchemaFactory(old)).toBe(defaultSchemaFactory);
+    const schema = defaultSchemaFactory();
+    (schema as unknown as { create(t: string, b: (t: { id(): void }) => void): void }).create('x', (t) => t.id());
+    expect(schema.toSql().join('')).toContain('CREATE TABLE "x"');
   });
 });
 

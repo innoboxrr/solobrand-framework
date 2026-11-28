@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createSchema as frameworkCreateSchema } from '@solobrand/db';
 import { BundleError } from './messages.js';
 
 /** The structural bits of @solobrand/db's Migration/Schema the build needs. */
@@ -126,23 +127,21 @@ export async function loadMigrationsModule(cwd: string, file: string, scratchDir
   }
 }
 
-/** `createSchema` from the app's installed @solobrand/db (falls back to the CLI's own). */
+/** The CLI's own @solobrand/db `createSchema` (structurally a SchemaFactory). */
+export const defaultSchemaFactory: SchemaFactory = frameworkCreateSchema as unknown as SchemaFactory;
+
+/**
+ * `createSchema` from the app's installed @solobrand/db, so the SQL matches the
+ * db version the app runs; the CLI's own @solobrand/db when the app has none
+ * (or an older one without it).
+ */
 export async function resolveSchemaFactory(cwd: string): Promise<SchemaFactory> {
-  const candidates: string[] = [];
   try {
-    candidates.push(pathToFileURL(createRequire(join(cwd, 'package.json')).resolve('@solobrand/db')).href);
+    const href = pathToFileURL(createRequire(join(cwd, 'package.json')).resolve('@solobrand/db')).href;
+    const factory = ((await import(href)) as Record<string, unknown>)['createSchema'];
+    if (typeof factory === 'function') return factory as SchemaFactory;
   } catch {
-    /* not installed in the app */
+    /* not installed in the app: use the CLI's own */
   }
-  candidates.push('@solobrand/db');
-  for (const spec of candidates) {
-    try {
-      const mod = (await import(spec)) as Record<string, unknown>;
-      const factory = mod['createSchema'];
-      if (typeof factory === 'function') return factory as SchemaFactory;
-    } catch {
-      /* try the next one */
-    }
-  }
-  throw new BundleError('cli.build.no_schema');
+  return defaultSchemaFactory;
 }

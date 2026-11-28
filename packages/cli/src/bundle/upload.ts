@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { DeployBundle } from '../index.js';
 import { BUILD_DIR, BUILD_INFO, type BuildInfo } from './build.js';
@@ -37,6 +37,29 @@ function safeRelative(path: string): string {
     throw new BundleError('cli.deploy.unsafe_path', { path });
   }
   return norm;
+}
+
+/**
+ * Reads `rel` inside the build dir without ever leaving it: every segment is
+ * lstat'ed (a symlink anywhere on the way is refused, never followed), the
+ * target must be a regular file, and its real path must sit under the real
+ * build dir. A missing file is `bad_bundle`; anything that escapes is `unsafe_path`.
+ */
+export async function readInside(dir: string, rel: string): Promise<Uint8Array> {
+  const safe = safeRelative(rel);
+  const parts = safe.split('/');
+  let current = dir;
+  for (const [i, part] of parts.entries()) {
+    current = join(current, part);
+    const st = await lstat(current).catch(() => null);
+    if (st === null) throw new BundleError('cli.deploy.bad_bundle', { detail: rel });
+    if (st.isSymbolicLink()) throw new BundleError('cli.deploy.unsafe_path', { path: rel });
+    const last = i === parts.length - 1;
+    if (last ? !st.isFile() : !st.isDirectory()) throw new BundleError('cli.deploy.unsafe_path', { path: rel });
+  }
+  const [realDir, realFile] = await Promise.all([realpath(dir), realpath(current)]);
+  if (!realFile.startsWith(realDir + sep)) throw new BundleError('cli.deploy.unsafe_path', { path: rel });
+  return readFile(current);
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -108,14 +131,14 @@ export async function bundleForm(dir: string, bundle: DeployBundle, raw: string)
     const rel = safeRelative(m.path);
     if (!rel.startsWith('modules/')) throw new BundleError('cli.deploy.unsafe_path', { path: m.path });
     const type = m.type === 'esm' ? 'application/javascript+module' : m.type === 'wasm' ? 'application/wasm' : m.type === 'text' ? 'text/plain' : 'application/octet-stream';
-    form.append(rel, new Blob([await readFile(join(dir, rel))], { type }), m.name);
+    form.append(rel, new Blob([await readInside(dir, rel)], { type }), m.name);
   }
   if (bundle.assets) {
     const assetsDir = safeRelative(bundle.assets.dir);
     for (const path of Object.keys(bundle.assets.manifest)) {
       const rel = safeRelative(`${assetsDir}/${path.replace(/^\/+/, '')}`);
       if (!rel.startsWith(`${assetsDir}/`)) throw new BundleError('cli.deploy.unsafe_path', { path });
-      form.append(rel, new Blob([await readFile(join(dir, rel))]), path);
+      form.append(rel, new Blob([await readInside(dir, rel)]), path);
     }
   }
   return form;
@@ -153,17 +176,15 @@ export async function verifyBuild(cwd: string): Promise<VerifiedBuild> {
   for (const m of bundle.modules) {
     const rel = safeRelative(m.path);
     if (!rel.startsWith('modules/')) throw new BundleError('cli.deploy.unsafe_path', { path: m.path });
-    await readFile(join(dir, rel)).catch(() => {
-      throw new BundleError('cli.deploy.bad_bundle', { detail: m.path });
-    });
+    await readInside(dir, rel);
   }
   if (bundle.assets) {
     const assetsDir = safeRelative(bundle.assets.dir);
     for (const [path, entry] of Object.entries(bundle.assets.manifest)) {
       const rel = safeRelative(`${assetsDir}/${path.replace(/^\/+/, '')}`);
       if (!rel.startsWith(`${assetsDir}/`)) throw new BundleError('cli.deploy.unsafe_path', { path });
-      const bytes = await readFile(join(dir, rel)).catch(() => null);
-      if (bytes === null || bytes.byteLength !== entry.size || assetHash(bytes) !== entry.hash) throw new BundleError('cli.deploy.bad_bundle', { detail: path });
+      const bytes = await readInside(dir, rel);
+      if (bytes.byteLength !== entry.size || assetHash(bytes) !== entry.hash) throw new BundleError('cli.deploy.bad_bundle', { detail: path });
     }
   }
   return { dir, raw, bundle };

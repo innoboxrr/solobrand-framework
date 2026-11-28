@@ -27,7 +27,7 @@ Writes `.solobrand/build/`:
   `allMigrations`, or `migrations` (then `authMigrations` from `@solobrand/auth` goes first when the
   app depends on it; the same object listed twice counts once, two objects with one name are an error).
   Sorted by name like the Migrator, then each `up()` runs on `createSchema(state)` from the app's
-  `@solobrand/db`, carrying the state forward (table rebuilds know the columns). Pure: no database.
+  installed `@solobrand/db` (the CLI's own `@solobrand/db` when the app has none), carrying the state forward (table rebuilds know the columns). Pure: no database.
   The bundle carries **every** migration; the deployer applies those its `_migrations` ledger lacks.
 - **assetsConfig:** `{ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*'] }`.
 - **Limits (before bundle.json is written):** ≤ 100 000 asset files, ≤ 25 MiB each, ≤ 64 MiB of code.
@@ -51,16 +51,20 @@ multipart: part `bundle.json`, then one part per module (`modules/<name>`) and p
 Refuses: no token; no URL; a URL that is not `https:` (plain `http:` only for `localhost`,
 `127.0.0.1`, `[::1]`) or carries credentials; no build; a **stale** build (sources changed after
 `sb build`); a `bundle.json` that fails the shape check or whose paths leave the build dir.
-Redirects are not followed (the token is never replayed elsewhere) and the token is redacted from
+Every file is read with `readInside(buildDir, path)`: each path segment is `lstat`ed and a symlink
+anywhere on the way is refused (never followed), the target must be a regular file, and its real path
+must sit under the real build dir. Redirects are not followed (the token is never replayed elsewhere) and the token is redacted from
 every error printed.
 
 ## Status
+
+**TERMINADO 2026-11-28.**
 
 **Implemented:** everything above; `buildCommand`, `deployCommand` (`makeDeployCommand({ env, fetch })`
 for tests), `createViteBuilder(overrides)`; es/en messages (`bundleMessages`, `cli.build.*`,
 `cli.deploy.*`); the GitHub Actions template, hardened per SEC-010.
 
-**Tested** (48 tests):
+**Tested** (54 tests; `npm run coverage` green):
 - `template.test.ts`: **`sb build` over `templates/app`** as `sb new` leaves it (placeholders filled,
   repo `node_modules` linked like `golden/run.mjs`): `bundle.json` passes the runtime DeployBundle check
   and `expectTypeOf(...).toEqualTypeOf<DeployBundle>()`; the kernel bundled as ESM with the framework
@@ -74,7 +78,8 @@ for tests), `createViteBuilder(overrides)`; es/en messages (`bundleMessages`, `c
 - `deploy.test.ts` — security: no token / no URL → no request; http (except localhost) and
   credential URLs refused; stale build refused; six tampered-path bundles refused with zero requests;
   strict shape (unknown keys, bad hashes/sizes, bad migrations, bad assetsConfig, duplicate modules);
-  an asset changed after the build refused; app slug validated before it goes in the URL; token absent
+  an asset changed after the build refused; a symlink planted in the build (a module, or the whole
+  `assets/` dir) pointing outside is refused even with an untouched bundle.json; app slug validated before it goes in the URL; token absent
   from rejection, network and command output; `redirect: 'error'`; validate-only and `--dry-run`.
 - `workflow.test.ts` (SEC-010 for the app deploy job): actions pinned to SHAs, `npm ci --ignore-scripts`,
   no persisted credentials, `contents: read`, the deploy secret only in the deploy step on main pushes.

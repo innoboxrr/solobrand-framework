@@ -1,11 +1,11 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CommandContext, DeployBundle } from '../index.js';
 import { makeDeployCommand } from '../commands/deploy/index.js';
-import { BUILD_DIR, BundleError, apiBase, buildApp, deployApp, parseBundle, redact } from './index.js';
+import { BUILD_DIR, BundleError, apiBase, buildApp, deployApp, parseBundle, readInside, redact } from './index.js';
 
 const FIXTURE = fileURLToPath(new URL('./__fixtures__/app', import.meta.url));
 const TOKEN = 'sbd_live_s3cr3t-token-value';
@@ -132,6 +132,39 @@ describe('sb deploy', () => {
       await expectKey(deployApp({ cwd: dir, env: ENV, fetch }), 'cli.deploy.unsafe_path');
     }
     expect(calls).toHaveLength(0);
+  });
+
+  it('never follows a symlink planted in the build, even when bundle.json itself is untouched', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'sb-outside-'));
+    dirs.push(outside);
+    await writeFile(join(outside, 'secret.txt'), 'TOP SECRET');
+    const { fetch, calls } = okFetch();
+
+    // a module file replaced by a symlink to a file outside the build
+    const a = await builtApp();
+    const mod = join(a, BUILD_DIR, 'modules', 'index.js');
+    await rm(mod);
+    await symlink(join(outside, 'secret.txt'), mod);
+    await expectKey(deployApp({ cwd: a, env: ENV, fetch }), 'cli.deploy.unsafe_path');
+
+    // the whole assets dir replaced by a symlink to a directory outside the build
+    const b = await builtApp();
+    const bundle = JSON.parse(await readFile(join(b, BUILD_DIR, 'bundle.json'), 'utf8')) as DeployBundle;
+    await cp(join(b, BUILD_DIR, 'assets'), join(outside, 'assets'), { recursive: true });
+    await rm(join(b, BUILD_DIR, 'assets'), { recursive: true });
+    await symlink(join(outside, 'assets'), join(b, BUILD_DIR, 'assets'), 'dir');
+    expect(bundle.assets).not.toBeNull();
+    await expectKey(deployApp({ cwd: b, env: ENV, fetch }), 'cli.deploy.unsafe_path');
+    await expectKey(deployApp({ cwd: b, env: {} }), 'cli.deploy.unsafe_path');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('readInside: a missing file is bad_bundle, a directory or an escape is unsafe_path', async () => {
+    const dir = join(app, BUILD_DIR);
+    await expectKey(readInside(dir, 'modules/nope.js'), 'cli.deploy.bad_bundle');
+    await expectKey(readInside(dir, 'modules'), 'cli.deploy.unsafe_path');
+    await expectKey(readInside(dir, '../package.json'), 'cli.deploy.unsafe_path');
+    await expect(readInside(dir, 'modules/index.js')).resolves.toBeInstanceOf(Uint8Array);
   });
 
   it('validates the bundle shape (app slug goes in the URL)', () => {

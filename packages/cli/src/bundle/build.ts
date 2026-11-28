@@ -135,8 +135,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   if (migrationsFile !== null) {
     const mod = await loadMigrationsModule(cwd, migrationsFile, join(cwd, '.solobrand', 'tmp'));
     const list = collectMigrations(mod, migrationsFile);
-    const createSchema = options.createSchema ?? (list.length > 0 ? await resolveSchemaFactory(cwd) : null);
-    migrations = createSchema ? compileMigrations(list, createSchema) : [];
+    migrations = compileMigrations(list, options.createSchema ?? (await resolveSchemaFactory(cwd)));
   }
 
   const bundle: DeployBundle = {

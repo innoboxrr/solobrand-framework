@@ -8,7 +8,7 @@ Part of the [SoloBrand framework](../../README.md). Public API: `src/contracts.t
 
 <!-- Each CLI sub-front writes only its own subsection below. -->
 
-### `sb build` + `sb deploy` (F5 build/deploy sub-front)
+### `sb build` + `sb deploy` (F5 build/deploy sub-front) — TERMINADO 2026-11-28
 
 Implemented and tested; details in [`src/bundle/README.md`](src/bundle/README.md#status).
 - `buildCommand` (`src/commands/build/`) and `deployCommand` (`src/commands/deploy/`), for the
