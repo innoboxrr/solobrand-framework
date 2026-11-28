@@ -19,5 +19,5 @@ describe('closed by default (T-AC-3)', () => {
     expect(await new ForgotAuthorize().rules(ctx())).toEqual({});
   });
 
-  it.todo('T-AC-3: the kernel answers 403 (not 200) for a route whose FormRequest forgot authorize() (needs createKernel)');
+  // T-AC-3 end to end (403, handle() never runs): tests/http/kernel.test.ts.
 });

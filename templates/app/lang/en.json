@@ -1,12 +1,12 @@
 {
   "app.name": "{{app_title}}",
   "app.errors.binding_missing": "The {binding} binding is missing from wrangler.jsonc.",
-  "app.errors.app_key_missing": "APP_KEY is missing or not random: use 32 random bytes in base64url (sb dev writes one).",
   "app.errors.json_only": "Send the body as JSON.",
   "web.nav.dashboard": "Dashboard",
   "web.nav.logout": "Log out",
   "web.theme.toggle": "Toggle theme",
   "web.dashboard.title": "Hello",
   "web.dashboard.empty": "Nothing here yet. Describe your models in app.json and run sb generate.",
-  "web.not_found": "This page does not exist."
+  "web.not_found": "This page does not exist.",
+  "app.errors.app_key_missing": "APP_KEY is missing or not random: use 32 random bytes in base64url (sb dev writes one)."
 }

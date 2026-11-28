@@ -1,0 +1,251 @@
+diff --git a/templates/app/package.json b/templates/app/package.json
+index 2a942af..adc498c 100644
+--- a/templates/app/package.json
++++ b/templates/app/package.json
+@@ -34,12 +34,11 @@
+     "@cloudflare/workers-types": "^5.0.0",
+     "@solobrand/cli": "{{framework_version}}",
+     "@solobrand/testing": "{{framework_version}}",
++    "@tailwindcss/vite": "^4.1.0",
+     "@types/react": "^18.3.12",
+     "@types/react-dom": "^18.3.1",
+     "@vitejs/plugin-react": "^4.3.4",
+-    "autoprefixer": "^10.4.20",
+-    "postcss": "^8.4.49",
+-    "tailwindcss": "^3.4.16",
++    "tailwindcss": "^4.1.0",
+     "typescript": "^5.7.2",
+     "vite": "^6.0.3",
+     "vitest": "^3.0.0",
+diff --git a/templates/app/web/index.html b/templates/app/web/index.html
+index a9b095b..6e335e4 100644
+--- a/templates/app/web/index.html
++++ b/templates/app/web/index.html
+@@ -7,7 +7,7 @@
+     <title>{{app_title}}</title>
+     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+   </head>
+-  <body class="bg-surface text-ink antialiased">
++  <body class="bg-bg text-fg font-sans antialiased">
+     <div id="root"></div>
+     <script type="module" src="/src/main.tsx"></script>
+   </body>
+diff --git a/templates/app/web/postcss.config.js b/templates/app/web/postcss.config.js
+deleted file mode 100644
+index aac2ac2..0000000
+--- a/templates/app/web/postcss.config.js
++++ /dev/null
+@@ -1,9 +0,0 @@
+-import { fileURLToPath } from 'node:url';
+-
+-// The config path is explicit: `sb build` runs Vite from the app root, not from web/.
+-export default {
+-  plugins: {
+-    tailwindcss: { config: fileURLToPath(new URL('./tailwind.config.ts', import.meta.url)) },
+-    autoprefixer: {},
+-  },
+-};
+diff --git a/templates/app/web/src/index.css b/templates/app/web/src/index.css
+index 04b193a..7044d6c 100644
+--- a/templates/app/web/src/index.css
++++ b/templates/app/web/src/index.css
+@@ -1,24 +1,17 @@
+-@tailwind base;
+-@tailwind components;
+-@tailwind utilities;
++/*
++ * Tailwind v4 + the @solobrand/react kit. Colors are the kit's CSS variables, so light/dark
++ * (prefers-color-scheme, or data-theme="light|dark" on <html>) and your brand change in one
++ * place. Utilities: bg-bg, bg-surface, text-fg, text-fg-muted, border-border, bg-primary,
++ * text-primary, rounded-sb-md, shadow-sb-md…
++ */
++@import 'tailwindcss';
++@import '@solobrand/react/styles/theme.css';
++@import '@solobrand/react/styles/kit.css';
++@import '@solobrand/react/styles/tailwind.css';
+ 
+-/* Theme tokens (RGB channels). Change --sb-brand for your brand. */
+-:root {
+-  --sb-surface: 248 250 252;
+-  --sb-raised: 255 255 255;
+-  --sb-ink: 15 23 42;
+-  --sb-muted: 100 116 139;
+-  --sb-line: 226 232 240;
+-  --sb-brand: 79 70 229;
+-  color-scheme: light;
+-}
++/* The kit's classes live in node_modules: let Tailwind see them. */
++@source '../node_modules/@solobrand/react/dist';
+ 
+-:root.dark {
+-  --sb-surface: 2 6 23;
+-  --sb-raised: 15 23 42;
+-  --sb-ink: 241 245 249;
+-  --sb-muted: 148 163 184;
+-  --sb-line: 30 41 59;
+-  --sb-brand: 129 140 248;
+-  color-scheme: dark;
+-}
++/* Your brand: override the kit tokens here, e.g.
++:root { --sb-primary: light-dark(oklch(0.55 0.2 150), oklch(0.72 0.16 150)); }
++*/
+diff --git a/templates/app/web/src/layouts/AppLayout.tsx b/templates/app/web/src/layouts/AppLayout.tsx
+index e0b6db1..b7a5333 100644
+--- a/templates/app/web/src/layouts/AppLayout.tsx
++++ b/templates/app/web/src/layouts/AppLayout.tsx
+@@ -5,13 +5,13 @@ import { modules } from '../modules/index.js';
+ import { toggleTheme } from '../theme.js';
+ 
+ const link = ({ isActive }: { isActive: boolean }): string =>
+-  `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-brand/10 text-brand font-medium' : 'text-muted hover:text-ink'}`;
++  `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-primary-soft text-primary font-medium' : 'text-fg-muted hover:text-fg'}`;
+ 
+ export function AppLayout() {
+   const { user, logout } = useAuth();
+   return (
+     <div className="min-h-screen md:flex">
+-      <aside className="border-line bg-raised border-b md:w-60 md:border-b-0 md:border-r">
++      <aside className="border-border bg-surface border-b md:w-60 md:border-b-0 md:border-r">
+         <div className="px-4 py-4 text-lg font-semibold">{t('app.name')}</div>
+         <nav className="space-y-1 px-2 pb-4">
+           <NavLink to="/app" end className={link}>
+@@ -27,12 +27,12 @@ export function AppLayout() {
+         </nav>
+       </aside>
+       <div className="flex-1">
+-        <header className="border-line flex items-center justify-end gap-3 border-b px-4 py-3 text-sm">
+-          <span className="text-muted">{user?.email}</span>
+-          <button type="button" className="text-muted hover:text-ink" onClick={toggleTheme} aria-label={t('web.theme.toggle')}>
++        <header className="border-border flex items-center justify-end gap-3 border-b px-4 py-3 text-sm">
++          <span className="text-fg-muted">{user?.email}</span>
++          <button type="button" className="text-fg-muted hover:text-fg" onClick={toggleTheme} aria-label={t('web.theme.toggle')}>
+             ◐
+           </button>
+-          <button type="button" className="text-muted hover:text-ink" onClick={() => void logout()}>
++          <button type="button" className="text-fg-muted hover:text-fg" onClick={() => void logout()}>
+             {t('web.nav.logout')}
+           </button>
+         </header>
+diff --git a/templates/app/web/src/pages/Dashboard.tsx b/templates/app/web/src/pages/Dashboard.tsx
+index fda0c16..3920ed3 100644
+--- a/templates/app/web/src/pages/Dashboard.tsx
++++ b/templates/app/web/src/pages/Dashboard.tsx
+@@ -10,7 +10,7 @@ export function Dashboard() {
+         {t('web.dashboard.title')}
+         {user?.name ? `, ${user.name}` : ''}
+       </h1>
+-      <div className="border-line bg-raised text-muted mt-6 rounded-lg border border-dashed p-8 text-center">{t('web.dashboard.empty')}</div>
++      <div className="border-border bg-surface text-fg-muted mt-6 rounded-lg border border-dashed p-8 text-center">{t('web.dashboard.empty')}</div>
+     </section>
+   );
+ }
+diff --git a/templates/app/web/src/pages/NotFound.tsx b/templates/app/web/src/pages/NotFound.tsx
+index 0e2f20b..c31830c 100644
+--- a/templates/app/web/src/pages/NotFound.tsx
++++ b/templates/app/web/src/pages/NotFound.tsx
+@@ -5,8 +5,8 @@ export function NotFound() {
+   return (
+     <main className="grid min-h-screen place-items-center p-8 text-center">
+       <div>
+-        <p className="text-muted">{t('web.not_found')}</p>
+-        <Link to="/" className="text-brand mt-4 inline-block">
++        <p className="text-fg-muted">{t('web.not_found')}</p>
++        <Link to="/" className="text-primary mt-4 inline-block">
+           {t('web.nav.dashboard')}
+         </Link>
+       </div>
+diff --git a/templates/app/web/src/theme.ts b/templates/app/web/src/theme.ts
+index 4ed205e..24a29fe 100644
+--- a/templates/app/web/src/theme.ts
++++ b/templates/app/web/src/theme.ts
+@@ -1,4 +1,7 @@
+-/** Light/dark: follows the system until the user picks one (remembered per browser). */
++/**
++ * Light/dark: the kit follows the system (prefers-color-scheme) until the user
++ * picks one, which is remembered per browser as data-theme on <html>.
++ */
+ const KEY = 'sb-theme';
+ 
+ function stored(): 'light' | 'dark' | null {
+@@ -10,17 +13,23 @@ function stored(): 'light' | 'dark' | null {
+   }
+ }
+ 
++function current(): 'light' | 'dark' {
++  return stored() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
++}
++
+ export function applyTheme(): void {
+-  const dark = (stored() ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+-  document.documentElement.classList.toggle('dark', dark);
++  const choice = stored();
++  if (choice === null) document.documentElement.removeAttribute('data-theme');
++  else document.documentElement.setAttribute('data-theme', choice);
+ }
+ 
+ export function toggleTheme(): void {
+-  const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+   try {
+-    localStorage.setItem(KEY, next);
++    localStorage.setItem(KEY, current() === 'dark' ? 'light' : 'dark');
+   } catch {
+     // Private mode: the choice lasts for this page only.
++    document.documentElement.setAttribute('data-theme', current() === 'dark' ? 'light' : 'dark');
++    return;
+   }
+   applyTheme();
+ }
+diff --git a/templates/app/web/tailwind.config.ts b/templates/app/web/tailwind.config.ts
+deleted file mode 100644
+index 0542b15..0000000
+--- a/templates/app/web/tailwind.config.ts
++++ /dev/null
+@@ -1,20 +0,0 @@
+-import type { Config } from 'tailwindcss';
+-
+-// Colors are CSS variables (src/index.css) so light/dark and your brand change in one place.
+-export default {
+-  darkMode: 'class',
+-  // Relative to this file: `sb build` runs Vite from the app root, not from web/.
+-  content: { relative: true, files: ['./index.html', './src/**/*.{ts,tsx}', '../node_modules/@solobrand/react/dist/**/*.js'] },
+-  theme: {
+-    extend: {
+-      colors: {
+-        surface: 'rgb(var(--sb-surface) / <alpha-value>)',
+-        raised: 'rgb(var(--sb-raised) / <alpha-value>)',
+-        ink: 'rgb(var(--sb-ink) / <alpha-value>)',
+-        muted: 'rgb(var(--sb-muted) / <alpha-value>)',
+-        line: 'rgb(var(--sb-line) / <alpha-value>)',
+-        brand: 'rgb(var(--sb-brand) / <alpha-value>)',
+-      },
+-    },
+-  },
+-} satisfies Config;
+diff --git a/templates/app/web/tsconfig.json b/templates/app/web/tsconfig.json
+index 726709c..5b2e306 100644
+--- a/templates/app/web/tsconfig.json
++++ b/templates/app/web/tsconfig.json
+@@ -15,5 +15,5 @@
+     "skipLibCheck": true,
+     "noEmit": true
+   },
+-  "include": ["src", "vite.config.ts", "tailwind.config.ts"]
++  "include": ["src"]
+ }
+diff --git a/templates/app/web/vite.config.ts b/templates/app/web/vite.config.ts
+index 9c7f3d1..74d3a69 100644
+--- a/templates/app/web/vite.config.ts
++++ b/templates/app/web/vite.config.ts
+@@ -1,10 +1,11 @@
++import tailwindcss from '@tailwindcss/vite';
+ import react from '@vitejs/plugin-react';
+ import { defineConfig } from 'vite';
+ 
+ // The frontend is the Worker's static assets; in dev, /api and /auth go to `wrangler dev`.
+ export default defineConfig({
+   root: __dirname,
+-  plugins: [react()],
++  plugins: [react(), tailwindcss()],
+   build: { outDir: 'dist', emptyOutDir: true },
+   server: {
+     proxy: {

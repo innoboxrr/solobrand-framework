@@ -30,24 +30,23 @@ npx vitest run --project security
 
 ## Status
 
-**TERMINADO 2026-11-28** — everything on `main` up to `427f3e0` reviewed and attacked.
+**TERMINADO 2026-11-28** — every front on `main` reviewed and attacked; no `it.todo` left.
 
-- **Implemented**: threat model (11 areas, ~65 threats, ASVS 4.0.3 L2 + OWASP API Top 10 maps,
-  supply chain T-SC); **14 findings** in `FINDINGS.md`, each with file:line, a failing test and a fix.
-  - **Fixed and verified by the red team** (beyond the flipped test): SEC-001 (`exists`), SEC-006
-    (login race), SEC-007 (per-account cap), SEC-008 (headers on global-middleware errors), SEC-009
-    (generator names/paths), SEC-010 (release supply chain: SHAs checked against their tags).
-  - **Open** (assigned to their owners by the integrator): SEC-004 **High** (owner scope escapable with
-    `orWhere`), SEC-003, SEC-005, SEC-011 Medium (logger secrets, `hidden` on `Model.query`, account
-    lockout DoS), SEC-002, SEC-012, SEC-013, SEC-014 Low (`deepMerge` `__proto__`, placeholder
-    `APP_KEY`, `actingAs()` hook in production guards, `parseSpec` throws on `__proto__`).
-- **Tested**: ~340 attack tests over core, validation, http (security, kernel, router, registry), db
-  (builder, model, DDL), auth (crypto, passwords, tokens, sessions, accounts, gate, provider end to
-  end, test hook), generator (pieces, parseSpec), cli (build/deploy reviewed), app template, CI.
-  Every open finding is an `it.fails('SEC-nnn')`, checked to fail on its assertion.
-- **Left** (not on `main` yet — `tests/pending.test.ts`, 17 `it.todo`): `@solobrand/storage`
-  (key traversal — the router hands it decoded `../`, signed URLs, inline HTML/SVG), `@solobrand/platform`
-  (SSRF in `services.call`, token only to the configured origin, event redaction), `@solobrand/react`
-  (XSS, open redirect), generator `generate()` writer / `guard` / end-to-end 404 for other users.
-  When a fix lands, its owner flips `it.fails` → `it` and marks the finding Fixed; the red team
-  re-verifies it.
+- **Implemented**: threat model (11 areas, ~65 threats, ASVS 4.0.3 L2 + OWASP API Top 10 maps, every
+  row with a proof); **19 findings** in `FINDINGS.md`, each with file:line, a failing test and a fix.
+  - **Fixed and verified by the red team** (attacks beyond the flipped test): SEC-001 … SEC-014.
+    SEC-013 is partly closed (see SEC-016).
+  - **Open** (for the integrator to assign): SEC-015 Medium (secret-key pattern misses
+    `current_password` & co. — logs and CRM), SEC-019 Medium (`sb generate` / MCP `generate` write
+    through symlinks outside the app), SEC-016 Low (test hook: `CHANGE_ME_` key, non-local origins),
+    SEC-017 Low (storage `isStrongSecret`), SEC-018 Low (API client: TAB/CR/LF in a path).
+- **Tested**: ~570 attack tests over core, validation, http (security, kernel, router, registry,
+  isolation), db (builder, model, relations, DDL, owner scope, hidden), auth (crypto, passwords, tokens,
+  sessions, accounts + known devices, gate, provider end to end, test hook), storage, platform, react
+  (client, guards, kit, generated frontend), generator (pieces, parseSpec, generate/guard on disk), mcp,
+  cli (`add`, `make`, hooks), app template, CI/release. Every open finding is an `it.fails('SEC-nnn')`,
+  checked to fail on its assertion.
+- **Not type-checked here**: `tests/react`, `tests/cli`, `tests/generator/fs-and-guard.test.ts` import
+  sources typed for Node/DOM (see `tsconfig.json`); vitest runs them.
+- **Left**: nothing pending on `main`. When a fix lands, its owner flips `it.fails` → `it` and marks
+  the finding Fixed; the red team re-verifies it.

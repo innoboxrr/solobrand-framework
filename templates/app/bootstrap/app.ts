@@ -10,13 +10,16 @@ import { createApplication, type Application, type ServiceProvider } from '@solo
 import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
 import { AuthServiceProvider } from '../app/providers/AuthServiceProvider.js';
 import { DatabaseServiceProvider } from '../app/providers/DatabaseServiceProvider.js';
+import { appStorageProvider } from '../app/providers/StorageServiceProvider.js';
 import { appConfig, configSections } from '../config/index.js';
 import { messages } from '../lang/index.js';
 
-/** The service providers, in order. `register()` binds, `boot()` uses. */
+/** The service providers, in order. `register()` binds, `boot()` uses. `sb make:provider` adds to this list. */
 export function providers(): ServiceProvider[] {
   return [
     new DatabaseServiceProvider(),
+    // Files on the app's R2 bucket (storageProvider()); URLs signed with APP_KEY, random bytes only (SEC-012).
+    appStorageProvider(),
     // Reads `config/auth.ts` (the `auth` section).
     authProvider(),
     new AuthServiceProvider(),
