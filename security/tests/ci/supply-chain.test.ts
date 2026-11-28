@@ -43,3 +43,29 @@ describe('release job runs nothing mutable with write + publish credentials (T-S
     expect(release).toMatch(/persist-credentials: false/);
   });
 });
+
+describe('ci.yml runs pull-request code without mutable actions or install scripts (AUD-46)', () => {
+  it('AUD-46: every action in ci.yml is pinned to a full commit SHA', () => {
+    expect(uses(ci).length).toBeGreaterThan(0);
+    for (const u of uses(ci)) expect(u, u).toMatch(/@[0-9a-f]{40}$/);
+  });
+
+  it('AUD-46: every npm ci in ci.yml runs with --ignore-scripts', () => {
+    const installs = [...ci.matchAll(/run: npm ci[^\n]*/g)].map((m) => m[0]);
+    expect(installs.length).toBeGreaterThan(0);
+    for (const i of installs) expect(i, i).toMatch(/--ignore-scripts/);
+  });
+
+  it('AUD-46: the npm cache key of ci.yml is not the one the release jobs restore', () => {
+    const cached = ci.match(/cache: npm/g)?.length ?? 0;
+    expect(ci.match(/cache-dependency-path: \$\{\{ env\.CI_CACHE_FILES \}\}/g)?.length ?? 0).toBe(cached);
+    expect(ci).toMatch(/CI_CACHE_FILES: \|\n\s+package-lock\.json\n\s+\.github\/workflows\/ci\.yml/);
+    expect(release).not.toMatch(/CI_CACHE_FILES/);
+  });
+
+  it('AUD-46: a windows-latest leg builds and runs the suite', () => {
+    const leg = /runs-on: windows-latest[\s\S]*?(?=\n {2}\S|$)/.exec(ci)?.[0] ?? '';
+    expect(leg).toMatch(/npm run build/);
+    expect(leg).toMatch(/npm test/);
+  });
+});

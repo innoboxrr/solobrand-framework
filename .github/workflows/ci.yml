@@ -14,10 +14,17 @@ concurrency:
 permissions:
   contents: read
 
+# AUD-46: every action is pinned to a full commit SHA (a moved tag runs nothing new), `npm ci`
+# never runs install scripts (the build is explicit), and the npm cache key is CI's own: setup-node
+# hashes these files into the key, and the release jobs hash only package-lock.json, so a cache a
+# pull request writes here is never the one a release restores.
 env:
   FORCE_COLOR: '1'
   NPM_CONFIG_FUND: 'false'
   NPM_CONFIG_AUDIT: 'false'
+  CI_CACHE_FILES: |
+    package-lock.json
+    .github/workflows/ci.yml
 
 jobs:
   # Repo hygiene that needs no install: workflow syntax, line endings, release tooling.
@@ -26,8 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
       - name: actionlint
@@ -54,12 +61,30 @@ jobs:
       matrix:
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+          cache-dependency-path: ${{ env.CI_CACHE_FILES }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+
+  # The framework is developed on Windows too: paths, CRLF, symlinks/junctions and cmd.exe
+  # (npx.cmd) behave differently there, and the suite spawns real child processes.
+  windows:
+    name: build + test (windows, node 22)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ env.CI_CACHE_FILES }}
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm test
 
@@ -71,7 +96,7 @@ jobs:
     outputs:
       list: ${{ steps.ls.outputs.list }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
       - id: ls
         run: echo "list=$(find packages -mindepth 1 -maxdepth 1 -type d -exec test -f '{}/package.json' ';' -printf '%f\n' | sort | jq -R -s -c 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
 
@@ -85,12 +110,13 @@ jobs:
       matrix:
         package: ${{ fromJSON(needs.packages.outputs.list) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+          cache-dependency-path: ${{ env.CI_CACHE_FILES }}
+      - run: npm ci --ignore-scripts
       - name: build (with its project references)
         run: npx tsc -b "packages/${{ matrix.package }}"
       - name: test
@@ -105,12 +131,13 @@ jobs:
     timeout-minutes: 30
     continue-on-error: ${{ vars.GOLDEN_REQUIRED != 'true' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+          cache-dependency-path: ${{ env.CI_CACHE_FILES }}
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run golden
 
@@ -123,11 +150,12 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+          cache-dependency-path: ${{ env.CI_CACHE_FILES }}
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node scripts/release/prepublish-check.mjs
