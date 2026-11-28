@@ -1,0 +1,197 @@
+---
+title: Security (CSRF, CORS, headers, limits)
+outline: deep
+---
+
+# Security (CSRF, CORS, headers, limits)
+
+In SoloBrand, security is configured, not written. The HTTP package ships the middleware a Worker needs: CSRF protection, a strict CORS allowlist, secure headers with a nonce-based Content Security Policy, body size limits and rate limits. They are all built from `@solobrand/http` and are on in the app template. Every rule on this page has a test that would fail if it broke.
+
+## Defaults
+
+A new app's kernel (`app/kernel.ts`) runs these globals on every request, before routing:
+
+| Order | Middleware | What it does |
+|---|---|---|
+| 1 | `secure-headers` → `secureHeaders()` | Wraps everything, so 404s, 405s, 413s, 429s and 500s get the headers too |
+| 2 | `cors` → `cors(...)` | Only when `config/cors.ts` lists origins; answers preflights |
+| 3 | `auth.cookies` | Writes the session cookie and the `X-CSRF-Token` header |
+| 4 | `auth.csrf` | The CSRF check, bound to the session |
+
+The suggested order when you build your own kernel is `secureHeaders`, `cors`, `bodyLimit`, session, `csrf`. Beyond the middleware, the kernel itself:
+
+- caps every request body at `maxBody` (1 MiB by default), counted on the stream;
+- reads the client IP from `CF-Connecting-IP` only (`ctx.ip`), never `X-Forwarded-For`;
+- never puts a stack trace or an internal message in a response: a non-`AppError` becomes `500 errors.internal`, logged with its stack;
+- refuses to route anything if a route names an unknown middleware or limiter: a misconfigured app answers 500, never unguarded;
+- the logger redacts passwords, tokens, secrets, cookies and `Authorization` values by default, at any depth; you can extend the list, not disable it.
+
+Every message these middleware raise is a `security.*` translation key with `es` and `en` texts (`securityMessages`).
+
+## CSRF
+
+`csrf(options)` protects unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`). For each one:
+
+1. A request with `Authorization: Bearer …` is exempt (it is authenticated by token, not cookie; the auth middleware then ignores any cookie on it).
+2. `Origin` must be the app's own or one of `trustedOrigins`; the `null` origin is refused. `Sec-Fetch-Site: cross-site` or `same-site` is refused unless the origin is trusted.
+3. A cookie-authenticated request must send `X-CSRF-Token` equal, in constant time, to the token of its session. Without the header, the `_token` field of an urlencoded or multipart form is read (at most `maxFormBytes`, 1 MiB by default; exactly one string value; the header wins when present).
+
+Failure answers **419** with `csrf_mismatch`.
+
+With the auth provider you don't wire any of this: `auth.csrf` calls `csrf({ tokens: sessions })`, where the session manager is the token source. Get the token from the `X-CSRF-Token` header of the login response or from:
+
+```http
+GET /auth/csrf
+```
+
+```json
+{ "data": { "csrfToken": "…" } }
+```
+
+The React API client sends it for you. For a classic HTML form, add a hidden field:
+
+```html
+<input type="hidden" name="_token" value="…">
+```
+
+Options of `csrf()`:
+
+| Option | Default | |
+|---|---|---|
+| `tokens` | — | A `CsrfTokenSource`: `{ token(ctx) → string \| null }` |
+| `header` | `'X-CSRF-Token'` | |
+| `field` | `'_token'` | `false` accepts the header only |
+| `maxFormBytes` | 1 MiB | Larger form → 413 |
+| `trustedOrigins` | `[]` | Exact origins allowed besides the app's own |
+| `isCookieAuthenticated` | has a `Cookie` header | Which requests need the token |
+
+`generateCsrfToken()` makes a 256-bit token if you build your own source.
+
+::: tip Login after the session expired
+`csrf()` treats any request with a `Cookie` header as cookie-authenticated. A browser whose session expired still sends the stale cookie, so a login POST made before any GET gets 419. Have the login page do a `GET /auth/csrf` first, which also clears the dead cookie.
+:::
+
+## CORS
+
+The frontend is served by the same Worker, so by default there is **no CORS at all**: cross-origin browsers get no grant. Add exact origins only when another site must call your API:
+
+```bash
+# config/cors.ts reads CORS_ORIGINS (comma-separated) from the Worker vars
+CORS_ORIGINS=https://admin.example.com
+```
+
+The kernel then adds `cors({ origins, credentials, maxAge })`. You can also use it directly:
+
+```ts
+import { cors } from '@solobrand/http';
+
+cors({
+  origins: ['https://admin.example.com'],
+  credentials: true,
+  methods: ['GET', 'POST'],
+  allowHeaders: ['Content-Type', 'X-CSRF-Token'],
+  exposeHeaders: ['X-CSRF-Token'],
+  maxAge: 600,
+});
+```
+
+- Origins are compared byte for byte and validated as `scheme://host[:port]`. No patterns, no suffixes, no `null`.
+- `'*'` is allowed only without credentials; `'*'` with `credentials: true` throws at boot.
+- Preflights are answered by `cors()` itself (204). A preflight from a foreign origin is `forbidden`; an unlisted method or header gets no grant.
+- Any CORS header a handler added for a foreign origin is stripped. `Vary: Origin` is always sent.
+
+## Secure headers
+
+`secureHeaders(options?)` sets, on every response:
+
+| Header | Value |
+|---|---|
+| `Content-Security-Policy` | nonce-based, see below |
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` (2 years) |
+| `X-Content-Type-Options` | `nosniff` (always forced) |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, usb, interest-cohort denied |
+| `Cross-Origin-Opener-Policy` | `same-origin` |
+| `Cross-Origin-Resource-Policy` | `same-origin` |
+| `X-DNS-Prefetch-Control` | `off` |
+
+`Server` and `X-Powered-By` are removed. A header your handler set itself (a per-route CSP, say) is kept, except `X-Content-Type-Options`.
+
+### The Content Security Policy
+
+The default policy is `default-src 'self'`, `script-src 'self' 'nonce-…' 'strict-dynamic'`, `style-src 'self' 'nonce-…'`, `img-src 'self' data: blob:`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`. Each request gets a fresh 128-bit nonce:
+
+```ts
+import { cspNonce } from '@solobrand/http';
+
+const nonce = cspNonce(ctx);
+return new Response(`<script nonce="${nonce}">…</script>`, { headers: { 'content-type': 'text/html' } });
+```
+
+Change directives with `csp` (a directive you give replaces the default one; `NONCE_SOURCE` marks where the nonce goes); sources are validated at boot and may not contain `;`, `,` or line breaks:
+
+```ts
+import { NONCE_SOURCE, secureHeaders } from '@solobrand/http';
+
+secureHeaders({
+  csp: { 'img-src': ["'self'", 'https://images.example.com'], 'script-src': ["'self'", NONCE_SOURCE] },
+  hsts: { maxAge: 31536000, preload: true },
+  referrerPolicy: 'no-referrer',
+  permissionsPolicy: { camera: ['self'] },
+});
+```
+
+`csp: false` and `hsts: false` turn those headers off; don't.
+
+## Body and rate limits
+
+### Body size
+
+The kernel's `maxBody` (default 1 MiB) applies to every `ctx.body()`. It refuses by `Content-Length` before reading and also counts the real stream, so a chunked body or a lying length is stopped at the limit. Past it: **413** `payload_too_large`.
+
+```ts
+createKernel({ app, routes, maxBody: 5 * 1024 * 1024 });
+```
+
+For a global cap before any route runs, use `bodyLimit(bytes)` as middleware.
+
+### Rate limits
+
+Declare named limiters in the kernel and attach them to routes:
+
+```ts
+import { createKernel, D1RateLimitStore, throttle } from '@solobrand/http';
+
+createKernel({
+  app,
+  middleware: { throttle: throttle(new D1RateLimitStore(env.DB)) },
+  limiters: {
+    contact: { max: 5, perSeconds: 60 },
+    search: { max: 60, perSeconds: 60, key: (ctx) => ctx.ip ?? 'unknown' },
+  },
+  routes: (r) => {
+    r.post('/api/contact', ContactRequest).throttle('contact');
+  },
+});
+```
+
+- A request is counted by user id when signed in, else by `CF-Connecting-IP`, unless you give `key`. Keys are namespaced by limiter, so user `1` and IP `1` never share a bucket.
+- Fixed window; the D1 store counts with one atomic `INSERT … ON CONFLICT DO UPDATE … RETURNING`, so concurrent hits are counted exactly. Create its table with `RATE_LIMIT_MIGRATION` or `store.ensureTable()`; `prune()` deletes old windows.
+- Every limited response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. Over the limit: **429** `rate_limited` with `Retry-After`.
+- A route with `.throttle()` and no `throttle` middleware is a boot error.
+- `MemoryRateLimitStore` is for tests and local development.
+
+`rateLimit(limits, store, { name? })` is the lower-level middleware, for one or several limits at once. Login has its own account throttle; see [Registration and login](./auth/registration#throttling).
+
+### The test hook
+
+`actingAs()` in tests (see [Testing](./testing)) sends two headers, `X-SoloBrand-Test-Principal` and `X-SoloBrand-Test-Key`. The guards honour them **only** when the app runs with `SOLOBRAND_TESTING` set to exactly `'1'` **and** `SOLOBRAND_TEST_KEY` is at least 32 characters and equals the key header (constant-time). `createTestApp` sets both with a fresh random key; a deployed app never should.
+
+::: warning Known issue (SEC-013)
+The hook is on by default in the production guards, and the key is checked by length only. If someone sets both variables on a deployed app, anyone who learns the key can act as any user. Never set `SOLOBRAND_TESTING` or `SOLOBRAND_TEST_KEY` outside tests. A fix is tracked in `security/FINDINGS.md`.
+:::
+
+## Reporting a vulnerability
+
+Please do not open a public issue. Report it privately through GitHub's **Security → Report a vulnerability** on the framework repository; you can write in English or Spanish. Response times, supported versions and the disclosure policy are in [`SECURITY.md`](https://github.com/innoboxrr/solobrand-framework/blob/main/SECURITY.md).

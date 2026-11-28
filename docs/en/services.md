@@ -1,0 +1,104 @@
+---
+title: SoloBrand services
+---
+
+# SoloBrand services
+
+A SoloBrand app never holds a provider key. Mail, AI, images and measurement are **asked of SoloBrand** with the app's own token, and SoloBrand charges credits for them. That keeps secrets out of your code and your repository, and lets the same app run anywhere SoloBrand hosts it.
+
+## What SoloBrand provides <Badge type="warning" text="under construction" />
+
+The bridge is `@solobrand/platform`. Its contract is frozen, but `createPlatformClient` is not implemented yet: everything on this page marked as platform code describes what is coming.
+
+The client has three parts:
+
+```ts
+interface PlatformClient {
+  readonly events: { emit(event): Promise<void> };            // CRM events
+  readonly services: { call<O>(service: string, input: Record<string, unknown>): Promise<Result<O>> };
+  readonly mail: { send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>> };
+}
+```
+
+It authenticates with the secret `SOLOBRAND_APP_TOKEN`, which SoloBrand sets on deploy; you never put a provider key in `.dev.vars` or `wrangler.jsonc`. It will be bound at `platformToken`.
+
+- `events`: see [Events and the SoloBrand CRM](./events-crm).
+- `mail`: transactional mail from the app (verification, reset, your own).
+- `services.call`: AI, images and the rest of SoloBrand's catalogue, by name.
+
+## Calling a service <Badge type="warning" text="under construction" />
+
+Services return a `Result`, so a failure (no credits, the service is down) is a value you branch on, not an exception:
+
+```ts
+import { AppError } from '@solobrand/core';
+import { platformToken } from '@solobrand/platform';
+
+const platform = ctx.container.make(platformToken);
+
+const summary = await platform.services.call<{ text: string }>('ai.summarize', { text: post.body });
+if (!summary.ok) throw new AppError(summary.error.code, summary.error.messageKey);
+return { summary: summary.value.text };
+```
+
+The service names and their inputs are defined by SoloBrand's catalogue, not by the framework.
+
+### Mail and the `Mailer` port
+
+Account mails (verification, reset, "account already exists", "password changed") are sent by `@solobrand/auth` through a port, `authTokens.mailer`:
+
+```ts
+interface Mailer {
+  send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>>;
+}
+```
+
+`@solobrand/platform` will bind the real mailer. Until something binds `authTokens.mailer`, the auth provider uses `unconfiguredMailer()`: it refuses to send (`unavailable`, `auth.mailer_not_configured`) and logs a warning **without** the recipient or the body, since a body holds a live link. The account flows never fail the request because a mail could not be sent.
+
+To use your own mailer, bind it in the `register()` of a provider listed **before** `authProvider()` (the auth provider binds its default only when `authTokens.mailer` is still unbound):
+
+```ts
+import { ok } from '@solobrand/core';
+import { authTokens, type Mailer } from '@solobrand/auth';
+
+register(app: Application): void {
+  app.singleton(authTokens.mailer, (): Mailer => ({
+    async send(message) {
+      await deliver(message); // your transport
+      return ok(undefined);
+    },
+  }));
+}
+```
+
+Mail texts are translation keys rendered in `es` or `en`.
+
+## Testing with fakes
+
+Because mail is a port, tests replace it with `memoryMailer()`, which keeps every message:
+
+```ts
+import type { ServiceProvider } from '@solobrand/core';
+import { authTokens, memoryMailer } from '@solobrand/auth';
+
+const mailer = memoryMailer();
+
+// List it before authProvider(): the default mailer is bound only if none is.
+export const fakeMail: ServiceProvider = {
+  name: 'test.mail',
+  register: (app) => app.instance(authTokens.mailer, mailer),
+};
+```
+
+Add that provider to the application your test kernel builds (the template's `kernel(env)` does not take extra providers today, so this means a small test-only kernel factory). Then:
+
+```ts
+await t.request('/auth/forgot-password', { method: 'POST', json: { email: 'ana@example.com' } });
+
+const mail = mailer.last('ana@example.com'); // or mailer.sent
+expect(mail?.text).toContain('/auth/reset-password?token=');
+```
+
+`createTestApp` awaits `waitUntil` work before `request()` resolves, so the mail is already there.
+
+The same approach applies to the platform client: bind a fake `PlatformClient` at `platformToken` in tests, so no request leaves the test run. See [Testing](./testing).

@@ -1,0 +1,67 @@
+---
+title: Password reset
+---
+
+# Password reset
+
+Users who forget their password get a single-use link by e-mail. The flow never reveals whether an address has an account, and a successful reset logs the account out everywhere.
+
+## Flow
+
+1. The user submits their e-mail to `POST /auth/forgot-password`.
+2. If the address has an account, a reset link is mailed: `<appUrl>/auth/reset-password?token=<token>`.
+3. The frontend page at that URL posts the token and the new password to `POST /auth/reset-password`.
+4. The password is replaced, and every session and API token of the user is closed.
+
+`/auth/reset-password` is a frontend page served by the SPA (the template excludes it from `run_worker_first`). The React kit ships `ForgotPasswordPage` and `ResetPasswordPage`.
+
+## Requesting a reset
+
+```http
+POST /auth/forgot-password
+Content-Type: application/json
+
+{ "email": "ana@example.com" }
+```
+
+It always answers `202` with `{ data: null, message }` (`auth.forgot.sent`): same status, same bytes for a known and an unknown address. The work runs in `waitUntil`, so timing says nothing either. Requests are throttled per address, and a new link spends the older ones.
+
+```ts
+await ctx.container.make(authTokens.accounts).requestPasswordReset(email);
+```
+
+## Resetting
+
+```http
+POST /auth/reset-password
+Content-Type: application/json
+
+{ "token": "…", "password": "…", "password_confirmation": "…" }
+```
+
+The new password goes through the same [policy](./registration#passwords). Success answers `200`. A bad, expired or used token answers `422` with `errors.token: ['auth.token_invalid']`.
+
+In one D1 batch the reset:
+
+- sets the new hash;
+- spends every reset link of the user;
+- deletes every session;
+- revokes every API token.
+
+It then lifts the account-wide login lockout, emits `auth.password_reset` with `{ userId }`, and mails a "password changed" notice.
+
+```ts
+const result = await accounts.resetPassword(token, newPassword); // Result<User>
+```
+
+## Security notes
+
+- Links are 32 random bytes; only their SHA-256 is stored in `password_resets`.
+- Links are **single use**: an atomic compare-and-set on `used_at` means only one request can consume a token, even concurrently.
+- Links expire after `reset.ttlMinutes` (default 60, at most 24 hours).
+- A link issued before a password change is dead after it.
+- The reset token travels in the page URL; keep that page free of third-party scripts.
+
+::: warning Deploy caveat
+`sb build` currently ships `run_worker_first: ['/api/*', '/auth/*']` without the template's exclusions for `/auth/reset-password` and `/auth/verify-email`. Deployed, those links can reach the Worker instead of the SPA. See [Known pitfalls](../pitfalls).
+:::
