@@ -1,102 +1,191 @@
 ---
 title: MCP para IAs
+outline: deep
 ---
 
-# MCP para IAs <Badge type="warning" text="en construcción" />
+# MCP para IAs
 
-SoloBrand trae un **servidor MCP de desarrollo** (`@solobrand/mcp`) para que un asistente de
-IA (Claude Code, Cursor, cualquier cliente MCP) trabaje en tu app con el mismo conocimiento y
-las mismas revisiones que tú: recetas, trampas conocidas, el contrato de `app.json`, generar y
-verificar.
+`@solobrand/mcp` es el servidor [MCP](https://modelcontextprotocol.io) **de desarrollo** del
+framework. Corre por stdio junto a tu app y le da a un asistente de IA (Claude Code, Cursor,
+Copilot, Windsurf, Zed…) las reglas del framework, sus recetas y trampas, el contrato de
+`app.json`, y el generador con sus comprobaciones, ejecutados sobre el directorio de tu app.
+Así la IA trabaja como tú: describe en `app.json`, regenera y escribe sólo dentro de los
+huecos.
 
-::: warning En construcción
-Hoy está congelado el **contrato** del MCP (los nombres de sus herramientas y la forma de su
-conocimiento); el servidor todavía no está implementado ni publica su ejecutable. Esta página
-describe lo acordado.
+::: info Desarrollo, no operación
+Este servidor no despliega, no lee logs ni toca la base de datos de producción ni los
+secretos. Operar apps alojadas es trabajo del MCP remoto de SoloBrand.
 :::
 
 ## Qué hace
 
-- Corre **junto al código**, por stdio, en tu máquina (o en la de la IA). No opera apps
-  desplegadas: el despliegue, los logs, la base de datos y los secretos de una app alojada son
-  cosa del MCP remoto de SoloBrand.
-- Su conocimiento sale **del mismo Markdown que este sitio** (`docs/`), así el MCP y la
-  documentación nunca se contradicen. Cada entrada es un `KnowledgeEntry`:
+El servidor se presenta con unas instrucciones que el asistente recibe al conectarse:
 
-```ts
-import type { KnowledgeEntry } from '@solobrand/mcp';
+> Llama primero a `framework_overview`. La lógica de negocio va sólo dentro de los huecos;
+> cambia `app.json` y ejecuta `generate` en vez de escribir a mano el código generado; nunca
+> edites archivos del framework; ejecuta `verify`, `guard` y `audit` antes de terminar.
 
-const entry: KnowledgeEntry = {
-  id: 'recipes/auth-api-tokens',
-  title: 'Tokens de API con alcances',
-  locale: 'es',
-  body: '## …',          // Markdown
-  tags: ['auth', 'tokens'],
-};
-```
+Lo que sabe sale de dos sitios:
 
-- Usa el mismo generador que la CLI: `generate`, `verify`, `guard` y `audit` de
-  `@solobrand/generator`, así una IA no puede «saltarse» las reglas de los huecos.
+- **Esta documentación.** Las páginas Markdown de `docs/` se copian dentro del paquete
+  publicado (`knowledge/docs/`), así que el MCP y el sitio nunca se contradicen. Dentro del
+  monorepo se lee el `docs/` vivo.
+- **Una semilla** de recetas y trampas (`knowledge/seed/`, es y en), para que sea útil desde
+  el primer día. Una página de la documentación con el mismo id y el mismo idioma gana a la
+  semilla.
+
+Las respuestas son texto corto, en inglés por defecto o en español (argumento `locale` o la
+variable `SOLOBRAND_LOCALE=es`). Cada frase es una clave de traducción.
 
 ## Conectar un asistente
 
-El paquete declara el ejecutable `solobrand-mcp` (servidor stdio). Cuando se publique, la
-configuración típica de un cliente MCP será:
+Instálalo en tu app:
+
+```bash
+npm install -D @solobrand/mcp
+```
+
+El binario se llama `solobrand-mcp` y trabaja sobre su directorio actual (la raíz de tu app).
+Dos variables lo ajustan:
+
+| Variable | Qué hace |
+|---|---|
+| `SOLOBRAND_APP_DIR` | Directorio de la app, si el asistente no arranca el servidor en ella |
+| `SOLOBRAND_LOCALE` | `es` o `en`: el idioma de las respuestas |
+
+::: warning Nombra siempre el paquete
+Usa `npx -y -p @solobrand/mcp solobrand-mcp`. Un `npx solobrand-mcp` a secas, fuera de un
+proyecto que lo tenga instalado, descargaría cualquier paquete de npm que se llame así.
+:::
+
+### Claude Code
+
+Desde la raíz de la app:
+
+```bash
+claude mcp add solobrand -- npx -y -p @solobrand/mcp solobrand-mcp
+```
+
+O versiona un `.mcp.json` en la raíz, para todo el equipo:
+
+```json
+{
+  "mcpServers": {
+    "solobrand": { "command": "npx", "args": ["-y", "-p", "@solobrand/mcp", "solobrand-mcp"] }
+  }
+}
+```
+
+### Cursor
+
+`.cursor/mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "solobrand": {
       "command": "npx",
-      "args": ["@solobrand/mcp"]
+      "args": ["-y", "-p", "@solobrand/mcp", "solobrand-mcp"],
+      "env": { "SOLOBRAND_LOCALE": "es" }
     }
   }
 }
 ```
 
-Con Claude Code, desde la carpeta de la app:
+### VS Code (Copilot en modo agente)
 
-```bash
-claude mcp add solobrand -- npx @solobrand/mcp
+`.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "solobrand": { "type": "stdio", "command": "npx", "args": ["-y", "-p", "@solobrand/mcp", "solobrand-mcp"] }
+  }
+}
 ```
 
-Aunque no conectes el MCP, la plantilla trae `AGENTS.md` y `CLAUDE.md` con las reglas para IAs:
-cambiar comportamiento en `app.json`, escribir sólo dentro de huecos, no tocar archivos del
-framework y no terminar sin que `sb verify`, `sb guard`, `sb audit` y las pruebas pasen.
+### Windsurf y Claude Desktop
+
+`~/.codeium/windsurf/mcp_config.json` o `claude_desktop_config.json`. Estos no arrancan en tu
+proyecto, así que dales el directorio:
+
+```json
+{
+  "mcpServers": {
+    "solobrand": {
+      "command": "npx",
+      "args": ["-y", "-p", "@solobrand/mcp", "solobrand-mcp"],
+      "env": { "SOLOBRAND_APP_DIR": "/ruta/absoluta/a/mi-app" }
+    }
+  }
+}
+```
+
+### Zed
+
+`settings.json`:
+
+```json
+{
+  "context_servers": {
+    "solobrand": { "command": { "path": "npx", "args": ["-y", "-p", "@solobrand/mcp", "solobrand-mcp"] } }
+  }
+}
+```
 
 ## Herramientas
 
-Los nombres están congelados (`TOOL_NAMES` en `@solobrand/mcp`):
+Once herramientas. Todas aceptan `locale` (`es` | `en`) opcional.
 
-| Herramienta | Para qué |
-|---|---|
-| `framework_overview` | Un resumen del framework y de cómo trabajar en una app. |
-| `framework_recipe` | Una receta por id (p. ej. `recipes/auth-api-tokens`). Ver [Recetas](./recipes). |
-| `framework_pitfalls` | Las trampas conocidas. Ver [Trampas conocidas](./pitfalls). |
-| `spec_schema` | El JSON Schema de `app.json`. |
-| `spec_validate` | Valida un `app.json` y devuelve los errores por ruta JSON. |
-| `generate` | Corre el generador (puede ser en seco). |
-| `verify` | Nada falta ni está desactualizado. |
-| `guard` | Nadie editó fuera de un hueco. |
-| `audit` | Nada escrito a mano sin `// @a-mano`. |
-| `docs_search` | Busca en esta documentación. |
-| `package_list` | Los paquetes `@solobrand/*` y para qué sirve cada uno. |
+| Herramienta | Entrada | Qué hace |
+|---|---|---|
+| `framework_overview` | — | Qué es el framework y sus reglas; lista las recetas y las trampas. **Llámala primero.** |
+| `framework_recipe` | `topic` | Una receta por id, palabras o etiqueta (`add-model`, `api tokens`, `huecos`, `crm-events`…). Un tema desconocido devuelve la lista. |
+| `framework_pitfalls` | `area?` | Errores conocidos de un área (`auth`, `huecos`, `workers`…). Sin área, devuelve las áreas. |
+| `spec_schema` | — | El JSON Schema de `app.json` (el de `@solobrand/generator`). |
+| `spec_validate` | `spec?` (texto u objeto), `path?` | Valida con `@solobrand/generator` y da cada problema con su ruta JSON. Por defecto lee `./app.json`. |
+| `generate` | `write?` | Ejecuta el generador sobre `./app.json`. **En seco por defecto**; `write: true` escribe. Informa de lo escrito, lo igual, lo saltado, los huecos huérfanos y los archivos obsoletos. |
+| `verify` | — | Que los archivos estén al día con `app.json` (faltantes, desactualizados). |
+| `guard` | — | Que nada generado se haya editado fuera de un hueco (`ruta:línea`). |
+| `audit` | — | Rutas, peticiones o políticas que ni se generaron ni llevan la marca `// @a-mano`. |
+| `docs_search` | `query`, `limit?` (1–20, 5 por defecto) | Búsqueda BM25 en la documentación, sin distinguir acentos, es y en. |
+| `package_list` | — | Los paquetes `@solobrand/*` instalados, con versión y descripción. |
+
+Las listas largas se cortan a 40 elementos e indican cuántos faltan. Es lo mismo que hacen
+`sb generate`, `sb verify`, `sb guard` y `sb audit` (ver [CLI](./cli) y
+[El generador y app.json](./generator)).
+
+### Reutilizar las herramientas
+
+El paquete exporta la tabla de herramientas para montarla sobre otro transporte o sistema de
+archivos (así la reutiliza el MCP remoto):
 
 ```ts
-import { TOOL_NAMES, type ToolName } from '@solobrand/mcp';
+import { TOOLS, callTool, createServer, loadKnowledge, type ToolContext } from '@solobrand/mcp';
 
-const tool: ToolName = 'spec_validate';
-console.log(TOOL_NAMES.includes(tool)); // true
+const ctx: ToolContext = { cwd: '/app', fs: myFileSystem, knowledge: await loadKnowledge(), locale: 'es' };
+for (const tool of TOOLS) remote.register(tool.name, tool.inputSchema, (args) => tool.handler(args, ctx));
 ```
+
+Cada `ToolDefinition` tiene `name`, `title`, `description`, un `inputSchema` en JSON Schema,
+`annotations` de MCP y `handler(args, ctx) → { text, isError? }`. `fs` es el puerto
+`FileSystem` del generador; `nodeFileSystem` es el adaptador para Node. `createServer(ctx)`
+devuelve un `Server` del SDK oficial que puedes conectar a cualquier transporte.
 
 ## Seguridad
 
-- **Sólo desarrollo.** El MCP no tiene credenciales de SoloBrand ni de producción; no
-  despliega ni lee datos de apps alojadas.
-- **Mismas puertas que una persona.** `generate` pasa por `parseSpec`, que rechaza nombres
-  inseguros, claves `__proto__` y rutas que escapan de la app, y vuelve a validar antes de que
-  corra cualquier pieza. `guard` y `audit` encuentran lo que una IA haya editado fuera de un hueco.
-- **Seguridad cerrada por defecto.** Ninguna herramienta abre una política ni un `authorize()`:
-  lo que se concede, se concede en `app.json` (`policy.owner`, `policy.public`,
-  `policy.scopes`), y queda en el diff.
-- Revisa siempre el diff que deja una IA antes de hacer commit, como harías con el de una persona.
+- **Entradas cerradas.** Cada entrada es un JSON Schema con `additionalProperties: false`. Un
+  argumento inválido o una herramienta desconocida vuelve como resultado de error, nunca tumba
+  el servidor; un `app.json` con una clave `__proto__` se rechaza sin romper nada.
+- **Sólo lectura, salvo `generate`.** Todas las herramientas se anuncian como de sólo lectura
+  (`readOnlyHint`), menos `generate`, y ésta no escribe nada si no le pasas `write: true`.
+  Ninguna habla con la red (`openWorldHint: false`).
+- **No sale del directorio de la app.** `spec_validate` rechaza un `path` que se salga de la
+  raíz. Al recorrer la app se saltan `node_modules`, `.git`, `dist` y `.wrangler`.
+- **Las mismas reglas que tú.** `guard` y `audit` son la red de seguridad: pídele al asistente
+  que los ejecute antes de dar por terminado un cambio, igual que harías antes de un commit.
+
+::: warning
+La comprobación de que una ruta queda dentro de la app es léxica: un enlace simbólico dentro
+de la app que apunte fuera de ella se sigue. No dejes enlaces así en el directorio de la app.
+:::
