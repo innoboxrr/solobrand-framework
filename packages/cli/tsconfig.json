@@ -11,6 +11,7 @@
   "exclude": [
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
+    "src/**/*.test-helper.ts",
     "src/**/__fixtures__/**"
   ],
   "references": [

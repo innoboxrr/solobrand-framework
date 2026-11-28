@@ -46,3 +46,11 @@ export interface DeployBundle {
   readonly migrations: readonly { readonly name: string; readonly sql: readonly string[] }[];
   readonly assetsConfig?: { readonly not_found_handling?: 'single-page-application' | '404-page' | 'none'; readonly run_worker_first?: readonly string[] };
 }
+
+// ── Implementation (F5 commands): additions, the frozen contracts above are unchanged ──
+export { commands, findCommand, runCli, type CliIO } from './registry.js';
+export { parseArgs, type ParsedArgs } from './commands/support/args.js';
+export { createOutput, useColor, setData, type CliOutput, type Report } from './output/index.js';
+export { cliMessages, t, describe, type CliMessageKey } from './output/messages.js';
+export { nodeFileSystem } from './commands/support/fs.js';
+export type { Runner, RunOptions, RunResult } from './commands/support/process.js';

@@ -1,0 +1,224 @@
+/**
+ * `sb outdated` and `sb upgrade`, like composer outdated / update.
+ *
+ * The framework moves in lockstep: every @solobrand/* the app uses goes to the
+ * same version (`--to x.y.z`, or the newest `latest` among them). After the
+ * install, each package's codemods (`solobrand.codemods` in its package.json)
+ * whose version is in (installed, target] run in version order, then
+ * `sb generate` re-renders the app from app.json (huecos kept).
+ */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Command, CommandContext } from '../../index.js';
+import { columns, setData } from '../../output/index.js';
+import { t } from '../../output/messages.js';
+import { hookErrorText } from '../add/index.js';
+import { runGenerate } from '../generator/index.js';
+import { stringFlag } from '../support/args.js';
+import { HookError, loadHook } from '../support/hooks.js';
+import { declaredPackages, installedPackage, isRecord, readJson, solobrandField, type Json } from '../support/packages.js';
+import { nodeRunner, tail, type Runner } from '../support/process.js';
+import { compareVersions, maxVersion, parseVersion } from '../support/semver.js';
+import { fetchPackage, registryBase, type FetchLike, type RegistryInfo } from './registry.js';
+
+export interface UpgradeDeps {
+  readonly runner?: Runner;
+  readonly fetch?: FetchLike;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
+export interface Row {
+  readonly name: string;
+  readonly range: string;
+  readonly dev: boolean;
+  readonly installed: string | null;
+  readonly latest: string | null;
+  readonly versions: readonly string[];
+  readonly outdated: boolean;
+  readonly error?: string;
+}
+
+export interface Codemod {
+  readonly package: string;
+  readonly version: string;
+  readonly module: string;
+  readonly dir: string;
+}
+
+const defaultFetch: FetchLike = (url, init) => fetch(url, init);
+
+/** The app's @solobrand/* with installed and latest versions; null when the app has no package.json. */
+export async function collectRows(ctx: CommandContext, deps: UpgradeDeps): Promise<Row[] | null> {
+  const pkg = await readJson(join(ctx.cwd, 'package.json'));
+  if (pkg === null) return null;
+  const base = registryBase(deps.env ?? process.env);
+  const rows: Row[] = [];
+  for (const d of declaredPackages(pkg)) {
+    const installed = ((await installedPackage(ctx.cwd, d.name))?.json['version'] as string | undefined) ?? null;
+    let info: RegistryInfo = { latest: null, versions: [] };
+    let error: string | undefined;
+    if (base === null) error = 'registry';
+    else {
+      try {
+        info = await fetchPackage(deps.fetch ?? defaultFetch, base, d.name);
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+      }
+    }
+    const outdated = info.latest !== null && (installed === null || compareVersions(info.latest, installed) > 0);
+    rows.push({ ...d, installed, latest: info.latest, versions: info.versions, outdated, ...(error === undefined ? {} : { error }) });
+  }
+  return rows;
+}
+
+function printRows(ctx: CommandContext, rows: readonly Row[]): void {
+  const table = [[t('cli.outdated.col.package'), t('cli.outdated.col.installed'), t('cli.outdated.col.latest')]];
+  for (const r of rows) table.push([r.name, r.installed ?? '-', r.latest ?? (r.error !== undefined ? `? (${r.error})` : '-')]);
+  for (const line of columns(table)) ctx.out.info(line);
+}
+
+const rowJson = (r: Row) => ({ name: r.name, range: r.range, dev: r.dev, installed: r.installed, latest: r.latest, outdated: r.outdated, error: r.error ?? null });
+
+export function makeOutdatedCommand(deps: UpgradeDeps = {}): Command {
+  return {
+    name: 'outdated',
+    description: 'cli.outdated.description',
+    usage: 'sb outdated [--strict]',
+    async run(ctx) {
+      const rows = await collectRows(ctx, deps);
+      if (rows === null) {
+        ctx.out.error(t('cli.app.no_package_json'));
+        return 1;
+      }
+      if (rows.length === 0) {
+        ctx.out.info(t('cli.outdated.none_installed'));
+        setData(ctx, { packages: [] });
+        return 0;
+      }
+      printRows(ctx, rows);
+      const outdated = rows.filter((r) => r.outdated);
+      const failed = rows.filter((r) => r.error !== undefined);
+      if (failed.length > 0) ctx.out.warn(t('cli.outdated.registry_failed', { count: failed.length }));
+      if (outdated.length === 0) ctx.out.success(t('cli.outdated.up_to_date'));
+      else ctx.out.info(t('cli.outdated.some', { count: outdated.length }));
+      setData(ctx, { packages: rows.map(rowJson) });
+      return ctx.flags['strict'] === true && (outdated.length > 0 || failed.length > 0) ? 1 : 0;
+    },
+  };
+}
+
+/** Codemods of one package after the upgrade, in (from, to], sorted by version. */
+export function codemodsOf(name: string, dir: string, json: Json, from: string | null, to: string): Codemod[] {
+  if (from === null) return [];
+  const raw = solobrandField(json)['codemods'];
+  const list: { version: string; module: string }[] = [];
+  if (Array.isArray(raw)) {
+    for (const c of raw) if (isRecord(c) && typeof c['version'] === 'string' && typeof c['module'] === 'string') list.push({ version: c['version'], module: c['module'] });
+  } else if (isRecord(raw)) {
+    for (const [version, module] of Object.entries(raw)) if (typeof module === 'string') list.push({ version, module });
+  }
+  return list
+    .filter((c) => parseVersion(c.version) !== null && compareVersions(c.version, from) > 0 && compareVersions(c.version, to) <= 0)
+    .sort((a, b) => compareVersions(a.version, b.version))
+    .map((c) => ({ package: name, version: c.version, module: c.module, dir }));
+}
+
+export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
+  return {
+    name: 'upgrade',
+    description: 'cli.upgrade.description',
+    usage: 'sb upgrade [--to x.y.z] [--dry-run]',
+    async run(ctx) {
+      const rows = await collectRows(ctx, deps);
+      if (rows === null) {
+        ctx.out.error(t('cli.app.no_package_json'));
+        return 1;
+      }
+      if (rows.length === 0) {
+        ctx.out.info(t('cli.outdated.none_installed'));
+        return 0;
+      }
+      const failed = rows.filter((r) => r.error !== undefined);
+      if (failed.length > 0) {
+        ctx.out.error(t('cli.upgrade.registry_failed', { list: failed.map((r) => r.name).join(', ') }));
+        return 1;
+      }
+      const explicit = stringFlag(ctx.flags, 'to');
+      if (explicit !== undefined && parseVersion(explicit) === null) {
+        ctx.out.error(t('cli.upgrade.bad_version', { version: explicit }));
+        return 2;
+      }
+      const target = explicit ?? maxVersion(rows.flatMap((r) => (r.latest === null ? [] : [r.latest])));
+      if (target === null) {
+        ctx.out.error(t('cli.upgrade.no_target'));
+        return 1;
+      }
+      const lacking = rows.filter((r) => !r.versions.includes(target));
+      if (lacking.length > 0) {
+        ctx.out.error(t('cli.upgrade.not_published', { version: target, list: lacking.map((r) => r.name).join(', ') }));
+        return 1;
+      }
+      const moving = rows.filter((r) => r.installed !== target);
+      const plan = moving.map((r) => ({ name: r.name, from: r.installed, to: target }));
+      setData(ctx, { target, plan });
+      if (moving.length === 0) {
+        ctx.out.success(t('cli.upgrade.already', { version: target }));
+        return 0;
+      }
+      for (const p of plan) ctx.out.info(`  ${p.name}  ${p.from ?? '-'} → ${p.to}`);
+      if (ctx.flags['dry-run'] === true) {
+        ctx.out.info(t('cli.upgrade.dry_run'));
+        return 0;
+      }
+
+      const runner = deps.runner ?? nodeRunner;
+      const capture = ctx.flags['json'] === true;
+      for (const dev of [false, true]) {
+        const group = moving.filter((r) => r.dev === dev).map((r) => `${r.name}@${target}`);
+        if (group.length === 0) continue;
+        const r = await runner('npm', ['install', ...group, ...(dev ? ['--save-dev'] : []), '--save-exact'], { cwd: ctx.cwd, capture });
+        if (r.code !== 0) {
+          ctx.out.error(t('cli.upgrade.install_failed', { code: r.code }));
+          setData(ctx, { stderr: tail(r.stderr) });
+          return 1;
+        }
+      }
+
+      const codemods: Codemod[] = [];
+      for (const r of moving) {
+        const pkg = await installedPackage(ctx.cwd, r.name);
+        if (pkg !== null) codemods.push(...codemodsOf(r.name, pkg.dir, pkg.json, r.installed, target));
+      }
+      codemods.sort((a, b) => compareVersions(a.version, b.version) || (a.package < b.package ? -1 : 1));
+      const ran: string[] = [];
+      for (const c of codemods) {
+        const id = `${c.package}@${c.version}`;
+        try {
+          const fn = await loadHook(c.dir, c.module);
+          ctx.out.info(t('cli.upgrade.codemod', { id }));
+          await fn({ cwd: ctx.cwd, out: ctx.out, from: plan.find((p) => p.name === c.package)?.from ?? null, to: target, version: c.version });
+          ran.push(id);
+        } catch (e) {
+          ctx.out.error(e instanceof HookError ? hookErrorText(e, c.package) : t('cli.upgrade.codemod_failed', { id, detail: e instanceof Error ? e.message : String(e) }));
+          setData(ctx, { codemods: ran, failedCodemod: id });
+          return 1;
+        }
+      }
+      setData(ctx, { codemods: ran });
+
+      let generated = false;
+      if (existsSync(join(ctx.cwd, 'app.json'))) {
+        ctx.out.info(t('cli.upgrade.regenerating'));
+        const g = await runGenerate(ctx);
+        if (g.code !== 0) return g.code;
+        generated = true;
+      }
+      setData(ctx, { generated });
+      ctx.out.success(t('cli.upgrade.done', { version: target, count: moving.length }));
+      return 0;
+    },
+  };
+}
+
+export const outdatedCommand: Command = makeOutdatedCommand();
+export const upgradeCommand: Command = makeUpgradeCommand();

@@ -1,0 +1,119 @@
+/**
+ * `sb generate` (alias `sb import`), `sb verify`, `sb guard`, `sb audit`, `sb fix`:
+ * the generator (@solobrand/generator) on the app's real files.
+ * Findings print as `path:line  message  [kind]`; any finding exits 1.
+ */
+import { audit, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
+import type { Command, CommandContext } from '../../index.js';
+import { setData } from '../../output/index.js';
+import { locale, t } from '../../output/messages.js';
+import { nodeFileSystem, posixRoot } from '../support/fs.js';
+
+function isGeneratorKey(key: string): key is GeneratorMessageKey {
+  return key in generatorMessages.en;
+}
+
+/** The finding in the terminal's language when the generator has it translated. */
+export function findingText(f: Finding | CheckFinding): string {
+  const key = 'messageKey' in f ? f.messageKey : undefined;
+  const params = 'params' in f ? f.params : {};
+  const message = key !== undefined && isGeneratorKey(key) && locale() !== 'en' ? renderMessage(key, params, locale()) : f.message;
+  return `${f.path}${f.line !== undefined ? `:${f.line}` : ''}  ${message}  [${f.kind}]`;
+}
+
+export function printFindings(ctx: CommandContext, findings: readonly Finding[]): void {
+  for (const f of findings) ctx.out.error(findingText(f));
+}
+
+const json = (findings: readonly Finding[]) => findings.map((f) => ({ kind: f.kind, path: f.path, line: f.line ?? null, message: f.message }));
+
+export interface GenerateOutcome {
+  readonly code: number;
+  readonly report: EngineReport | null;
+}
+
+/** generate on an app root, printing as it goes (shared with `sb upgrade`). */
+export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFileSystem()): Promise<GenerateOutcome> {
+  const root = posixRoot(ctx.cwd);
+  const dryRun = ctx.flags['dry-run'] === true;
+  const spec = await readSpec(fs, root);
+  if (!spec.ok) {
+    printFindings(ctx, spec.findings);
+    ctx.out.error(t('cli.generate.spec_invalid', { count: spec.findings.length }));
+    setData(ctx, { findings: json(spec.findings) });
+    return { code: 1, report: null };
+  }
+  const report = await generate(spec.spec, fs, { root, dryRun });
+  for (const p of report.written) ctx.out.info(`  ${dryRun ? '~' : '+'} ${p}`);
+  for (const o of report.orphans) ctx.out.warn(t('cli.generate.orphan', { path: o.path, name: o.name, orphan: o.orphan }));
+  for (const p of report.obsolete) ctx.out.warn(t('cli.generate.obsolete', { path: p }));
+  ctx.out.success(
+    t(dryRun ? 'cli.generate.dry_run' : 'cli.generate.done', { written: report.written.length, unchanged: report.unchanged.length, skipped: report.skipped.length }),
+  );
+  setData(ctx, { dryRun, written: report.written, unchanged: report.unchanged, skipped: report.skipped, orphans: report.orphans, obsolete: report.obsolete });
+  return { code: 0, report };
+}
+
+export function makeGenerateCommand(name: 'generate' | 'import', fs?: FileSystem): Command {
+  return {
+    name,
+    description: name === 'generate' ? 'cli.generate.description' : 'cli.import.description',
+    usage: `sb ${name} [--dry-run]`,
+    async run(ctx) {
+      return (await runGenerate(ctx, fs)).code;
+    },
+  };
+}
+
+type Check = (fs: FileSystem, root: string) => Promise<readonly CheckFinding[]>;
+
+export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Check, fs?: FileSystem): Command {
+  return {
+    name,
+    description: `cli.${name}.description`,
+    usage: `sb ${name}`,
+    async run(ctx) {
+      const findings = await check(fs ?? nodeFileSystem(), posixRoot(ctx.cwd));
+      printFindings(ctx, findings);
+      setData(ctx, { findings: json(findings) });
+      if (findings.length > 0) {
+        ctx.out.error(t('cli.check.findings', { command: name, count: findings.length }));
+        if (name === 'guard') ctx.out.info(t('cli.guard.hint'));
+        if (name === 'verify') ctx.out.info(t('cli.verify.hint'));
+        if (name === 'audit') ctx.out.info(t('cli.audit.hint'));
+        return 1;
+      }
+      ctx.out.success(t('cli.check.clean', { command: name }));
+      return 0;
+    },
+  };
+}
+
+export function makeFixCommand(fs?: FileSystem): Command {
+  return {
+    name: 'fix',
+    description: 'cli.fix.description',
+    usage: 'sb fix',
+    async run(ctx) {
+      const report = await fix(fs ?? nodeFileSystem(), posixRoot(ctx.cwd));
+      for (const f of report.fixed) ctx.out.info(`  ✓ ${findingText(f)}`);
+      printFindings(ctx, report.remaining);
+      setData(ctx, { fixed: json(report.fixed), remaining: json(report.remaining), written: report.written });
+      if (report.remaining.length > 0) {
+        ctx.out.error(t('cli.fix.remaining', { count: report.remaining.length }));
+        return 1;
+      }
+      ctx.out.success(report.fixed.length === 0 ? t('cli.fix.nothing') : t('cli.fix.done', { count: report.fixed.length, files: report.written.length }));
+      return 0;
+    },
+  };
+}
+
+export const generatorCommands: readonly Command[] = [
+  makeGenerateCommand('generate'),
+  makeGenerateCommand('import'),
+  makeCheckCommand('verify', verify),
+  makeCheckCommand('guard', guard),
+  makeCheckCommand('audit', audit),
+  makeFixCommand(),
+];
