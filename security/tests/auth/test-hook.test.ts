@@ -49,3 +49,26 @@ describe('actingAs() hook is inert in production (T-AU-14)', () => {
     expect(await forge({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: weak }, weak)).toBeNull();
   });
 });
+
+describe('SEC-013 verify', () => {
+  it.each(['a'.repeat(64), '0123456789abcdef'.repeat(4), 'abcabcabcabcabcabcabcabcabcabcabcabcabcabcab'])(
+    'typed / patterned key %j does not enable the hook',
+    async (weak) => {
+      expect(await forge({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: weak }, weak)).toBeNull();
+    },
+  );
+
+  // SEC-016: the fix refuses weak keys and WARNS at boot outside a local origin — but with a
+  // generated key the hook still authenticates any principal on a production origin.
+  it.fails('SEC-016: a placeholder with separators (CHANGE_ME_…) does not enable the hook', async () => {
+    const typed = 'CHANGE_ME_CHANGE_ME_CHANGE_ME_CHANGE_ME_1234';
+    expect(await forge({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: typed }, typed)).toBeNull();
+  });
+
+  it.fails('SEC-016: on a non-local origin the hook stays inert even with a strong key', async () => {
+    const strong = generateTestKey();
+    const c = ctx({ url: 'https://victim.solobrand.app/api/things', headers: { 'X-SoloBrand-Test-Principal': encodeTestPrincipal(admin), 'X-SoloBrand-Test-Key': strong } });
+    (c as { app: unknown }).app = { env: { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: strong, APP_URL: 'https://victim.solobrand.app' } };
+    expect(await guard().authenticate(c)).toBeNull();
+  });
+});

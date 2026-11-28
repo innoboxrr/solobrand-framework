@@ -58,3 +58,12 @@ describe('secrets in the template (T-SE-5)', () => {
     expect(storageWith(key)).not.toBe('app.errors.app_key_missing');
   });
 });
+
+describe('SEC-012 verify', () => {
+  it.each(['CHANGE_ME', 'change-me-to-32-or-more-random-characters-please', 'your-app-key-goes-here-your-app-key-goes-here', 'A'.repeat(64), 'abababababababababababababababababababababab'])(
+    'APP_KEY %j is refused',
+    (key) => {
+      expect(storageWith(key)).toBe('app.errors.app_key_missing');
+    },
+  );
+});

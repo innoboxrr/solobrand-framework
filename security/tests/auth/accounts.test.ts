@@ -94,6 +94,38 @@ describe('brute force (T-AU-1)', () => {
     expect(owner.ok).toBe(true);
   });
 
+  it('SEC-011 (verify): a stranger stays capped; the owner’s known device gets in; an attacker’s OWN device token buys nothing', async () => {
+    const s = setup();
+    const reg = await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    await s.accounts.register({ email: 'eve@x.test', password: PASSWORD });
+    const anaId = reg.ok ? reg.value.id : 0;
+    const anaDevice = await s.accounts.trustDevice(anaId);
+    const eveRow = s.db.raw.prepare("SELECT id FROM users WHERE email = 'eve@x.test'").get() as { id: number };
+    const eveDevice = await s.accounts.trustDevice(eveRow.id);
+    // the attacker locks ana's account-wide counter from 20 /64s, presenting eve's trusted device
+    for (let n = 0; n < 20; n++) for (let i = 0; i < 5; i++) await s.accounts.attemptFrom('ana@x.test', `wrong-${i}`, `2001:db8:${n.toString(16)}::1`, eveDevice);
+    s.hasher.verifies = 0;
+    for (let i = 0; i < 20; i++) await s.accounts.attemptFrom('ana@x.test', `wrong-x${i}`, `2001:db8:ff${i.toString(16)}::1`, eveDevice);
+    expect(s.hasher.verifies).toBe(0); // still capped: eve's token is not a device of ana's account
+    expect((await s.accounts.attemptFrom('ana@x.test', PASSWORD, '203.0.113.9', anaDevice)).ok).toBe(true);
+    expect((await s.accounts.attemptFrom('ana@x.test', PASSWORD, '203.0.113.10', null)).ok).toBe(false);
+  });
+
+  it('SEC-011 (verify): a known device has its own small budget, and a password reset untrusts it', async () => {
+    const s = setup();
+    const reg = await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    const device = await s.accounts.trustDevice(reg.ok ? reg.value.id : 0);
+    s.hasher.verifies = 0;
+    for (let i = 0; i < 30; i++) await s.accounts.attemptFrom('ana@x.test', `wrong-${i}`, `198.51.100.${i}`, device);
+    expect(s.hasher.verifies).toBeLessThanOrEqual(5); // a stolen device cookie is not unlimited guesses
+    await s.accounts.requestPasswordReset('ana@x.test');
+    const token = /token=([A-Za-z0-9_-]+)/.exec(s.mailer.sent.at(-1)!.text)?.[1] ?? '';
+    expect((await s.accounts.resetPassword(token, 'a brand new passphrase 1')).ok).toBe(true);
+    s.hasher.verifies = 0;
+    for (let n = 0; n < 12; n++) for (let i = 0; i < 5; i++) await s.accounts.attemptFrom('ana@x.test', `w-${i}`, `2001:db8:a${n.toString(16)}::1`, null);
+    expect((await s.accounts.attemptFrom('ana@x.test', 'a brand new passphrase 1', '203.0.113.11', device)).ok).toBe(false); // old device no longer trusted
+  });
+
   // SEC-006: tooManyAttempts() is read BEFORE the password is verified and hit() written AFTER,
   // so N concurrent guesses all pass the check: the lockout caps sequential guesses only.
   it('SEC-006: 50 concurrent wrong guesses verify at most maxAttempts passwords', async () => {
