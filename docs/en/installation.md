@@ -71,9 +71,11 @@ cp .dev.vars.example .dev.vars
 openssl rand -base64 48   # paste the output as APP_KEY in .dev.vars
 ```
 
-::: danger Never keep the example APP_KEY
-The placeholder in `.dev.vars.example` is printed in every generated repository. If it reaches
-a deployed app, anyone can sign URLs for your files (SEC-012, see [Known pitfalls](./pitfalls)).
+::: tip APP_KEY must be random
+`.dev.vars.example` holds `APP_KEY=CHANGE_ME`, which the app refuses on purpose: the key must be
+32 random bytes in base64url. Generate one with
+`node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+A weak or placeholder key stops file storage with `app.errors.app_key_missing`.
 :::
 
 The D1 binding `DB` and the R2 binding `FILES` are declared in `wrangler.jsonc` for local use.

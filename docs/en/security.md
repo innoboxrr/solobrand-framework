@@ -186,11 +186,9 @@ createKernel({
 
 ### The test hook
 
-`actingAs()` in tests (see [Testing](./testing)) sends two headers, `X-SoloBrand-Test-Principal` and `X-SoloBrand-Test-Key`. The guards honour them **only** when the app runs with `SOLOBRAND_TESTING` set to exactly `'1'` **and** `SOLOBRAND_TEST_KEY` is at least 32 characters and equals the key header (constant-time). `createTestApp` sets both with a fresh random key; a deployed app never should.
+`actingAs()` in tests (see [Testing](./testing)) sends two headers, `X-SoloBrand-Test-Principal` and `X-SoloBrand-Test-Key`. The guards honour them **only** when the app runs with `SOLOBRAND_TESTING` set to exactly `'1'` **and** `SOLOBRAND_TEST_KEY` looks like generated randomness (`testKeyAcceptable`: at least 32 random bytes as 64 hex or 43+ base64url characters, at least 8 distinct characters, no short repeating pattern, no placeholder word such as `changeme` or `secret`), and the key header equals it in constant time. `createTestApp` sets both with a fresh key from `generateTestKey()`; a typed key like `aaaa…` is refused.
 
-::: warning Known issue (SEC-013)
-The hook is on by default in the production guards, and the key is checked by length only. If someone sets both variables on a deployed app, anyone who learns the key can act as any user. Never set `SOLOBRAND_TESTING` or `SOLOBRAND_TEST_KEY` outside tests. A fix is tracked in `security/FINDINGS.md`.
-:::
+If the flag is on outside localhost, loopback or a `.test` origin — or with a key the hook refuses — the kernel logs `http.test_hook_enabled` (a warning, once, without the key) at boot. Never set `SOLOBRAND_TESTING` or `SOLOBRAND_TEST_KEY` on a deployed app.
 
 ## Reporting a vulnerability
 
