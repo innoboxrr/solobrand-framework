@@ -61,6 +61,34 @@ describe('brute force (T-AU-1)', () => {
     expect(s.hasher.verifies).toBeLessThanOrEqual(50);
   });
 
+  it('SEC-007 (verify): the account cap holds with 200 distinct IPv4 sources and 200 distinct /64s', async () => {
+    for (const ipOf of [(i: number) => `198.51.${i >> 8}.${i & 255}`, (i: number) => `2001:db8:${i.toString(16)}::1`]) {
+      const s = setup();
+      await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+      s.hasher.verifies = 0;
+      for (let i = 0; i < 200; i++) await s.accounts.attempt('ana@x.test', `wrong-${i}`, ipOf(i));
+      expect(s.hasher.verifies).toBeLessThanOrEqual(50);
+    }
+  });
+
+  it('SEC-007 (verify): IPv6 spellings of one /64 share a bucket; IPv4-mapped addresses do not collapse into one', async () => {
+    const { ipBucket } = await import('../../../packages/auth/src/accounts/service.js');
+    expect(ipBucket('2001:DB8:0:0:1::1')).toBe(ipBucket('2001:db8::2'));
+    expect(ipBucket('2001:0db8:0000:0000:ffff::')).toBe(ipBucket('2001:db8::'));
+    expect(ipBucket('198.51.100.1')).not.toBe(ipBucket('198.51.100.2'));
+  });
+
+  // SEC-011: the account-wide counter refuses BEFORE verifying, for every source: 11 addresses x 5
+  // wrong guesses per window lock the real owner out even with the right password, and an IPv6 /48
+  // holds 65 536 /64s. A reset lifts it only until the attacker's next 55 requests.
+  it.fails('SEC-011: the owner with the right password still gets in while an attacker keeps the account locked', async () => {
+    const s = setup();
+    await s.accounts.register({ email: 'ana@x.test', password: PASSWORD });
+    for (let n = 0; n < 11; n++) for (let i = 0; i < 5; i++) await s.accounts.attempt('ana@x.test', `wrong-${i}`, `2001:db8:${n.toString(16)}::1`);
+    const owner = await s.accounts.attempt('ana@x.test', PASSWORD, '203.0.113.50');
+    expect(owner.ok).toBe(true);
+  });
+
   // SEC-006: tooManyAttempts() is read BEFORE the password is verified and hit() written AFTER,
   // so N concurrent guesses all pass the check: the lockout caps sequential guesses only.
   it('SEC-006: 50 concurrent wrong guesses verify at most maxAttempts passwords', async () => {
