@@ -318,6 +318,8 @@ Nothing you wrote is ever lost:
 - A hueco that no longer exists in the new skeleton (you renamed or removed its action) goes to `.solobrand/orphans/<path>/<name>.txt`.
 - A file the spec no longer produces has its huecos moved to the orphans as well.
 - A file with broken markers (an unclosed hueco) is kept whole as `.solobrand/orphans/<path>/__file__.txt`.
+- A generated file edited **outside** its huecos (its skeleton no longer matches the manifest) is never overwritten silently: `generate` refuses and writes nothing (`refused` in the report). With `--force` (and always in `sb fix`) the whole file is first kept as `.solobrand/orphans/<path>/__file__.txt`.
+- Files checked out with CRLF (Git for Windows, `core.autocrlf=true`) are read as LF: hashes, huecos and `guard` ignore the line ending, and a rewritten file keeps the one it had. New files are LF; the app template ships a `.gitattributes` with `* text=auto eol=lf`.
 
 A second, different orphan with the same name is numbered, never overwritten. `generate` reports orphans and obsolete files; it leaves obsolete files on disk.
 
@@ -352,7 +354,7 @@ Run the checks before every commit (the template's `npm run verify` runs `sb ver
 | Command | Finding kinds | Catches |
 |---|---|---|
 | `sb verify` | `missing_file`, `stale`, `spec_invalid` | A generated file is missing; `app.json` changed and was not regenerated (the spec, each file whose skeleton would change, files not generated yet, obsolete files); `app.json` is invalid (with its JSON path and line). |
-| `sb guard` | `edited_outside_hueco`, `unknown_hueco` | A generated file was edited outside its huecos (with the first differing line); a hueco was smuggled in that the skeleton does not have; broken markers. `once` files are not guarded. |
+| `sb guard` | `edited_outside_hueco`, `unknown_hueco` | A generated file was edited outside its huecos (with the first differing line); a hueco was smuggled in that the skeleton does not have; broken markers; a hueco with unbalanced braces or one that reaches the class (`prototype`, `static { … }`; `sb verify` reports these too). `once` files are not guarded. |
 | `sb audit` | `hand_rolled_without_mark` | A file in `app/routes`, `app/http/requests` or `app/policies` that the manifest does not know and that is not marked `// @a-mano`. |
 | `sb fix` | | Regenerates the skeletons from `app.json`, keeping hueco code, and reports what it fixed and what remains. |
 

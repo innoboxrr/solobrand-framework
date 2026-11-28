@@ -180,6 +180,13 @@ export async function resolveInside(ctx: ToolContext, path: string): Promise<str
   return isInside(realRoot, real, pathApi(realRoot)) ? real : null;
 }
 
+/** The path of a write the file system refused because a link leads outside the app (SEC-019), by name: any FS may throw it. */
+function outsideRootPath(e: unknown): string | null {
+  if (!(e instanceof Error) || e.name !== 'OutsideRootError') return null;
+  const path = (e as Error & { path?: unknown }).path;
+  return typeof path === 'string' ? path : null;
+}
+
 // ── Checks ─────────────────────────────────────────────────────────────
 
 function formatFinding(f: CheckFinding): string {
@@ -402,7 +409,12 @@ export const TOOLS: readonly ToolDefinition[] = [
       try {
         report = await generate(spec.spec, ctx.fs, { root: ctx.cwd, dryRun });
       } catch (e) {
+        const outside = outsideRootPath(e);
+        if (outside !== null) return { text: t(locale, 'mcp.generate.outside_root', { path: outside }), isError: true };
         return { text: t(locale, 'mcp.generate.failed', { message: e instanceof Error ? e.message : String(e) }), isError: true };
+      }
+      if (report.refused.length > 0) {
+        return { text: [t(locale, 'mcp.generate.refused', { count: report.refused.length }), ...list(locale, report.refused.map(formatFinding))].join('\n'), isError: true };
       }
       const lines = [
         t(locale, dryRun ? 'mcp.generate.dry_run' : 'mcp.generate.applied'),

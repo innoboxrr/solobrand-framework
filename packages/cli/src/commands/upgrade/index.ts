@@ -127,7 +127,7 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
   return {
     name: 'upgrade',
     description: 'cli.upgrade.description',
-    usage: 'sb upgrade [--to x.y.z] [--dry-run]',
+    usage: 'sb upgrade [--to x.y.z] [--dry-run] [--force]',
     async run(ctx) {
       const rows = await collectRows(ctx, deps);
       if (rows === null) {

@@ -15,8 +15,33 @@ export function joinPath(...parts: readonly string[]): string {
       else segs.push(s);
     }
   }
-  const abs = parts[0]?.startsWith('/') === true;
-  return (abs ? '/' : '') + segs.join('/');
+  const first = parts[0] ?? '';
+  // AUD-45: `//server/share/…`, `//wsl$/…` and `//?/C:/…` (a UNC root seen as POSIX) keep both
+  // slashes; with one, Windows reads `/server/share` as a folder of the current drive.
+  const unc = /^\/\/[^/]/.test(first);
+  return (unc ? '//' : first.startsWith('/') ? '/' : '') + segs.join('/');
+}
+
+/**
+ * A FileSystem that can confine a write to the app root (SEC-019): `writeInside`
+ * refuses (throws) when an existing segment of `root/path` — the file itself or
+ * any directory on the way — is a symlink or junction that leads outside `root`.
+ * The Node file systems of the CLI and the MCP implement it; the engine uses it
+ * for every write when it is there.
+ */
+export interface ConfinedFileSystem extends FileSystem {
+  writeInside(root: string, path: string, contents: string): Promise<void>;
+  /** The same check, writing nothing: lets the engine refuse before it writes the first file. */
+  assertInside(root: string, path: string): Promise<void>;
+}
+
+export function isConfined(fs: FileSystem): fs is ConfinedFileSystem {
+  return typeof (fs as Partial<ConfinedFileSystem>).writeInside === 'function';
+}
+
+/** Writes `rel` under `root`, confined when the file system can tell where a symlink leads. */
+export function writeUnder(fs: FileSystem, root: string, rel: string, contents: string): Promise<void> {
+  return isConfined(fs) ? fs.writeInside(root, rel, contents) : fs.write(joinPath(root, rel), contents);
 }
 
 /** Rejects paths that escape the app root: a piece must never write `../x` or `/etc/x`. */

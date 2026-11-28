@@ -215,6 +215,38 @@ describe('generate', () => {
     expect(r.text).toContain('disk full');
   });
 
+  it('AUD-41: write: true over a skeleton edited by hand refuses, writes nothing and offers no force', async () => {
+    const c = ctx({ '/app/app.json': SPEC });
+    await call('generate', { write: true }, c);
+    const model = '/app/app/models/Reserva.ts';
+    const edited = `${(await c.fs.read(model)) ?? ''}\nexport const mine = 1;\n`;
+    await c.fs.write(model, edited);
+    const before = c.fs.snapshot();
+    const spec = JSON.parse(SPEC) as { models: Record<string, unknown> };
+    spec.models['Nota'] = { fields: { texto: 'string|max:200' } };
+    await c.fs.write('/app/app.json', JSON.stringify(spec));
+    const r = await call('generate', { write: true }, c);
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('app/models/Reserva.ts');
+    expect(r.text).toContain('sb generate --force');
+    expect(c.fs.snapshot()).toEqual({ ...before, '/app/app.json': JSON.stringify(spec) });
+    expect((await call('generate', { write: true, force: true }, c)).isError).toBe(true);
+  });
+
+  it('SEC-019: a write refused because a link leads outside the app says so (by error name), in the caller language', async () => {
+    const c = ctx({ '/app/app.json': SPEC });
+    const refused = Object.assign(new Error('refused'), { name: 'OutsideRootError', path: 'app/models/Reserva.ts' });
+    const fs = Object.assign(c.fs, { writeInside: () => Promise.resolve(), assertInside: () => Promise.reject(refused) });
+    const r = await call('generate', { write: true }, { ...c, fs });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('app/models/Reserva.ts');
+    expect(r.text).toContain('symlink');
+    const es = await call('generate', { write: true, locale: 'es' }, { ...c, fs });
+    expect(es.text).toContain('enlace simbólico');
+    const nameless = Object.assign(c.fs, { assertInside: () => Promise.reject(Object.assign(new Error('odd'), { name: 'OutsideRootError' })) });
+    expect((await call('generate', { write: true }, { ...c, fs: nameless })).text).toContain('odd');
+  });
+
   it('reports orphan huecos and obsolete files', async () => {
     const c = ctx({ '/app/app.json': SPEC });
     await call('generate', { write: true }, c);

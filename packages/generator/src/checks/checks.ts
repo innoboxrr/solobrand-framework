@@ -8,6 +8,7 @@ import { collectFiles, generateWith, planFiles } from '../engine/generate.js';
 import { scanHuecos } from '../engine/huecos.js';
 import { skeletonHash, specHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
+import { lintHuecos } from './lint.js';
 import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
 
 /** verify: every file the manifest lists exists, and the manifest matches app.json (else `stale`). */
@@ -16,8 +17,11 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
   const manifest = await readManifest(fs, root);
   if (!manifest) return [finding('missing_file', MANIFEST_PATH, 'generator.finding.missing_manifest')];
 
-  for (const path of Object.keys(manifest.files)) {
-    if ((await fs.read(joinPath(root, path))) === null) out.push(finding('missing_file', path, 'generator.finding.missing_file'));
+  for (const [path, entry] of Object.entries(manifest.files)) {
+    const text = await fs.read(joinPath(root, path));
+    if (text === null) out.push(finding('missing_file', path, 'generator.finding.missing_file'));
+    // AUD-42: a hueco that escapes its method or reaches the class is reported by verify too.
+    else if (entry.kind === 'generated') out.push(...lintHuecos(path, scanHuecos(text).huecos));
   }
 
   const spec = await readSpec(fs, root);
@@ -56,6 +60,7 @@ export async function guardWith(fs: FileSystem, root: string, pieces: readonly P
     if (current === null) continue; // verify reports it
     const scan = scanHuecos(current);
     for (const p of scan.problems) out.push(finding('edited_outside_hueco', path, 'generator.finding.broken_hueco', {}, p.line));
+    out.push(...lintHuecos(path, scan.huecos));
     for (const h of scan.huecos) {
       if (!entry.huecos.includes(h.name)) out.push(finding('unknown_hueco', path, 'generator.finding.unknown_hueco', { name: h.name }, h.line));
     }
@@ -111,7 +116,8 @@ export async function fixWith(fs: FileSystem, root: string, pieces: readonly Pie
   const spec = await readSpec(fs, root);
   if (!spec.ok) return { fixed: [], remaining: [...before, ...spec.findings], written: [] };
   if (before.length === 0) return { fixed: [], remaining: [], written: [] };
-  const report = await generateWith(spec.spec, fs, { root }, pieces);
+  // fix exists to put skeletons back: an edited one is kept whole in orphans first (AUD-41), never refused.
+  const report = await generateWith(spec.spec, fs, { root, force: true }, pieces);
   return { fixed: before, remaining: await guardWith(fs, root, pieces), written: report.written };
 }
 

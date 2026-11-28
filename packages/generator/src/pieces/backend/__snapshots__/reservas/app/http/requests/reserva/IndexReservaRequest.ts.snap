@@ -13,11 +13,11 @@ export class IndexReservaRequest extends FormRequest {
     const db = ctx.container.make(dbTokens.database);
     const user = userOf(ctx);
     let result: Response;
+    let query = Reserva.query<ReservaAttrs>(db).ownedBy('user_id', user.id);
+    query = query.whereNull('deleted_at');
     // @hueco index.before
     // @fin-hueco
     // @hueco index.handle
-    let query = Reserva.query<ReservaAttrs>(db).ownedBy('user_id', user.id);
-    query = query.whereNull('deleted_at');
     const { page, perPage } = pageOf(ctx);
     const found = await query.orderBy('id', 'desc').paginate(page, perPage);
     result = respond(found.data.map((row) => new Reserva(row).toJSON()), 200, { meta: found.meta });

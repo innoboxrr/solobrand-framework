@@ -320,6 +320,15 @@ Reglas de los huecos:
 - Un hueco se conserva **por nombre**. Si renombras una acción o un modelo y un hueco ya no
   existe, su contenido no se pierde: va a `.solobrand/orphans/<ruta>/<nombre>.txt` y el reporte
   lo dice. Un archivo con marcas rotas se guarda entero como `__file__.txt`.
+- Un archivo generado que se editó **fuera** de sus huecos (su esqueleto ya no coincide con el
+  manifiesto) nunca se sobrescribe en silencio: `generate` se niega y no escribe nada (`refused` en
+  el reporte). Con `--force` (y siempre en `sb fix`) el archivo entero se guarda antes en
+  `.solobrand/orphans/<ruta>/__file__.txt`.
+- Los archivos con CRLF (Git para Windows con `core.autocrlf=true`) se leen como LF: los hashes, los
+  huecos y `guard` no ven el fin de línea, y un archivo reescrito conserva el que tenía. Los archivos
+  nuevos son LF; la plantilla trae un `.gitattributes` con `* text=auto eol=lf`.
+- El código de un hueco es código de confianza; el límite son las pruebas de dueño (`sb test`). Ver
+  [Trampas](./pitfalls).
 
 ## El manifiesto
 
@@ -365,7 +374,7 @@ aún no están registrados en la CLI; las funciones `verify`, `guard`, `audit` y
 | Revisión | Hallazgos (`FindingKind`) | Qué detecta |
 |---|---|---|
 | `verify` | `missing_file`, `stale`, `spec_invalid` | Archivos que faltan; `app.json` inválido (con ruta JSON y línea); `app.json` cambió y no regeneraste (cada archivo cuyo esqueleto cambiaría, los no generados, los obsoletos). |
-| `guard` | `edited_outside_hueco`, `unknown_hueco` | Un archivo generado editado fuera de los huecos (con la primera línea distinta); un hueco «colado» que el generador no conoce; marcas rotas. Los archivos `once` son tuyos y no se revisan. |
+| `guard` | `edited_outside_hueco`, `unknown_hueco` | Un archivo generado editado fuera de los huecos (con la primera línea distinta); un hueco «colado» que el generador no conoce; marcas rotas; un hueco con llaves desbalanceadas o que toca la clase (`prototype`, `static { … }`; `sb verify` también los reporta). Los archivos `once` son tuyos y no se revisan. |
 | `audit` | `hand_rolled_without_mark` | Archivos en `app/routes`, `app/http/requests` o `app/policies` que no vienen del manifiesto y no dicen `// @a-mano`. |
 | `fix` | — | Regenera los esqueletos desde `app.json` conservando los huecos; devuelve qué arregló y qué queda. |
 

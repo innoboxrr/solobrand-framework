@@ -35,8 +35,14 @@ export interface HuecoScan {
   readonly problems: readonly HuecoProblem[];
 }
 
+/** `\r\n` → `\n` (AUD-39): Git for Windows with `autocrlf=true` checks generated files out with CRLF. */
+export function toLf(text: string): string {
+  return text.replace(/\r\n/g, '\n');
+}
+
+/** Lines of a text, `\r\n` read as `\n`: bodies, scans and hashes never carry a stray `\r`. */
 export function splitLines(text: string): string[] {
-  return text.split('\n');
+  return toLf(text).split('\n');
 }
 
 /** Finds every hueco and every unbalanced marker. Never throws. */

@@ -12,10 +12,10 @@ export class IndexMesaRequest extends FormRequest {
   override async handle(ctx: HttpContext): Promise<Response> {
     const db = ctx.container.make(dbTokens.database);
     let result: Response;
+    let query = Mesa.query<MesaAttrs>(db);
     // @hueco index.before
     // @fin-hueco
     // @hueco index.handle
-    let query = Mesa.query<MesaAttrs>(db);
     const { page, perPage } = pageOf(ctx);
     const found = await query.orderBy('id', 'desc').paginate(page, perPage);
     result = respond(found.data.map((row) => new Mesa(row).toJSON()), 200, { meta: found.meta });

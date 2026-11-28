@@ -4,7 +4,7 @@
  * sha256 of app.json (canonical) and the generator version that wrote it.
  */
 import type { FileKind, GeneratedFile, Manifest, ManifestEntry } from '../contracts.js';
-import { emptyHuecos, scanHuecos } from '../engine/huecos.js';
+import { emptyHuecos, scanHuecos, toLf } from '../engine/huecos.js';
 import { canonicalJson } from '../spec/canonical.js';
 import { GENERATOR_VERSION } from './version.js';
 
@@ -18,9 +18,9 @@ export function generatorVersion(): string {
   return GENERATOR_VERSION;
 }
 
-/** Hash of a file's skeleton: huecos emptied, so code inside them never changes it. */
+/** Hash of a file's skeleton: huecos emptied, so code inside them never changes it; CRLF counts as LF (AUD-39). */
 export function skeletonHash(contents: string): Promise<string> {
-  return sha256(emptyHuecos(contents));
+  return sha256(emptyHuecos(toLf(contents)));
 }
 
 /** Hash of app.json: canonical JSON, so formatting and key order do not count. */

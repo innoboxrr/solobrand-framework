@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generatorMessages, type CheckFinding } from '@solobrand/generator';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,7 +21,10 @@ function app(files: Readonly<Record<string, string>> = { 'app.json': spec }): st
 
 afterEach(() => setLocale(undefined));
 
-describe('sb generate / verify / guard / audit / fix', () => {
+// Each test writes the whole golden app (≈120 files) to a temp dir and runs the generator over it a
+// few times. Alone that is ~0.5 s a test, but under the full run on Windows (Defender scanning every new
+// file, 8 workers) a single test was seen past 30 s. The limit is the disk, not a hang: give it room.
+describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () => {
   it('generate writes from app.json, then every check is clean (exit 0)', async () => {
     const cwd = app();
     const ctx = makeCtx(cwd);
@@ -64,6 +67,56 @@ describe('sb generate / verify / guard / audit / fix', () => {
     expect(await cmd('fix').run(fixCtx)).toBe(0);
     expect(readFileSync(file, 'utf8')).toContain('update: (user, row) => owns(user, row)');
     expect(await cmd('guard').run(makeCtx(cwd))).toBe(0);
+  });
+
+  it('SEC-019: a folder linked outside the app stops generate with a clear message (exit 1), nothing written there', async () => {
+    const cwd = app();
+    const outside = tempDir();
+    mkdirSync(join(cwd, 'app'), { recursive: true });
+    symlinkSync(outside, join(cwd, 'app/models'), 'junction');
+    const ctx = makeCtx(cwd);
+    expect(await cmd('generate').run(ctx)).toBe(1);
+    expect(ctx.text()).toContain('outside the app');
+    expect(existsSync(join(outside, 'Reserva.ts'))).toBe(false);
+  });
+
+  it('AUD-41: a skeleton edited by hand stops generate (exit 1, nothing written); --force keeps the whole file in orphans', async () => {
+    const cwd = app();
+    await cmd('generate').run(makeCtx(cwd));
+    const file = join(cwd, 'app/policies/ServicioPolicy.ts');
+    const edited = readFileSync(file, 'utf8').replace('update: (user, row) => owns(user, row)', 'update: () => true');
+    writeFileSync(file, edited);
+    const changed = JSON.parse(spec) as { models: Record<string, unknown> };
+    changed.models['Nota'] = { fields: { texto: 'string|max:200' } };
+    writeFiles(cwd, { 'app.json': JSON.stringify(changed) });
+    const ctx = makeCtx(cwd);
+    expect(await cmd('generate').run(ctx)).toBe(1);
+    expect(ctx.text()).toMatch(/app\/policies\/ServicioPolicy\.ts .*\[edited_outside_hueco\]/);
+    expect(ctx.text()).toContain('--force');
+    expect(readFileSync(file, 'utf8')).toBe(edited);
+    expect(existsSync(join(cwd, 'app/models/Nota.ts'))).toBe(false);
+    const forced = makeCtx(cwd, [], { force: true });
+    expect(await cmd('generate').run(forced)).toBe(0);
+    expect(readFileSync(join(cwd, '.solobrand/orphans/app/policies/ServicioPolicy.ts/__file__.txt'), 'utf8')).toContain('update: () => true');
+    expect(readFileSync(file, 'utf8')).toContain('update: (user, row) => owns(user, row)');
+    expect(existsSync(join(cwd, 'app/models/Nota.ts'))).toBe(true);
+  });
+
+  // AUD-45: the same app reached through a UNC path (`\\localhost\D$\…`, like `\\wsl$\…` or a share).
+  // Needs Windows and the drive's admin share, and SMB to localhost takes ~90 s for the golden app, so it
+  // runs only with SOLOBRAND_TEST_UNC=1 (it passed on 2026-11-28); the pure path logic is always covered
+  // by the generator's engine tests.
+  const uncOf = (dir: string): string | null => {
+    const m = /^([A-Za-z]):\\(.*)$/.exec(dir);
+    if (process.platform !== 'win32' || m === null) return null;
+    const unc = `\\\\localhost\\${m[1] ?? ''}$\\${m[2] ?? ''}`;
+    return existsSync(unc) ? unc : null;
+  };
+  it.runIf(process.env['SOLOBRAND_TEST_UNC'] === '1' && uncOf(tempDir()) !== null)('AUD-45: generate, verify, guard and fix work from a UNC working directory', { timeout: 600_000 }, async () => {
+    const cwd = uncOf(app()) ?? '';
+    expect(await cmd('generate').run(makeCtx(cwd))).toBe(0);
+    expect(existsSync(`${cwd}\\app\\models\\Reserva.ts`)).toBe(true);
+    for (const c of ['verify', 'guard', 'audit', 'fix']) expect(await cmd(c).run(makeCtx(cwd)), c).toBe(0);
   });
 
   it('fix cannot fix an invalid app.json: exit 1', async () => {

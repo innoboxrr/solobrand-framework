@@ -52,5 +52,5 @@ export { commands, findCommand, runCli, type CliIO } from './registry.js';
 export { parseArgs, type ParsedArgs } from './commands/support/args.js';
 export { createOutput, useColor, setData, type CliOutput, type Report } from './output/index.js';
 export { cliMessages, t, describe, type CliMessageKey } from './output/messages.js';
-export { nodeFileSystem } from './commands/support/fs.js';
+export { nodeFileSystem, confinedPath, OutsideRootError } from './commands/support/fs.js';
 export type { Runner, RunOptions, RunResult } from './commands/support/process.js';

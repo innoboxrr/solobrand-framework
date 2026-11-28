@@ -105,9 +105,12 @@ export function requestFile(_app: AppSpec, m: ModelInfo, action: ActionName): Ge
       support.add('pageOf');
       httpValues.add('respond');
       returnType = 'Response';
-      pre = ['let result: Response;'];
-      main = [`let query = ${m.name}.query<${Attrs}>(db)${ownerWhere};`];
-      if (m.softDeletes) main.push("query = query.whereNull('deleted_at');");
+      // AUD-42: the owner scope and the soft-delete filter are skeleton, OUTSIDE the hueco, so they are
+      // hashed: removing them is an `sb guard` finding. Hueco code is still trusted code (it can reassign
+      // `query`); the generated owner tests (`sb test`) are what proves another user sees nothing.
+      pre = ['let result: Response;', `let query = ${m.name}.query<${Attrs}>(db)${ownerWhere};`];
+      if (m.softDeletes) pre.push("query = query.whereNull('deleted_at');");
+      main = [];
       const [first, ...rest] = m.searchable;
       if (first !== undefined) {
         support.add('searchOf');

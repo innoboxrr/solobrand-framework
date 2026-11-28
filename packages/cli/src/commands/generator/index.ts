@@ -7,7 +7,7 @@ import { audit, fix, generate, generatorMessages, guard, readSpec, renderMessage
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
-import { nodeFileSystem, posixRoot } from '../support/fs.js';
+import { nodeFileSystem, OutsideRootError, posixRoot } from '../support/fs.js';
 
 function isGeneratorKey(key: string): key is GeneratorMessageKey {
   return key in generatorMessages.en;
@@ -36,6 +36,7 @@ export interface GenerateOutcome {
 export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFileSystem()): Promise<GenerateOutcome> {
   const root = posixRoot(ctx.cwd);
   const dryRun = ctx.flags['dry-run'] === true;
+  const force = ctx.flags['force'] === true;
   const spec = await readSpec(fs, root);
   if (!spec.ok) {
     printFindings(ctx, spec.findings);
@@ -43,7 +44,20 @@ export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFile
     setData(ctx, { findings: json(spec.findings) });
     return { code: 1, report: null };
   }
-  const report = await generate(spec.spec, fs, { root, dryRun });
+  let report: EngineReport;
+  try {
+    report = await generate(spec.spec, fs, { root, dryRun, force });
+  } catch (e) {
+    if (!(e instanceof OutsideRootError)) throw e;
+    ctx.out.error(t('cli.generate.outside_root', { path: e.path }));
+    return { code: 1, report: null };
+  }
+  if (report.refused.length > 0) {
+    printFindings(ctx, report.refused);
+    ctx.out.error(t('cli.generate.refused', { count: report.refused.length }));
+    setData(ctx, { refused: json(report.refused) });
+    return { code: 1, report };
+  }
   for (const p of report.written) ctx.out.info(`  ${dryRun ? '~' : '+'} ${p}`);
   for (const o of report.orphans) ctx.out.warn(t('cli.generate.orphan', { path: o.path, name: o.name, orphan: o.orphan }));
   for (const p of report.obsolete) ctx.out.warn(t('cli.generate.obsolete', { path: p }));
@@ -58,7 +72,7 @@ export function makeGenerateCommand(name: 'generate' | 'import', fs?: FileSystem
   return {
     name,
     description: name === 'generate' ? 'cli.generate.description' : 'cli.import.description',
-    usage: `sb ${name} [--dry-run]`,
+    usage: `sb ${name} [--dry-run] [--force]`,
     async run(ctx) {
       return (await runGenerate(ctx, fs)).code;
     },

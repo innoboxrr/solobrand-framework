@@ -31,7 +31,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 | SEC-016 | Low | F1 http | Fixed (integrator) | `actingAs()` hook: `CHANGE_ME_…` key accepted, and still active on non-local origins (warning only) |
 | SEC-017 | Low | F8 storage | Fixed — c6b54eb | `isStrongSecret` accepts typed signing secrets (`CHANGE_ME_…`, repeated words) |
 | SEC-018 | Low | F6 react | Fixed | API client: a path with TAB/CR/LF passes `isAppRelative` and is fetched from another host |
-| SEC-019 | Medium | F5 cli + F7 mcp (+ F4 generator) | Open | `sb generate` / MCP `generate` write through symlinks to files outside the app |
+| SEC-019 | Medium | F5 cli + F7 mcp (+ F4 generator) | Fixed | `sb generate` / MCP `generate` write through symlinks to files outside the app |
 
 ---
 
@@ -399,6 +399,26 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 
 ---
 - **Verified (red team)**: `__proto__`/`constructor`/`prototype`/`toString`/`hasOwnProperty`/`valueOf` at the top level, in a model and in a policy, malformed text, scalars and 500-deep nesting all return a `Result`.
+
+## SEC-019 — `sb generate` / MCP `generate` write through symlinks to files outside the app
+
+- **Severity**: Medium · **Threat**: T-GE-3, T-GE-5 · **Owner**: F5 cli + F7 mcp (+ F4 generator)
+- **Where**: both Node file systems (`packages/cli/src/commands/support/fs.ts`, `packages/mcp/src/node-fs.ts`)
+  wrote with `fs.writeFile` after `mkdir -p`, which follow symlinks and junctions.
+- **Attack**: a cloned repository ships `app/models/Nota.ts -> ~/.npmrc`, a symlinked `app/models/` folder
+  (a junction on Windows) or a symlinked `.solobrand/manifest.json`; `sb generate` or the MCP `generate`
+  tool (`write: true`, driven by an assistant) overwrites or creates that file outside the project.
+- **Test**: `security/tests/generator/fs-and-guard.test.ts` → the four `SEC-019: …` tests (file, directory,
+  junction, the MCP tool) plus a link that stays inside the app, which is still written through.
+- **Fix**: the generator's port gained an optional `ConfinedFileSystem` (`writeInside` / `assertInside`, root
+  + root-relative path); the engine collects every write first and, when the file system is confined,
+  checks them all before writing the first one (no half-run). The Node file systems lstat each segment
+  that exists: a symlink or junction is followed only when its realpath stays under the root's realpath; a
+  dangling one, `..`, an empty segment, `\` or NUL is refused (`OutsideRootError`). The CLI and the MCP
+  report it translated (`cli.generate.outside_root`, `mcp.generate.outside_root`).
+- **Status**: **Fixed** — unit tests in `packages/cli/src/commands/support/support.test.ts`,
+  `packages/mcp/src/node-fs.test.ts`, `packages/mcp/src/tools.test.ts` and
+  `packages/cli/src/commands/generator/generator.test.ts` (`SEC-019: …`).
 
 ## Reviewed, no finding (so nobody re-reviews it)
 

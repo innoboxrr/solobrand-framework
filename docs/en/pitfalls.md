@@ -82,7 +82,8 @@ What the generator writes is regenerated. Your code goes **inside** a hueco:
 // @fin-hueco
 ```
 
-- A change outside a hueco in a generated file is caught by `sb guard` and lost on the next regeneration.
+- A change outside a hueco in a generated file is caught by `sb guard`, and it is **not** lost silently: `sb generate` (and `sb upgrade`, and the MCP `generate` tool) refuses to overwrite a file whose skeleton no longer matches the manifest, and writes nothing. Move the change into a hueco, or run `sb generate --force`, which first keeps the whole file in `.solobrand/orphans/<path>/__file__.txt` (AUD-41). `sb fix` does the same as `--force`.
+- Code inside a hueco is **trusted code**: it runs with the request's full power, and a hueco could still reassign the query it is given. `sb guard` / `sb verify` flag the obvious escapes — a hueco with unbalanced braces (it closes the method around it) or one that reaches the class (`prototype`, `__proto__`, `setPrototypeOf`, `static { … }`) — and the owner scope and soft-delete filter of `index` live in the skeleton, outside the hueco, where `guard` sees them (AUD-42). The real boundary is the generated owner tests: run `sb test`, which proves another user gets 404 and sees none of your rows.
 - A hueco that no longer exists in the new version of the file is not deleted: it lands in `.solobrand/orphans` for you to move by hand.
 - Files that are only yours (providers, `app/routes/api.ts`, `config/`, `web/src/App.tsx`) are never overwritten.
 

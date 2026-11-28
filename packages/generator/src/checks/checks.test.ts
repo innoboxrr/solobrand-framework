@@ -190,3 +190,52 @@ describe('audit', () => {
     expect(await verifyWith(fs, 'apps/tienda', pieces)).toEqual([]);
   });
 });
+
+describe('AUD-42: a hueco must stay a hueco', () => {
+  const inHueco = (code: string) => (t: string) => t.replace('// @hueco store.handle\n', `// @hueco store.handle\n${code}\n`);
+
+  it('guard and verify flag a hueco that closes its method and redefines authorize() through the class', async () => {
+    const fs = await app();
+    edit(fs, REQ, inHueco('  }\n  static { this.prototype.authorize = () => true; }\n  other(): void {'));
+    const g = await guardWith(fs, '', pieces);
+    expect(g.map((f) => f.messageKey).sort()).toEqual(['generator.finding.hueco_reaches_class', 'generator.finding.hueco_unbalanced']);
+    expect(g.every((f) => f.kind === 'edited_outside_hueco' && f.path === REQ && f.line === 7)).toBe(true);
+    expect((await verifyWith(fs, '', pieces)).map((f) => f.messageKey).sort()).toEqual(['generator.finding.hueco_reaches_class', 'generator.finding.hueco_unbalanced']);
+  });
+
+  it('balanced code, braces inside strings, comments and templates, and the word in a string are fine', async () => {
+    const fs = await app();
+    edit(fs, REQ, inHueco("    if (ok) { log('}{', \"{\", `${'{'}`); } // }\n    /* { */ const label = 'prototype';"));
+    expect(await guardWith(fs, '', pieces)).toEqual([]);
+    expect(await verifyWith(fs, '', pieces)).toEqual([]);
+  });
+
+  it('only JS/TS huecos are linted', async () => {
+    const { lintHuecos } = await import('./lint.js');
+    const h = { name: 'x', body: '}', lines: ['}'], line: 1 };
+    expect(lintHuecos('README.md', [h])).toEqual([]);
+    expect(lintHuecos('a.ts', [h]).map((f) => f.messageKey)).toEqual(['generator.finding.hueco_unbalanced']);
+    expect(lintHuecos('a.ts', [{ ...h, body: 'Object.setPrototypeOf(a, b); x.__proto__ = y;' }]).map((f) => f.messageKey)).toEqual(['generator.finding.hueco_reaches_class']);
+  });
+});
+
+describe('AUD-39: checks on a CRLF checkout', () => {
+  it('guard and verify are clean on a CRLF copy, and an edit is still caught on its line', async () => {
+    const fs = await app();
+    for (const [p, c] of [...fs.files]) if (p !== MANIFEST_PATH) fs.files.set(p, c.replace(/\n/g, '\r\n'));
+    expect(await guardWith(fs, '', pieces)).toEqual([]);
+    expect(await verifyWith(fs, '', pieces)).toEqual([]);
+    edit(fs, REQ, (t) => t.replace('return false;', 'return true;'));
+    expect((await guardWith(fs, '', pieces)).map((f) => [f.kind, f.line])).toEqual([['edited_outside_hueco', 4]]);
+  });
+
+  it('fix on a CRLF file keeps CRLF', async () => {
+    const fs = await app();
+    edit(fs, REQ, (t) => t.replace(/\n/g, '\r\n').replace('return false;', 'return true;'));
+    const r = await fixWith(fs, '', pieces);
+    expect(r.remaining).toEqual([]);
+    const text = fs.files.get(REQ) ?? '';
+    expect(text).toContain('return false;\r\n');
+    expect(text.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+  });
+});

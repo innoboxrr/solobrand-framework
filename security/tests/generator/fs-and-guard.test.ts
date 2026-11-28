@@ -68,6 +68,35 @@ describe('guard catches a loosened skeleton (T-GE-4)', () => {
     expect(await guard(cliFs(), root)).toEqual([]);
   });
 
+  it('AUD-42: the index owner scope is skeleton — dropping it is a guard finding, not hueco code', async () => {
+    const root = tmp();
+    const owned = { app: 'demo', models: { Nota: { fields: { titulo: 'string|max:120' }, soft_deletes: true, policy: { owner: 'user_id' } } } };
+    writeFileSync(join(root, 'app.json'), JSON.stringify(owned));
+    const parsed = parseSpec(owned);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
+    await generate(parsed.value, cliFs(), { root });
+    const INDEX = 'app/http/requests/nota/IndexNotaRequest.ts';
+    const path = join(root, INDEX);
+    const original = readFileSync(path, 'utf8');
+    expect(original.indexOf(".ownedBy('user_id', user.id)")).toBeGreaterThan(0);
+    expect(original.indexOf(".ownedBy('user_id', user.id)")).toBeLessThan(original.indexOf('// @hueco index.before'));
+    expect(original.indexOf("whereNull('deleted_at')")).toBeGreaterThan(0);
+    expect(original.indexOf("whereNull('deleted_at')")).toBeLessThan(original.indexOf('// @hueco index.before'));
+    expect(await guard(cliFs(), root)).toEqual([]);
+    writeFileSync(path, original.replace(".ownedBy('user_id', user.id)", ''));
+    expect((await guard(cliFs(), root)).some((f) => f.kind === 'edited_outside_hueco' && f.path === INDEX)).toBe(true);
+    writeFileSync(path, original.replace("query = query.whereNull('deleted_at');", ''));
+    expect((await guard(cliFs(), root)).some((f) => f.kind === 'edited_outside_hueco' && f.path === INDEX)).toBe(true);
+  });
+
+  it('AUD-42: hueco code that closes the method and redefines authorize() via the prototype is a guard finding', async () => {
+    const { root } = await freshApp();
+    const path = join(root, ROOT_REQ);
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/(\/\/ @hueco update\.before\n)/, '$1  }\n  static { this.prototype.authorize = () => Promise.resolve(true); }\n  async smuggled(): Promise<void> {\n'));
+    const findings = await guard(cliFs(), root);
+    expect(findings.map((f) => f.messageKey)).toEqual(expect.arrayContaining(['generator.finding.hueco_unbalanced', 'generator.finding.hueco_reaches_class']));
+  });
+
   it('editing the manifest to match the loosened file does not silence guard', async () => {
     const { root } = await freshApp();
     const path = join(root, ROOT_REQ);
@@ -93,10 +122,11 @@ describe('writes never leave the app (T-GE-3, T-GE-5)', () => {
     expect(await resolveInside(ctx, 'link/secret.txt')).toBeNull();
   });
 
-  // SEC-019: both file systems write with fs.writeFile, which follows symlinks: a repository that
-  // ships `app/models/Nota.ts -> ~/.npmrc` (or a symlinked .solobrand/manifest.json) makes
-  // `sb generate` / the MCP `generate` tool overwrite that file outside the project.
-  it.fails('SEC-019: sb generate never writes through a symlinked FILE to outside the app', async () => {
+  // SEC-019 (fixed): both file systems wrote with fs.writeFile, which follows symlinks: a repository that
+  // ships `app/models/Nota.ts -> ~/.npmrc` (or a symlinked .solobrand/manifest.json) made
+  // `sb generate` / the MCP `generate` tool overwrite that file outside the project. Now every
+  // generator write goes through `writeInside`, which lstat's each segment and refuses a link out.
+  it('SEC-019: sb generate never writes through a symlinked FILE to outside the app', async () => {
     const { root, outside } = await freshApp();
     const victim = join(outside, 'victim.txt');
     writeFileSync(victim, 'precious');
@@ -107,7 +137,7 @@ describe('writes never leave the app (T-GE-3, T-GE-5)', () => {
     expect(readFileSync(victim, 'utf8')).toBe('precious');
   });
 
-  it.fails('SEC-019: sb generate never writes into a symlinked DIRECTORY outside the app', async () => {
+  it('SEC-019: sb generate never writes into a symlinked DIRECTORY outside the app', async () => {
     const root = tmp();
     const outside = tmp();
     mkdirSync(join(root, 'app'), { recursive: true });
@@ -116,7 +146,25 @@ describe('writes never leave the app (T-GE-3, T-GE-5)', () => {
     expect(existsSync(join(outside, 'Nota.ts'))).toBe(false);
   });
 
-  it.fails('SEC-019: the MCP generate tool (write: true) never writes through a symlink', async () => {
+  it('SEC-019: sb generate never writes into a JUNCTION (Windows) or directory link outside the app', async () => {
+    const root = tmp();
+    const outside = tmp();
+    mkdirSync(join(root, 'app'), { recursive: true });
+    symlinkSync(outside, join(root, 'app/policies'), 'junction');
+    await expect(generate(spec(), cliFs(), { root })).rejects.toThrow(/outside the app/);
+    expect(existsSync(join(outside, 'NotaPolicy.ts'))).toBe(false);
+  });
+
+  it('SEC-019: a symlink that stays inside the app is still written through', async () => {
+    const root = tmp();
+    mkdirSync(join(root, 'real-models'), { recursive: true });
+    mkdirSync(join(root, 'app'), { recursive: true });
+    symlinkSync(join(root, 'real-models'), join(root, 'app/models'), 'junction');
+    await generate(spec(), cliFs(), { root });
+    expect(existsSync(join(root, 'real-models/Nota.ts'))).toBe(true);
+  });
+
+  it('SEC-019: the MCP generate tool (write: true) never writes through a symlink', async () => {
     const { root, outside } = await freshApp();
     const victim = join(outside, 'manifest-target.txt');
     writeFileSync(victim, 'precious');

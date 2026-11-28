@@ -1,0 +1,3 @@
+# Generated and hand-written files are LF in the repository and on checkout, on every OS.
+# Without this, Git for Windows (core.autocrlf=true) checks them out with CRLF.
+* text=auto eol=lf

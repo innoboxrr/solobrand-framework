@@ -33,6 +33,14 @@ describe('huecos', () => {
     expect(scanHuecos('// @hueco a\n// @fin-hueco\n// @hueco a\n// @fin-hueco').problems).toEqual([{ line: 3, kind: 'duplicate', name: 'a' }]);
   });
 
+  it('AUD-39: CRLF reads as LF — bodies carry no \\r, emptying and mapping give LF text', () => {
+    const crlf = file.replace(/\n/g, '\r\n');
+    expect(scanHuecos(crlf).huecos.map((h) => h.lines)).toEqual(scanHuecos(file).huecos.map((h) => h.lines));
+    expect(huecoBodies(crlf).get('one')).toEqual(['  x();']);
+    expect(emptyHuecos(crlf)).toBe(emptyHuecos(file));
+    expect(restoreHuecos(file, huecoBodies(crlf)).text).toBe(file);
+  });
+
   it('a marker must be a whole comment line, not text inside code', () => {
     expect(scanHuecos("const s = '// @hueco x';\n").huecos).toEqual([]);
   });

@@ -166,10 +166,20 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
   if (names.length === 0) out.push(issue(['models'], 'generator.spec.no_models'));
   const known = names.join(', ') || '-';
 
+  // AUD-43: Windows and macOS file systems ignore case, so `UserProfile` and `Userprofile`
+  // would write the same model, policy and factory files.
+  const byLower = new Map<string, string>();
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    const first = byLower.get(lower);
+    if (first !== undefined) out.push(issue(['models', name], 'generator.spec.model_case_collision', { name, other: first }));
+    else byLower.set(lower, name);
+  }
+
   for (const [name, model] of Object.entries(spec.models)) {
     const at = ['models', name];
     if (!MODEL_NAME.test(name)) out.push(issue(at, 'generator.spec.model_name'));
-    else if (RESERVED_MODELS.includes(name)) out.push(issue(at, 'generator.spec.reserved_name', { name }));
+    else if (RESERVED_MODELS.some((r) => r.toLowerCase() === name.toLowerCase())) out.push(issue(at, 'generator.spec.reserved_name', { name }));
     const owner = model.policy?.owner;
     const belongs = model.belongs_to ?? [];
     const foreignKeys = new Map(belongs.map((b) => [`${snakeOf(b)}_id`, b]));

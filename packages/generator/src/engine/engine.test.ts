@@ -126,8 +126,15 @@ describe('generate', () => {
     await generateWith(spec(), fs, { root: '' }, [fake]);
     const broken = (fs.files.get('app/Producto.ts') ?? '').replace('    return;\n    // @fin-hueco\n  }\n  total', '    precioso();\n  }\n  total');
     fs.files.set('app/Producto.ts', broken);
+    // Broken markers change the skeleton: without force the run is refused (AUD-41) and nothing changes.
+    const refused = await generateWith(spec(), fs, { root: '' }, [fake]);
+    expect(refused.refused.map((f) => f.path)).toEqual(['app/Producto.ts']);
+    expect(fs.files.get('app/Producto.ts')).toBe(broken);
     const r = await generateWith(spec(), fs, { root: '' }, [fake]);
-    const kept = r.orphans.find((o) => o.name === '__file__');
+    expect(r.refused).toHaveLength(1);
+    const forced = await generateWith(spec(), fs, { root: '', force: true }, [fake]);
+    expect(forced.orphans.filter((o) => o.name === '__file__')).toHaveLength(1);
+    const kept = forced.orphans.find((o) => o.name === '__file__');
     expect(kept).toBeDefined();
     expect(fs.files.get(kept?.orphan ?? '')).toContain('precioso();');
   });
@@ -170,9 +177,109 @@ describe('generate', () => {
   });
 });
 
+describe('AUD-41: code written outside a hueco is never overwritten silently', () => {
+  const edit = (text: string): string => text.replace('export class Producto {', 'export class Producto {\n  mine(): number { return 42; }');
+
+  it('a skeleton edited by hand refuses the whole run: nothing written, the finding names the file', async () => {
+    const fs = memoryFileSystem();
+    await generateWith(spec(), fs, { root: '' }, [fake]);
+    const edited = edit(fs.files.get('app/Producto.ts') ?? '');
+    fs.files.set('app/Producto.ts', edited);
+    const before = fs.snapshot();
+    const r = await generateWith(spec({ nombre: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
+    expect(r.refused.map((f) => [f.kind, f.path, f.messageKey])).toEqual([['edited_outside_hueco', 'app/Producto.ts', 'generator.finding.refused_overwrite']]);
+    expect(r.written).toEqual([]);
+    expect(fs.snapshot()).toEqual(before);
+  });
+
+  it('with force the whole file is kept in orphans/<path>/__file__.txt first, then regenerated', async () => {
+    const fs = memoryFileSystem();
+    await generateWith(spec(), fs, { root: '' }, [fake]);
+    fs.files.set('app/Producto.ts', edit(fs.files.get('app/Producto.ts') ?? ''));
+    const r = await generateWith(spec(), fs, { root: '', force: true }, [fake]);
+    expect(r.refused).toEqual([]);
+    expect(r.orphans).toEqual([{ path: 'app/Producto.ts', name: '__file__', orphan: '.solobrand/orphans/app/Producto.ts/__file__.txt' }]);
+    expect(fs.files.get('.solobrand/orphans/app/Producto.ts/__file__.txt')).toContain('mine(): number { return 42; }');
+    expect(fs.files.get('app/Producto.ts')).not.toContain('mine()');
+  });
+
+  it('code inside huecos, a changed app.json and template files without a manifest entry still regenerate', async () => {
+    const fs = memoryFileSystem({ 'app/models.ts': 'export const models = [];\n' });
+    expect((await generateWith(spec(), fs, { root: '' }, [fake])).refused).toEqual([]);
+    fs.files.set('app/Producto.ts', (fs.files.get('app/Producto.ts') ?? '').replace('    return;', '    console.log(1);'));
+    const r = await generateWith(spec({ nombre: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
+    expect(r.refused).toEqual([]);
+    expect(fs.files.get('app/Producto.ts')).toContain('console.log(1);');
+    expect(fs.files.get('app/Producto.ts')).toContain('extra(): void');
+  });
+});
+
+describe('AUD-39: CRLF checkouts (Git for Windows, autocrlf=true)', () => {
+  const crlf = (t: string): string => t.replace(/\n/g, '\r\n');
+
+  it('a CRLF copy of a generated file is unchanged, and its huecos come back without a stray \\r', async () => {
+    const fs = memoryFileSystem();
+    await generateWith(spec(), fs, { root: '' }, [fake]);
+    for (const [p, c] of [...fs.files]) if (p !== MANIFEST_PATH) fs.files.set(p, crlf(c));
+    fs.files.set('app/Producto.ts', (fs.files.get('app/Producto.ts') ?? '').replace('    return;', '    keep();'));
+    const same = await generateWith(spec(), fs, { root: '' }, [fake]);
+    expect(same.refused).toEqual([]);
+    expect(same.written).toEqual([]);
+    // A change that does rewrite the file keeps its CRLF ending, with no mixed lines.
+    const r = await generateWith(spec({ nombre: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
+    expect(r.written).toContain('app/Producto.ts');
+    const text = fs.files.get('app/Producto.ts') ?? '';
+    expect(text).toContain('    keep();\r\n');
+    expect(text.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+  });
+
+  it('new files are LF', async () => {
+    const fs = memoryFileSystem();
+    await generateWith(spec(), fs, { root: '' }, [fake]);
+    expect(fs.files.get('app/Producto.ts')).not.toContain('\r');
+  });
+});
+
+describe('AUD-43: paths that differ only in case are one file on Windows and macOS', () => {
+  it('collectFiles refuses them as duplicates', async () => {
+    const twin: PieceGenerator = { name: 'twin', generate: (_a, m) => (m === null ? [{ path: 'APP/MODELS.TS', kind: 'generated', generator: 'twin', contents: '' }] : []) };
+    await expect(generateWith(spec(), memoryFileSystem(), { root: '' }, [fake, twin])).rejects.toMatchObject({ messageKey: 'generator.engine.duplicate_path' });
+  });
+
+  it('validateSpec (via generate) refuses model names whose lowercase forms collide', async () => {
+    const s: AppSpec = { app: 'tienda', models: { UserProfile: { fields: { a: 'string' } }, Userprofile: { fields: { b: 'string' } } } };
+    await expect(generateWith(s, memoryFileSystem(), { root: '' }, [fake])).rejects.toMatchObject({ messageKey: 'generator.spec_invalid' });
+  });
+});
+
 describe('version', () => {
   it('GENERATOR_VERSION matches package.json', () => {
     const pkg = JSON.parse(readFileSync(join(here, '../../package.json'), 'utf8')) as { version: string };
     expect(GENERATOR_VERSION).toBe(pkg.version);
+  });
+});
+
+describe('AUD-45: UNC roots seen as POSIX (//wsl$/…, //server/share/…, //?/C:/…)', () => {
+  it('joinPath keeps the two leading slashes of a UNC root, and one for a POSIX root', async () => {
+    const { joinPath } = await import('./fs.js');
+    expect(joinPath('//wsl$/Ubuntu/home/app', 'app.json')).toBe('//wsl$/Ubuntu/home/app/app.json');
+    expect(joinPath('//server/share/app/', './app/models', 'X.ts')).toBe('//server/share/app/app/models/X.ts');
+    expect(joinPath('//?/C:/work/app', '.solobrand/manifest.json')).toBe('//?/C:/work/app/.solobrand/manifest.json');
+    expect(joinPath('/home/app', 'a')).toBe('/home/app/a');
+    expect(joinPath('///odd', 'a')).toBe('/odd/a');
+    expect(joinPath('', 'a/b')).toBe('a/b');
+  });
+
+  it('generate, verify, guard and fix work under a UNC root', async () => {
+    const { verifyWith, guardWith, fixWith } = await import('../checks/checks.js');
+    for (const root of ['//wsl$/Ubuntu/home/me/app', '//server/share/app', '//?/C:/work/app']) {
+      const fs = memoryFileSystem({ [`${root}/app.json`]: JSON.stringify(spec()) });
+      const r = await generateWith(spec(), fs, { root }, [fake]);
+      expect(r.written).toContain('app/Producto.ts');
+      expect(fs.files.has(`${root}/app/Producto.ts`)).toBe(true);
+      expect(await verifyWith(fs, root, [fake]), root).toEqual([]);
+      expect(await guardWith(fs, root, [fake]), root).toEqual([]);
+      expect((await fixWith(fs, root, [fake])).remaining).toEqual([]);
+    }
   });
 });

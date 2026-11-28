@@ -89,8 +89,18 @@ Lo que el generador escribe se regenera. Tu código va **dentro** de un hueco:
 // @fin-hueco
 ```
 
-- Un cambio fuera de un hueco en un archivo generado lo detecta `sb guard` y se pierde en la
-  siguiente regeneración.
+- Un cambio fuera de un hueco en un archivo generado lo detecta `sb guard`, y **no** se pierde
+  en silencio: `sb generate` (y `sb upgrade`, y la herramienta `generate` del MCP) se niega a
+  sobrescribir un archivo cuyo esqueleto ya no coincide con el manifiesto, y no escribe nada.
+  Mueve el cambio a un hueco, o corre `sb generate --force`, que antes guarda el archivo entero en
+  `.solobrand/orphans/<ruta>/__file__.txt` (AUD-41). `sb fix` hace lo mismo que `--force`.
+- El código dentro de un hueco es **código de confianza**: corre con todo el poder de la petición,
+  y un hueco aún podría reasignar la consulta que recibe. `sb guard` / `sb verify` señalan las fugas
+  obvias —un hueco con llaves desbalanceadas (cierra el método que lo rodea) o que toca la clase
+  (`prototype`, `__proto__`, `setPrototypeOf`, `static { … }`)— y el filtro de dueño y el de borrado
+  suave de `index` viven en el esqueleto, fuera del hueco, donde `guard` los ve (AUD-42). El límite
+  de verdad son las pruebas de dueño generadas: corre `sb test`, que comprueba que otro usuario
+  recibe 404 y no ve ninguna de tus filas.
 - Un hueco que ya no existe en la nueva versión del archivo no se borra: queda en
   `.solobrand/orphans` para que lo muevas a mano.
 - Los archivos que son sólo tuyos (proveedores, `app/routes/api.ts`, `config/`,
