@@ -1,7 +1,7 @@
 {
   "app.name": "{{app_title}}",
   "app.errors.binding_missing": "Falta el binding {binding} en wrangler.jsonc.",
-  "app.errors.app_key_missing": "Falta APP_KEY (32 caracteres o más) en los secretos de la app.",
+  "app.errors.app_key_missing": "Falta APP_KEY o no es aleatoria: usa 32 bytes aleatorios en base64url (sb dev la genera).",
   "app.errors.json_only": "Envía el cuerpo como JSON.",
   "web.nav.dashboard": "Panel",
   "web.nav.logout": "Cerrar sesión",

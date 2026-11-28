@@ -6,6 +6,7 @@ import { AppError, type Application, type ServiceProvider } from '@solobrand/cor
 import { createDatabase, dbTokens } from '@solobrand/db';
 import { createStorage, storageToken } from '@solobrand/storage';
 import { databaseConfig } from '../../config/index.js';
+import { isStrongAppKey } from '../support/appKey.js';
 
 function isD1(value: unknown): value is D1Database {
   return typeof value === 'object' && value !== null && typeof (value as { prepare?: unknown }).prepare === 'function';
@@ -31,7 +32,8 @@ export class DatabaseServiceProvider implements ServiceProvider {
       const bucket = app.env[files];
       if (!isR2(bucket)) throw new AppError('internal', 'app.errors.binding_missing', { params: { binding: files } });
       const secret = app.env['APP_KEY'];
-      if (typeof secret !== 'string' || secret.length < 32) throw new AppError('internal', 'app.errors.app_key_missing');
+      // Random bytes only: a short key, a sentence or the example's placeholder is refused (SEC-012).
+      if (!isStrongAppKey(secret)) throw new AppError('internal', 'app.errors.app_key_missing');
       return createStorage(bucket, secret);
     });
   }

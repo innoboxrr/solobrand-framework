@@ -57,9 +57,10 @@ The temp app is kept on failure (path printed) for inspection.
 ## Template notes (templates/app) — what the other fronts must match
 
 - `app/kernel.ts` exports `kernel(env): Kernel` (what the generator's `tests/support.ts` imports).
-  It wires `authRoutes`, `app/routes/api.ts` (hand-written, `// @a-mano`) and the generated
-  `registerRoutes`; global middleware `secure-headers` → `cors` (only when origins are configured) →
-  `auth.cookies` → `auth.csrf`.
+  It wires `app/routes/api.ts` (hand-written, `// @a-mano`) and the generated `registerRoutes`;
+  global middleware `secure-headers` → `cors` (only when origins are configured). Auth comes from
+  the `KernelRegistry`: `authProvider()` mounts `/auth`, its middleware, `scope:*` and the globals
+  `auth.cookies` → `auth.csrf` after those.
 - Generated files the template ships empty, byte-compatible with the generator's output for zero
   models: `app/routes/index.ts`, `app/policies/index.ts`, `database/migrations/index.ts`,
   `web/src/modules/index.ts`.
@@ -86,7 +87,7 @@ The temp app is kept on failure (path printed) for inspection.
 | `verify` | **F5 cli** + **F4 generator** | `verify`/`guard`/`audit` are `notImplemented('F4 generator')`; no `sb` bin |
 | `web:new`, `web` | **F6 react** | `TS2305: Module '"@solobrand/react"' has no exported member 'AuthProvider'` (also `useAuth`, `RequireAuth`, `LoginPage`, `RegisterPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `VerifyEmailPage`) |
 | `web:new`, `web` | **integrator** (root devDependencies) | `TS2307: Cannot find module 'react-router-dom'`; `TS7016: Could not find a declaration file for module 'react'` (`@types/react`, `@types/react-dom`); `tailwindcss` types |
-| — | **F1 http** | `KernelRegistry` not published yet: `app/kernel.ts` still wires `authRoutes` / `authMiddlewareMap` by hand. When it lands, drop those two lines (the auth provider registers them). |
+| — (SEC-012 follow-up) | **F5 cli** (`sb new`, `sb dev`) | not built: they must write `.dev.vars` with `APP_KEY=` a fresh key. The template exports `generateAppKey()` from `app/support/appKey.ts` (WebCrypto, 32 bytes base64url); the provider refuses anything `isStrongAppKey` rejects. |
 
 Seams found and fixed in the template: `/auth/me` answers `{ data: { user, via, scopes } }` (smoke
 test read `data.email`); everything else (config sections ↔ `authProvider`, `resolveAuthConfig`,
@@ -95,31 +96,36 @@ Note for F6: the React `AuthState.user` must unwrap `data.user` from `/auth/me`.
 
 ## Status — TERMINADO 2026-11-28
 
-`npm run golden` exists at the root and passes (exit 0) against the real core, validation, http,
-db, testing and auth on `main`: build → template → link → `typecheck:new` → `test:new` (14/14:
-auth smoke, config refusals, lang parity) → generate (FALLBACK) → `typecheck` of the generated
-backend → `test` (17/17, including the golden scenario: sign up, log in, create, someone else
-gets 404 and an empty list). Blocked, with owner and exact error above: `test:generated`
-(actingAs hook), `verify` (sb + generator checks), `web:new`/`web` (F6 react + web deps).
+`npm run golden` (root) exits 0 against the real core, validation, http, db, testing and auth on
+`main`: build → template → link → `typecheck:new` → `test:new` (template: auth smoke, config
+refusals, APP_KEY, lang parity) → generate (FALLBACK) → `typecheck` of the generated backend →
+`test` (template + the golden scenario: sign up, log in, create, someone else gets 404 and an
+empty list). `tsc`, `npm test` and `npm run coverage` green at push. Blocked, with owner and exact
+error in the table above: `test:generated` (actingAs hook: F1 http export + F3 provider wiring),
+`verify` (F5 cli `sb` + F4 checks), `web:new`/`web` (F6 react exports + web deps), and
+`sb new`/`sb dev` writing APP_KEY (F5 cli). When `sb generate` exists, `run.mjs` uses it and the
+FALLBACK branch is dead code to delete.
 
 **Implemented**
 - `templates/app`: `app.json` (auth on, no models), `src/worker.ts`, `bootstrap/app.ts`,
   `config/{app,auth,cors,database}.ts` (zod, validated at boot: https-only URL except localhost,
-  exact CORS origins, binding names), `app/kernel.ts`, providers (`Database`, `Auth`, `App`),
-  `app/routes/{api,index}.ts`, `app/http/middleware/` (example `json-only`), `app/policies/`,
-  `app/services/`, `database/` (empty + auth from the provider), `lang/{es,en}.json`, `web/`
-  (Vite + React + `@solobrand/react`, account routes, dashboard placeholder, modules hook,
-  Tailwind light/dark via CSS variables, `_headers` with a strict CSP), `tests/` (auth smoke,
-  config, lang), `wrangler.jsonc` (DB, FILES, ASSETS), `.solobrand/manifest.json`, `package.json`,
-  `.gitignore`, `.dev.vars.example`, README, `AGENTS.md` / `CLAUDE.md`.
+  exact CORS origins, binding names), `app/kernel.ts` (auth via KernelRegistry, no hand wiring),
+  providers (`Database`, `Auth`, `App`), `app/support/appKey.ts` (SEC-012: random-bytes APP_KEY
+  only), `app/routes/{api,index}.ts`, `app/http/middleware/` (example `json-only`),
+  `app/policies/`, `app/services/`, `database/` (empty + auth from the provider),
+  `lang/{es,en}.json`, `web/` (Vite + React + `@solobrand/react`, account routes, dashboard
+  placeholder, modules hook, Tailwind light/dark via CSS variables, `_headers` with a strict CSP),
+  `tests/` (auth smoke, config, APP_KEY, lang), `wrangler.jsonc` (DB, FILES, ASSETS),
+  `.solobrand/manifest.json`, `package.json`, `.gitignore`, `.dev.vars.example` (`CHANGE_ME`,
+  refused), README, `AGENTS.md` / `CLAUDE.md`.
 - `golden/run.mjs` (PASS/FAIL/BLOCKED per step, blame per package/front, JSON report),
   `golden/e2e/golden.e2e.test.ts`, `golden/reservas.app.json`, root `npm run golden`.
 
-**Tested**: the security cases in the template smoke tests (401 for guests, session isolation
-between browsers, same answer for known/unknown e-mail on forgot-password, 419 on a forged CSRF
-token, 422 on a short password, secure headers, no CORS by default, config refusals) and in the
-golden scenario (404 for another user's record on show/update/delete, list scoped to the owner,
-422 for a foreign `servicio_id`, public read / owner-only write) — all green.
+**Tested** — all green: 401 for guests, session isolation between browsers, same answer for
+known/unknown e-mail on forgot-password, 419 on a forged CSRF token, 422 on a short password,
+secure headers, no CORS by default, config refusals, APP_KEY refusals (placeholder, sentence,
+repeated, pattern, short, non-base64; SEC-012 flipped to `it` in `security/tests/template`), and
+in the golden scenario: 404 for another user's record on show/update/delete, list scoped to the
+owner, 422 for a foreign `servicio_id`, public read / owner-only write.
 
-**Left**: re-run when the blocked rows above land; remove the FALLBACK path once `sb generate`
-exists; drop the hand wiring of auth in `app/kernel.ts` once `KernelRegistry` ships.
+**Left**: the blocked rows above (other fronts).

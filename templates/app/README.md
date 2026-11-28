@@ -55,4 +55,6 @@ Change `app.json` and regenerate; your huecos are kept. Files that are only your
 ## Secrets
 
 Locally in `.dev.vars` (see `.dev.vars.example`, never commit it). On SoloBrand, in the app's
-settings. `APP_KEY` (32+ random characters) signs file URLs.
+settings. `APP_KEY` signs file URLs: 32 random bytes in base64url (`sb new` / `sb dev` write one;
+by hand: `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`).
+The example's `CHANGE_ME`, a sentence or a short key is refused at the first file operation.

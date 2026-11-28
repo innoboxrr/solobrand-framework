@@ -1,2 +1,4 @@
-# Copy to .dev.vars (never commit it). `sb dev` creates one with a random key.
-APP_KEY=change-me-to-32-or-more-random-characters
+# Copy to .dev.vars (never commit it). `sb new` and `sb dev` write one with a random APP_KEY.
+# CHANGE_ME is refused on purpose: the key must be 32 random bytes in base64url, e.g.
+#   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+APP_KEY=CHANGE_ME
