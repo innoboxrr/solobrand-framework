@@ -1,5 +1,14 @@
 # @solobrand/platform
 
+## 0.1.2
+
+### Patch Changes
+
+- **CRM events no longer need the services vars.** Until 0.1.1 every event (`events.emit`, `events.sale.*`, the outbox and its cron) asked for all four `SOLOBRAND_*`: an app linked only as an event source (with `SOLOBRAND_EVENTS_URL` + `SOLOBRAND_EVENTS_KEY`, no `SOLOBRAND_SERVICES_URL` / `SOLOBRAND_APP_TOKEN`) kept its leads in the outbox and nothing reached the CRM. Now the env has two independent parts: events need only the two events vars; `services.call` and `mail.send` need only the two services vars and, without them, answer `platform.env_missing` naming them, while events keep going out. In `platformProvider()` a wrong or missing part degrades alone; `createPlatformClient` still refuses a var that is set but wrong (T-PL-2) and throws when neither part is set; `strict: true` still checks all four at boot. New exports: `readEventsEnv`, `readServicesEnv`, `EVENTS_ENV_KEYS`, `SERVICES_ENV_KEYS`, `EventsEnv`, `ServicesEnv`. Nothing to change in an app: events held in the outbox go out on the next cron run (or the next event) after upgrading.
+  - @solobrand/auth@0.1.2
+  - @solobrand/core@0.1.2
+  - @solobrand/db@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes
