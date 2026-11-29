@@ -2,7 +2,7 @@
  * Field specs: `"string|max:120"`, `"integer|min:1"`, `"money"`, `"enum:a,b,c"`,
  * `"datetime|nullable"`. The first segment is the type; the rest are modifiers.
  *
- * Modifiers the generator understands: `nullable`, `unique`, `index`, `hidden`,
+ * Modifiers the generator understands: `nullable`, `unique`, `index`, `hidden`, `readonly`,
  * `min:n`, `max:n`, `default:v`. Any other segment is a validation rule and is
  * passed through to the FormRequest rules unchanged (`starts_with:x`, `alpha_dash`…).
  */
@@ -51,6 +51,8 @@ export interface Field {
   readonly unique: boolean;
   readonly index: boolean;
   readonly hidden: boolean;
+  /** Written only by the server (a hueco): not fillable, not in the store/update rules, not in the form. */
+  readonly readonly: boolean;
   readonly min: number | null;
   readonly max: number | null;
   readonly default: string | number | boolean | null | undefined;
@@ -89,6 +91,7 @@ export function parseField(model: string, name: string, spec: string): Field {
   let unique = false;
   let index = false;
   let hidden = false;
+  let readOnly = false;
   let min: number | null = null;
   let max: number | null = null;
   let def: Field['default'] = undefined;
@@ -111,6 +114,9 @@ export function parseField(model: string, name: string, spec: string): Field {
       case 'hidden':
         hidden = true;
         break;
+      case 'readonly':
+        readOnly = true;
+        break;
       case 'min':
         min = num(model, name, arg, 'min');
         break;
@@ -127,7 +133,7 @@ export function parseField(model: string, name: string, spec: string): Field {
     }
   }
 
-  return { name, type, nullable, unique, index, hidden, min, max, default: def, values, rules };
+  return { name, type, nullable, unique, index, hidden, readonly: readOnly, min, max, default: def, values, rules };
 }
 
 function parseDefault(type: FieldType, raw: string): Field['default'] {

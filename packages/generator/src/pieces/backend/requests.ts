@@ -35,6 +35,7 @@ function ruleLines(m: ModelInfo, action: 'store' | 'update', support: Set<string
     }
   }
   for (const f of m.fields) {
+    if (f.readonly) continue; // written only by the server
     const rules = [...presence(f.nullable, f.default !== undefined), ...typeRules(f)];
     // `unique` on update would reject the row's own value: the DB constraint still holds.
     if (f.unique && action === 'store') rules.push(`unique:${m.table},${f.name}`);
@@ -96,8 +97,15 @@ export function requestFile(_app: AppSpec, m: ModelInfo, action: ActionName): Ge
   let pre: string[] = [];
   let main: string[] = [];
   let post: string[] = [];
-  const emitLine = (data: string): string | null => (event === undefined ? null : `await emit(ctx, ${q(event)}, ${data});`);
+  // The CRM contact comes from the row (app.json `contact`): `source` is the variable that holds it.
+  const contactArg = (source: string): string => {
+    if (m.contact === null) return '';
+    const parts = (['name', 'email', 'phone'] as const).flatMap((p) => (m.contact?.[p] === undefined ? [] : [`${p}: ${q(m.contact[p] ?? '')}`]));
+    return `, contactOf(${source}, { ${parts.join(', ')} })`;
+  };
+  const emitLine = (data: string, source = data): string | null => (event === undefined ? null : `await emit(ctx, ${q(event)}, ${data}${contactArg(source)});`);
   if (event !== undefined) support.add('emit');
+  if (event !== undefined && m.contact !== null) support.add('contactOf');
 
   switch (action) {
     case 'index': {
@@ -191,7 +199,7 @@ export function requestFile(_app: AppSpec, m: ModelInfo, action: ActionName): Ge
       } else {
         main = [`await ${target}.delete();`];
       }
-      post = [emitLine('{ id: current.id }')].filter((l): l is string => l !== null);
+      post = [emitLine('{ id: current.id }', 'current')].filter((l): l is string => l !== null);
       break;
     }
   }

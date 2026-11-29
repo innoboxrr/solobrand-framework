@@ -225,3 +225,19 @@ y prueba que pase en `win32` (los paquetes de Node: cli, mcp, generator).
   `status` 415) y `renderAppError` responde 415 sólo para esa clase suya; el `status` de
   cualquier otro error sigue saliendo de `STATUS[code]`, nunca del objeto.
 - **Quién lo necesita**: F1 http (para quitar la excepción del renderer).
+
+## Aplicado en 0.1.1: lo que pidió la primera app (inmobiliaria)
+
+Cambios aditivos (opcionales, sin romper lo congelado), hechos por los defectos que encontró
+la primera app real:
+
+- **generator `ModelSpec`**: `plural` (snake_case, cuando la regla del idioma se equivoca:
+  `Lead` → `leades`), `on_delete` (`{ "<Padre>": "cascade" | "restrict" }` sobre sus
+  `belongs_to`) y `contact` (`{ name?, email?, phone? }`: los campos que forman el contacto
+  de los eventos al CRM). Modificador de campo `readonly`: lo escribe sólo el servidor (no es
+  `fillable`, no entra en las reglas ni en el formulario).
+- **db `Schema.raw(sql)`**: una sentencia SQL cruda dentro del lote de la migración.
+- **platform**: `platformProvider()` ya no valida el entorno en `boot()` (con `strict: true`
+  sí); `platformExecutionToken`, `platformOutboxToken`, `flushPlatformOutboxOf(app)`.
+- **storage**: `servePublic(request, storage, key, { cache, download, crossOrigin })`.
+- **http**: `rateLimitMigration`, `slidingRateLimitMigration`.

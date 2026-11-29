@@ -12,7 +12,7 @@ import { AppError } from '@solobrand/core';
 import { authTokens } from '@solobrand/auth';
 import { dbTokens, type Row } from '@solobrand/db';
 import type { HttpContext, Principal } from '@solobrand/http';
-import { platformToken } from '@solobrand/platform';
+import { platformExecutionToken, platformToken } from '@solobrand/platform';
 import type { Rule } from '@solobrand/validation';
 
 /** What the helpers need of a model class (its statics). */
@@ -117,14 +117,36 @@ export function ownedBy(ctx: HttpContext, table: string, ownerColumn: string, op
   };
 }
 
+/** The CRM contact: which field of the row holds each part (app.json \`contact\`). */
+export interface ContactFields {
+  readonly name?: string;
+  readonly email?: string;
+  readonly phone?: string;
+}
+
+export type Contact = { name?: string; email?: string; phone?: string };
+
+/** The contact of a row, from the fields app.json names; empty parts are left out. */
+export function contactOf(row: Readonly<Record<string, unknown>>, fields: ContactFields): Contact | undefined {
+  const out: Contact = {};
+  for (const part of ['name', 'email', 'phone'] as const) {
+    const field = fields[part];
+    const value = field === undefined ? undefined : row[field];
+    if (typeof value === 'string' && value.trim() !== '') out[part] = value.trim();
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** Emits a CRM event after success. Never fails the request: the platform client queues and retries. */
-export async function emit(ctx: HttpContext, type: string, data: Readonly<Record<string, unknown>>): Promise<void> {
+export async function emit(ctx: HttpContext, type: string, data: Readonly<Record<string, unknown>>, contact?: Contact): Promise<void> {
   if (!ctx.container.has(platformToken)) {
     ctx.app.logger.warn('platform client not bound; event dropped', { type });
     return;
   }
   try {
-    await ctx.container.make(platformToken).events.emit({ type, data });
+    // The request's ExecutionContext, so delivery runs in waitUntil and never delays the response.
+    if (!ctx.container.has(platformExecutionToken) && ctx.execution !== undefined) ctx.container.instance(platformExecutionToken, ctx.execution);
+    await ctx.container.make(platformToken).events.emit({ type, data, ...(contact !== undefined ? { contact } : {}) });
   } catch (error) {
     ctx.app.logger.error('event emit failed', { type, error: String(error) });
   }

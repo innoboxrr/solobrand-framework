@@ -55,7 +55,7 @@ export function migrationBody(m: ModelInfo, name: string): Lines {
   if (m.owner !== null) cols.push(`t.foreignId(${q(m.owner)}).constrained('users').cascadeOnDelete().index();`);
   for (const b of m.belongsTo) {
     if (b.foreignKey === m.owner) continue;
-    cols.push(`t.foreignId(${q(b.foreignKey)}).constrained(${q(b.table)}).index();`);
+    cols.push(`t.foreignId(${q(b.foreignKey)}).constrained(${q(b.table)})${b.onDelete === 'cascade' ? '.cascadeOnDelete()' : ''}.index();`);
   }
   for (const f of m.fields) cols.push(column(f));
   cols.push('t.timestamps();');

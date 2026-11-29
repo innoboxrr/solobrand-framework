@@ -36,6 +36,15 @@ export interface ModelSpec {
   readonly soft_deletes?: boolean;
   readonly searchable?: readonly string[];
   readonly ui?: boolean; // default true: generate the React module
+  /** snake_case plural when the locale's rule gets it wrong: `Lead` in a Spanish app → `"leads"`. */
+  readonly plural?: string;
+  /**
+   * What deleting a `belongs_to` parent does to this model's rows: `{ "Propiedad": "cascade" }`.
+   * Default `restrict` (the delete fails while children exist). The owner column always cascades.
+   */
+  readonly on_delete?: Readonly<Record<string, 'cascade' | 'restrict'>>;
+  /** Fields that hold the CRM contact sent with this model's events: `{ "name": "nombre", "phone": "telefono" }`. */
+  readonly contact?: { readonly name?: string; readonly email?: string; readonly phone?: string };
 }
 
 export interface AppSpec {

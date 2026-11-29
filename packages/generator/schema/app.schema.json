@@ -172,8 +172,8 @@
     },
     "fieldSpec": {
       "type": "string",
-      "description": "type[|modifier...]: \"string|max:120\", \"integer|min:1\", \"money\", \"enum:a,b,c\", \"datetime|nullable\". Modifiers: nullable, unique, index, hidden, min:n, max:n, default:v, required; plus validation rules (between, in, not_in, regex, confirmed, same, different, alpha, alpha_num, alpha_dash, starts_with, ends_with, exists, numeric, sometimes).",
-      "pattern": "^(?:(?:string|text|email|url|phone|phone_e164|uuid|integer|int|bigint|boolean|bool|date|datetime|json|money)|enum:[^|]+)(?:\\|(?:nullable|unique|index|hidden|required|sometimes|alpha|alpha_num|alpha_dash|numeric|confirmed|(?:min|max):-?[0-9.]+|default:[^|]*|(?:between|in|not_in|regex|same|different|starts_with|ends_with|exists):[^|]+))*$",
+      "description": "type[|modifier...]: \"string|max:120\", \"integer|min:1\", \"money\", \"enum:a,b,c\", \"datetime|nullable\". Modifiers: nullable, unique, index, hidden, readonly (written only by the server: not fillable, not in the form), min:n, max:n, default:v, required; plus validation rules (between, in, not_in, regex, confirmed, same, different, alpha, alpha_num, alpha_dash, starts_with, ends_with, exists, numeric, sometimes).",
+      "pattern": "^(?:(?:string|text|email|url|phone|phone_e164|uuid|integer|int|bigint|boolean|bool|date|datetime|json|money)|enum:[^|]+)(?:\\|(?:nullable|unique|index|hidden|readonly|required|sometimes|alpha|alpha_num|alpha_dash|numeric|confirmed|(?:min|max):-?[0-9.]+|default:[^|]*|(?:between|in|not_in|regex|same|different|starts_with|ends_with|exists):[^|]+))*$",
       "examples": [
         "string|max:120",
         "integer|min:1|max:20",
@@ -362,6 +362,41 @@
         "ui": {
           "type": "boolean",
           "description": "Generate the React module (default true)."
+        },
+        "plural": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+          "maxLength": 64,
+          "description": "snake_case plural (table, URL, module) when the locale rule gets it wrong: Lead in a Spanish app → \"leads\"."
+        },
+        "on_delete": {
+          "type": "object",
+          "description": "belongs_to parent → what deleting it does to this model's rows. Default restrict (the delete fails while rows point at it).",
+          "propertyNames": {
+            "$ref": "#/$defs/modelName"
+          },
+          "additionalProperties": {
+            "enum": [
+              "cascade",
+              "restrict"
+            ]
+          }
+        },
+        "contact": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Fields that hold the CRM contact sent with this model's events.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            }
+          }
         }
       }
     }

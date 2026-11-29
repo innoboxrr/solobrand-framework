@@ -86,6 +86,7 @@ function fakeSchema(): Schema {
     drop: (table) => void statements.push(`DROP TABLE "${table}"`),
     dropIfExists: (table) => void statements.push(`DROP TABLE IF EXISTS "${table}"`),
     rename: (from, to) => void statements.push(`ALTER TABLE "${from}" RENAME TO "${to}"`),
+    raw: (sql) => void statements.push(sql),
     toSql: () => [...statements],
   };
 }

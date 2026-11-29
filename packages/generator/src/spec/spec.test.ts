@@ -111,7 +111,7 @@ describe('parseFieldSpec', () => {
     const r = parseFieldSpec('nombre', 'string|max:120|unique|alpha_dash|starts_with:a');
     expect(r).toEqual({
       ok: true,
-      field: { name: 'nombre', spec: 'string|max:120|unique|alpha_dash|starts_with:a', type: 'string', nullable: false, unique: true, index: false, hidden: false, min: null, max: 120, default: undefined, values: [], rules: ['alpha_dash', 'starts_with:a'] },
+      field: { name: 'nombre', spec: 'string|max:120|unique|alpha_dash|starts_with:a', type: 'string', nullable: false, unique: true, index: false, hidden: false, readonly: false, min: null, max: 120, default: undefined, values: [], rules: ['alpha_dash', 'starts_with:a'] },
     });
     const e = parseFieldSpec('estado', 'enum:a,b|default:b|nullable');
     expect(e.ok && e.field).toMatchObject({ type: 'enum', values: ['a', 'b'], default: 'b', nullable: true });
@@ -160,7 +160,7 @@ describe('app.schema.json', () => {
   };
   it('lists the same keys as the parser', () => {
     expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'app', 'auth', 'framework', 'locales', 'models']);
-    expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'events', 'fields', 'has_many', 'policy', 'searchable', 'soft_deletes', 'ui']);
+    expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'contact', 'events', 'fields', 'has_many', 'on_delete', 'plural', 'policy', 'searchable', 'soft_deletes', 'ui']);
   });
   it('its field pattern accepts every field of the fixture and rejects an unknown type', () => {
     const re = new RegExp(schema.$defs.fieldSpec.pattern);

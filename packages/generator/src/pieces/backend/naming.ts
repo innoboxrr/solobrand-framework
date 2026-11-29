@@ -40,15 +40,20 @@ export function pluralWord(word: string, locale: NamingLocale): string {
   return `${word}s`;
 }
 
-function pluralWords(name: string, locale: NamingLocale): string[] {
+/**
+ * `plural` is the model's `plural` from app.json (snake_case), for when the rule gets it
+ * wrong (an English word in a Spanish app: `Lead` → `leades`; with `"plural": "leads"`, `leads`).
+ */
+function pluralWords(name: string, locale: NamingLocale, plural?: string): string[] {
+  if (plural !== undefined) return words(plural);
   const w = words(name);
   const last = w.pop() ?? '';
   return [...w, pluralWord(last, locale)];
 }
 
-export const tableName = (name: string, locale: NamingLocale): string => pluralWords(name, locale).join('_');
-export const resourceName = (name: string, locale: NamingLocale): string => pluralWords(name, locale).join('-');
+export const tableName = (name: string, locale: NamingLocale, plural?: string): string => pluralWords(name, locale, plural).join('_');
+export const resourceName = (name: string, locale: NamingLocale, plural?: string): string => pluralWords(name, locale, plural).join('-');
 export const foreignKey = (name: string): string => `${snake(name)}_id`;
-export function pluralCamel(name: string, locale: NamingLocale): string {
-  return camel(pluralWords(name, locale).join('_'));
+export function pluralCamel(name: string, locale: NamingLocale, plural?: string): string {
+  return camel(pluralWords(name, locale, plural).join('_'));
 }
