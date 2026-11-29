@@ -5,6 +5,7 @@
 ### Patch Changes
 
 - Fixes found by the first app built on 0.1.0.
+- Template (`sb new`): registers `platformProvider()` with the database outbox, binds each request's ExecutionContext for it, adds `platformMigrations` and `rateLimitMigration` to `allMigrations`, and its cron delivers the outbox every 5 minutes (`flushPlatformOutboxOf`) while auth pruning stays daily.
 
   - **Security: `auth.registration` of `app.json` is enforced.** With `"closed"` (or `"invite"`, until invitations exist) `POST /auth/register` answers `403` with `auth.registration_closed` and hashes, writes and mails nothing. `"open"` or absent keeps today's behaviour; login, reset, verification and accounts created in code are unaffected. The auth config gains `registration` (`'open' | 'invite' | 'closed'`, default `'open'`). **Apps created before 0.1.1 must forward it:** in `config/auth.ts` add `registration?: 'open' | 'invite' | 'closed'` to `AuthSpec`, `registration: z.enum(['open', 'invite', 'closed'])` to the schema and `registration: declared.registration ?? 'open'` to the defaults (as the template now does); until then `/auth/register` stays open.
   - **`sb new` asks for `wrangler ^4`.** wrangler 3 refuses the `assets.run_worker_first` list the template's `wrangler.jsonc` writes, so `sb dev` did not start. Existing apps: `npm install -D wrangler@^4`.

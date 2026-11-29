@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- `Schema.raw(sql)`: one raw SQL statement inside a migration's batch (also in the SQL `sb build` compiles).
 - @solobrand/core@0.1.1
 
 ## 0.1.0

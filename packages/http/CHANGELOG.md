@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- `rateLimitMigration` and `slidingRateLimitMigration`: the rate limiters' tables as framework migrations (`CREATE TABLE IF NOT EXISTS`, so a table made by `ensureTable()` migrates cleanly).
 - @solobrand/core@0.1.1
 - @solobrand/validation@0.1.1
 

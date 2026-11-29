@@ -18,7 +18,7 @@
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "{{app_name}}-local" }],
   // The Worker's `scheduled` handler prunes the auth tables once a day.
-  "triggers": { "crons": ["17 3 * * *"] },
+  "triggers": { "crons": ["*/5 * * * *", "17 3 * * *"] },
   "vars": {
     "APP_URL": "http://localhost:8787",
     "APP_LOCALE": "es",

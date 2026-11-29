@@ -75,7 +75,7 @@ describe('sb make:*', () => {
     expect(await make('migration').run(makeCtx(cwd, ['CreateFlights']))).toBe(0);
     const text = readFileSync(join(cwd, 'database/index.ts'), 'utf8');
     expect(text).toContain("import createFlights from './migrations/2026_11_28_090507_create_flights.js';");
-    expect(text).toContain('[...authMigrations, ...migrations, createFlights]');
+    expect(text).toContain('[...authMigrations, ...platformMigrations, rateLimitMigration, ...migrations, createFlights]');
     expect(await make('migration').run(makeCtx(cwd, ['create_flights'], { force: true }))).toBe(0);
     expect(readFileSync(join(cwd, 'database/index.ts'), 'utf8')).toBe(text);
   });

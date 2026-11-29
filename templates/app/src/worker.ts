@@ -4,10 +4,14 @@
  */
 import { pruneAuth } from '@solobrand/auth';
 import type { Kernel } from '@solobrand/http';
+import { flushPlatformOutboxOf } from '@solobrand/platform';
 import { kernel } from '../app/kernel.js';
 import { createApp } from '../bootstrap/app.js';
 
 type Env = Readonly<Record<string, unknown>>;
+
+/** The daily cron of wrangler.jsonc that prunes auth rows. */
+const PRUNE_CRON = '17 3 * * *';
 
 // One kernel per isolate (and per env object): the app boots once, not per request.
 let cached: { env: Env; kernel: Kernel } | null = null;
@@ -21,9 +25,13 @@ export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return kernelFor(env).fetch(request, env, ctx);
   },
-  // The cron in wrangler.jsonc (`triggers.crons`): expired sessions, ended throttle
-  // windows and spent links leave the database, so it does not grow forever.
-  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    ctx.waitUntil(pruneAuth(createApp(env)).then(() => undefined));
+  // The crons in wrangler.jsonc (`triggers.crons`). Every 5 minutes: CRM events that could
+  // not be delivered at once leave the outbox. Once a day (PRUNE_CRON): expired sessions,
+  // ended throttle windows and spent links leave the database, so it does not grow forever.
+  scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    const app = createApp(env);
+    const jobs: Promise<unknown>[] = [flushPlatformOutboxOf(app)];
+    if (controller.cron === PRUNE_CRON) jobs.push(pruneAuth(app));
+    ctx.waitUntil(Promise.all(jobs).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

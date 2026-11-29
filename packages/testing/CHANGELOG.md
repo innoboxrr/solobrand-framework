@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- The fake schema has `raw()`.
 - Updated dependencies
   - @solobrand/auth@0.1.1
   - @solobrand/core@0.1.1
