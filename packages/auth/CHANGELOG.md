@@ -10,6 +10,8 @@
   - **`sb new` asks for `wrangler ^4`.** wrangler 3 refuses the `assets.run_worker_first` list the template's `wrangler.jsonc` writes, so `sb dev` did not start. Existing apps: `npm install -D wrangler@^4`.
   - **`sb dev` builds `web/`** with the same Vite build as `sb build`, into `assets.directory` of `wrangler.jsonc` (`web/dist`), before starting `wrangler dev`. It refuses a directory that is not a build folder inside the app, since Vite empties it.
   - **`sb build` deploys the app's `run_worker_first`** from `wrangler.jsonc` instead of a fixed list. The list may add routes (`/sitemap.xml`, `/robots.txt`) but must keep `/api/*`, `/auth/*`, `!/auth/reset-password` and `!/auth/verify-email`; otherwise the build stops and names what is missing.
+  - **`sb build` no longer leaves source maps in `modules/`.** Every file there is a declared module (the platform refused the bundle with `unexpected_file`); the Worker's `.map` files go to `.solobrand/sourcemaps/`, outside the build and the uploaded artifact.
+  - **`sb test` prints plain text when its output is not a terminal** (`sb test | tee .solobrand/test.log` in CI). vitest coloured its output on CI runners, and the escape codes around `Tests  88 passed (88)` made the build report read 0 tests. `FORCE_COLOR` or `NO_COLOR` set by the caller still wins.
   - @solobrand/core@0.1.1
   - @solobrand/db@0.1.1
   - @solobrand/http@0.1.1

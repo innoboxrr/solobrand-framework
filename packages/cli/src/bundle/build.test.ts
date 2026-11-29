@@ -9,6 +9,7 @@ import type { CommandContext, DeployBundle } from '../index.js';
 import { buildCommand } from '../commands/build/index.js';
 import {
   BUILD_DIR,
+  SOURCEMAPS_DIR,
   BundleError,
   appName,
   assetHash,
@@ -75,16 +76,18 @@ describe('sb build over the fixture app (real esbuild + Vite)', () => {
     expect(bundle.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] });
   });
 
-  it('bundles the Worker as minified ESM chunks with source maps in modules/', async () => {
+  it('bundles the Worker as minified ESM chunks; source maps next to the build, never in it (FRAMEWORK-ISSUES #15)', async () => {
     expect(bundle.modules[0]).toEqual({ name: 'index.js', path: 'modules/index.js', type: 'esm' });
     expect(bundle.modules.length).toBeGreaterThan(1); // the dynamic import became a chunk
     for (const m of bundle.modules) expect(m.type).toBe('esm');
+    // Every file in modules/ is a declared module: the platform refuses undeclared files.
     const files = await readdir(join(app, BUILD_DIR, 'modules'));
-    expect(files).toContain('index.js.map');
+    expect(files.sort()).toEqual(bundle.modules.map((m) => m.name).sort());
+    expect(await readdir(join(app, SOURCEMAPS_DIR))).toContain('index.js.map');
     const main = await readFile(join(app, BUILD_DIR, 'modules', 'index.js'), 'utf8');
     expect(main).toMatch(/export\s*\{/);
     expect(main).not.toContain('\n  '); // minified
-    const map = JSON.parse(await readFile(join(app, BUILD_DIR, 'modules', 'index.js.map'), 'utf8')) as { sources: string[] };
+    const map = JSON.parse(await readFile(join(app, SOURCEMAPS_DIR, 'index.js.map'), 'utf8')) as { sources: string[] };
     expect(map.sources.some((x) => x.endsWith('greet.ts'))).toBe(true);
     expect(bundle.modules.some((m) => m.name.endsWith('.map'))).toBe(false); // maps stay local, not uploaded as modules
   });
@@ -115,7 +118,8 @@ describe('sb build over the fixture app (real esbuild + Vite)', () => {
   });
 
   it('cleans its scratch files', async () => {
-    await expect(readdir(join(app, '.solobrand'))).resolves.toEqual(['build']);
+    // build/ is the bundle, sourcemaps/ the Worker's maps (kept locally, never uploaded); no tmp/ left behind.
+    await expect(readdir(join(app, '.solobrand')).then((x) => x.sort())).resolves.toEqual(['build', 'sourcemaps']);
   });
 });
 

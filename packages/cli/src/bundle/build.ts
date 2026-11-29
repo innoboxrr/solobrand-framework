@@ -13,6 +13,8 @@ import { readWranglerConfig, REQUIRED_RUN_WORKER_FIRST, runWorkerFirst } from '.
 
 /** Where `sb build` writes, relative to the app. */
 export const BUILD_DIR = '.solobrand/build';
+/** Where `sb build` keeps the Worker's source maps: next to the build, never inside it (not uploaded). */
+export const SOURCEMAPS_DIR = '.solobrand/sourcemaps';
 /** Sidecar next to bundle.json: what the build was made from (not part of DeployBundle). */
 export const BUILD_INFO = 'build-info.json';
 
@@ -130,7 +132,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   await rm(dir, { recursive: true, force: true });
   await mkdir(join(dir, 'modules'), { recursive: true });
 
-  const worker = await bundleWorker(cwd, entry, join(dir, 'modules'), limits);
+  const worker = await bundleWorker(cwd, entry, join(dir, 'modules'), limits, join(cwd, SOURCEMAPS_DIR));
 
   let assets: DeployBundle['assets'] = null;
   const webDir = join(cwd, 'web');
