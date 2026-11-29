@@ -13,6 +13,7 @@ export const schemaMessages = {
     'db.schema.null_on_delete_needs_nullable': '«{column}» usa nullOnDelete() pero no es nullable().',
     'db.schema.rebuild_would_cascade': 'Reconstruir «{table}» borraría o anularía filas de «{child}» (ON DELETE {action}); haz el cambio de otra forma.',
     'db.schema.rebuild_needs_state': 'Cambiar «{table}» exige reconstruirla y no se conoce su esquema (créala con una migración).',
+    'db.schema.raw_empty': 'Schema.raw() necesita una sentencia SQL.',
   },
   en: {
     'db.schema.invalid_identifier': '"{name}" is not a valid SQL identifier (letters, digits and _; starts with a letter or _).',
@@ -27,5 +28,6 @@ export const schemaMessages = {
     'db.schema.null_on_delete_needs_nullable': '"{column}" uses nullOnDelete() but is not nullable().',
     'db.schema.rebuild_would_cascade': 'Rebuilding "{table}" would delete or null rows of "{child}" (ON DELETE {action}); make the change another way.',
     'db.schema.rebuild_needs_state': 'Changing "{table}" requires rebuilding it and its schema is unknown (create it with a migration).',
+    'db.schema.raw_empty': 'Schema.raw() needs an SQL statement.',
   },
 } as const satisfies Record<'es' | 'en', Record<string, string>>;

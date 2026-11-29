@@ -206,3 +206,23 @@ describe('migrationName and sortMigrations', () => {
     expect(Object.keys(migrationMessages.es).sort()).toEqual(Object.keys(migrationMessages.en).sort());
   });
 });
+
+describe('Migrator with Schema.raw', () => {
+  const rawCounters: Migration = {
+    name: '2026_11_29_000001_create_counters',
+    up: (s) => s.raw('CREATE TABLE IF NOT EXISTS "counters" ("key" TEXT PRIMARY KEY NOT NULL, "n" INTEGER NOT NULL)'),
+    down: (s) => s.raw('DROP TABLE IF EXISTS "counters"'),
+  };
+  const exists = async (d: ReturnType<typeof sqliteDatabase>): Promise<boolean> =>
+    (await d.first(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'counters'`)) !== null;
+
+  it('applies and rolls back raw statements, even over a table that already exists', async () => {
+    const d = sqliteDatabase();
+    await d.batch([{ sql: 'CREATE TABLE "counters" ("key" TEXT PRIMARY KEY NOT NULL, "n" INTEGER NOT NULL)' }]);
+    const m = createMigrator(asDb(d), [rawCounters], { now: fixed });
+    expect(await m.migrate()).toEqual([rawCounters.name]);
+    expect(await exists(d)).toBe(true);
+    await m.rollback(1);
+    expect(await exists(d)).toBe(false);
+  });
+});

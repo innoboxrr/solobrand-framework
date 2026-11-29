@@ -202,6 +202,12 @@ class SqliteSchema implements Schema {
     }
   }
 
+  raw(sql: string): void {
+    const statement = typeof sql === 'string' ? sql.trim().replace(/;\s*$/, '').trim() : '';
+    if (statement === '') throw new AppError('invalid_state', 'db.schema.raw_empty');
+    this.statements.push(statement);
+  }
+
   toSql(): string[] {
     return [...this.statements];
   }

@@ -30,6 +30,8 @@ export {
   SLIDING_RATE_LIMIT_TABLE,
 } from './sliding-window.js';
 export type { SlidingRateLimitStore, SlidingWindowHit } from './sliding-window.js';
+export { rateLimitMigration, slidingRateLimitMigration } from './migrations.js';
+export type { FrameworkMigration, RawSchemaLike } from './migrations.js';
 export { bodyLimit, readLimited } from './body-limit.js';
 export { securityMessages } from './messages.js';
 export type { SecurityMessageKey } from './messages.js';
