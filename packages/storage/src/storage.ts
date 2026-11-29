@@ -12,6 +12,13 @@ export const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
  * exceed this: 25 MiB leaves room in a 128 MB isolate for the request and the app (AUD-07).
  */
 export const HARD_MAX_BYTES = 25 * 1024 * 1024;
+/**
+ * The most a put may take when it streams (a `ReadableStream` with its `length`, #18): the
+ * bytes go straight to R2 and only the first 512 are kept, to check the type. 100 MiB is
+ * Cloudflare's request body limit on the Free and Pro plans, so a Worker cannot receive more
+ * in one request anyway; bigger files need R2 multipart uploads, which this does not do.
+ */
+export const STREAM_MAX_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 1000;
 
@@ -121,7 +128,68 @@ function resolveMaxBytes(value: number | undefined): number {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new AppError('internal', 'storage.errors.invalid_max_bytes', { params: { maxBytes: String(value) } });
   }
-  return Math.min(value, HARD_MAX_BYTES);
+  return Math.min(value, STREAM_MAX_BYTES);
+}
+
+class LengthMismatch extends Error {}
+
+interface Streamed {
+  readonly head: Uint8Array;
+  readonly value: ReadableStream<Uint8Array> | Uint8Array;
+  readonly cancel: () => Promise<void>;
+}
+
+/**
+ * A streamed put past `HARD_MAX_BYTES` (#18): reads only the head (to check the type), then
+ * hands R2 the rest as it arrives, counted. More or fewer bytes than `length` errors the
+ * stream, and R2 stores nothing (a put is all or nothing).
+ */
+async function streamedBody(stream: ReadableStream<Uint8Array>, length: number): Promise<Streamed | null> {
+  const reader = stream.getReader();
+  const first: Uint8Array[] = [];
+  let got = 0;
+  while (got < SNIFF_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const chunk = value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer);
+    got += chunk.byteLength;
+    if (got > length) {
+      await reader.cancel('payload_too_large').catch(() => undefined);
+      return null;
+    }
+    if (chunk.byteLength > 0) first.push(chunk);
+  }
+  let sent = got;
+  const counted = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (const chunk of first) c.enqueue(chunk);
+    },
+    async pull(c) {
+      const { done, value } = await reader.read();
+      if (done) {
+        if (sent === length) c.close();
+        else c.error(new LengthMismatch());
+        return;
+      }
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer);
+      sent += chunk.byteLength;
+      if (sent > length) {
+        void reader.cancel('payload_too_large').catch(() => undefined);
+        c.error(new LengthMismatch());
+        return;
+      }
+      c.enqueue(chunk);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  const head = headOf(first);
+  const cancel = (): Promise<void> => counted.cancel('validation_failed').catch(() => undefined);
+  const Fixed = (globalThis as { FixedLengthStream?: FixedLengthStreamCtor }).FixedLengthStream;
+  if (Fixed) return { head, value: counted.pipeThrough(new Fixed(length)), cancel };
+  // Outside Workers (Node tests) there is no FixedLengthStream: the counted bytes are joined.
+  return { head, value: counted, cancel };
 }
 
 const MIN_HEX_LENGTH = 64;
@@ -158,10 +226,38 @@ export function createStorageWith(bucket: R2Bucket, secret: string, options: Sto
     async put(key, body, putOptions: PutOptions): Promise<Result<StoredFile>> {
       const k = normalizeKey(key);
       if (!k.ok) return k;
-      const maxBytes = resolveMaxBytes(putOptions.maxBytes);
+      const allowed = resolveMaxBytes(putOptions.maxBytes);
+      // In memory, or a stream of unknown length: never past HARD_MAX_BYTES (AUD-07).
+      const maxBytes = Math.min(allowed, HARD_MAX_BYTES);
       const type = normalizeMime(putOptions.contentType);
       if (type === null || !isAccepted(type, putOptions.accept ?? DEFAULT_ACCEPT)) {
         return err(fieldError('validation_failed', 'storage.errors.type_not_allowed'));
+      }
+      const length = putOptions.length;
+      if (length !== undefined && (!Number.isSafeInteger(length) || length < 0)) {
+        throw new AppError('internal', 'storage.errors.invalid_max_bytes', { params: { maxBytes: String(length) } });
+      }
+      if (body instanceof ReadableStream && length !== undefined && length > maxBytes) {
+        if (length > allowed) {
+          await (body as ReadableStream).cancel('payload_too_large').catch(() => undefined);
+          return err(fieldError('payload_too_large', 'storage.errors.too_large', { max: allowed }));
+        }
+        const streamed = await streamedBody(body as ReadableStream<Uint8Array>, length);
+        if (streamed === null) return err(fieldError('validation_failed', 'storage.errors.length_mismatch'));
+        if (checkContent(type, streamed.head) !== 'ok') {
+          await streamed.cancel();
+          return err(fieldError('validation_failed', 'storage.errors.content_mismatch'));
+        }
+        let stored: R2Object | null;
+        try {
+          const value = streamed.value instanceof ReadableStream && !(globalThis as { FixedLengthStream?: unknown }).FixedLengthStream
+            ? new Uint8Array(await new Response(streamed.value).arrayBuffer())
+            : streamed.value;
+          stored = await bucket.put(k.value, value, { httpMetadata: { contentType: type } });
+        } catch {
+          return err(fieldError('validation_failed', 'storage.errors.length_mismatch'));
+        }
+        return ok(stored ? toStoredFile(stored) : { key: k.value, size: length, contentType: type, uploadedAt: new Date((options.now ?? Date.now)()).toISOString() });
       }
       let read: Body | null;
       if (body instanceof ReadableStream) {
@@ -178,8 +274,9 @@ export function createStorageWith(bucket: R2Bucket, secret: string, options: Sto
       return ok(stored ? toStoredFile(stored) : { key: k.value, size: read.size, contentType: type, uploadedAt: new Date((options.now ?? Date.now)()).toISOString() });
     },
 
-    async get(key) {
-      return bucket.get(assertKey(key));
+    async get(key, getOptions) {
+      const k = assertKey(key);
+      return getOptions?.range ? bucket.get(k, { range: getOptions.range }) : bucket.get(k);
     },
 
     async delete(key) {

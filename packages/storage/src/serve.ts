@@ -4,6 +4,8 @@
  * nosniff`, a sandboxing CSP, and `Content-Disposition: attachment` for everything
  * but raster images, so an uploaded HTML/SVG never runs on the app's origin.
  * `servePublic()` serves a file the app made public with the same headers, cacheable.
+ * Both answer `Range: bytes=…` with 206 (one range; Safari will not play a `<video>`
+ * without it), and 416 for a range past the end (#18).
  */
 import { AppError, type Application } from '@solobrand/core';
 import { normalizeKey } from './keys.js';
@@ -36,18 +38,103 @@ export async function serveSigned(request: Request, storage: Storage, secret: st
   const verified = await verifySignedUrl(new URL(request.url), secret, options);
   if (!verified.ok) throw verified.error;
   const key = verified.value;
-  const object = await storage.get(key);
-  if (!object) throw new AppError('not_found', 'storage.errors.not_found');
+  const read = await readFor(request, storage, key);
+  if (read === null) throw new AppError('not_found', 'storage.errors.not_found');
+  if ('unsatisfiable' in read) return unsatisfiable(read.unsatisfiable);
+  const { object, part } = read;
 
   const headers = safeHeaders(object, key, options.download === true, 'private, no-store', 'same-origin');
   if (request.method === 'HEAD') {
     await object.body.cancel().catch(() => undefined);
     return new Response(null, { status: 200, headers });
   }
-  return new Response(object.body, { status: 200, headers });
+  return withBody(object, part, headers);
 }
 
-/** The headers both serving paths share: inline only for raster images, nosniff, sandboxing CSP. */
+/** One byte range as R2 reads it. */
+export type ByteRange = { readonly offset: number; readonly length?: number } | { readonly suffix: number };
+
+/**
+ * `Range: bytes=a-b`, `bytes=a-` or `bytes=-n` → one R2 range. `null` (serve the whole file,
+ * as RFC 9110 allows) for no header, another unit, several ranges, or a malformed one;
+ * `'unsatisfiable'` for `bytes=-0`.
+ */
+export function parseRange(header: string | null): ByteRange | 'unsatisfiable' | null {
+  if (header === null) return null;
+  const m = /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(header);
+  if (!m) return null;
+  const a = m[1] ?? '';
+  const b = m[2] ?? '';
+  if (a === '' && b === '') return null;
+  if (a === '') {
+    const n = Number(b);
+    if (!Number.isSafeInteger(n)) return null;
+    return n > 0 ? { suffix: n } : 'unsatisfiable';
+  }
+  const start = Number(a);
+  if (!Number.isSafeInteger(start)) return null;
+  if (b === '') return { offset: start };
+  const end = Number(b);
+  if (!Number.isSafeInteger(end) || end < start) return null;
+  return { offset: start, length: end - start + 1 };
+}
+
+type Read = { readonly object: R2ObjectBody; readonly part: { readonly start: number; readonly end: number } | null } | { readonly unsatisfiable: number };
+
+/** The object, read whole or (for a GET with a valid `Range`, honouring `If-Range`) in part. */
+async function readFor(request: Request, storage: Storage, key: string): Promise<Read | null> {
+  const range = request.method === 'GET' ? parseRange(request.headers.get('Range')) : null;
+  if (range === null) {
+    const object = await storage.get(key);
+    return object ? { object, part: null } : null;
+  }
+  const sizeOnly = async (): Promise<Read | null> => {
+    const whole = await storage.get(key);
+    if (!whole) return null;
+    await whole.body.cancel().catch(() => undefined);
+    return { unsatisfiable: whole.size };
+  };
+  if (range === 'unsatisfiable') return sizeOnly();
+  let object: R2ObjectBody | null;
+  try {
+    object = await storage.get(key, { range });
+  } catch {
+    // R2 refuses a range that starts past the end.
+    return sizeOnly();
+  }
+  if (!object) return null;
+  const ifRange = request.headers.get('If-Range');
+  if (ifRange !== null && (!object.httpEtag || ifRange.trim() !== object.httpEtag)) {
+    // The file changed since the client's first part: send it whole.
+    await object.body.cancel().catch(() => undefined);
+    const whole = await storage.get(key);
+    return whole ? { object: whole, part: null } : null;
+  }
+  const size = object.size;
+  const start = 'suffix' in range ? Math.max(0, size - range.suffix) : range.offset;
+  const end = 'suffix' in range || range.length === undefined ? size - 1 : Math.min(size - 1, range.offset + range.length - 1);
+  if (size === 0 || start >= size) {
+    await object.body.cancel().catch(() => undefined);
+    return { unsatisfiable: size };
+  }
+  return { object, part: { start, end } };
+}
+
+function withBody(object: R2ObjectBody, part: { readonly start: number; readonly end: number } | null, headers: Headers): Response {
+  if (part === null) return new Response(object.body, { status: 200, headers });
+  headers.set('Content-Range', `bytes ${part.start}-${part.end}/${object.size}`);
+  headers.set('Content-Length', String(part.end - part.start + 1));
+  return new Response(object.body, { status: 206, headers });
+}
+
+function unsatisfiable(size: number): Response {
+  return new Response(null, {
+    status: 416,
+    headers: { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' },
+  });
+}
+
+/** The headers both serving paths share: inline only for `INLINE_TYPES`, nosniff, sandboxing CSP. */
 function safeHeaders(object: R2Object, key: string, download: boolean, cache: string, corp: 'same-origin' | 'cross-origin'): Headers {
   const stored = normalizeMime(object.httpMetadata?.contentType ?? '') ?? 'application/octet-stream';
   const inline = !download && INLINE_TYPES.includes(stored);
@@ -60,6 +147,7 @@ function safeHeaders(object: R2Object, key: string, download: boolean, cache: st
     'Cross-Origin-Resource-Policy': corp,
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': cache,
+    'Accept-Ranges': 'bytes',
   });
   if (object.httpEtag) headers.set('ETag', object.httpEtag);
   return headers;
@@ -80,7 +168,7 @@ export interface PublicServeOptions {
  * Serves `key` to anyone, cacheable: for files the app has decided are public (a published
  * listing's photo, a logo). No signature is checked, so call it only after the app's own
  * rule says the file is public. Same safe headers as `serveSigned` (inline only for raster
- * images, nosniff, sandboxing CSP); `If-None-Match` with the object's ETag answers 304.
+ * images and web video, nosniff, sandboxing CSP); `If-None-Match` with the object's ETag answers 304.
  * Throws `not_found` when the object is missing and for an invalid key.
  */
 export async function servePublic(request: Request, storage: Storage, key: string, options: PublicServeOptions = {}): Promise<Response> {
@@ -91,8 +179,10 @@ export async function servePublic(request: Request, storage: Storage, key: strin
   if (!/^public(,|$)/.test(cache.trim()) || /[\r\n]/.test(cache)) throw new AppError('internal', 'storage.errors.public_cache_invalid');
   const valid = normalizeKey(key);
   if (!valid.ok) throw new AppError('not_found', 'storage.errors.not_found');
-  const object = await storage.get(valid.value);
-  if (!object) throw new AppError('not_found', 'storage.errors.not_found');
+  const read = await readFor(request, storage, valid.value);
+  if (read === null) throw new AppError('not_found', 'storage.errors.not_found');
+  if ('unsatisfiable' in read) return unsatisfiable(read.unsatisfiable);
+  const { object, part } = read;
   const headers = safeHeaders(object, valid.value, options.download === true, cache.trim(), options.crossOrigin === true ? 'cross-origin' : 'same-origin');
   headers.set('Vary', 'Accept-Encoding');
   const etag = object.httpEtag;
@@ -106,7 +196,7 @@ export async function servePublic(request: Request, storage: Storage, key: strin
     await object.body.cancel().catch(() => undefined);
     return new Response(null, { status: 200, headers });
   }
-  return new Response(object.body, { status: 200, headers });
+  return withBody(object, part, headers);
 }
 
 /** `If-None-Match`: `*`, or a list of (weak or strong) tags compared weakly. */

@@ -13,7 +13,9 @@ async function bytesOf(value: unknown): Promise<Uint8Array> {
   throw new Error('memory R2: unsupported body');
 }
 
-function objectOf(key: string, e: Entry, withBody: boolean): R2Object | R2ObjectBody {
+type Range = { offset?: number; length?: number; suffix?: number };
+
+function objectOf(key: string, e: Entry, withBody: boolean, range?: Range): R2Object | R2ObjectBody {
   const base = {
     key,
     version: '1',
@@ -28,7 +30,15 @@ function objectOf(key: string, e: Entry, withBody: boolean): R2Object | R2Object
     writeHttpMetadata() {},
   };
   if (!withBody) return base as unknown as R2Object;
-  const bytes = e.bytes;
+  let bytes = e.bytes;
+  if (range) {
+    const size = e.bytes.byteLength;
+    const start = range.suffix !== undefined ? Math.max(0, size - range.suffix) : (range.offset ?? 0);
+    // R2 refuses a range that starts past the end.
+    if (start >= size && size > 0) throw new Error('memory R2: InvalidRange');
+    const end = range.length !== undefined ? Math.min(size, start + range.length) : size;
+    bytes = e.bytes.subarray(start, end);
+  }
   return {
     ...base,
     body: new ReadableStream<Uint8Array>({
@@ -59,10 +69,10 @@ export function memoryR2(): MemoryR2 {
       const e = objects.get(key);
       return e ? objectOf(key, e, false) : null;
     },
-    async get(key: string) {
-      calls.push(`get ${key}`);
+    async get(key: string, options?: { range?: Range }) {
+      calls.push(options?.range ? `get ${key} ${JSON.stringify(options.range)}` : `get ${key}`);
       const e = objects.get(key);
-      return e ? objectOf(key, e, true) : null;
+      return e ? objectOf(key, e, true, options?.range) : null;
     },
     async put(key: string, value: unknown, options?: R2PutOptions) {
       calls.push(`put ${key}`);

@@ -14,15 +14,26 @@ export interface StoredFile {
 
 export interface PutOptions {
   readonly contentType: string;
-  /** Refused above this (default 10 MiB). */
+  /**
+   * Refused above this (default 10 MiB). A body held in memory (or a stream of unknown
+   * length) never passes `HARD_MAX_BYTES` (25 MiB); a stream with its `length` may go up
+   * to `STREAM_MAX_BYTES` (100 MiB), a video say, without being held in memory.
+   */
   readonly maxBytes?: number;
+  /**
+   * The exact byte length of a `ReadableStream` body (the request's `Content-Length`).
+   * Needed to stream past `HARD_MAX_BYTES`; a stream that brings more or fewer bytes is
+   * refused and nothing is stored.
+   */
+  readonly length?: number;
   /** MIME allowlist, e.g. ['image/png', 'image/jpeg']. */
   readonly accept?: readonly string[];
 }
 
 export interface Storage {
   put(key: string, body: ReadableStream | ArrayBuffer | string, options: PutOptions): Promise<Result<StoredFile>>;
-  get(key: string): Promise<R2ObjectBody | null>;
+  /** With `range`, only those bytes (R2's own range read): how `servePublic` answers `Range`. */
+  get(key: string, options?: { readonly range?: R2Range }): Promise<R2ObjectBody | null>;
   delete(key: string): Promise<void>;
   list(prefix: string, limit?: number): Promise<StoredFile[]>;
   /** A URL the app serves that expires (HMAC with the app secret). */
@@ -36,13 +47,15 @@ export function createStorage(bucket: R2Bucket, secret: string): Storage {
   return createStorageWith(bucket, secret);
 }
 
-export { createStorageWith, isStrongSecret, DEFAULT_MAX_BYTES, HARD_MAX_BYTES, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type StorageOptions } from './storage.js';
+export { createStorageWith, isStrongSecret, DEFAULT_MAX_BYTES, HARD_MAX_BYTES, STREAM_MAX_BYTES, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type StorageOptions } from './storage.js';
 export { normalizeKey, normalizePrefix, assertKey, userKey, userPrefix, encodeKeyPath, decodeKeyPath, MAX_KEY_LENGTH } from './keys.js';
 export { DEFAULT_ACCEPT, ACTIVE_TYPES, INLINE_TYPES, normalizeMime, isAccepted, sniff, looksLikeMarkup, checkContent } from './mime.js';
 export { signUrl, verifySignedUrl, MAX_TTL_SECONDS, DEFAULT_BASE_PATH, type SignOptions } from './signing.js';
 export {
   serveSigned,
   servePublic,
+  parseRange,
+  type ByteRange,
   signedFileHandler,
   contentDisposition,
   DEFAULT_PUBLIC_CACHE,

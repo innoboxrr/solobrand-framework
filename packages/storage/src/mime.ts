@@ -21,8 +21,12 @@ export const ACTIVE_TYPES: readonly string[] = [
   'application/x-shockwave-flash',
 ];
 
-/** Served `inline`; everything else is `attachment` (T-ST-3). */
-export const INLINE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+/**
+ * Served `inline`; everything else is `attachment` (T-ST-3). Raster images and the two web
+ * video formats: none of them can run script, and a `<video>` (Safari above all) needs its
+ * real type, not `application/octet-stream` (#18).
+ */
+export const INLINE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'video/mp4', 'video/webm'];
 
 /** How many leading bytes the checks need. */
 export const SNIFF_BYTES = 512;
@@ -48,6 +52,47 @@ const startsWith = (b: Uint8Array, sig: readonly number[], at = 0): boolean =>
 
 const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
 
+const AVIF_BRANDS = new Set(['avif', 'avis']);
+/** ISO base media brands that are video (MP4 family), never an image (HEIF, AVIF). */
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'mp71', 'avc1', 'dash', 'msnv', 'M4V ', 'f4v ', 'mmp4']);
+const IMAGE_BRANDS = new Set(['avif', 'avis', 'heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1', 'mif2']);
+
+const brandAt = (b: Uint8Array, at: number): string => String.fromCharCode(b[at] ?? 0, b[at + 1] ?? 0, b[at + 2] ?? 0, b[at + 3] ?? 0);
+
+/**
+ * An ISO base media file starts with its `ftyp` box: size (4), `ftyp`, the major brand,
+ * a minor version, then compatible brands up to the box's end. AVIF names `avif`/`avis`;
+ * MP4 a video brand and no image brand (a HEIF still is not a video).
+ */
+function sniffFtyp(head: Uint8Array): string | null {
+  if (!startsWith(head, ascii('ftyp'), 4)) return null;
+  const size = ((head[0] ?? 0) << 24) | ((head[1] ?? 0) << 16) | ((head[2] ?? 0) << 8) | (head[3] ?? 0);
+  if (size < 16) return null;
+  const end = Math.min(size, head.length);
+  const brands = [brandAt(head, 8)];
+  for (let at = 16; at + 4 <= end; at += 4) brands.push(brandAt(head, at));
+  if (brands.some((b) => AVIF_BRANDS.has(b))) return 'image/avif';
+  if (brands.some((b) => IMAGE_BRANDS.has(b))) return null;
+  return brands.some((b) => MP4_BRANDS.has(b)) ? 'video/mp4' : null;
+}
+
+/**
+ * WebM is Matroska with DocType `webm`: the EBML header (1A 45 DF A3), and inside it the
+ * DocType element (42 82), its size as a one-byte vint, then the ASCII name.
+ */
+function sniffWebm(head: Uint8Array): string | null {
+  if (!startsWith(head, [0x1a, 0x45, 0xdf, 0xa3])) return null;
+  for (let at = 4; at + 3 < Math.min(head.length, 64); at++) {
+    if (head[at] !== 0x42 || head[at + 1] !== 0x82) continue;
+    const vint = head[at + 2] ?? 0;
+    if ((vint & 0x80) === 0) return null;
+    const len = vint & 0x7f;
+    const name = String.fromCharCode(...head.subarray(at + 3, at + 3 + len));
+    return name === 'webm' ? 'video/webm' : null;
+  }
+  return null;
+}
+
 /** The type the bytes prove, for the formats we recognise; `null` otherwise. */
 export function sniff(head: Uint8Array): string | null {
   if (startsWith(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
@@ -55,7 +100,7 @@ export function sniff(head: Uint8Array): string | null {
   if (startsWith(head, ascii('GIF87a')) || startsWith(head, ascii('GIF89a'))) return 'image/gif';
   if (startsWith(head, ascii('RIFF')) && startsWith(head, ascii('WEBP'), 8)) return 'image/webp';
   if (startsWith(head, ascii('%PDF-'))) return 'application/pdf';
-  return null;
+  return sniffFtyp(head) ?? sniffWebm(head);
 }
 
 /** True when the head looks like HTML, SVG, XML or script a browser might render. */
@@ -72,7 +117,7 @@ export function looksLikeMarkup(head: Uint8Array): boolean {
 }
 
 /** Recognised formats: a declared one of these must carry its signature. */
-const SIGNED_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'];
+const SIGNED_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'image/avif', 'video/mp4', 'video/webm'];
 
 export type ContentCheck = 'ok' | 'mismatch';
 

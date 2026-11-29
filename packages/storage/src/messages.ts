@@ -15,6 +15,7 @@ export const storageMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'storage.errors.binding_missing': 'The R2 binding "{binding}" is not configured.',
     'storage.errors.app_key_missing': 'APP_KEY is missing or too weak (at least 32 random characters).',
     'storage.errors.public_cache_invalid': 'The Cache-Control of a public file must start with "public".',
+    'storage.errors.length_mismatch': 'The file did not arrive whole (its size is not the one announced).',
   },
   es: {
     'storage.errors.invalid_key': 'El nombre del archivo no es válido.',
@@ -31,5 +32,6 @@ export const storageMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'storage.errors.binding_missing': 'El binding de R2 "{binding}" no está configurado.',
     'storage.errors.app_key_missing': 'Falta APP_KEY o es débil (al menos 32 caracteres aleatorios).',
     'storage.errors.public_cache_invalid': 'El Cache-Control de un archivo público debe empezar con "public".',
+    'storage.errors.length_mismatch': 'El archivo no llegó completo (su tamaño no es el anunciado).',
   },
 };

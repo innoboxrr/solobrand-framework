@@ -241,3 +241,18 @@ la primera app real:
   sí); `platformExecutionToken`, `platformOutboxToken`, `flushPlatformOutboxOf(app)`.
 - **storage**: `servePublic(request, storage, key, { cache, download, crossOrigin })`.
 - **http**: `rateLimitMigration`, `slidingRateLimitMigration`.
+
+## Aplicado en 0.1.3: medios y cuerpos grandes (#18, #19)
+
+Cambios aditivos (opcionales, sin romper lo congelado):
+
+- **storage `Storage.get(key, { range? })`**: lee sólo un rango de R2; `servePublic` y
+  `serveSigned` contestan `Range` con 206 / 416 y siempre `Accept-Ranges: bytes`.
+  `parseRange`, `ByteRange`.
+- **storage `PutOptions.length`**: la longitud exacta de un `ReadableStream`; con ella un `put`
+  pasa de `HARD_MAX_BYTES` (25 MiB) hasta `maxBytes`, como mucho `STREAM_MAX_BYTES` (100 MiB),
+  sin tener el archivo en memoria. Mensaje nuevo `storage.errors.length_mismatch`.
+- **storage `INLINE_TYPES`**: más `image/avif`, `video/mp4`, `video/webm`, que además piden sus
+  bytes mágicos (`sniff`).
+- **http `RouteDefinition.bodyLimit(bytes)`**: el tope de `ctx.body()` de ESA ruta (hasta
+  `MAX_ROUTE_BODY`, 16 MiB); las demás siguen con `maxBody` del kernel.
