@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BundleError, type MigrationLike, type SchemaFactory } from '../../bundle/index.js';
 import { makeDevCommand } from '../dev/index.js';
@@ -9,6 +10,7 @@ import { makeTestCommand } from '../test/index.js';
 import { databaseBinding, downSql, lastAppliedFrom, loadAppMigrations, makeMigrateCommand, MIGRATIONS_DIR, sqlFile, type LoadedMigrations } from './index.js';
 
 const installed = () => '/bin/tool';
+const VITEST = fileURLToPath(new URL('../../../../../node_modules/vitest/vitest.mjs', import.meta.url));
 const missing = () => null;
 
 /** A Schema stand-in: each call records a statement; the state is the list of tables. */
@@ -70,6 +72,35 @@ describe('sb dev / sb test', () => {
     expect(runner.calls[0]?.options.capture).toBe(true);
     expect(ctx.out.collected).toMatchObject({ tool: 'vitest', exitCode: 3, stdout: 'FAIL x', stderr: 'boom' });
   });
+
+  it('sb test asks vitest for plain text when piped (CI tee into .solobrand/test.log), not in a terminal (FRAMEWORK-ISSUES #16)', async () => {
+    const piped = fakeRunner();
+    expect(await makeTestCommand({ runner: piped, resolve: installed, isTTY: () => false, env: {} }).run(makeCtx(tempDir()))).toBe(0);
+    expect(piped.calls[0]?.options.env).toEqual({ NO_COLOR: '1' });
+    const terminal = fakeRunner();
+    await makeTestCommand({ runner: terminal, resolve: installed, isTTY: () => true, env: {} }).run(makeCtx(tempDir()));
+    expect(terminal.calls[0]?.options.env).toBeUndefined();
+    const forced = fakeRunner();
+    await makeTestCommand({ runner: forced, resolve: installed, isTTY: () => false, env: { FORCE_COLOR: '1' } }).run(makeCtx(tempDir()));
+    expect(forced.calls[0]?.options.env).toBeUndefined();
+  });
+
+  it('a real vitest run, piped, prints a Tests line the build report can read', async () => {
+    const cwd = tempDir();
+    writeFiles(cwd, { 'a.test.mjs': "it('a', () => {}); it('b', () => {});", 'package.json': '{"type":"module"}' });
+    // The real vitest, as a GitHub runner sees it (CI set, colours on unless NO_COLOR), through `sb test`'s env.
+    let out = '';
+    const runner: Runner = async (_cmd, args, options) => {
+      const env = { ...options.env, CI: 'true', GITHUB_ACTIONS: 'true', FORCE_COLOR: undefined, NO_COLOR: options.env?.['NO_COLOR'] };
+      const r = await nodeRunner(process.execPath, [VITEST, ...args.slice(3), '--globals', '--root', cwd], { cwd, capture: true, env });
+      out = r.stdout;
+      return r;
+    };
+    expect(await makeTestCommand({ runner, resolve: installed, isTTY: () => false, env: {} }).run(makeCtx(cwd))).toBe(0);
+    // What the report step greps: `grep -E '^\s*Tests\s' .solobrand/test.log`.
+    const line = out.split(/\r?\n/).filter((l) => /^\s*Tests\s/.test(l)).pop();
+    expect(line).toMatch(/2 passed/);
+  }, 60_000);
 
   it('no npx at all says so', async () => {
     const ctx = makeCtx(tempDir());

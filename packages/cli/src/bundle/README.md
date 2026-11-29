@@ -13,7 +13,7 @@ Writes `.solobrand/build/`:
 |---|---|
 | `bundle.json` | the frozen `DeployBundle` |
 | `build-info.json` | `{ fingerprint, builtAt }`: sha256 of the app sources, for `sb deploy`'s stale check (sidecar, not part of `DeployBundle`) |
-| `modules/*` | the Worker: esbuild, `platform: neutral`, ESM, conditions `workerd`/`worker`/`browser` (as wrangler), `es2022`, minified, code splitting (dynamic `import()` → chunks), external `.map` source maps (kept locally, not listed as modules). Main is `index.js`, first in `modules`. `cloudflare:*` and `node:*` stay external. |
+| `modules/*` | the Worker: esbuild, `platform: neutral`, ESM, conditions `workerd`/`worker`/`browser` (as wrangler), `es2022`, minified, code splitting (dynamic `import()` → chunks), external `.map` source maps, moved to `.solobrand/sourcemaps/` (outside the build: every file in `modules/` is a declared module). Main is `index.js`, first in `modules`. `cloudflare:*` and `node:*` stay external. |
 | `assets/*` | `web/` built with Vite (only if `web/index.html` exists; the app's `vite.config` applies) |
 
 - **Entry:** `--entry`, else package.json `"solobrand": { "main": … }`, else the first of

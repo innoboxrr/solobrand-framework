@@ -20,7 +20,7 @@ npx sb deploy
 |---|---|
 | `bundle.json` | The `DeployBundle` manifest (below) |
 | `build-info.json` | `{ fingerprint, builtAt }`: a SHA-256 of the app's sources, used by `sb deploy` to refuse a stale build |
-| `modules/*` | The Worker: bundled with esbuild as minified ES modules (`es2022`), dynamic `import()` split into chunks. The main module is `index.js`, first in the list. Source maps are written next to them and kept locally. |
+| `modules/*` | The Worker: bundled with esbuild as minified ES modules (`es2022`), dynamic `import()` split into chunks. The main module is `index.js`, first in the list. Source maps go to `.solobrand/sourcemaps/`, outside the bundle: every file in `modules/` is a declared module. |
 | `assets/*` | The frontend, built with Vite from `web/` (only when `web/index.html` exists) |
 
 `bundle.json` has exactly this shape, the contract SoloBrand's deployer reads:
