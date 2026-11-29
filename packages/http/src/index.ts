@@ -10,7 +10,7 @@ export { createKernelRegistry, kernelRegistry, kernelRegistryToken, type KernelR
 export { validatorToken, validationLookupToken, databaseLookup, type ValidationLookup, type LookupDatabase } from './kernel/form-request.js';
 export { httpMessages, registerHttpMessages } from './kernel/messages.js';
 export { createRouter } from './router/router.js';
-export { createContext, DEFAULT_MAX_BODY, type CreateContextOptions } from './context/context.js';
+export { createContext, DEFAULT_MAX_BODY, MAX_ROUTE_BODY, type CreateContextOptions } from './context/context.js';
 export {
   TEST_PRINCIPAL_HEADER,
   TEST_KEY_HEADER,

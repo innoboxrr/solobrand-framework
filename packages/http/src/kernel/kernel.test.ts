@@ -6,6 +6,8 @@ import { createKernel } from './kernel.js';
 import { routeKey, throttleKey, type RouteInfo, type ThrottleInfo } from './keys.js';
 import { validatorToken } from './form-request.js';
 import { httpTokens } from './tokens.js';
+import { createRouter } from '../router/router.js';
+import { MAX_ROUTE_BODY } from '../context/context.js';
 import { execution, fakeApp, fakeValidator, type FakeApp } from './fakes.test.js';
 
 function kernel(routes: (r: Router) => void, extra: Partial<KernelOptions> = {}, app: FakeApp = fakeApp()) {
@@ -408,6 +410,32 @@ describe('kernel: FormRequest pipeline', () => {
     const { call } = withValidator((r) => r.post('/reservas', StoreReserva));
     const res = await call('/reservas', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(1024 * 1024) }));
     expect(res.status).toBe(413);
+  });
+
+  it('a route raises its own body cap with .bodyLimit() and every other route keeps the global one (#19)', async () => {
+    const big = { email: 'a@b.c', guests: 1, pad: 'x'.repeat(1024 * 1024 + 10) };
+    const { call } = withValidator((r) => {
+      r.post('/import', StoreReserva).bodyLimit(2 * 1024 * 1024);
+      r.post('/reservas', StoreReserva);
+    });
+    expect((await call('/import', postJson(big))).status).not.toBe(413);
+    expect((await call('/reservas', postJson(big))).status).toBe(413);
+    // The raised cap is still a cap.
+    const past = await call('/import', postJson({ ...big, pad: 'x'.repeat(2 * 1024 * 1024) }));
+    expect(past.status).toBe(413);
+  });
+
+  it('a route may also lower its cap below the global one', async () => {
+    const { call } = withValidator((r) => r.post('/tiny', StoreReserva).bodyLimit(16));
+    expect((await call('/tiny', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(100) }))).status).toBe(413);
+  });
+
+  it('.bodyLimit() refuses a cap that is not a byte count or passes MAX_ROUTE_BODY', () => {
+    for (const bad of [-1, 1.5, Number.NaN, MAX_ROUTE_BODY + 1]) {
+      expect(() => createRouter().post('/x', StoreReserva).bodyLimit(bad)).toThrow();
+    }
+    expect(() => createRouter().post('/x', StoreReserva).bodyLimit(MAX_ROUTE_BODY)).not.toThrow();
+    expect(MAX_ROUTE_BODY).toBe(16 * 1024 * 1024);
   });
 
   it('invalid JSON is 422, not 500', async () => {

@@ -53,7 +53,9 @@ export default createKernel({
   `session` before `csrf`), `limiter(name, limit)`. A name owned twice (registry and
   `KernelOptions`) is refused, never overridden. Sealed once the kernel reads it.
 - **FormRequest**: `authorize()` must return exactly `true` (else 403) → body parsed once
-  (JSON / urlencoded / multipart, `maxBody` default 1 MiB, counted on the stream) →
+  (JSON / urlencoded / multipart, `maxBody` default 1 MiB, counted on the stream; one route
+  may raise or lower its own cap with `.bodyLimit(bytes)`, at most `MAX_ROUTE_BODY` = 16 MiB,
+  and every other route keeps the global one, #19) →
   validated (query + body, only ruled fields pass, frozen) with the validator bound at
   `validatorToken` (= `validationTokens.validator`, same symbol), else the stock
   `createValidator()`, given the lookup bound at `validationLookupToken` when there is one

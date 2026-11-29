@@ -77,6 +77,13 @@ export interface RouteDefinition {
   middleware(...names: string[]): RouteDefinition;
   /** Per-route limiter: `throttle('login')`. */
   throttle(limiter: string): RouteDefinition;
+  /**
+   * This route's cap for `ctx.body()`, in bytes, instead of the kernel's `maxBody`
+   * (1 MiB by default): `router.post('/import', ImportRequest).bodyLimit(4 * 1024 * 1024)`.
+   * It may raise or lower the cap for THIS route only; every other route keeps the global
+   * one. At most `MAX_ROUTE_BODY` (16 MiB): the body is parsed in memory.
+   */
+  bodyLimit(bytes: number): RouteDefinition;
 }
 
 export interface GroupOptions {

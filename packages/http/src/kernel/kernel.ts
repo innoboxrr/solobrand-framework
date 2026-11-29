@@ -162,6 +162,7 @@ export function createKernel(options: KernelOptions): Kernel {
       return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow });
     }
     ctx.params = Object.freeze({ ...match.params });
+    if (match.route.maxBody !== null) ctx.useRouteBodyLimit(match.route.maxBody);
     const info: RouteInfo = { name: match.route.name, pattern: match.route.path.pattern, method: match.route.method };
     ctx.locals.set(routeKey, info);
     const render = (error: unknown): Response => renderError(error, app, ctx.request);

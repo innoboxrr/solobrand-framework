@@ -5,6 +5,7 @@
  */
 import { AppError } from '@solobrand/core';
 import type { Action, GroupOptions, Method, RouteDefinition, Router } from '../contracts.js';
+import { MAX_ROUTE_BODY } from '../context/context.js';
 import { buildPath, compareSpecificity, compilePath, joinPath, matchPath, normalizePath, type CompiledPath } from './path.js';
 
 /** One step of a route's own chain: a named middleware or a named limiter. */
@@ -18,6 +19,8 @@ export interface Route {
   /** Group steps first (outer to inner), then the route's own, in call order. */
   readonly steps: readonly RouteStep[];
   readonly order: number;
+  /** `.bodyLimit()`: this route's body cap, or null for the kernel's. */
+  readonly maxBody: number | null;
 }
 
 export type RouteMatch =
@@ -40,6 +43,7 @@ interface MutableRoute {
   ownSteps: RouteStep[];
   namePrefix: string;
   order: number;
+  maxBody: number | null;
 }
 
 const METHOD_ORDER: readonly Method[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
@@ -111,6 +115,7 @@ export class RouterImpl implements Router {
       name: r.name,
       steps: [...r.groupSteps, ...r.ownSteps],
       order: r.order,
+      maxBody: r.maxBody,
     }));
     return this.frozen;
   }
@@ -160,6 +165,7 @@ export class RouterImpl implements Router {
       ownSteps: [],
       namePrefix: scope.namePrefix,
       order: this.routes.length,
+      maxBody: null,
     };
     this.routes.push(route);
     const definition: RouteDefinition = {
@@ -181,6 +187,14 @@ export class RouterImpl implements Router {
       throttle: (limiter) => {
         this.assertOpen();
         route.ownSteps.push({ kind: 'throttle', limiter });
+        return definition;
+      },
+      bodyLimit: (bytes) => {
+        this.assertOpen();
+        if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_ROUTE_BODY) {
+          throw new AppError('internal', 'errors.route_body_limit_invalid', { params: { path: compiled.pattern, max: MAX_ROUTE_BODY } });
+        }
+        route.maxBody = bytes;
         return definition;
       },
     };

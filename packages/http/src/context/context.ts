@@ -9,6 +9,12 @@ import type { HttpContext, Method, Principal } from '../contracts.js';
 import { parseBody } from './body.js';
 
 export const DEFAULT_MAX_BODY = 1024 * 1024;
+/**
+ * The most a route may allow with `.bodyLimit()`: 16 MiB. `ctx.body()` parses JSON in
+ * memory, and a Worker isolate has 128 MB for the request, the parse and the app.
+ * Larger uploads go to `@solobrand/storage` as a stream, never through `ctx.body()`.
+ */
+export const MAX_ROUTE_BODY = 16 * 1024 * 1024;
 
 export const METHODS: readonly Method[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
@@ -53,7 +59,7 @@ export class Context implements HttpContext {
   user: Principal | null;
   readonly locals = new Map<string | symbol, unknown>();
   readonly ip: string | null;
-  private readonly maxBody: number;
+  private maxBody: number;
   private parsed: Promise<Input> | null = null;
 
   constructor(options: CreateContextOptions) {
@@ -75,6 +81,14 @@ export class Context implements HttpContext {
     // Only Cloudflare's header: X-Forwarded-For / X-Real-IP are client-controlled.
     const ip = options.request.headers.get('cf-connecting-ip');
     this.ip = ip && ip.trim() !== '' ? ip.trim() : null;
+  }
+
+  /**
+   * The matched route's own cap (`.bodyLimit()`), set by the kernel once it knows the
+   * route. Only before the body is read: a cap never changes under a parse in flight.
+   */
+  useRouteBodyLimit(bytes: number): void {
+    if (this.parsed === null) this.maxBody = bytes;
   }
 
   body(): Promise<Input> {
