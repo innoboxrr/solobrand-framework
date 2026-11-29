@@ -54,7 +54,9 @@ export interface UiModel {
   readonly base: string;
   /** API path of the resource: `/api/reservas` (the backend's `r.resource` under `/api`). */
   readonly apiPath: string;
-  /** Every editable field, in fillable order (belongs_to keys first). */
+  /** Every field with a label: belongs_to keys first, then the model's own (readonly ones too). */
+  readonly all: readonly UiField[];
+  /** Every editable field, in fillable order (belongs_to keys first). Never a `readonly` one. */
   readonly fields: readonly UiField[];
   /** Fields the API returns (not hidden). */
   readonly visible: readonly UiField[];
@@ -186,8 +188,10 @@ export function uiModel(app: AppSpec, name: string, spec: ModelSpec): UiModel {
     };
   });
 
-  const fields = [...relations, ...own];
-  const visible = fields.filter((f) => !f.hidden);
+  const all = [...relations, ...own];
+  const serverOnly = new Set(info.readonly);
+  const fields = all.filter((f) => !serverOnly.has(f.name));
+  const visible = all.filter((f) => !f.hidden);
   const module = info.resource;
   return {
     info,
@@ -196,6 +200,7 @@ export function uiModel(app: AppSpec, name: string, spec: ModelSpec): UiModel {
     moduleId: camelOf(module),
     base: `/app/${module}`,
     apiPath: `/api/${module}`,
+    all,
     fields,
     visible,
     // Own fields first (the first one links to the record), then belongs_to keys.

@@ -8,7 +8,7 @@ import { nodeFileSystem } from './node-fs.js';
 import { TOOLS, callTool, type ToolContext } from './tools.js';
 
 export const SERVER_NAME = 'solobrand-mcp';
-export const SERVER_VERSION = '0.1.0';
+export const SERVER_VERSION = '0.1.1';
 
 export const SERVER_INSTRUCTIONS =
   'SoloBrand development MCP. Call framework_overview first. Business logic goes only inside huecos; change app.json and run generate instead of hand-writing generated code; never edit framework files; run verify, guard and audit before finishing.';

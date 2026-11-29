@@ -11,6 +11,7 @@
  * before anything else runs, then the session cookie and its CSRF check.
  */
 import { cors, createKernel, secureHeaders, type Kernel, type Middleware } from '@solobrand/http';
+import { platformExecutionToken } from '@solobrand/platform';
 import { createApp } from '../bootstrap/app.js';
 import { corsConfig } from '../config/index.js';
 import { appMiddleware } from './http/middleware/index.js';
@@ -23,9 +24,14 @@ export function kernel(env: Record<string, unknown>): Kernel {
 
   const middleware: Record<string, Middleware> = {
     'secure-headers': secureHeaders(),
+    // The request's ExecutionContext for the platform client: events go out in waitUntil.
+    'platform-execution': async (ctx, next) => {
+      ctx.container.instance(platformExecutionToken, ctx.execution);
+      return next();
+    },
     ...appMiddleware,
   };
-  const global = ['secure-headers'];
+  const global = ['secure-headers', 'platform-execution'];
   // Same-origin by default: with no origins configured there is no CORS at all.
   if (corsSettings.origins.length > 0) {
     middleware['cors'] = cors({ origins: corsSettings.origins, credentials: corsSettings.credentials, maxAge: corsSettings.maxAge });

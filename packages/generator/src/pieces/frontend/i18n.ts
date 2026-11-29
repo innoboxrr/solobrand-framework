@@ -61,7 +61,7 @@ export function moduleMessages(m: UiModel, _locale: Locale): Catalog {
     [key(m, 'title')]: humanize(m.module.replace(/-/g, '_')),
     [key(m, 'singular')]: humanize(m.name),
   };
-  for (const f of m.fields) {
+  for (const f of m.all) {
     out[fieldKey(m, f.name)] = humanize(f.name);
     for (const v of f.values) out[key(m, `enum.${f.name}.${v}`)] = humanize(v.replace(/[\s.-]+/g, '_'));
   }

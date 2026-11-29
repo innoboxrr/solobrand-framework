@@ -46,6 +46,22 @@ Lo único que responde distinto es lo que no depende de que el correo exista: un
 Es `Breeze`'s `RegisteredUserController`, pero sin iniciar sesión tras registrar: la persona inicia sesión después, con `POST /auth/login`.
 :::
 
+### Modos de registro de `app.json`
+
+`app.json` acepta `auth.registration: "open" | "invite" | "closed"`. El `config/auth.ts` de la plantilla lo pasa a la configuración de auth (`registration`) y `POST /auth/register` lo respeta:
+
+| `auth.registration` | `POST /auth/register` |
+|---|---|
+| `"open"` (o ausente) | cualquiera puede registrarse, como arriba |
+| `"closed"` | `403` con `auth.registration_closed`; no se calcula ningún hash, no se escribe ni se envía nada |
+| `"invite"` | igual que `"closed"` por ahora: las invitaciones aún no existen |
+
+El inicio de sesión, el restablecimiento y la verificación funcionan igual en todos los modos, y las cuentas creadas en código (`accounts.register(...)`, un seeder, una ruta de administración propia) no se ven afectadas: así agrega sus usuarios una app cerrada.
+
+::: warning Apps creadas antes de 0.1.1
+Su `config/auth.ts` no pasa `registration`, así que `/auth/register` sigue abierto. Agrega `registration?: 'open' | 'invite' | 'closed'` a `AuthSpec`, `registration: z.enum(['open', 'invite', 'closed'])` al esquema y `registration: declared.registration ?? 'open'` a los valores por defecto, como hace ahora la plantilla.
+:::
+
 ## Inicio de sesión
 
 ```http

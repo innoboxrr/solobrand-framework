@@ -105,6 +105,13 @@ export interface Schema {
   drop(table: string): void;
   dropIfExists(table: string): void;
   rename(from: string, to: string): void;
+  /**
+   * One raw SQL statement, run in order with the rest of the migration's batch (a trailing `;`
+   * is dropped). For what the Blueprint cannot say: `CREATE TABLE IF NOT EXISTS`, a trigger,
+   * a data fix. The schema state does not learn from it, so a later `table()` on a table
+   * created here can only ALTER, never rebuild.
+   */
+  raw(sql: string): void;
   /** The SQL statements collected so far (what the migrator sends in one batch). */
   toSql(): string[];
 }

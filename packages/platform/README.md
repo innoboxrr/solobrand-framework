@@ -16,9 +16,16 @@ token, and SoloBrand charges credits. An app **is** an event source of the CRM.
 | `SOLOBRAND_SERVICES_URL` | Base of the services layer (https). |
 | `SOLOBRAND_APP_TOKEN` | The app's token (secret), sent as `Authorization: Bearer` to services only. |
 
-A missing one fails at once (`createPlatformClient`, or `platformProvider()`'s boot) with
+`createPlatformClient` fails at once on a missing one with
 `AppError('internal', 'platform.env_missing', { params: { missing: 'A, B' } })` listing **every**
 missing name (never values); a bad URL/short key gives `platform.env_invalid`.
+
+`platformProvider()` is lazy: the app boots without them (local dev, tests, an app not linked
+yet). On first use it logs `platform.not_configured` once and the client degrades: an event goes
+to the outbox if there is one (the cron sends it once the app is linked) or is dropped with
+`platform.event_dropped` (type and id only); `services.call` and `mail.send` answer
+`err(platform.env_missing | platform.env_invalid)`. Nothing is thrown at the request.
+`platformProvider({ strict: true })` keeps the old boot check.
 
 ## Use
 
@@ -26,7 +33,9 @@ missing name (never values); a bad URL/short key gives `platform.env_invalid`.
 import { platformMailer, platformProvider, platformToken } from '@solobrand/platform';
 import { authTokens } from '@solobrand/auth';
 
-app.register(platformProvider({ ctx: () => currentExecutionContext }));
+// One client per container: a request scope gets its own, delivering in that request's waitUntil.
+app.register(platformProvider({ ctx: (c) => c.make(httpTokens.context).execution }));
+// …or bind it in the request scope: ctx.container.instance(platformExecutionToken, ctx.execution)
 app.singleton(authTokens.mailer, (c) => platformMailer(c.make(platformToken))); // auth mails via SoloBrand
 
 const platform = app.make(platformToken);
@@ -35,6 +44,9 @@ await platform.events.sale.paid({ amount_minor: 1999, currency: 'MXN', sale_id: 
 const r = await platform.services.call<{ text: string }>('ai.complete', { prompt });
 if (!r.ok) return r; // AppError shape: e.g. 402 → { code: 'unavailable', messageKey: 'platform.no_credits' }
 ```
+
+Cron (`scheduled`): `ctx.waitUntil(flushPlatformOutboxOf(createApp(env)))` retries what the
+outbox holds; without an outbox or without `SOLOBRAND_*` it returns zeros.
 
 Or directly: `createPlatformClient(env, ctx, options?)`. `events.sale.paid / refunded / failed` is part of
 `PlatformClient` (emits `crm.sale.*`). `saleEvents(client)` and the type `SoloBrandPlatformClient` remain

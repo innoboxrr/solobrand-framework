@@ -6,6 +6,7 @@ import type { AppSpec } from '../../contracts.js';
 import { backendPieces, FieldSpecError, generateBackend, ModelSpecError, parseField } from './index.js';
 import { migrationOrder, modelInfo } from './info.js';
 import { pluralWord, resourceName, tableName } from './naming.js';
+import { parseSpec } from '../../spec/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (): AppSpec => JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
@@ -283,5 +284,80 @@ describe('SEC-009: names that reach code, SQL or paths are refused by the pieces
     for (const f of generateBackend(fixture())) {
       expect(f.path.startsWith('/') || f.path.split('/').includes('..') || f.path.includes('\\'), f.path).toBe(false);
     }
+  });
+});
+
+// FRAMEWORK-ISSUES of the first app (real estate): #3 plural, #4 on_delete, #5 readonly, #6 contact.
+describe('app.json plural, on_delete, readonly and contact', () => {
+  const spec: AppSpec = {
+    app: 'inmo',
+    locales: ['es', 'en'],
+    models: {
+      Propiedad: { fields: { titulo: 'string' }, has_many: ['Lead', 'Foto'], policy: { owner: 'user_id' } },
+      Lead: {
+        plural: 'leads',
+        fields: { nombre: 'string', email: 'email|nullable', telefono: 'phone', origen: 'string|readonly|nullable' },
+        belongs_to: ['Propiedad'],
+        on_delete: { Propiedad: 'cascade' },
+        contact: { name: 'nombre', email: 'email', phone: 'telefono' },
+        events: { store: 'lead.created', destroy: 'lead.deleted' },
+        policy: { owner: 'user_id' },
+      },
+      Foto: { fields: { r2_key: 'string|hidden|readonly|default:x' }, belongs_to: ['Propiedad'], policy: { owner: 'user_id' } },
+    },
+  };
+
+  it('plural names the table, the route and the has_many relation', () => {
+    const m = modelInfo(spec, 'Lead', spec.models['Lead']!);
+    expect([m.table, m.resource]).toEqual(['leads', 'leads']);
+    expect(modelInfo(spec, 'Propiedad', spec.models['Propiedad']!).hasMany.map((r) => r.name)).toContain('leads');
+    expect(tableName('Lead', 'es')).toBe('leades'); // the rule alone
+    expect(resourceName('Lead', 'es', 'leads')).toBe('leads');
+  });
+
+  it('on_delete cascade puts cascadeOnDelete on that foreign key only', () => {
+    const files = byPath(spec);
+    const lead = [...files].find(([p]) => p.includes('create_leads'))?.[1] ?? '';
+    const foto = [...files].find(([p]) => p.includes('create_fotos'))?.[1] ?? '';
+    expect(lead).toContain("t.foreignId('propiedad_id').constrained('propiedades').cascadeOnDelete().index();");
+    expect(foto).toContain("t.foreignId('propiedad_id').constrained('propiedades').index();");
+  });
+
+  it('a readonly field is not fillable, not in the rules, not in the generated payloads', () => {
+    const m = modelInfo(spec, 'Foto', spec.models['Foto']!);
+    expect(m.fillable).not.toContain('r2_key');
+    expect(m.readonly).toEqual(['r2_key']);
+    expect(file(spec, 'app/http/requests/foto/UpdateFotoRequest.ts')).not.toContain('r2_key');
+    expect(file(spec, 'app/http/requests/foto/StoreFotoRequest.ts')).not.toContain('r2_key');
+    expect(file(spec, 'tests/foto.test.ts')).not.toContain('r2_key');
+  });
+
+  it('a readonly field store cannot fill must be nullable or have a default', () => {
+    const bad: AppSpec = { app: 'x', models: { Foto: { fields: { r2_key: 'string|readonly' } } } };
+    const res = parseSpec(bad);
+    expect(res.ok).toBe(false);
+    expect(res.ok ? '' : res.error.message).toContain('models.Foto.fields.r2_key');
+    expect(parseSpec({ app: 'x', models: { Foto: { fields: { r2_key: 'string|readonly' }, actions: ['index'] } } }).ok).toBe(true);
+  });
+
+  it('events carry the contact from the fields app.json names', () => {
+    const store = file(spec, 'app/http/requests/lead/StoreLeadRequest.ts');
+    expect(store).toContain("await emit(ctx, 'lead.created', result, contactOf(result, { name: 'nombre', email: 'email', phone: 'telefono' }));");
+    expect(file(spec, 'app/http/requests/lead/DestroyLeadRequest.ts')).toContain("contactOf(current, { name: 'nombre'");
+  });
+
+  it('the spec refuses an on_delete parent outside belongs_to, an unknown contact field and a bad plural', () => {
+    const res = parseSpec({
+      app: 'x',
+      models: {
+        A: { fields: { n: 'string' } },
+        B: { fields: { n: 'string' }, plural: 'Bs!', on_delete: { A: 'cascade' }, contact: { name: 'nope' } },
+      },
+    });
+    expect(res.ok).toBe(false);
+    const msg = res.ok ? '' : res.error.message;
+    expect(msg).toContain('models.B.plural');
+    expect(msg).toContain('models.B.on_delete.A');
+    expect(msg).toContain('models.B.contact.name');
   });
 });

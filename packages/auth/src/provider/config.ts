@@ -11,6 +11,7 @@ export const DEFAULT_AUTH_CONFIG: Omit<AuthConfig, 'appUrl'> = {
   verification: { required: false, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },
+  registration: 'open',
 };
 
 /** A section-by-section partial: `{ throttle: { maxAttempts: 3 } }` keeps decaySeconds. */
@@ -38,6 +39,7 @@ const positiveInt = (v: unknown, path: string, max = Number.MAX_SAFE_INTEGER): v
 export function resolveAuthConfig(sources: readonly unknown[], env: Readonly<Record<string, unknown>> = {}): AuthConfig {
   const merged: Record<string, unknown> = {};
   for (const section of SECTIONS) merged[section] = { ...DEFAULT_AUTH_CONFIG[section] };
+  merged.registration = DEFAULT_AUTH_CONFIG.registration;
   merged.appUrl = typeof env.APP_URL === 'string' ? env.APP_URL : undefined;
   for (const source of sources) {
     if (source === undefined || source === null) continue;
@@ -47,7 +49,7 @@ export function resolveAuthConfig(sources: readonly unknown[], env: Readonly<Rec
       if ((SECTIONS as readonly string[]).includes(key)) {
         if (!isRecord(value)) invalid(key);
         merged[key] = { ...(merged[key] as Record<string, unknown>), ...value };
-      } else if (key === 'appUrl') merged.appUrl = value;
+      } else if (key === 'appUrl' || key === 'registration') merged[key] = value;
       else invalid(key);
     }
   }
@@ -82,6 +84,8 @@ function validate(c: Record<string, unknown>): AuthConfig {
   positiveInt(throttle.maxAttempts, 'throttle.maxAttempts', 1000);
   positiveInt(throttle.decaySeconds, 'throttle.decaySeconds', 86_400);
 
+  if (c.registration !== 'open' && c.registration !== 'invite' && c.registration !== 'closed') invalid('registration');
+
   if (typeof c.appUrl !== 'string') invalid('appUrl');
   let url: URL;
   try {
@@ -99,6 +103,7 @@ function validate(c: Record<string, unknown>): AuthConfig {
     verification: Object.freeze({ ...verification }),
     reset: Object.freeze({ ...(c.reset as Record<string, unknown>) }),
     throttle: Object.freeze({ ...throttle }),
+    registration: c.registration,
     appUrl: url.origin,
   }) as AuthConfig;
 }

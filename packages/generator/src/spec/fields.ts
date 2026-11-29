@@ -3,7 +3,7 @@
  * `"money"`, `"enum:a,b,c"`, `"datetime|nullable"`.
  *
  * The first segment is the type (with `enum:` values); the rest are modifiers
- * the generator understands (`nullable`, `unique`, `index`, `hidden`, `min:n`,
+ * the generator understands (`nullable`, `unique`, `index`, `hidden`, `readonly`, `min:n`,
  * `max:n`, `default:v`, `required`) or validation rules passed to the
  * FormRequest unchanged (`starts_with:x`, `alpha_dash`, …). An unknown rule is
  * an error, not a silent pass-through: `nulable` must not become a rule.
@@ -48,7 +48,7 @@ export const FIELD_TYPES: Readonly<Record<string, FieldType>> = {
   enum: 'enum',
 };
 
-export const MODIFIERS = ['nullable', 'unique', 'index', 'hidden', 'min', 'max', 'default', 'required'] as const;
+export const MODIFIERS = ['nullable', 'unique', 'index', 'hidden', 'readonly', 'min', 'max', 'default', 'required'] as const;
 
 /** Validation rules a field spec may carry beyond its modifiers (the @solobrand/validation built-ins that make sense per field). */
 export const PASS_THROUGH_RULES = [
@@ -84,6 +84,8 @@ export interface ParsedField {
   readonly unique: boolean;
   readonly index: boolean;
   readonly hidden: boolean;
+  /** Written only by the server (a hueco): not fillable, not in the store/update rules, not in the form. */
+  readonly readonly: boolean;
   readonly min: number | null;
   readonly max: number | null;
   /** `undefined` when the spec has no `default:`. */
@@ -137,6 +139,7 @@ export function parseFieldSpec(name: string, spec: string): FieldParse {
   let unique = false;
   let index = false;
   let hidden = false;
+  let readOnly = false;
   let min: number | null = null;
   let max: number | null = null;
   let def: DefaultValue | undefined = undefined;
@@ -175,6 +178,9 @@ export function parseFieldSpec(name: string, spec: string): FieldParse {
       case 'hidden':
         hidden = true;
         break;
+      case 'readonly':
+        readOnly = true;
+        break;
       case 'min':
         min = number('min', arg);
         break;
@@ -199,5 +205,5 @@ export function parseFieldSpec(name: string, spec: string): FieldParse {
   }
 
   if (issues.length > 0) return { ok: false, issues };
-  return { ok: true, field: { name, spec, type, nullable, unique, index, hidden, min, max, default: def, values, rules } };
+  return { ok: true, field: { name, spec, type, nullable, unique, index, hidden, readonly: readOnly, min, max, default: def, values, rules } };
 }

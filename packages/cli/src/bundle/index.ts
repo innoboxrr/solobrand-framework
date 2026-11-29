@@ -1,4 +1,4 @@
-export { buildApp, appName, resolveEntry, frameworkVersion, BUILD_DIR, BUILD_INFO, DEFAULT_ASSETS_CONFIG, ENTRY_CANDIDATES, MIGRATIONS_FILES } from './build.js';
+export { buildApp, appName, resolveEntry, frameworkVersion, BUILD_DIR, BUILD_INFO, SOURCEMAPS_DIR, DEFAULT_ASSETS_CONFIG, ENTRY_CANDIDATES, MIGRATIONS_FILES } from './build.js';
 export type { BuildOptions, BuildResult, BuildInfo } from './build.js';
 export { deployApp, verifyBuild, readInside, apiBase, parseBundle, bundleForm, redact } from './upload.js';
 export type { DeployOptions, DeployResult, UploadResult, ValidatedResult } from './upload.js';
@@ -8,5 +8,6 @@ export { viteBuilder, createViteBuilder, type WebBuilder } from './web.js';
 export { collectMigrations, compileMigrations, loadMigrationsModule, resolveSchemaFactory, defaultSchemaFactory } from './migrations.js';
 export type { CompiledMigration, MigrationLike, SchemaFactory, SchemaLike } from './migrations.js';
 export { sourceFingerprint } from './fingerprint.js';
+export { parseJsonc, readWranglerConfig, runWorkerFirst, assetsDirectory, safeDevOutDir, REQUIRED_RUN_WORKER_FIRST } from './wrangler.js';
 export { LIMITS, type Limits } from './limits.js';
 export { BundleError, bundleMessages, translate, terminalLocale, type BundleMessageKey, type BundleLocale } from './messages.js';

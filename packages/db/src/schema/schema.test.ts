@@ -359,3 +359,28 @@ describe('helpers', () => {
     expect(Object.keys(schemaMessages.es).sort()).toEqual(Object.keys(schemaMessages.en).sort());
   });
 });
+
+describe('Schema.raw', () => {
+  it('adds one statement in order, without its trailing semicolon, and SQLite runs it', async () => {
+    const db = sqliteDatabase();
+    const schema = users();
+    schema.raw('  CREATE TABLE IF NOT EXISTS "counters" ("key" TEXT PRIMARY KEY NOT NULL, "n" INTEGER NOT NULL);  ');
+    schema.raw('CREATE TABLE IF NOT EXISTS "counters" ("key" TEXT PRIMARY KEY NOT NULL, "n" INTEGER NOT NULL)');
+    const sql = schema.toSql();
+    expect(sql.at(-2)).toBe('CREATE TABLE IF NOT EXISTS "counters" ("key" TEXT PRIMARY KEY NOT NULL, "n" INTEGER NOT NULL)');
+    expect(sql[0]).toContain('CREATE TABLE "users"');
+    await run(db, sql);
+    expect(await db.first(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'counters'`)).not.toBeNull();
+  });
+
+  it('refuses an empty statement', () => {
+    expect(errorKey(() => createSchema().raw('  ;  '))).toBe('db.schema.raw_empty');
+    expect(errorKey(() => createSchema().raw(''))).toBe('db.schema.raw_empty');
+  });
+
+  it('does not touch the schema state', () => {
+    const schema = createSchema();
+    schema.raw('CREATE TABLE "x" ("a" INTEGER)');
+    expect(schema.state.names()).toEqual([]);
+  });
+});

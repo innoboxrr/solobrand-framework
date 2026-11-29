@@ -63,5 +63,5 @@ const result = await accounts.resetPassword(token, newPassword); // Result<User>
 - The reset token travels in the page URL; keep that page free of third-party scripts.
 
 ::: warning Deploy caveat
-`sb build` currently ships `run_worker_first: ['/api/*', '/auth/*']` without the template's exclusions for `/auth/reset-password` and `/auth/verify-email`. Deployed, those links can reach the Worker instead of the SPA. See [Known pitfalls](../pitfalls).
+`sb build` deploys the `run_worker_first` list of `wrangler.jsonc`, with the exclusions for `/auth/reset-password` and `/auth/verify-email` (it refuses a list without them). See [Known pitfalls](../pitfalls).
 :::

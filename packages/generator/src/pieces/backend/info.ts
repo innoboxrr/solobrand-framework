@@ -24,6 +24,15 @@ export interface BelongsTo extends Relation {
   /** The related model's owner column, when it has one: the FK must point at a row the user owns. */
   readonly relatedOwner: string | null;
   readonly relatedSoftDeletes: boolean;
+  /** What deleting the parent does to this row (app.json `on_delete`; default restrict). */
+  readonly onDelete: 'cascade' | 'restrict';
+}
+
+/** The CRM contact of the model's events: which field holds each part. */
+export interface ContactFields {
+  readonly name?: string;
+  readonly email?: string;
+  readonly phone?: string;
 }
 
 export interface ModelInfo {
@@ -46,6 +55,9 @@ export interface ModelInfo {
   /** Mass-assignable columns: fields + belongs_to keys. Never the owner column. */
   readonly fillable: readonly string[];
   readonly hidden: readonly string[];
+  /** Fields only the server writes (`readonly`): left out of fillable, the rules and the form. */
+  readonly readonly: readonly string[];
+  readonly contact: ContactFields | null;
 }
 
 export function localeOf(app: AppSpec): NamingLocale {
@@ -119,6 +131,14 @@ export function assertSafeModel(app: AppSpec, name: string, spec: ModelSpec): vo
     checkName(`${at}.events.${a}`, event, EVENT_NAME, 'event');
   }
   for (const s of spec.searchable ?? []) checkName(`${at}.searchable`, s, COLUMN_NAME, 'searchable field');
+  if (spec.plural !== undefined) checkName(`${at}.plural`, spec.plural, COLUMN_NAME, 'plural');
+  for (const [parent, rule] of Object.entries(spec.on_delete ?? {})) {
+    if (!(spec.belongs_to ?? []).includes(parent)) throw new ModelSpecError(`${at}.on_delete`, `${JSON.stringify(parent)} is not in belongs_to`);
+    if (rule !== 'cascade' && rule !== 'restrict') throw new ModelSpecError(`${at}.on_delete.${parent}`, 'must be "cascade" or "restrict"');
+  }
+  for (const f of Object.values(spec.contact ?? {})) {
+    if (typeof f !== 'string' || !Object.prototype.hasOwnProperty.call(spec.fields, f)) throw new ModelSpecError(`${at}.contact`, `unknown field ${JSON.stringify(f)}`);
+  }
 }
 
 export function modelInfo(app: AppSpec, name: string, spec: ModelSpec): ModelInfo {
@@ -143,8 +163,9 @@ export function modelInfo(app: AppSpec, name: string, spec: ModelSpec): ModelInf
       name: camel(rel),
       model: rel,
       foreignKey: foreignKey(rel),
-      table: isUser ? 'users' : tableName(rel, locale),
+      table: isUser ? 'users' : tableName(rel, locale, related?.plural),
       hasModel: !isUser,
+      onDelete: spec.on_delete?.[rel] ?? 'restrict',
       relatedOwner: related?.policy?.owner ?? null,
       relatedSoftDeletes: related?.soft_deletes === true,
     };
@@ -152,7 +173,8 @@ export function modelInfo(app: AppSpec, name: string, spec: ModelSpec): ModelInf
 
   const hasMany: Relation[] = (spec.has_many ?? []).map((rel) => {
     if (!app.models[rel]) throw new ModelSpecError(`models.${name}.has_many`, `unknown model "${rel}"`);
-    return { name: pluralCamel(rel, locale), model: rel, foreignKey: foreignKey(name), table: tableName(rel, locale), hasModel: true };
+    const plural = app.models[rel]?.plural;
+    return { name: pluralCamel(rel, locale, plural), model: rel, foreignKey: foreignKey(name), table: tableName(rel, locale, plural), hasModel: true };
   });
 
   const declared = spec.actions ?? ALL_ACTIONS;
@@ -168,8 +190,8 @@ export function modelInfo(app: AppSpec, name: string, spec: ModelSpec): ModelInf
     spec,
     kebab: kebab(name),
     camel: camel(name),
-    table: tableName(name, locale),
-    resource: resourceName(name, locale),
+    table: tableName(name, locale, spec.plural),
+    resource: resourceName(name, locale, spec.plural),
     fields,
     belongsTo,
     hasMany,
@@ -180,8 +202,10 @@ export function modelInfo(app: AppSpec, name: string, spec: ModelSpec): ModelInf
     events: spec.events ?? {},
     softDeletes: spec.soft_deletes === true,
     searchable,
-    fillable: [...belongsTo.filter((b) => b.foreignKey !== owner).map((b) => b.foreignKey), ...fields.map((f) => f.name)],
+    fillable: [...belongsTo.filter((b) => b.foreignKey !== owner).map((b) => b.foreignKey), ...fields.filter((f) => !f.readonly).map((f) => f.name)],
     hidden: fields.filter((f) => f.hidden).map((f) => f.name),
+    readonly: fields.filter((f) => f.readonly).map((f) => f.name),
+    contact: spec.contact !== undefined && Object.keys(spec.contact).length > 0 ? spec.contact : null,
   };
 }
 

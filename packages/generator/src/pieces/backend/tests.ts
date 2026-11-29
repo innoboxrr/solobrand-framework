@@ -45,7 +45,7 @@ function payloadFor(c: Ctx, m: ModelInfo, who: 'alice' | 'bob', out: string[], m
     if (!b.hasModel) props.push(`${key(b.foreignKey)}: ${who}.id`);
     else if (parent) props.push(`${key(b.foreignKey)}: ${createChain(c, parent, who, out, made)}.id`);
   }
-  for (const f of m.fields) props.push(`${key(f.name)}: ${sampleLiteral(f)}`);
+  for (const f of m.fields) if (!f.readonly) props.push(`${key(f.name)}: ${sampleLiteral(f)}`);
   return `{ ${props.join(', ')} }`;
 }
 
@@ -114,7 +114,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
       'expect((await listed.json<{ data: { id: number }[] }>()).data.map((r) => r.id)).toContain(id);',
     );
   }
-  const changeField = m.fields.find((f) => sampleLiteral(f, 1) !== sampleLiteral(f, 0) && !f.hidden);
+  const changeField = m.fields.find((f) => sampleLiteral(f, 1) !== sampleLiteral(f, 0) && !f.hidden && !f.readonly);
   if (sessionCan(m, 'update') && changeField) {
     const v = sampleLiteral(changeField, 1);
     crud.push(
@@ -134,7 +134,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
   if (viaStore) {
     const required = [
       ...m.belongsTo.filter((b) => b.foreignKey !== m.owner).map((b) => b.foreignKey),
-      ...m.fields.filter((f) => !f.nullable && f.default === undefined).map((f) => f.name),
+      ...m.fields.filter((f) => !f.nullable && f.default === undefined && !f.readonly).map((f) => f.name),
     ];
     const body: string[] = ['const { t, alice, payload } = await setup();', 'const as = await signIn(t, alice);'];
     if (required.length > 0) {
@@ -145,7 +145,7 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
         `expect(Object.keys(errors)).toEqual(expect.arrayContaining(${`[${required.map(q).join(', ')}]`}));`,
       );
     }
-    const bad = m.fields.map((f) => ({ f, v: invalidLiteral(f) })).find((x) => x.v !== null);
+    const bad = m.fields.filter((f) => !f.readonly).map((f) => ({ f, v: invalidLiteral(f) })).find((x) => x.v !== null);
     if (bad && bad.v !== null) {
       body.push(
         `const invalid = await as.request(PATH, { method: 'POST', json: { ...payload, ${key(bad.f.name)}: ${bad.v} } });`,

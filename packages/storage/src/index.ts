@@ -40,6 +40,15 @@ export { createStorageWith, isStrongSecret, DEFAULT_MAX_BYTES, HARD_MAX_BYTES, D
 export { normalizeKey, normalizePrefix, assertKey, userKey, userPrefix, encodeKeyPath, decodeKeyPath, MAX_KEY_LENGTH } from './keys.js';
 export { DEFAULT_ACCEPT, ACTIVE_TYPES, INLINE_TYPES, normalizeMime, isAccepted, sniff, looksLikeMarkup, checkContent } from './mime.js';
 export { signUrl, verifySignedUrl, MAX_TTL_SECONDS, DEFAULT_BASE_PATH, type SignOptions } from './signing.js';
-export { serveSigned, signedFileHandler, contentDisposition, type ServeOptions, type SignedFileContext } from './serve.js';
+export {
+  serveSigned,
+  servePublic,
+  signedFileHandler,
+  contentDisposition,
+  DEFAULT_PUBLIC_CACHE,
+  type ServeOptions,
+  type PublicServeOptions,
+  type SignedFileContext,
+} from './serve.js';
 export { storageProvider, isR2Bucket, type StorageProviderOptions } from './provider.js';
 export { storageMessages } from './messages.js';

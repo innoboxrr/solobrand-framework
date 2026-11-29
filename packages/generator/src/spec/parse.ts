@@ -76,6 +76,9 @@ const modelSchema = z
     soft_deletes: z.boolean().optional(),
     searchable: z.array(z.string()).optional(),
     ui: z.boolean().optional(),
+    plural: z.string().optional(),
+    on_delete: z.record(z.enum(['cascade', 'restrict'])).optional(),
+    contact: z.object({ name: z.string().optional(), email: z.string().optional(), phone: z.string().optional() }).strict().optional(),
   })
   .strict();
 
@@ -227,6 +230,25 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
       const eat = [...at, 'events', a];
       if (!actions.includes(a)) out.push(issue(eat, 'generator.spec.action_not_declared', { action: a }));
       if (!EVENT_NAME.test(event)) out.push(issue(eat, 'generator.spec.event_name'));
+    }
+    if (model.plural !== undefined && (!FIELD_NAME.test(model.plural) || RESERVED_FIELDS.includes(model.plural))) {
+      out.push(issue([...at, 'plural'], 'generator.spec.plural_name'));
+    }
+    for (const parent of Object.keys(model.on_delete ?? {})) {
+      if (!belongs.includes(parent)) out.push(issue([...at, 'on_delete', parent], 'generator.spec.on_delete_relation', { model: parent }));
+    }
+    const parsedFields = new Map<string, ParsedField>();
+    for (const [field, fs] of Object.entries(model.fields)) {
+      const parsed = parseFieldSpec(field, fs);
+      if (parsed.ok) parsedFields.set(field, parsed.field);
+    }
+    for (const [part, field] of Object.entries(model.contact ?? {}) as [string, string][]) {
+      if (!fieldNames.includes(field)) out.push(issue([...at, 'contact', part], 'generator.spec.unknown_field', { field, model: name }));
+    }
+    if (actions.includes('store')) {
+      for (const f of parsedFields.values()) {
+        if (f.readonly && !f.nullable && f.default === undefined) out.push(issue([...at, 'fields', f.name], 'generator.spec.readonly_required', { field: f.name }));
+      }
     }
     const searchable = model.searchable ?? [];
     duplicates(searchable, [...at, 'searchable'], out);

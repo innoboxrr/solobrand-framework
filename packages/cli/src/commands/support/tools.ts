@@ -23,9 +23,9 @@ export function requireTool(ctx: CommandContext, deps: ToolDeps, tool: string): 
 }
 
 /** `npx --no-install <tool> …args`; with --json the output is captured into the report. */
-export async function runTool(ctx: CommandContext, deps: ToolDeps, tool: string, args: readonly string[]): Promise<RunResult> {
+export async function runTool(ctx: CommandContext, deps: ToolDeps, tool: string, args: readonly string[], env?: Readonly<Record<string, string>>): Promise<RunResult> {
   const capture = ctx.flags['json'] === true;
-  const result = await (deps.runner ?? nodeRunner)('npx', ['--no-install', tool, ...args], { cwd: ctx.cwd, capture });
+  const result = await (deps.runner ?? nodeRunner)('npx', ['--no-install', tool, ...args], { cwd: ctx.cwd, capture, ...(env ? { env } : {}) });
   if (result.missing === true) ctx.out.error(t('cli.tool.no_npx'));
   if (capture) setData(ctx, { tool, args: [tool, ...args], exitCode: result.code, stdout: tail(result.stdout), stderr: tail(result.stderr) });
   return result;

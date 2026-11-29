@@ -20,7 +20,7 @@ npx sb deploy
 |---|---|
 | `bundle.json` | The `DeployBundle` manifest (below) |
 | `build-info.json` | `{ fingerprint, builtAt }`: a SHA-256 of the app's sources, used by `sb deploy` to refuse a stale build |
-| `modules/*` | The Worker: bundled with esbuild as minified ES modules (`es2022`), dynamic `import()` split into chunks. The main module is `index.js`, first in the list. Source maps are written next to them and kept locally. |
+| `modules/*` | The Worker: bundled with esbuild as minified ES modules (`es2022`), dynamic `import()` split into chunks. The main module is `index.js`, first in the list. Source maps go to `.solobrand/sourcemaps/`, outside the bundle: every file in `modules/` is a declared module. |
 | `assets/*` | The frontend, built with Vite from `web/` (only when `web/index.html` exists) |
 
 `bundle.json` has exactly this shape, the contract SoloBrand's deployer reads:
@@ -39,7 +39,7 @@ export interface DeployBundle {
 
 - **Assets** are listed path → `{ hash, size }`, where `hash` is the first 32 hex characters of the SHA-256 of the file. Symlinks and odd file names in the output are refused, so nothing outside the build ships.
 - **Migrations** come from `database/index.ts` (the template's `allMigrations`), else `database/migrations/index.ts` (`allMigrations`, or `migrations` with the auth migrations from `@solobrand/auth` placed first). They are sorted by name, like the migrator does, and compiled to SQL by running each `up()` on the schema builder; no database is touched. The bundle carries **every** migration; the deployer applies the ones its `_migrations` ledger does not have yet. See [Migrations](./database/migrations).
-- **assetsConfig** defaults to `{ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*'] }`.
+- **assetsConfig** is `{ not_found_handling: 'single-page-application', run_worker_first }`, where `run_worker_first` is `assets.run_worker_first` from the app's `wrangler.jsonc` (what `sb dev` serves too). It may add routes (`/sitemap.xml`, `/robots.txt`) to `['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` but not drop any of them: the build stops and names what is missing. Without it, the bundle carries that list.
 
 ### Limits
 

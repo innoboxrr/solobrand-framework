@@ -45,6 +45,11 @@ de nombre). SoloBrand aplica sólo las que su registro `_migrations` todavía no
 npm run build      # sb build
 ```
 
+`assetsConfig.run_worker_first` sale de `assets.run_worker_first` del `wrangler.jsonc` de la app
+(lo mismo que sirve `sb dev`). Puede agregar rutas (`/sitemap.xml`, `/robots.txt`) a
+`['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']`, pero no quitar ninguna:
+el build se detiene y dice cuál falta. Sin esa clave, el paquete lleva esa lista.
+
 `sb build` borra `.solobrand/build/` antes de empezar, así que un build fallido nunca deja un
 paquete desplegable. También aplica los límites de Cloudflare antes de escribir nada: como
 máximo 100 000 archivos estáticos, 25 MiB por archivo y 64 MiB de código.

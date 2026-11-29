@@ -122,7 +122,7 @@ With `cors.origins` empty the app is same-origin: the `cors` middleware is not e
 
 ### Reset and verification links in production
 
-Locally, `wrangler.jsonc` sends `/auth/reset-password` and `/auth/verify-email` to the SPA, because the account e-mails link to those frontend pages. `sb build` currently ships `run_worker_first: ['/api/*', '/auth/*']` without those two exclusions, so on a deployed app the links reach the Worker instead of the page. Check both links after your first deploy.
+`wrangler.jsonc` sends `/auth/reset-password` and `/auth/verify-email` to the SPA, because the account e-mails link to those frontend pages, and `sb build` deploys that same `run_worker_first` list. Keep both exclusions if you edit it: `sb build` refuses a list that drops them.
 
 ## Messages are keys, not sentences
 

@@ -28,6 +28,12 @@ export interface AuthConfig {
   readonly verification: { readonly required: boolean; readonly ttlMinutes: number };
   readonly reset: { readonly ttlMinutes: number }; // default 60, single use
   readonly throttle: { readonly maxAttempts: number; readonly decaySeconds: number };
+  /**
+   * Who may call `POST /auth/register` (app.json `auth.registration`). `open` (the default when
+   * absent): anyone. `invite` and `closed`: the route answers 403 `auth.registration_closed`
+   * (invitations are not built yet, so `invite` is closed). Accounts created in code are unaffected.
+   */
+  readonly registration?: 'open' | 'invite' | 'closed';
   /** Where links in mails point (the app's own origin). */
   readonly appUrl: string;
 }

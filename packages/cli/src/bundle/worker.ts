@@ -1,5 +1,5 @@
 import { build, type Message } from 'esbuild';
-import { readdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LIMITS, type Limits } from './limits.js';
 import { BundleError } from './messages.js';
@@ -30,9 +30,11 @@ function moduleType(file: string): WorkerModule['type'] | null {
 
 /**
  * Bundles the Worker with esbuild for workerd: ESM, platform neutral, conditions
- * `workerd`/`worker`, es2022, minified, with source maps, into `outDir`.
+ * `workerd`/`worker`, es2022, minified, with source maps, into `outDir`. The `.map` files are moved
+ * to `mapsDir` (default: dropped): every file in `outDir` is a declared module, because the
+ * platform refuses a bundle carrying files it was not told about (FRAMEWORK-ISSUES #15).
  */
-export async function bundleWorker(cwd: string, entry: string, outDir: string, limits: Limits = LIMITS): Promise<WorkerBuildResult> {
+export async function bundleWorker(cwd: string, entry: string, outDir: string, limits: Limits = LIMITS, mapsDir?: string): Promise<WorkerBuildResult> {
   try {
     await build({
       absWorkingDir: cwd,
@@ -57,6 +59,16 @@ export async function bundleWorker(cwd: string, entry: string, outDir: string, l
   } catch (e) {
     const errors = (e as { errors?: Message[] }).errors;
     throw new BundleError('cli.build.worker_failed', { detail: errors ? describe(errors) : String(e) });
+  }
+
+  if (mapsDir !== undefined) {
+    await rm(mapsDir, { recursive: true, force: true });
+    await mkdir(mapsDir, { recursive: true });
+  }
+  for (const file of await readdir(outDir)) {
+    if (!file.endsWith('.map')) continue;
+    if (mapsDir !== undefined) await rename(join(outDir, file), join(mapsDir, file));
+    else await rm(join(outDir, file));
   }
 
   const files = (await readdir(outDir)).sort();

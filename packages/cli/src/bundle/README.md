@@ -13,7 +13,7 @@ Writes `.solobrand/build/`:
 |---|---|
 | `bundle.json` | the frozen `DeployBundle` |
 | `build-info.json` | `{ fingerprint, builtAt }`: sha256 of the app sources, for `sb deploy`'s stale check (sidecar, not part of `DeployBundle`) |
-| `modules/*` | the Worker: esbuild, `platform: neutral`, ESM, conditions `workerd`/`worker`/`browser` (as wrangler), `es2022`, minified, code splitting (dynamic `import()` → chunks), external `.map` source maps (kept locally, not listed as modules). Main is `index.js`, first in `modules`. `cloudflare:*` and `node:*` stay external. |
+| `modules/*` | the Worker: esbuild, `platform: neutral`, ESM, conditions `workerd`/`worker`/`browser` (as wrangler), `es2022`, minified, code splitting (dynamic `import()` → chunks), external `.map` source maps, moved to `.solobrand/sourcemaps/` (outside the build: every file in `modules/` is a declared module). Main is `index.js`, first in `modules`. `cloudflare:*` and `node:*` stay external. |
 | `assets/*` | `web/` built with Vite (only if `web/index.html` exists; the app's `vite.config` applies) |
 
 - **Entry:** `--entry`, else package.json `"solobrand": { "main": … }`, else the first of
@@ -29,7 +29,7 @@ Writes `.solobrand/build/`:
   Sorted by name like the Migrator, then each `up()` runs on `createSchema(state)` from the app's
   installed `@solobrand/db` (the CLI's own `@solobrand/db` when the app has none), carrying the state forward (table rebuilds know the columns). Pure: no database.
   The bundle carries **every** migration; the deployer applies those its `_migrations` ledger lacks.
-- **assetsConfig:** `{ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*'] }`.
+- **assetsConfig:** `{ not_found_handling: 'single-page-application', run_worker_first }`: `assets.run_worker_first` of the app's `wrangler.jsonc`, which may add routes to `['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` but never drop one (the build stops); without it, that list.
 - **Limits (before bundle.json is written):** ≤ 100 000 asset files, ≤ 25 MiB each, ≤ 64 MiB of code.
   The build dir is wiped first, so a failed build never leaves a deployable bundle.
 

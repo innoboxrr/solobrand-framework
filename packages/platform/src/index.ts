@@ -98,7 +98,7 @@ export {
 export { MIN_EVENTS_KEY_LENGTH, PLATFORM_ENV_KEYS, readPlatformEnv, type PlatformEnv, type PlatformEnvKey } from './env.js';
 export { platformMailer } from './mailer.js';
 export { platformMessages } from './messages.js';
-export { platformProvider, type PlatformProviderOptions } from './provider.js';
+export { flushPlatformOutboxOf, platformExecutionToken, platformOutboxToken, platformProvider, type PlatformProviderOptions } from './provider.js';
 export { saleEvents } from './sale.js';
 export {
   SIGNATURE_HEADER,

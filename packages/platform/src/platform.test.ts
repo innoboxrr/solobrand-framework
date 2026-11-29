@@ -400,9 +400,9 @@ describe('mail', () => {
 });
 
 describe('platformProvider', () => {
-  it('binds platformToken, adds messages, fails the boot on missing env', async () => {
+  it('binds platformToken, adds messages, fails the boot on missing env with strict', async () => {
     const bad = createApplication({ env: { SOLOBRAND_APP_TOKEN: 'x' } });
-    bad.register(platformProvider());
+    bad.register(platformProvider({ strict: true }));
     await expect(bad.boot()).rejects.toMatchObject({ messageKey: 'platform.env_missing' });
 
     const pending: Promise<unknown>[] = [];

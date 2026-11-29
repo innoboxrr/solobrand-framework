@@ -90,7 +90,7 @@ export function scrubData(value: unknown, depth = 0): unknown {
 const CURRENCY = /^[A-Z]{3}$/;
 const RETRYABLE = (status: number): boolean => status >= 500 || status === 429;
 
-function appError(code: ErrorCode, messageKey: string, extra: { params?: Record<string, string | number>; errors?: Record<string, readonly string[]> } = {}): AppErrorShape {
+export function appError(code: ErrorCode, messageKey: string, extra: { params?: Record<string, string | number>; errors?: Record<string, readonly string[]> } = {}): AppErrorShape {
   const e = new AppError(code, messageKey, extra);
   const shape: { -readonly [K in keyof AppErrorShape]: AppErrorShape[K] } = { code: e.code, status: e.status, messageKey: e.messageKey };
   if (e.params) shape.params = e.params;
@@ -282,6 +282,32 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
  * Builds the client. Reads the env first: a missing/invalid name throws at boot
  * (`platform.env_missing` / `platform.env_invalid`), never later in a request.
  */
+/**
+ * Checks an event and serializes its signed body (`{ id, type, occurredAt, data, contact? }`,
+ * secrets scrubbed). `null` (logged as `platform.event_invalid`) when it cannot be sent.
+ */
+export function buildEventBody(event: EmitInput, clock: Clock, logger: Logger): { type: string; id: string; body: string } | null {
+  const type: unknown = event.type;
+  if (!isValidName(type)) {
+    logger.error('platform.event_invalid', { reason: 'type' });
+    return null;
+  }
+  const id = event.id ?? ulid(clock.now().getTime());
+  const occurredAt = event.occurredAt ?? clock.now().toISOString();
+  if (typeof id !== 'string' || id === '' || id.length > 128 || Number.isNaN(Date.parse(occurredAt))) {
+    logger.error('platform.event_invalid', { type, reason: typeof id !== 'string' || id === '' || id.length > 128 ? 'id' : 'occurredAt' });
+    return null;
+  }
+  try {
+    const envelope: Record<string, unknown> = { id, type, occurredAt: new Date(occurredAt).toISOString(), data: scrubData(event.data ?? {}) };
+    if (event.contact) envelope['contact'] = scrubData(event.contact);
+    return { type, id, body: JSON.stringify(envelope) };
+  } catch (error) {
+    logger.error('platform.event_invalid', { type, id, reason: 'data', error: errorName(error) });
+    return null;
+  }
+}
+
 export function buildPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
@@ -334,26 +360,9 @@ export function buildPlatformClient(
   }
 
   async function emit(event: EmitInput): Promise<void> {
-    const type: unknown = event.type;
-    if (!isValidName(type)) {
-      logger.error('platform.event_invalid', { reason: 'type' });
-      return;
-    }
-    const id = event.id ?? ulid(clock.now().getTime());
-    const occurredAt = event.occurredAt ?? clock.now().toISOString();
-    if (typeof id !== 'string' || id === '' || id.length > 128 || Number.isNaN(Date.parse(occurredAt))) {
-      logger.error('platform.event_invalid', { type, reason: typeof id !== 'string' || id === '' || id.length > 128 ? 'id' : 'occurredAt' });
-      return;
-    }
-    let body: string;
-    try {
-      const envelope: Record<string, unknown> = { id, type, occurredAt: new Date(occurredAt).toISOString(), data: scrubData(event.data ?? {}) };
-      if (event.contact) envelope['contact'] = scrubData(event.contact);
-      body = JSON.stringify(envelope);
-    } catch (error) {
-      logger.error('platform.event_invalid', { type, id, reason: 'data', error: errorName(error) });
-      return;
-    }
+    const built = buildEventBody(event, clock, logger);
+    if (built === null) return;
+    const { type, id, body } = built;
     const job = deliver(type, id, body).catch((error: unknown) => {
       logger.error('platform.event_failed', { type, id, error: errorName(error) });
     });

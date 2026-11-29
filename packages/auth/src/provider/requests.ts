@@ -81,8 +81,11 @@ export class RegisterRequest extends FormRequest {
     return { name: 'nullable|string|max:255', email: EMAIL_RULES, password: PASSWORD_RULES };
   }
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
-    await limitFlow(ctx, 'register');
     const config = ctx.container.make(authTokens.config);
+    // app.json `auth.registration`: only `open` (or absent) lets anyone sign up. Checked first,
+    // so a closed app never hashes, writes or mails.
+    if ((config.registration ?? 'open') !== 'open') throw new AppError('forbidden', 'auth.registration_closed');
+    await limitFlow(ctx, 'register');
     const email = normalizeEmail(str(input.email));
     // Checks that do not depend on whether the address exists answer at once.
     if (!isEmail(email)) throw new AppError('validation_failed', 'errors.validation_failed', { errors: { email: ['auth.email_invalid'] } });

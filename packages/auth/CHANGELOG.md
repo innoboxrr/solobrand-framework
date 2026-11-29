@@ -1,5 +1,22 @@
 # @solobrand/auth
 
+## 0.1.1
+
+### Patch Changes
+
+- Fixes found by the first app built on 0.1.0.
+
+  - **Security: `auth.registration` of `app.json` is enforced.** With `"closed"` (or `"invite"`, until invitations exist) `POST /auth/register` answers `403` with `auth.registration_closed` and hashes, writes and mails nothing. `"open"` or absent keeps today's behaviour; login, reset, verification and accounts created in code are unaffected. The auth config gains `registration` (`'open' | 'invite' | 'closed'`, default `'open'`). **Apps created before 0.1.1 must forward it:** in `config/auth.ts` add `registration?: 'open' | 'invite' | 'closed'` to `AuthSpec`, `registration: z.enum(['open', 'invite', 'closed'])` to the schema and `registration: declared.registration ?? 'open'` to the defaults (as the template now does); until then `/auth/register` stays open.
+  - **`sb new` asks for `wrangler ^4`.** wrangler 3 refuses the `assets.run_worker_first` list the template's `wrangler.jsonc` writes, so `sb dev` did not start. Existing apps: `npm install -D wrangler@^4`.
+  - **`sb dev` builds `web/`** with the same Vite build as `sb build`, into `assets.directory` of `wrangler.jsonc` (`web/dist`), before starting `wrangler dev`. It refuses a directory that is not a build folder inside the app, since Vite empties it.
+  - **`sb build` deploys the app's `run_worker_first`** from `wrangler.jsonc` instead of a fixed list. The list may add routes (`/sitemap.xml`, `/robots.txt`) but must keep `/api/*`, `/auth/*`, `!/auth/reset-password` and `!/auth/verify-email`; otherwise the build stops and names what is missing.
+  - **`sb build` no longer leaves source maps in `modules/`.** Every file there is a declared module (the platform refused the bundle with `unexpected_file`); the Worker's `.map` files go to `.solobrand/sourcemaps/`, outside the build and the uploaded artifact.
+  - **`sb test` prints plain text when its output is not a terminal** (`sb test | tee .solobrand/test.log` in CI). vitest coloured its output on CI runners, and the escape codes around `Tests  88 passed (88)` made the build report read 0 tests. `FORCE_COLOR` or `NO_COLOR` set by the caller still wins.
+  - @solobrand/core@0.1.1
+  - @solobrand/db@0.1.1
+  - @solobrand/http@0.1.1
+  - @solobrand/validation@0.1.1
+
 ## 0.1.0
 
 First public release of the SoloBrand framework. Start a new app with `npx @solobrand/cli new my-app`.
