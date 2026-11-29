@@ -14,6 +14,7 @@ export const storageMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'storage.errors.invalid_max_bytes': 'Invalid maxBytes: {maxBytes}.',
     'storage.errors.binding_missing': 'The R2 binding "{binding}" is not configured.',
     'storage.errors.app_key_missing': 'APP_KEY is missing or too weak (at least 32 random characters).',
+    'storage.errors.public_cache_invalid': 'The Cache-Control of a public file must start with "public".',
   },
   es: {
     'storage.errors.invalid_key': 'El nombre del archivo no es válido.',
@@ -29,5 +30,6 @@ export const storageMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'storage.errors.invalid_max_bytes': 'maxBytes no válido: {maxBytes}.',
     'storage.errors.binding_missing': 'El binding de R2 "{binding}" no está configurado.',
     'storage.errors.app_key_missing': 'Falta APP_KEY o es débil (al menos 32 caracteres aleatorios).',
+    'storage.errors.public_cache_invalid': 'El Cache-Control de un archivo público debe empezar con "public".',
   },
 };
