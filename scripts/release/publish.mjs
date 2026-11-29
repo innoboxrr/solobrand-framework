@@ -18,9 +18,13 @@ import { pathToFileURL } from 'node:url';
 import { listPackages, publishable, rel, topoSort } from './lib.mjs';
 import { checkRepo } from './prepublish-check.mjs';
 
+// On Windows npm is npm.cmd, which spawnSync only runs through a shell (the args are package
+// names, versions and fixed flags from this script, never user input).
+const WIN = process.platform === 'win32';
+
 /** @param {string} cmd @param {string[]} args @param {{ cwd?: string }} [opts] */
 export function run(cmd, args, opts = {}) {
-  return spawnSync(cmd, args, { cwd: opts.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return spawnSync(cmd, args, { cwd: opts.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: WIN });
 }
 
 /** Is `name@version` already on the registry? */
@@ -109,7 +113,7 @@ async function main() {
     }
     const args = publishArgs({ dryRun, provenance, target: p.target || undefined });
     console.log(`→ npm ${args.join(' ')}  (${p.name}@${p.version})`);
-    const r = spawnSync('npm', args, { cwd: p.cwd, stdio: 'inherit' });
+    const r = spawnSync('npm', args, { cwd: p.cwd, stdio: 'inherit', shell: WIN });
     if (r.status !== 0) {
       console.error(`publish: ${p.name}@${p.version} failed. Packages published before it stay published;`);
       console.error('re-run: versions already on npm are skipped.');
