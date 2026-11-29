@@ -173,3 +173,26 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
+
+/**
+ * The tarball gate: every entry of a manifest's "files" must be in what `npm pack` produced.
+ * `npm pack --ignore-scripts` skips the package's own `prepack`, and that is how
+ * @solobrand/cli 0.1.0-0.1.2 reached npm without `templates/` (so `sb new` failed for
+ * everyone): the manifest promised the folder and nothing checked the tarball.
+ *
+ * @param {Record<string, unknown>} manifest  the package.json
+ * @param {string[]} packed  the paths `npm pack --json` lists (relative to the package)
+ * @returns {string[]} problems (empty = ok)
+ */
+export function checkPackedFiles(manifest, packed) {
+  const problems = [];
+  const paths = packed.map((p) => p.replaceAll('\\', '/').replace(/^\.\//, '').replace(/^package\//, ''));
+  for (const entry of Array.isArray(manifest.files) ? manifest.files : []) {
+    if (typeof entry !== 'string' || /[*?[\]!{}]/.test(entry)) continue; // a glob may match nothing on purpose
+    const want = entry.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!paths.some((p) => p === want || p.startsWith(want + '/'))) {
+      problems.push(`the tarball has nothing under "${entry}", which package.json "files" promises (did its prepack run?)`);
+    }
+  }
+  return problems;
+}

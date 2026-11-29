@@ -9,7 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { listPackages, publishable, rel, topoSort } from './lib.mjs';
-import { checkRepo } from './prepublish-check.mjs';
+import { checkPackedFiles, checkRepo } from './prepublish-check.mjs';
 import { isPublished, run } from './publish.mjs';
 
 async function main() {
@@ -41,17 +41,50 @@ async function main() {
       console.log(`= ${p.name}@${p.version} is already on npm`);
       continue;
     }
-    const r = run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', out], { cwd: p.dir });
-    if (r.status !== 0) {
-      console.error(`pack: npm pack failed for ${p.name}: ${r.stderr}`);
+    let info;
+    try {
+      info = packOne(p, out);
+    } catch (e) {
+      console.error(`pack: ${e instanceof Error ? e.message : e}`);
       process.exit(1);
     }
-    const info = JSON.parse(r.stdout)[0];
     plan.push({ name: p.name, version: p.version, dir: rel(root, p.dir), tarball: info.filename.replace(/^.*\//, '') });
     console.log(`+ ${p.name}@${p.version} → ${info.filename}`);
   }
   await writeFile(join(out, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
   console.log(`pack: ${plan.length} package(s) to publish.`);
+}
+
+/**
+ * `npm pack` one package into `out` and return what npm said about the tarball.
+ *
+ * `--ignore-scripts` stays (no dependency's install script runs in the release), but the
+ * package's OWN `prepack` / `postpack` run explicitly around it: @solobrand/cli copies the
+ * app template in its prepack, and without it 0.1.0-0.1.2 shipped with no `templates/`.
+ * Then the tarball must hold every "files" entry, or nothing is published.
+ *
+ * @param {{ name: string, dir: string, manifest: Record<string, any> }} p
+ * @param {string} out
+ * @param {typeof run} exec
+ */
+export function packOne(p, out, exec = run) {
+  const scripts = p.manifest.scripts ?? {};
+  const npmRun = (name) => {
+    if (typeof scripts[name] !== 'string') return;
+    const r = exec('npm', ['run', name], { cwd: p.dir });
+    if (r.status !== 0) throw new Error(`${name} failed for ${p.name}: ${r.stderr || r.stdout}`);
+  };
+  npmRun('prepack');
+  try {
+    const r = exec('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', out], { cwd: p.dir });
+    if (r.status !== 0) throw new Error(`npm pack failed for ${p.name}: ${r.stderr}`);
+    const info = JSON.parse(r.stdout)[0];
+    const problems = checkPackedFiles(p.manifest, (info.files ?? []).map((f) => f.path));
+    if (problems.length > 0) throw new Error(`${p.name}: ${problems.join('; ')}`);
+    return info;
+  } finally {
+    npmRun('postpack');
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

@@ -4,9 +4,10 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkRepo, findStubCalls, hasStatusSection } from './prepublish-check.mjs';
+import { checkPackedFiles, checkRepo, findStubCalls, hasStatusSection } from './prepublish-check.mjs';
+import { packOne } from './pack.mjs';
 import { isPublished, publishArgs, validatePlan } from './publish.mjs';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { topoSort } from './lib.mjs';
 
 const tmp = [];
@@ -239,5 +240,59 @@ describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes t
     const p = job('publish');
     assert.match(p, /::notice title=npm publish skipped::/);
     for (const step of p.split(/\n      - /).slice(2)) assert.match(step, /if: steps\.npm\.outputs\.ready == 'true'/);
+  });
+});
+
+describe('the tarball holds what "files" promises (sb new needs the cli template)', () => {
+  it('accepts a tarball with every entry', () => {
+    const m = { files: ['dist', 'templates', 'README.md'] };
+    assert.deepEqual(checkPackedFiles(m, ['package.json', 'dist/bin.js', 'templates/app/app.json', 'README.md']), []);
+  });
+
+  it('REFUSES a tarball missing a promised folder (@solobrand/cli 0.1.0-0.1.2)', () => {
+    const problems = checkPackedFiles({ files: ['dist', 'templates', 'README.md'] }, ['package.json', 'dist/bin.js', 'README.md']);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /"templates"/);
+  });
+
+  it('does not mistake a prefix for the folder, and skips globs', () => {
+    assert.equal(checkPackedFiles({ files: ['templates'] }, ['templates-old/x']).length, 1);
+    assert.deepEqual(checkPackedFiles({ files: ['dist/**/*.js'] }, []), []);
+  });
+
+  it('runs the package OWN prepack around npm pack --ignore-scripts, and cleans up', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sb-pack-'));
+    tmp.push(root);
+    const dir = join(root, 'cli');
+    const out = join(root, 'out');
+    await mkdir(join(dir, 'dist'), { recursive: true });
+    await mkdir(out, { recursive: true });
+    await writeFile(join(dir, 'dist', 'bin.js'), 'console.log(1);\n');
+    await writeFile(join(dir, 'copy.mjs'), [
+      "import { mkdirSync, rmSync, writeFileSync } from 'node:fs';",
+      "if (process.argv[2] === '--clean') rmSync('templates', { recursive: true, force: true });",
+      "else { mkdirSync('templates/app', { recursive: true }); writeFileSync('templates/app/app.json', '{}'); }",
+      '',
+    ].join('\n'));
+    const manifest = {
+      name: '@solobrand/cli-fixture', version: '0.0.0', license: 'MIT', files: ['dist', 'templates'],
+      scripts: { prepack: 'node copy.mjs', postpack: 'node copy.mjs --clean' },
+    };
+    await writeFile(join(dir, 'package.json'), JSON.stringify(manifest));
+
+    const info = packOne({ name: manifest.name, dir, manifest }, out);
+    assert.ok(info.files.some((f) => f.path === 'templates/app/app.json'), 'the template travels in the tarball');
+    assert.equal(existsSync(join(dir, 'templates')), false, 'postpack removed the copy');
+
+    // Without the prepack (what the release did until now) the gate refuses the tarball.
+    const bare = { ...manifest, scripts: {} };
+    await writeFile(join(dir, 'package.json'), JSON.stringify(bare));
+    assert.throws(() => packOne({ name: bare.name, dir, manifest: bare }, out), /nothing under "templates"/);
+  });
+
+  it('the real @solobrand/cli promises its template and copies it in prepack', () => {
+    const cli = JSON.parse(readFileSync(new URL('../../packages/cli/package.json', import.meta.url), 'utf8'));
+    assert.ok(cli.files.includes('templates'));
+    assert.match(cli.scripts.prepack, /copy-template/);
   });
 });
