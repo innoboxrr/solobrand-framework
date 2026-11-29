@@ -63,7 +63,7 @@ interface World {
   settle(): Promise<void>;
 }
 
-async function world(options: { verificationRequired?: boolean } = {}): Promise<World> {
+async function world(options: { verificationRequired?: boolean; registration?: 'open' | 'invite' | 'closed'; fromAppConfig?: Record<string, unknown> } = {}): Promise<World> {
   const db = sqlite();
   await createMigrator(db, authMigrations).migrate();
   const mailer = memoryMailer();
@@ -71,8 +71,14 @@ async function world(options: { verificationRequired?: boolean } = {}): Promise<
     tokens: { scopes: ['posts:read', 'posts:write'] },
     passwords: { iterations: 10_000 },
     verification: { required: options.verificationRequired ?? false },
+    ...(options.registration ? { registration: options.registration } : {}),
   };
-  const app = createApplication({ env: { APP_URL: APP }, clock: fakeClock('2026-11-28T10:00:00.000Z'), providers: [authProvider(config)] });
+  const app = createApplication({
+    env: { APP_URL: APP },
+    clock: fakeClock('2026-11-28T10:00:00.000Z'),
+    providers: [authProvider(config)],
+    ...(options.fromAppConfig ? { config: { auth: options.fromAppConfig } } : {}),
+  });
   app.instance(dbTokens.database, db);
   app.instance(authTokens.mailer, mailer);
   // The provider mounts /auth, its middleware, the auth:* / scope:* factories and the
@@ -416,6 +422,42 @@ describe('authProvider through the kernel', () => {
     const w = await world({ verificationRequired: true });
     await signUpAndIn(w, 'ana@example.com', 'ana');
     expect((await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read'] } })).status).toBe(403);
+  });
+});
+
+describe('app.json auth.registration (FRAMEWORK-ISSUES #2)', () => {
+  const body = { email: 'ana@example.com', password: PASSWORD };
+  const users = (w: World) => w.db.raw.prepare('SELECT COUNT(*) AS n FROM users').get();
+
+  it.each(['closed', 'invite'] as const)('%s: POST /auth/register answers 403 and creates, hashes and mails nothing', async (mode) => {
+    const w = await world({ registration: mode });
+    const res = await w.send('POST', '/auth/register', { body });
+    expect(res.status).toBe(403);
+    expect(await w.json(res)).toMatchObject({ message: 'Sign-up for new accounts is closed.' });
+    await w.settle();
+    expect(users(w)).toEqual({ n: 0 });
+    expect(w.mailer.sent).toHaveLength(0);
+  });
+
+  it('closed from the app config section (what config/auth.ts forwards from app.json)', async () => {
+    const w = await world({ fromAppConfig: { registration: 'closed' } });
+    expect((await w.send('POST', '/auth/register', { body })).status).toBe(403);
+  });
+
+  it('open (and absent) keeps registration working; accounts made in code and login are unaffected when closed', async () => {
+    for (const registration of ['open', undefined] as const) {
+      const w = await world(registration ? { registration } : {});
+      expect((await w.send('POST', '/auth/register', { body })).status).toBe(202);
+    }
+    const closed = await world({ registration: 'closed' });
+    await closed.app.boot();
+    expect((await closed.app.make(authTokens.accounts).register(body)).ok).toBe(true);
+    expect((await closed.send('POST', '/auth/login', { body })).status).toBe(200);
+  });
+
+  it('refuses an unknown mode at boot; absent means open', () => {
+    expect(() => resolveAuthConfig([{ appUrl: 'https://a.example', registration: 'public' }])).toThrow(expect.objectContaining({ params: { path: 'registration' } }));
+    expect(resolveAuthConfig([{ appUrl: 'https://a.example' }]).registration).toBe('open');
   });
 });
 

@@ -1,34 +1,14 @@
 import { readFileSync } from 'node:fs';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_ASSETS_CONFIG } from './build.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BUILD_DIR, DEFAULT_ASSETS_CONFIG, buildApp } from './build.js';
+import { BundleError } from './messages.js';
+import { parseJsonc, runWorkerFirst } from './wrangler.js';
 
 const template = fileURLToPath(new URL('../../../../templates/app/wrangler.jsonc', import.meta.url));
-
-/** JSONC to JSON: drop line and block comments outside strings, then trailing commas. */
-function parseJsonc(text: string): unknown {
-  let out = '';
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inString) {
-      out += c;
-      if (c === '\\') out += text[++i] ?? '';
-      else if (c === '"') inString = false;
-    } else if (c === '"') {
-      inString = true;
-      out += c;
-    } else if (c === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i++;
-      out += '\n';
-    } else if (c === '/' && text[i + 1] === '*') {
-      i += 2;
-      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++;
-      i++;
-    } else out += c;
-  }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
-}
 
 describe('run_worker_first in the deploy bundle', () => {
   it('keeps the SPA pages an e-mail links to out of the Worker (reset password, verify e-mail)', () => {
@@ -39,5 +19,57 @@ describe('run_worker_first in the deploy bundle', () => {
   it('is the same list the template deploys with locally (wrangler.jsonc)', () => {
     const config = parseJsonc(readFileSync(template, 'utf8')) as { assets?: { run_worker_first?: string[] } };
     expect([...DEFAULT_ASSETS_CONFIG.run_worker_first]).toEqual(config.assets?.run_worker_first);
+  });
+
+  it('the template asks for a wrangler that accepts that list (4+; 3.x wants a boolean, FRAMEWORK-ISSUES #12)', () => {
+    const pkg = JSON.parse(readFileSync(join(template, '..', 'package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+    const range = pkg.devDependencies['wrangler'] ?? '';
+    expect(range).toMatch(/^\^(\d+)\./);
+    expect(Number(/^\^(\d+)\./.exec(range)?.[1])).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('sb build takes run_worker_first from wrangler.jsonc (FRAMEWORK-ISSUES #11)', () => {
+  const FIXTURE = fileURLToPath(new URL('./__fixtures__/app', import.meta.url));
+  const dirs: string[] = [];
+  afterEach(async () => {
+    while (dirs.length > 0) await rm(dirs.pop() ?? '', { recursive: true, force: true });
+  });
+  async function appWith(wrangler: string | null): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'sb-rwf-'));
+    dirs.push(dir);
+    await cp(FIXTURE, dir, { recursive: true });
+    await rm(join(dir, 'database'), { recursive: true, force: true });
+    await rm(join(dir, 'web'), { recursive: true, force: true });
+    if (wrangler !== null) await writeFile(join(dir, 'wrangler.jsonc'), wrangler);
+    return dir;
+  }
+  const config = (routes: unknown) => `// app
+{ "name": "x", "assets": { "directory": "web/dist", /* extra */ "run_worker_first": ${JSON.stringify(routes)}, }, }`;
+  const required = [...DEFAULT_ASSETS_CONFIG.run_worker_first];
+
+  it('an added route reaches bundle.json (and the bundle on disk)', async () => {
+    const app = await appWith(config([...required, '/sitemap.xml', '/robots.txt']));
+    const { bundle } = await buildApp({ cwd: app, web: async () => {} });
+    expect(bundle.assetsConfig?.run_worker_first).toEqual([...required, '/sitemap.xml', '/robots.txt']);
+    const onDisk = JSON.parse(await readFile(join(app, BUILD_DIR, 'bundle.json'), 'utf8')) as typeof bundle;
+    expect(onDisk.assetsConfig?.run_worker_first).toContain('/sitemap.xml');
+  }, 60_000);
+
+  it('no wrangler.jsonc, or no run_worker_first in it: the framework list', async () => {
+    expect(runWorkerFirst(null)).toEqual(required);
+    expect(runWorkerFirst({ assets: { directory: 'web/dist' } })).toEqual(required);
+    const { bundle } = await buildApp({ cwd: await appWith(null), web: async () => {} });
+    expect(bundle.assetsConfig?.run_worker_first).toEqual(required);
+  }, 60_000);
+
+  it('a list that drops a required route, or is not a list of strings, stops the build', async () => {
+    const dropped = await appWith(config(['/api/*', '/sitemap.xml']));
+    const e = await buildApp({ cwd: dropped, web: async () => {} }).then(() => null, (x: unknown) => x);
+    expect(e).toBeInstanceOf(BundleError);
+    expect((e as BundleError).key).toBe('cli.build.run_worker_first_missing');
+    expect(String((e as BundleError).params['missing'])).toContain('!/auth/reset-password');
+    expect(() => runWorkerFirst({ assets: { run_worker_first: true } })).toThrow(expect.objectContaining({ key: 'cli.build.run_worker_first_invalid' }));
+    expect(() => runWorkerFirst({ assets: { run_worker_first: ['/api/*', 3] } })).toThrow(expect.objectContaining({ key: 'cli.build.run_worker_first_invalid' }));
   });
 });

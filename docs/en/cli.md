@@ -85,7 +85,7 @@ Regenerates the skeletons from `app.json`, keeping every hueco's code, and lists
 
 ### `sb dev` <Badge type="warning" text="under construction" />
 
-Runs the Worker locally with a local D1 (`wrangler dev`), with the frontend served by Vite, on `http://localhost:8787`. It also writes a `.dev.vars` with a random `APP_KEY` when there is none.
+Builds `web/` with the same Vite build as `sb build` into the folder `wrangler.jsonc` serves (`assets.directory`, `web/dist` in the template), then runs the Worker locally with a local D1 (`wrangler dev`, version 4 or later) on `http://localhost:8787`. The frontend is built once per run: run `sb dev` again to see frontend changes. It refuses an `assets.directory` that is not a build folder inside the app (Vite empties it first). It also writes a `.dev.vars` with a random `APP_KEY` when there is none.
 
 ### `sb migrate` <Badge type="warning" text="under construction" />
 

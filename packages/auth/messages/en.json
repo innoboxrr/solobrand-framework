@@ -4,6 +4,7 @@
   "auth.unauthenticated": "You need to sign in.",
   "auth.forbidden": "You are not allowed to do this.",
   "auth.guest_only": "You are already signed in.",
+  "auth.registration_closed": "Sign-up for new accounts is closed.",
   "auth.email_not_verified": "Verify your e-mail address first.",
   "auth.token_invalid": "This link is invalid or has expired.",
   "auth.email_invalid": "Enter a valid e-mail address.",

@@ -2,7 +2,7 @@
  * Like Laravel's `config/auth.php`. `authProvider()` reads this section
  * (defaults ← this ← its argument) and validates the result at boot.
  * app.json is the source of truth for what it declares (`auth.api_tokens.scopes`,
- * `auth.verify_email`): change it there, not here.
+ * `auth.verify_email`, `auth.registration`): change it there, not here.
  */
 import { defineConfig } from '@solobrand/core';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import spec from '../app.json';
 interface AuthSpec {
   readonly api_tokens?: false | { readonly scopes?: readonly string[] };
   readonly verify_email?: boolean;
+  readonly registration?: 'open' | 'invite' | 'closed';
 }
 
 const declared: AuthSpec = (spec as { auth?: AuthSpec }).auth ?? {};
@@ -42,6 +43,8 @@ const schema = z.object({
     maxAttempts: z.number().int().positive(),
     decaySeconds: z.number().int().positive(),
   }),
+  /** app.json `auth.registration`. Anything but `open` makes `POST /auth/register` answer 403. */
+  registration: z.enum(['open', 'invite', 'closed']),
 });
 
 export type AuthSettings = z.output<typeof schema>;
@@ -54,4 +57,5 @@ export const authConfig = defineConfig('auth', schema, (env) => ({
   verification: { required: declared.verify_email === true, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },
+  registration: declared.registration ?? 'open',
 }));

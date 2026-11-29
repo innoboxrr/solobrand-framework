@@ -9,6 +9,7 @@ import { BundleError } from './messages.js';
 import { collectMigrations, compileMigrations, loadMigrationsModule, resolveSchemaFactory, type SchemaFactory } from './migrations.js';
 import { viteBuilder, type WebBuilder } from './web.js';
 import { bundleWorker } from './worker.js';
+import { readWranglerConfig, REQUIRED_RUN_WORKER_FIRST, runWorkerFirst } from './wrangler.js';
 
 /** Where `sb build` writes, relative to the app. */
 export const BUILD_DIR = '.solobrand/build';
@@ -19,11 +20,12 @@ export const BUILD_INFO = 'build-info.json';
  * `/auth/*` is the API, but the two pages an e-mail links to (reset password, verify
  * e-mail) are SPA routes: they must reach the static `index.html`, or every link in a
  * reset or verification mail answers 404/405 once deployed. Same list as the
- * template's `wrangler.jsonc` (a test keeps them equal).
+ * template's `wrangler.jsonc` (a test keeps them equal). An app's own `wrangler.jsonc`
+ * may add routes to it (`sb build` then deploys that list), never drop one.
  */
 export const DEFAULT_ASSETS_CONFIG = {
   not_found_handling: 'single-page-application',
-  run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'],
+  run_worker_first: REQUIRED_RUN_WORKER_FIRST,
 } as const satisfies NonNullable<DeployBundle['assetsConfig']>;
 
 export const ENTRY_CANDIDATES = ['src/worker.ts', 'app/worker.ts', 'worker.ts', 'src/index.ts'] as const;
@@ -122,6 +124,8 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const app = await appName(cwd);
   const entry = await resolveEntry(cwd, options.entry);
   const fingerprint = await sourceFingerprint(cwd);
+  // Read before anything is removed: a bad run_worker_first stops the build with the old one intact.
+  const assetsConfig = { ...DEFAULT_ASSETS_CONFIG, run_worker_first: runWorkerFirst(await readWranglerConfig(cwd)) };
 
   await rm(dir, { recursive: true, force: true });
   await mkdir(join(dir, 'modules'), { recursive: true });
@@ -151,7 +155,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     modules: worker.modules,
     assets,
     migrations,
-    assetsConfig: DEFAULT_ASSETS_CONFIG,
+    assetsConfig,
   };
   const info: BuildInfo = { fingerprint, builtAt: new Date().toISOString() };
   await writeFile(join(dir, BUILD_INFO), JSON.stringify(info, null, 2) + '\n');

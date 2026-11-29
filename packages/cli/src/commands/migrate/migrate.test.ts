@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { MigrationLike, SchemaFactory } from '../../bundle/index.js';
+import { BundleError, type MigrationLike, type SchemaFactory } from '../../bundle/index.js';
 import { makeDevCommand } from '../dev/index.js';
 import { fakeRunner, makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { nodeRunner, type Runner } from '../support/process.js';
@@ -75,6 +75,69 @@ describe('sb dev / sb test', () => {
     const ctx = makeCtx(tempDir());
     expect(await makeDevCommand({ runner: fakeRunner(() => ({ code: 127, missing: true })), resolve: installed }).run(ctx)).toBe(1);
     expect(ctx.text()).toContain('npx');
+  });
+});
+
+describe('sb dev builds web/ first (FRAMEWORK-ISSUES #14)', () => {
+  const WRANGLER = ['// local', '{ "name": "x", "assets": { "directory": "web/dist", "binding": "ASSETS" }, }'].join('\n');
+  const recordingWeb = () => {
+    const calls: [string, string][] = [];
+    const web = async (from: string, to: string) => {
+      calls.push([from, to]);
+      writeFiles(to, { 'index.html': '<!doctype html>' });
+    };
+    return { calls, web };
+  };
+
+  it('builds web/ into assets.directory, then runs wrangler dev (which finds web/dist)', async () => {
+    const cwd = tempDir();
+    writeFiles(cwd, { 'wrangler.jsonc': WRANGLER, 'web/index.html': '<!doctype html>' });
+    const { calls, web } = recordingWeb();
+    const runner = fakeRunner(() => {
+      expect(existsSync(join(cwd, 'web', 'dist', 'index.html'))).toBe(true);
+      return { code: 0 };
+    });
+    const ctx = makeCtx(cwd);
+    expect(await makeDevCommand({ runner, resolve: installed, web }).run(ctx)).toBe(0);
+    expect(calls).toEqual([[join(cwd, 'web'), join(cwd, 'web', 'dist')]]);
+    expect(ctx.text()).toContain('web/dist');
+    expect(runner.calls).toHaveLength(1);
+  });
+
+  it('without web/index.html or without assets in wrangler.jsonc, it only runs wrangler', async () => {
+    for (const files of [{ 'wrangler.jsonc': WRANGLER }, { 'wrangler.jsonc': '{ "name": "x" }', 'web/index.html': 'x' }] as Record<string, string>[]) {
+      const cwd = tempDir();
+      writeFiles(cwd, files);
+      const { calls, web } = recordingWeb();
+      const runner = fakeRunner();
+      expect(await makeDevCommand({ runner, resolve: installed, web }).run(makeCtx(cwd))).toBe(0);
+      expect(calls).toEqual([]);
+      expect(runner.calls).toHaveLength(1);
+    }
+  });
+
+  it('refuses an assets.directory Vite would wipe (the app, web/, a folder with sources); a failed build stops before wrangler', async () => {
+    for (const [dir, extra] of [['.', {}], ['web', {}], ['../elsewhere', {}], ['web/src', { 'web/src/main.tsx': 'x' }]] as const) {
+      const cwd = tempDir();
+      writeFiles(cwd, { 'wrangler.jsonc': `{ "assets": { "directory": "${dir}" } }`, 'web/index.html': 'x', ...extra });
+      const { calls, web } = recordingWeb();
+      const runner = fakeRunner();
+      const ctx = makeCtx(cwd);
+      expect(await makeDevCommand({ runner, resolve: installed, web }).run(ctx)).toBe(1);
+      expect(calls).toEqual([]);
+      expect(runner.calls).toEqual([]);
+      expect(existsSync(join(cwd, 'web', 'index.html'))).toBe(true);
+    }
+    const cwd = tempDir();
+    writeFiles(cwd, { 'wrangler.jsonc': WRANGLER, 'web/index.html': 'x' });
+    const runner = fakeRunner();
+    const failing = async () => {
+      throw new BundleError('cli.build.web_failed', { detail: 'boom' });
+    };
+    const ctx = makeCtx(cwd);
+    expect(await makeDevCommand({ runner, resolve: installed, web: failing }).run(ctx)).toBe(1);
+    expect(ctx.text()).toContain('boom');
+    expect(runner.calls).toEqual([]);
   });
 });
 

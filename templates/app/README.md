@@ -5,7 +5,7 @@ its static frontend, one D1 database and one R2 bucket. Authentication comes don
 
 ```bash
 npm install
-npm run dev        # sb dev: Worker + local D1 + Vite, on http://localhost:8787
+npm run dev        # sb dev: builds web/, then Worker + local D1, on http://localhost:8787
 npm test           # sb test
 ```
 
