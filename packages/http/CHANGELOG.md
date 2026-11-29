@@ -1,5 +1,13 @@
 # @solobrand/http
 
+## 0.1.3
+
+### Patch Changes
+
+- `.bodyLimit(bytes)` on a route (#19): that route's own cap for `ctx.body()`, raised or lowered, at most `MAX_ROUTE_BODY` (16 MiB). Every other route keeps the kernel's `maxBody` (1 MiB by default).
+  - @solobrand/core@0.1.3
+  - @solobrand/validation@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes

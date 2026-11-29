@@ -1,5 +1,14 @@
 # @solobrand/cli
 
+## 0.1.3
+
+### Patch Changes
+
+- The published package carries `templates/app` again, so `sb new` works from npm. The release packed every package with `npm pack --ignore-scripts`, which skipped the cli's own `prepack` (the step that copies the template): 0.1.0 to 0.1.2 shipped without it. The release now runs each package's own `prepack`/`postpack`, and refuses a tarball that lacks anything its `files` promises.
+  - @solobrand/core@0.1.3
+  - @solobrand/db@0.1.3
+  - @solobrand/generator@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes

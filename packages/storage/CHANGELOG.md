@@ -1,5 +1,12 @@
 # @solobrand/storage
 
+## 0.1.3
+
+### Patch Changes
+
+- AVIF, MP4 and WebM (#18): their magic bytes are checked (`sniff`, `checkContent`) and they are served `inline` with their own `Content-Type`. `serveSigned` and `servePublic` answer `Range` (206 with `Content-Range`, 416 past the end) and say `Accept-Ranges: bytes`, so Safari plays a `<video>`; `Storage.get(key, { range })` reads only those bytes from R2. A `ReadableStream` put with its exact `length` streams past `HARD_MAX_BYTES` (25 MiB) up to `maxBytes`, at most `STREAM_MAX_BYTES` (100 MiB, Cloudflare's request body limit on Free and Pro); a stream with more or fewer bytes stores nothing (`storage.errors.length_mismatch`).
+  - @solobrand/core@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes

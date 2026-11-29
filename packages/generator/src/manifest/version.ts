@@ -3,4 +3,4 @@
  * package.json by a test (runtime code here cannot read package.json: no
  * node:fs in the build); bump it with the package.
  */
-export const GENERATOR_VERSION = '0.1.2';
+export const GENERATOR_VERSION = '0.1.3';
