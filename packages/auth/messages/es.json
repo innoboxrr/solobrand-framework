@@ -4,6 +4,7 @@
   "auth.unauthenticated": "Necesitas iniciar sesión.",
   "auth.forbidden": "No tienes permiso para hacer esto.",
   "auth.guest_only": "Ya iniciaste sesión.",
+  "auth.registration_closed": "El registro de cuentas nuevas está cerrado.",
   "auth.email_not_verified": "Primero verifica tu correo electrónico.",
   "auth.token_invalid": "Este enlace no es válido o ya caducó.",
   "auth.email_invalid": "Escribe un correo electrónico válido.",

@@ -67,7 +67,9 @@ export const cliMessages = {
     'cli.fix.nothing': 'Nada que arreglar.',
     'cli.fix.done': 'Arreglados {count} hallazgo(s) en {files} archivo(s).',
 
-    'cli.dev.description': 'Levanta el Worker y una D1 local con wrangler dev.',
+    'cli.dev.description': 'Compila web/ y levanta el Worker y una D1 local con wrangler dev.',
+    'cli.dev.web_building': 'Compilando web/ en {dir}…',
+    'cli.dev.web_unsafe_dir': 'No compilo web/ en «{dir}» ("assets.directory" de wrangler.jsonc): Vite lo vacía primero, y debe ser una carpeta de compilación dentro de la app (como web/dist), no web/ ni una carpeta con archivos propios.',
     'cli.dev.no_migrations': 'Aún no hay migraciones locales: corre `sb migrate` para crear las tablas.',
     'cli.test.description': 'Corre las pruebas de la app con vitest.',
     'cli.migrate.description': 'Aplica las migraciones a la D1 local (--rollback deshace la última, --pretend sólo muestra el SQL).',
@@ -196,7 +198,9 @@ export const cliMessages = {
     'cli.fix.nothing': 'Nothing to fix.',
     'cli.fix.done': 'Fixed {count} finding(s) in {files} file(s).',
 
-    'cli.dev.description': 'Runs the Worker and a local D1 with wrangler dev.',
+    'cli.dev.description': 'Builds web/ and runs the Worker and a local D1 with wrangler dev.',
+    'cli.dev.web_building': 'Building web/ into {dir}…',
+    'cli.dev.web_unsafe_dir': 'Not building web/ into "{dir}" ("assets.directory" in wrangler.jsonc): Vite empties it first, so it must be a build folder inside the app (like web/dist), not web/ or a folder with files of its own.',
     'cli.dev.no_migrations': 'No local migrations yet: run `sb migrate` to create the tables.',
     'cli.test.description': 'Runs the app tests with vitest.',
     'cli.migrate.description': 'Applies the migrations to the local D1 (--rollback undoes the last one, --pretend only prints the SQL).',

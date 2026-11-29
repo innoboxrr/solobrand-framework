@@ -138,8 +138,12 @@ arregló y qué queda por arreglar a mano.
 npx sb dev
 ```
 
-El Worker local con su D1 local (sobre `wrangler dev`) y Vite para el frontend, en
-`http://localhost:8787`. Si no existe `.dev.vars`, crea uno con un `APP_KEY` aleatorio.
+Compila `web/` con el mismo build de Vite que `sb build` en la carpeta que sirve
+`wrangler.jsonc` (`assets.directory`, `web/dist` en la plantilla) y levanta el Worker local con
+su D1 local (sobre `wrangler dev`, versión 4 o posterior) en `http://localhost:8787`. El
+frontend se compila una vez por corrida: vuelve a correr `sb dev` para ver cambios del frontend.
+Rechaza un `assets.directory` que no sea una carpeta de compilación dentro de la app (Vite la
+vacía primero). Si no existe `.dev.vars`, crea uno con un `APP_KEY` aleatorio.
 
 ### `sb migrate` <Badge type="warning" text="en construcción" /> {#sb-migrate}
 

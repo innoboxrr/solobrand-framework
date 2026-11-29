@@ -1,0 +1,107 @@
+/** Reading the app's `wrangler.jsonc`: what `sb build` and `sb dev` take from it. */
+import { readdir, readFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { BundleError } from './messages.js';
+
+/** The routes the Worker must always see first; an app may add to them, never drop one. */
+export const REQUIRED_RUN_WORKER_FIRST = ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] as const;
+
+/** JSONC to JSON: drops line and block comments outside strings, then trailing commas. */
+export function parseJsonc(text: string): unknown {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out += c;
+      if (c === '\\') out += text[++i] ?? '';
+      else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && text[i + 1] === '*') {
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++;
+      i++;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** The parsed `wrangler.jsonc` of the app; null when there is none. A broken file is an error. */
+export async function readWranglerConfig(cwd: string): Promise<Record<string, unknown> | null> {
+  let text: string;
+  try {
+    text = await readFile(join(cwd, 'wrangler.jsonc'), 'utf8');
+  } catch {
+    return null;
+  }
+  let value: unknown;
+  try {
+    value = parseJsonc(text);
+  } catch (e) {
+    throw new BundleError('cli.build.wrangler_invalid', { detail: e instanceof Error ? e.message : String(e) });
+  }
+  if (!isRecord(value)) throw new BundleError('cli.build.wrangler_invalid', { detail: 'not an object' });
+  return value;
+}
+
+function assets(config: Record<string, unknown> | null): Record<string, unknown> | null {
+  const a = config?.['assets'];
+  return isRecord(a) ? a : null;
+}
+
+/**
+ * `assets.run_worker_first` for the deploy bundle. Absent: the framework's list. Present: a list
+ * of route patterns that keeps every required entry (it may only add routes, e.g. `/sitemap.xml`);
+ * anything else stops the build instead of deploying something else than `sb dev` serves.
+ */
+export function runWorkerFirst(config: Record<string, unknown> | null): readonly string[] {
+  const a = assets(config);
+  if (a === null || a['run_worker_first'] === undefined) return [...REQUIRED_RUN_WORKER_FIRST];
+  const list = a['run_worker_first'];
+  if (!Array.isArray(list) || !list.every((x): x is string => typeof x === 'string' && x !== '' && x.length <= 256)) {
+    throw new BundleError('cli.build.run_worker_first_invalid', { detail: JSON.stringify(list) });
+  }
+  const missing = REQUIRED_RUN_WORKER_FIRST.filter((r) => !list.includes(r));
+  if (missing.length > 0) throw new BundleError('cli.build.run_worker_first_missing', { missing: missing.join(', ') });
+  return [...new Set(list)];
+}
+
+/** Where `wrangler dev` serves the frontend from (`assets.directory`), absolute; null without assets. */
+export function assetsDirectory(cwd: string, config: Record<string, unknown> | null): string | null {
+  const dir = assets(config)?.['directory'];
+  return typeof dir === 'string' && dir !== '' ? resolve(cwd, dir) : null;
+}
+
+function inside(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+/**
+ * Whether `sb dev` may (re)build the frontend into `outDir`: Vite empties it first, so it must
+ * be inside the app, never the app, `web/` or a folder holding `web/`, and when it already has
+ * files they must look like a previous build (an `index.html` at its root).
+ */
+export async function safeDevOutDir(cwd: string, webDir: string, outDir: string): Promise<boolean> {
+  const root = resolve(cwd);
+  const out = resolve(outDir);
+  if (!inside(root, out)) return false;
+  const web = resolve(webDir);
+  if (out === web || inside(out, web)) return false;
+  let entries: string[];
+  try {
+    entries = await readdir(out);
+  } catch {
+    return true; // not there yet
+  }
+  return entries.length === 0 || entries.includes('index.html');
+}

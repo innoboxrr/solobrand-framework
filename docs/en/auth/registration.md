@@ -32,9 +32,21 @@ The route is behind `guest`: a signed-in user gets `403`.
 `register` hashes the password in both branches, but a new account does two more writes than a taken one: the answer is identical and the timing close, not equal. With `verification.required` off, someone who just registered an address can learn whether it already existed by trying to log in with their own password.
 :::
 
-### `app.json` registration modes <Badge type="warning" text="under construction" />
+### `app.json` registration modes
 
-`app.json` accepts `auth.registration: "open" | "invite" | "closed"`, but `@solobrand/auth` does not act on it yet: `/auth/register` is open in every case.
+`app.json` accepts `auth.registration: "open" | "invite" | "closed"`. The template's `config/auth.ts` passes it to the auth config (`registration`), and `POST /auth/register` honours it:
+
+| `auth.registration` | `POST /auth/register` |
+|---|---|
+| `"open"` (or absent) | anyone can sign up, as described above |
+| `"closed"` | `403` with `auth.registration_closed`; nothing is hashed, written or mailed |
+| `"invite"` | the same as `"closed"` for now: invitations are not built yet |
+
+Login, password reset and verification work the same in every mode, and accounts created in code (`accounts.register(...)`, a seeder, an admin route of your own) are not affected: that is how a closed app adds its users.
+
+::: warning Apps created before 0.1.1
+Their `config/auth.ts` does not forward `registration`, so `/auth/register` stays open. Add `registration?: 'open' | 'invite' | 'closed'` to `AuthSpec`, `registration: z.enum(['open', 'invite', 'closed'])` to the schema and `registration: declared.registration ?? 'open'` to the defaults, as the template does now.
+:::
 
 ### Listening for new users
 
