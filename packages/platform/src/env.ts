@@ -1,16 +1,31 @@
 import { AppError } from '@solobrand/core';
 
-/** The Worker vars/secrets @solobrand/platform reads. All are required. */
-export const PLATFORM_ENV_KEYS = ['SOLOBRAND_EVENTS_URL', 'SOLOBRAND_EVENTS_KEY', 'SOLOBRAND_SERVICES_URL', 'SOLOBRAND_APP_TOKEN'] as const;
+/**
+ * The Worker vars/secrets @solobrand/platform reads, in two independent parts:
+ *
+ *   - events (CRM events, sales, the outbox and its cron): SOLOBRAND_EVENTS_URL + SOLOBRAND_EVENTS_KEY;
+ *   - services (`services.call`, mail): SOLOBRAND_SERVICES_URL + SOLOBRAND_APP_TOKEN.
+ *
+ * An app linked only as an event source has the first two; its events go out all the same.
+ */
+export const EVENTS_ENV_KEYS = ['SOLOBRAND_EVENTS_URL', 'SOLOBRAND_EVENTS_KEY'] as const;
+export const SERVICES_ENV_KEYS = ['SOLOBRAND_SERVICES_URL', 'SOLOBRAND_APP_TOKEN'] as const;
+/** All four (events + services): what `readPlatformEnv` and `strict: true` require. */
+export const PLATFORM_ENV_KEYS = [...EVENTS_ENV_KEYS, ...SERVICES_ENV_KEYS] as const;
 
 export type PlatformEnvKey = (typeof PLATFORM_ENV_KEYS)[number];
 
-export interface PlatformEnv {
+export interface EventsEnv {
   readonly eventsUrl: URL;
   readonly eventsKey: string;
+}
+
+export interface ServicesEnv {
   readonly servicesUrl: URL;
   readonly appToken: string;
 }
+
+export interface PlatformEnv extends EventsEnv, ServicesEnv {}
 
 /** Minimum length of the events signing key (an HMAC key shorter than this is guessable). */
 export const MIN_EVENTS_KEY_LENGTH = 16;
@@ -41,32 +56,74 @@ function checkUrl(name: PlatformEnvKey, raw: string, invalid: string[]): URL | u
   return url;
 }
 
-/**
- * Reads and checks the platform env once. Throws `AppError('internal', 'platform.env_missing')`
- * listing EVERY missing name (never their values), or `platform.env_invalid`.
- */
-export function readPlatformEnv(env: Readonly<Record<string, unknown>>): PlatformEnv {
-  const missing = PLATFORM_ENV_KEYS.filter((k) => {
+function missingOf(env: Readonly<Record<string, unknown>>, keys: readonly PlatformEnvKey[]): PlatformEnvKey[] {
+  return keys.filter((k) => {
     const v = env[k];
     return typeof v !== 'string' || v.trim() === '';
   });
-  if (missing.length > 0) {
-    const list = missing.join(', ');
-    const error = new AppError('internal', 'platform.env_missing', { params: { missing: list } });
-    error.message = `@solobrand/platform: missing Worker env ${list} (set them with wrangler secret put / vars).`;
-    throw error;
-  }
-  const get = (k: PlatformEnvKey): string => (env[k] as string).trim();
-  const invalid: string[] = [];
-  const eventsUrl = checkUrl('SOLOBRAND_EVENTS_URL', get('SOLOBRAND_EVENTS_URL'), invalid);
-  const servicesUrl = checkUrl('SOLOBRAND_SERVICES_URL', get('SOLOBRAND_SERVICES_URL'), invalid);
-  const eventsKey = get('SOLOBRAND_EVENTS_KEY');
+}
+
+function missingError(missing: readonly string[]): AppError {
+  const list = missing.join(', ');
+  const error = new AppError('internal', 'platform.env_missing', { params: { missing: list } });
+  error.message = `@solobrand/platform: missing Worker env ${list} (set them with wrangler secret put / vars).`;
+  return error;
+}
+
+function invalidError(invalid: readonly string[]): AppError {
+  const list = invalid.join(', ');
+  const error = new AppError('internal', 'platform.env_invalid', { params: { invalid: list } });
+  error.message = `@solobrand/platform: invalid Worker env: ${list}.`;
+  return error;
+}
+
+const get = (env: Readonly<Record<string, unknown>>, k: PlatformEnvKey): string => (env[k] as string).trim();
+
+function eventsPart(env: Readonly<Record<string, unknown>>, invalid: string[]): EventsEnv | undefined {
+  const eventsUrl = checkUrl('SOLOBRAND_EVENTS_URL', get(env, 'SOLOBRAND_EVENTS_URL'), invalid);
+  const eventsKey = get(env, 'SOLOBRAND_EVENTS_KEY');
   if (eventsKey.length < MIN_EVENTS_KEY_LENGTH) invalid.push(`SOLOBRAND_EVENTS_KEY (shorter than ${MIN_EVENTS_KEY_LENGTH} chars)`);
-  if (invalid.length > 0 || !eventsUrl || !servicesUrl) {
-    const list = invalid.join(', ');
-    const error = new AppError('internal', 'platform.env_invalid', { params: { invalid: list } });
-    error.message = `@solobrand/platform: invalid Worker env: ${list}.`;
-    throw error;
-  }
-  return { eventsUrl, eventsKey, servicesUrl, appToken: get('SOLOBRAND_APP_TOKEN') };
+  return eventsUrl && eventsKey.length >= MIN_EVENTS_KEY_LENGTH ? { eventsUrl, eventsKey } : undefined;
+}
+
+function servicesPart(env: Readonly<Record<string, unknown>>, invalid: string[]): ServicesEnv | undefined {
+  const servicesUrl = checkUrl('SOLOBRAND_SERVICES_URL', get(env, 'SOLOBRAND_SERVICES_URL'), invalid);
+  return servicesUrl ? { servicesUrl, appToken: get(env, 'SOLOBRAND_APP_TOKEN') } : undefined;
+}
+
+/**
+ * The events part (CRM events, sales, the outbox): SOLOBRAND_EVENTS_URL + SOLOBRAND_EVENTS_KEY
+ * only. Throws `platform.env_missing` (naming every missing var, never values) or `platform.env_invalid`.
+ */
+export function readEventsEnv(env: Readonly<Record<string, unknown>>): EventsEnv {
+  const missing = missingOf(env, EVENTS_ENV_KEYS);
+  if (missing.length > 0) throw missingError(missing);
+  const invalid: string[] = [];
+  const events = eventsPart(env, invalid);
+  if (events === undefined) throw invalidError(invalid);
+  return events;
+}
+
+/** The services part (`services.call`, mail): SOLOBRAND_SERVICES_URL + SOLOBRAND_APP_TOKEN only. Same errors. */
+export function readServicesEnv(env: Readonly<Record<string, unknown>>): ServicesEnv {
+  const missing = missingOf(env, SERVICES_ENV_KEYS);
+  if (missing.length > 0) throw missingError(missing);
+  const invalid: string[] = [];
+  const services = servicesPart(env, invalid);
+  if (services === undefined) throw invalidError(invalid);
+  return services;
+}
+
+/**
+ * Both parts at once (what `strict: true` checks). Throws `AppError('internal', 'platform.env_missing')`
+ * listing EVERY missing name (never their values), or `platform.env_invalid`.
+ */
+export function readPlatformEnv(env: Readonly<Record<string, unknown>>): PlatformEnv {
+  const missing = missingOf(env, PLATFORM_ENV_KEYS);
+  if (missing.length > 0) throw missingError(missing);
+  const invalid: string[] = [];
+  const events = eventsPart(env, invalid);
+  const services = servicesPart(env, invalid);
+  if (events === undefined || services === undefined) throw invalidError(invalid);
+  return { ...events, ...services };
 }

@@ -74,7 +74,8 @@ describe('platformProvider without SOLOBRAND_*', () => {
     await expect(client.events.emit({ type: 'lead.created', contact: { name: 'Ana' }, data: { x: 1 } })).resolves.toBeUndefined();
     await expect(client.events.sale.paid({ amount_minor: 100, currency: 'mxn' })).resolves.toBeUndefined();
     expect(sent).toEqual([]);
-    expect(lines.filter((l) => l.message === 'platform.not_configured')).toHaveLength(1);
+    // One warning per part (events, services), once per app.
+    expect(lines.filter((l) => l.message === 'platform.not_configured').map((l) => l.context?.['part'])).toEqual(['events', 'services']);
     const dropped = lines.filter((l) => l.message === 'platform.event_dropped');
     expect(dropped).toHaveLength(2);
     expect(JSON.stringify(dropped)).not.toContain('Ana');
@@ -91,7 +92,7 @@ describe('platformProvider without SOLOBRAND_*', () => {
   });
 
   it('a wrong var (http URL) also degrades instead of failing the boot', async () => {
-    const app = createApplication({ env: { ...ENV, SOLOBRAND_EVENTS_URL: 'http://evil.test/x' }, logger: recorder().logger });
+    const app = createApplication({ env: { ...ENV, SOLOBRAND_SERVICES_URL: 'http://evil.test/x' }, logger: recorder().logger });
     app.register(platformProvider());
     await app.boot();
     expect(await app.make(platformToken).services.call('ai.text', {})).toMatchObject({ ok: false, error: { messageKey: 'platform.env_invalid' } });
@@ -195,5 +196,93 @@ describe('platformProvider with SOLOBRAND_*', () => {
     app.register(platformProvider());
     await app.boot();
     expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0 });
+  });
+});
+
+// Events need only SOLOBRAND_EVENTS_URL + SOLOBRAND_EVENTS_KEY; services and mail only
+// SOLOBRAND_SERVICES_URL + SOLOBRAND_APP_TOKEN. One part missing never stops the other.
+describe('the two parts of the env are independent', () => {
+  const EVENTS_ONLY = { SOLOBRAND_EVENTS_URL: ENV.SOLOBRAND_EVENTS_URL, SOLOBRAND_EVENTS_KEY: KEY };
+  const SERVICES_ONLY = { SOLOBRAND_SERVICES_URL: ENV.SOLOBRAND_SERVICES_URL, SOLOBRAND_APP_TOKEN: ENV.SOLOBRAND_APP_TOKEN };
+  const capture = () => {
+    const sent: { url: string; init?: RequestInit }[] = [];
+    const fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(u), ...(init ? { init } : {}) });
+      return Response.json({ ok: true, value: { text: 'hola' } });
+    }) as typeof globalThis.fetch;
+    return { sent, fetch };
+  };
+
+  it('with only the events vars, an event is signed and sent (no services vars needed)', async () => {
+    const { sent, fetch } = capture();
+    const app = createApplication({ env: EVENTS_ONLY, logger: recorder().logger, clock: fakeClock(NOW) });
+    app.register(platformProvider({ fetch, retries: 0 }));
+    await app.boot();
+    const scope = app.scope();
+    const { ctx, pending } = execution();
+    scope.instance(platformExecutionToken, ctx);
+    await scope.make(platformToken).events.emit({ type: 'lead.created', contact: { name: 'Ana', phone: '+5215512345678' }, data: { lead_id: 1 } });
+    await Promise.all(pending);
+    expect(sent.map((c) => c.url)).toEqual([ENV.SOLOBRAND_EVENTS_URL]);
+    const headers = new Headers(sent[0]?.init?.headers);
+    expect(await verifyEventSignature(KEY, headers.get(SIGNATURE_HEADER) ?? '', String(sent[0]?.init?.body), { now: NOW.getTime() / 1000 })).toBe(true);
+  });
+
+  it('with only the events vars, services and mail answer platform.env_missing naming the services vars', async () => {
+    const { sent, fetch } = capture();
+    const app = createApplication({ env: EVENTS_ONLY, logger: recorder().logger });
+    app.register(platformProvider({ fetch }));
+    await app.boot();
+    const client = app.make(platformToken);
+    const r = await client.services.call('ai.text', {});
+    expect(r).toMatchObject({ ok: false, error: { messageKey: 'platform.env_missing', params: { missing: 'SOLOBRAND_SERVICES_URL, SOLOBRAND_APP_TOKEN' } } });
+    expect(await client.mail.send({ to: 'a@b.co', subject: 's', text: 't' })).toMatchObject({ ok: false, error: { messageKey: 'platform.env_missing' } });
+    expect(sent).toEqual([]);
+  });
+
+  it('with only the events vars, the cron delivers the outbox', async () => {
+    const outbox = memoryOutbox();
+    await outbox.save({ id: '01JDQX0000000000000000000B', type: 'lead.created', body: '{"id":"01JDQX0000000000000000000B","type":"lead.created","data":{}}' }, NOW);
+    const app = createApplication({ env: EVENTS_ONLY, logger: recorder().logger, clock: fakeClock(NOW) });
+    app.register(platformProvider({ outbox }));
+    await app.boot();
+    const sent: string[] = [];
+    const result = await flushPlatformOutboxOf(app, {
+      fetch: (async (u: RequestInfo | URL) => {
+        sent.push(String(u));
+        return new Response('', { status: 202 });
+      }) as typeof fetch,
+    });
+    expect(result).toEqual({ delivered: 1, retried: 0, failed: 0 });
+    expect(sent).toEqual([ENV.SOLOBRAND_EVENTS_URL]);
+  });
+
+  it('with only the services vars, services answer and events wait in the outbox', async () => {
+    const { sent, fetch } = capture();
+    const outbox = memoryOutbox();
+    const app = createApplication({ env: SERVICES_ONLY, logger: recorder().logger, clock: fakeClock(NOW) });
+    app.register(platformProvider({ fetch, outbox }));
+    await app.boot();
+    const scope = app.scope();
+    const { ctx, pending } = execution();
+    scope.instance(platformExecutionToken, ctx);
+    const client = scope.make(platformToken);
+    expect(await client.services.call('ai.text', { prompt: 'x' })).toEqual({ ok: true, value: { text: 'hola' } });
+    await client.events.emit({ type: 'lead.created', data: {} });
+    await Promise.all(pending);
+    expect(sent.map((c) => c.url)).toEqual([`${ENV.SOLOBRAND_SERVICES_URL.replace(/\/+$/, '')}/ai.text`]);
+    expect(outbox.rows.size).toBe(1);
+    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0 });
+  });
+
+  it('a wrong events var degrades only the events', async () => {
+    const { sent, fetch } = capture();
+    const app = createApplication({ env: { ...ENV, SOLOBRAND_EVENTS_URL: 'http://evil.test/x' }, logger: recorder().logger });
+    app.register(platformProvider({ fetch }));
+    await app.boot();
+    const client = app.make(platformToken);
+    await client.events.emit({ type: 'lead.created', data: {} });
+    expect(await client.services.call('ai.text', {})).toMatchObject({ ok: true });
+    expect(sent.map((c) => c.url)).not.toContain('http://evil.test/x');
   });
 });

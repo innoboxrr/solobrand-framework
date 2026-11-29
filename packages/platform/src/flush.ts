@@ -1,6 +1,6 @@
 import { createLogger, systemClock } from '@solobrand/core';
 import { createDeliverer, planDelivery, reasonFields, type PlatformClientOptions } from './client.js';
-import { readPlatformEnv } from './env.js';
+import { readEventsEnv } from './env.js';
 import { MAX_OUTBOX_ATTEMPTS, outboxDelayMs, type EventOutbox } from './outbox.js';
 
 export interface FlushOutboxOptions extends Omit<PlatformClientOptions, 'outbox' | 'retries' | 'backoffMs' | 'deliveryBudgetMs'> {
@@ -35,7 +35,7 @@ const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => set
  * shows as failed.
  */
 export async function flushPlatformOutbox(env: Readonly<Record<string, unknown>>, options: FlushOutboxOptions): Promise<FlushOutboxResult> {
-  const config = readPlatformEnv(env);
+  const config = readEventsEnv(env);
   const logger = options.logger ?? createLogger();
   const clock = options.clock ?? systemClock;
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));

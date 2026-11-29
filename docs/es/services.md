@@ -44,10 +44,10 @@ export function createPlatformClient(
 | `services.call()` | Pedir un servicio de SoloBrand por nombre (IA, imágenes…) |
 | `mail.send()` | Mandar un correo desde tu app |
 
-Lo normal es registrar `platformProvider()` en `bootstrap/app.ts`, que enlaza `platformToken` y
-comprueba al arrancar las cuatro variables que necesita (`SOLOBRAND_EVENTS_URL`,
-`SOLOBRAND_EVENTS_KEY`, `SOLOBRAND_SERVICES_URL`, `SOLOBRAND_APP_TOKEN`). Una que falta tumba el
-arranque con `platform.env_missing` y su nombre. Cómo se activa, en
+Lo normal es registrar `platformProvider()` en `bootstrap/app.ts`, que enlaza `platformToken`. Los
+servicios sólo piden `SOLOBRAND_SERVICES_URL` y `SOLOBRAND_APP_TOKEN`; si falta alguna,
+`services.call` y el correo responden `platform.env_missing` con su nombre, y los eventos del CRM
+siguen saliendo (piden sólo `SOLOBRAND_EVENTS_URL` y `SOLOBRAND_EVENTS_KEY`). Cómo se activa, en
 [Eventos y el CRM](./events-crm#activar-el-puente).
 
 ### El token de la app

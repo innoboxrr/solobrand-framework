@@ -112,7 +112,8 @@ On deploy, SoloBrand creates the app's own D1 database and R2 bucket and binds t
 | `APP_URL` | The app's own origin, where links in e-mails point. `https://` except on localhost; validated at boot. |
 | `APP_LOCALE`, `APP_DEBUG` | Default locale (`es` or `en`) and debug mode. |
 | `CORS_ORIGINS` | Optional, comma-separated exact origins allowed to call the API. Empty by default. |
-| `SOLOBRAND_APP_TOKEN` | The app's token for SoloBrand's services and CRM events. See [SoloBrand services](./services). |
+| `SOLOBRAND_APP_TOKEN`, `SOLOBRAND_SERVICES_URL` | SoloBrand's services (AI, mail…). See [SoloBrand services](./services). Not needed for CRM events. |
+| `SOLOBRAND_EVENTS_URL`, `SOLOBRAND_EVENTS_KEY` | CRM events: all they need. See [Events and the SoloBrand CRM](./events-crm). |
 
 Configuration is validated once, at boot: a bad value stops the app naming its path (`app.url`), never halfway through a request. See [Configuration](./configuration).
 

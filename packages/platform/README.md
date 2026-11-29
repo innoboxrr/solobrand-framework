@@ -7,25 +7,29 @@ Part of the [SoloBrand framework](../../README.md). Public API: `src/index.ts` (
 An app never holds a provider key. Mail, AI, images… are asked of SoloBrand with the app's own
 token, and SoloBrand charges credits. An app **is** an event source of the CRM.
 
-## Env (Worker vars / secrets) — all required
+## Env (Worker vars / secrets) — two independent parts
 
-| Name | What |
-|---|---|
-| `SOLOBRAND_EVENTS_URL` | Where events are POSTed (https; http only to `localhost`). |
-| `SOLOBRAND_EVENTS_KEY` | The event source's signing key (secret, ≥ 16 chars). |
-| `SOLOBRAND_SERVICES_URL` | Base of the services layer (https). |
-| `SOLOBRAND_APP_TOKEN` | The app's token (secret), sent as `Authorization: Bearer` to services only. |
+| Name | Part | What |
+|---|---|---|
+| `SOLOBRAND_EVENTS_URL` | events | Where events are POSTed (https; http only to `localhost`). |
+| `SOLOBRAND_EVENTS_KEY` | events | The event source's signing key (secret, ≥ 16 chars). |
+| `SOLOBRAND_SERVICES_URL` | services | Base of the services layer (https). |
+| `SOLOBRAND_APP_TOKEN` | services | The app's token (secret), sent as `Authorization: Bearer` to services only. |
 
-`createPlatformClient` fails at once on a missing one with
-`AppError('internal', 'platform.env_missing', { params: { missing: 'A, B' } })` listing **every**
-missing name (never values); a bad URL/short key gives `platform.env_invalid`.
+**Events** (`events.emit`, `events.sale.*`, the outbox and `flushPlatformOutbox`) need only the
+two events vars. **Services** (`services.call`, `mail.send`) need only the two services vars. An
+app linked only as an event source sends its events without the services vars.
+
+A part that is missing or wrong degrades alone: an event goes to the outbox if there is one (the
+cron sends it once the part is set) or is dropped with `platform.event_dropped` (type and id
+only); `services.call` and `mail.send` answer `err(platform.env_missing | platform.env_invalid)`,
+naming the missing vars of their part (`{ params: { missing: 'A, B' } }`, never values). Nothing
+is thrown at the request. `readEventsEnv` / `readServicesEnv` read one part; `readPlatformEnv`
+both. `createPlatformClient` refuses at once a var that is set but wrong (T-PL-2), and throws when neither part is set.
 
 `platformProvider()` is lazy: the app boots without them (local dev, tests, an app not linked
-yet). On first use it logs `platform.not_configured` once and the client degrades: an event goes
-to the outbox if there is one (the cron sends it once the app is linked) or is dropped with
-`platform.event_dropped` (type and id only); `services.call` and `mail.send` answer
-`err(platform.env_missing | platform.env_invalid)`. Nothing is thrown at the request.
-`platformProvider({ strict: true })` keeps the old boot check.
+yet). On first use it logs `platform.not_configured` once per unusable part (`part: 'events' |
+'services'`). `platformProvider({ strict: true })` keeps the old boot check (all four).
 
 ## Use
 

@@ -1,6 +1,6 @@
 import { AppError, createLogger, err, ok, redactString, SECRET_KEY_PATTERN, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
 import type { PlatformClient, SaleInput } from './index.js';
-import { readPlatformEnv, type PlatformEnv } from './env.js';
+import { readEventsEnv, readPlatformEnv, readServicesEnv, type EventsEnv, type ServicesEnv } from './env.js';
 import { outboxDelayMs, type EventOutbox } from './outbox.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
 import { ulid } from './ulid.js';
@@ -225,7 +225,7 @@ export interface Deliverer {
   deliver(type: string, id: string, body: string, plan: DeliveryPlan): Promise<DeliveryOutcome>;
 }
 
-export function createDeliverer(config: PlatformEnv, deps: { doFetch: typeof fetch; logger: Logger; clock: Clock; sleep: (ms: number) => Promise<void> }): Deliverer {
+export function createDeliverer(config: EventsEnv, deps: { doFetch: typeof fetch; logger: Logger; clock: Clock; sleep: (ms: number) => Promise<void> }): Deliverer {
   const { doFetch, logger, clock, sleep } = deps;
   return {
     async deliver(type, id, body, plan) {
@@ -279,10 +279,6 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
 // ── The client ─────────────────────────────────────────────────────────
 
 /**
- * Builds the client. Reads the env first: a missing/invalid name throws at boot
- * (`platform.env_missing` / `platform.env_invalid`), never later in a request.
- */
-/**
  * Checks an event and serializes its signed body (`{ id, type, occurredAt, data, contact? }`,
  * secrets scrubbed). `null` (logged as `platform.event_invalid`) when it cannot be sent.
  */
@@ -308,12 +304,60 @@ export function buildEventBody(event: EmitInput, clock: Clock, logger: Logger): 
   }
 }
 
+/** One part of the platform env (events, services): read, or why it cannot be. */
+export type EnvPart<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly messageKey: string; readonly params: Record<string, string | number> };
+
+export function envPart<T>(read: () => T): EnvPart<T> {
+  try {
+    return { ok: true, value: read() };
+  } catch (error) {
+    if (error instanceof AppError) return { ok: false, messageKey: error.messageKey, params: { ...(error.params ?? {}) } };
+    throw error;
+  }
+}
+
+/**
+ * An event that cannot be delivered now (the events part of the env is missing or wrong): kept in
+ * the outbox when there is one (the cron sends it once the app is linked) or dropped with a warning.
+ * Only the type and the id are logged, never the contact or data.
+ */
+export async function keepOrDrop(built: { type: string; id: string; body: string }, outbox: EventOutbox | undefined, clock: Clock, logger: Logger): Promise<void> {
+  if (outbox) {
+    try {
+      await outbox.save({ id: built.id, type: built.type, body: built.body }, clock.now());
+      logger.warn('platform.event_queued', { type: built.type, id: built.id, reason: 'not_configured' });
+      return;
+    } catch (error) {
+      logger.error('platform.outbox_failed', { type: built.type, id: built.id, step: 'save', error: errorName(error) });
+    }
+  }
+  logger.warn('platform.event_dropped', { type: built.type, id: built.id, reason: 'not_configured' });
+}
+
+/**
+ * Builds the client. The two parts of the env are independent: events need only
+ * SOLOBRAND_EVENTS_URL + SOLOBRAND_EVENTS_KEY, services and mail only SOLOBRAND_SERVICES_URL +
+ * SOLOBRAND_APP_TOKEN. A part that is missing or wrong degrades alone: events go to the outbox
+ * (or are dropped with a warning), services and mail answer `err(platform.env_missing |
+ * platform.env_invalid)`. With neither part usable it throws (`readPlatformEnv`'s error).
+ *
+ * `refuseInvalid` (what `createPlatformClient` asks for): a part that is SET but wrong (an
+ * http URL, credentials or a query in it, a short key) throws at once (T-PL-2), so a token or a
+ * signed event is never one typo away from the wrong host. Only a part missing entirely degrades.
+ */
 export function buildPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
   options: PlatformClientOptions = {},
+  build: { readonly refuseInvalid?: boolean } = {},
 ): PlatformClient {
-  const config: PlatformEnv = readPlatformEnv(env);
+  const eventsEnv: EnvPart<EventsEnv> = envPart(() => readEventsEnv(env));
+  const servicesEnv: EnvPart<ServicesEnv> = envPart(() => readServicesEnv(env));
+  if (!eventsEnv.ok && !servicesEnv.ok) readPlatformEnv(env); // throws, naming everything missing
+  if (build.refuseInvalid === true) {
+    if (!eventsEnv.ok && eventsEnv.messageKey === 'platform.env_invalid') readEventsEnv(env); // throws
+    if (!servicesEnv.ok && servicesEnv.messageKey === 'platform.env_invalid') readServicesEnv(env); // throws
+  }
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const logger = options.logger ?? createLogger();
   const clock = options.clock ?? systemClock;
@@ -328,7 +372,7 @@ export function buildPlatformClient(
 
   // ── events ──
   const plan = planDelivery({ retries: options.retries, backoffMs: options.backoffMs, timeoutMs, deliveryBudgetMs: options.deliveryBudgetMs });
-  const deliverer = createDeliverer(config, { doFetch, logger, clock, sleep });
+  const deliverer = eventsEnv.ok ? createDeliverer(eventsEnv.value, { doFetch, logger, clock, sleep }) : null;
   const outbox = options.outbox;
 
   async function deliver(type: string, id: string, body: string): Promise<void> {
@@ -342,6 +386,7 @@ export function buildPlatformClient(
         logger.error('platform.outbox_failed', { type, id, step: 'save', error: errorName(error) });
       }
     }
+    if (deliverer === null) return keepOrDrop({ type, id, body }, outbox, clock, logger);
     const outcome = await deliverer.deliver(type, id, body, plan);
     if (kept && outbox) {
       try {
@@ -363,7 +408,7 @@ export function buildPlatformClient(
     const built = buildEventBody(event, clock, logger);
     if (built === null) return;
     const { type, id, body } = built;
-    const job = deliver(type, id, body).catch((error: unknown) => {
+    const job = (deliverer === null ? keepOrDrop(built, outbox, clock, logger) : deliver(type, id, body)).catch((error: unknown) => {
       logger.error('platform.event_failed', { type, id, error: errorName(error) });
     });
     ctx.waitUntil(job);
@@ -392,13 +437,18 @@ export function buildPlatformClient(
   }
 
   // ── services ──
-  const servicesBase = config.servicesUrl.href.replace(/\/+$/, '');
+  const servicesBase = servicesEnv.ok ? servicesEnv.value.servicesUrl.href.replace(/\/+$/, '') : '';
 
   async function call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>): Promise<Result<O>> {
     if (!isValidName(service)) {
       logger.error('platform.service_invalid', {});
       return err(appError('internal', 'platform.service_invalid', { params: { service: String(service).slice(0, 40) } }));
     }
+    if (!servicesEnv.ok) {
+      logger.warn('platform.not_configured', { part: 'services', messageKey: servicesEnv.messageKey, ...servicesEnv.params });
+      return err(appError('unavailable', servicesEnv.messageKey, { params: servicesEnv.params }));
+    }
+    const appToken = servicesEnv.value.appToken;
     const url = `${servicesBase}/${service}`;
     let response: Response;
     try {
@@ -407,7 +457,7 @@ export function buildPlatformClient(
         withTimeout({
           method: 'POST',
           redirect: 'manual',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${config.appToken}` },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${appToken}` },
           body: JSON.stringify(input ?? {}),
         }),
       );

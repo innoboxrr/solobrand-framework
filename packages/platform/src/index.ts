@@ -58,15 +58,17 @@ export interface PlatformClient {
 export const platformToken: Token<PlatformClient> = token<PlatformClient>('platform');
 
 /**
- * The client for this request. Throws at once (`platform.env_missing` / `platform.env_invalid`)
- * when a `SOLOBRAND_*` var is missing or wrong. `options` is an F8 addition (fetch, logger, retries…).
+ * The client for this request. Throws at once with `platform.env_invalid` when a `SOLOBRAND_*`
+ * var is set but wrong, and with `platform.env_missing` when neither part is set. A part missing
+ * entirely degrades alone: events (EVENTS_URL + EVENTS_KEY) without the services vars still go
+ * out, and services then answer `platform.env_missing`. `options` is an F8 addition (fetch, logger, retries…).
  */
 export function createPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
   options?: PlatformClientOptions,
 ): PlatformClient {
-  return buildPlatformClient(env, ctx, options);
+  return buildPlatformClient(env, ctx, options, { refuseInvalid: true });
 }
 
 export {
@@ -95,7 +97,19 @@ export {
   type EventOutbox,
   type OutboxEvent,
 } from './outbox.js';
-export { MIN_EVENTS_KEY_LENGTH, PLATFORM_ENV_KEYS, readPlatformEnv, type PlatformEnv, type PlatformEnvKey } from './env.js';
+export {
+  EVENTS_ENV_KEYS,
+  MIN_EVENTS_KEY_LENGTH,
+  PLATFORM_ENV_KEYS,
+  SERVICES_ENV_KEYS,
+  readEventsEnv,
+  readPlatformEnv,
+  readServicesEnv,
+  type EventsEnv,
+  type PlatformEnv,
+  type PlatformEnvKey,
+  type ServicesEnv,
+} from './env.js';
 export { platformMailer } from './mailer.js';
 export { platformMessages } from './messages.js';
 export { flushPlatformOutboxOf, platformExecutionToken, platformOutboxToken, platformProvider, type PlatformProviderOptions } from './provider.js';

@@ -153,20 +153,26 @@ app.register(platformProvider({ ctx: () => currentExecutionContext }));
 eventos corre en `waitUntil`. Sin él, la entrega se inicia y se deja correr, lo que basta en
 pruebas, pero en producción el Worker podría terminar antes de que salga el evento.
 
-Las cuatro variables son **obligatorias**:
+Las variables van en dos partes independientes:
 
-| Variable | Qué es |
-|---|---|
-| `SOLOBRAND_EVENTS_URL` | A dónde se envían los eventos (`https`; `http` sólo a `localhost`) |
-| `SOLOBRAND_EVENTS_KEY` | La clave con que se firman los eventos (secreto, 16 caracteres o más) |
-| `SOLOBRAND_SERVICES_URL` | La base de la capa de servicios (`https`) |
-| `SOLOBRAND_APP_TOKEN` | El token de la app (secreto); sólo viaja a los servicios, como `Authorization: Bearer` |
+| Variable | Parte | Qué es |
+|---|---|---|
+| `SOLOBRAND_EVENTS_URL` | eventos | A dónde se envían los eventos (`https`; `http` sólo a `localhost`) |
+| `SOLOBRAND_EVENTS_KEY` | eventos | La clave con que se firman los eventos (secreto, 16 caracteres o más) |
+| `SOLOBRAND_SERVICES_URL` | servicios | La base de la capa de servicios (`https`) |
+| `SOLOBRAND_APP_TOKEN` | servicios | El token de la app (secreto); sólo viaja a los servicios, como `Authorization: Bearer` |
 
-Si falta alguna, el arranque falla con `AppError('internal', 'platform.env_missing')`, que nombra
-**todas** las que faltan (nunca sus valores). Una URL que no es `https`, que lleva usuario,
-contraseña, query o fragmento, o una clave corta, da `platform.env_invalid`. También puedes
-crear el cliente directamente con `createPlatformClient(env, ctx, options?)`, que hace la misma
-comprobación al momento.
+Los **eventos** (`events.emit`, `events.sale.*`, el outbox y su cron) sólo piden las dos de
+eventos; los **servicios** (`services.call`, el correo) sólo las dos de servicios. Una app que sólo
+es fuente de eventos del CRM manda sus eventos sin las de servicios.
+
+Si a una parte le falta algo, o algo está mal, sólo esa parte se degrada. Los eventos se guardan
+en el outbox (el cron los manda cuando la parte esté completa) o se descartan con un aviso; los
+servicios y el correo responden `platform.env_missing`, que nombra **las que faltan** de su
+parte (nunca sus valores). Una URL que no es `https`, que lleva usuario, contraseña, query o
+fragmento, o una clave corta, da `platform.env_invalid`. `createPlatformClient(env, ctx,
+options?)` rechaza al momento una variable puesta pero mal (y lanza si no hay ninguna de las dos partes); `platformProvider({ strict:
+true })` exige las cuatro al arrancar.
 
 ### Emitir un evento
 

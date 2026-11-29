@@ -1,10 +1,10 @@
-import { AppError, err, token, type Application, type Container, type Logger, type ServiceProvider, type Token } from '@solobrand/core';
-import { appError, buildEventBody, buildPlatformClient, type EmitInput, type PlatformClientOptions } from './client.js';
+import { err, token, type Application, type Container, type Logger, type ServiceProvider, type Token } from '@solobrand/core';
+import { appError, buildEventBody, buildPlatformClient, envPart, keepOrDrop, type EmitInput, type EnvPart, type PlatformClientOptions } from './client.js';
 import { flushPlatformOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
 import type { PlatformClient, SaleInput } from './index.js';
 import { platformToken } from './index.js';
 import type { EventOutbox } from './outbox.js';
-import { readPlatformEnv } from './env.js';
+import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
 
 export interface PlatformProviderOptions extends Omit<PlatformClientOptions, 'logger' | 'clock' | 'outbox'> {
@@ -46,16 +46,16 @@ const detached: ExecutionContext = {
   passThroughOnException() {},
 } as unknown as ExecutionContext;
 
-type EnvState = { readonly ok: true } | { readonly ok: false; readonly messageKey: string; readonly params: Record<string, string | number> };
+type Problem = Extract<EnvPart<unknown>, { ok: false }>;
+
+/** Whether each part of the env (events, services) can be used; checked once per app. */
+interface EnvState {
+  readonly events: EnvPart<unknown>;
+  readonly services: EnvPart<unknown>;
+}
 
 function checkEnv(env: Readonly<Record<string, unknown>>): EnvState {
-  try {
-    readPlatformEnv(env);
-    return { ok: true };
-  } catch (error) {
-    if (error instanceof AppError) return { ok: false, messageKey: error.messageKey, params: { ...(error.params ?? {}) } };
-    throw error;
-  }
+  return { events: envPart(() => readEventsEnv(env)), services: envPart(() => readServicesEnv(env)) };
 }
 
 /**
@@ -64,24 +64,13 @@ function checkEnv(env: Readonly<Record<string, unknown>>): EnvState {
  * (the cron sends it once the app is linked) or dropped with a warning; services and mail
  * answer `err(platform.env_missing | platform.env_invalid)`.
  */
-function unconfiguredClient(state: Extract<EnvState, { ok: false }>, app: Application, outbox: () => EventOutbox | undefined): PlatformClient {
+function unconfiguredClient(state: Problem, app: Application, outbox: () => EventOutbox | undefined): PlatformClient {
   const logger: Logger = app.logger;
   const problem = (): ReturnType<typeof appError> => appError('unavailable', state.messageKey, { params: state.params });
   async function emit(event: EmitInput): Promise<void> {
     const built = buildEventBody(event, app.clock, logger);
     if (built === null) return;
-    const box = outbox();
-    if (box) {
-      try {
-        await box.save({ id: built.id, type: built.type, body: built.body }, app.clock.now());
-        logger.warn('platform.event_queued', { type: built.type, id: built.id, reason: 'not_configured' });
-        return;
-      } catch (error) {
-        logger.error('platform.outbox_failed', { type: built.type, id: built.id, step: 'save', error: error instanceof Error ? error.name : 'unknown' });
-      }
-    }
-    // Only the type and the id — never the contact or data.
-    logger.warn('platform.event_dropped', { type: built.type, id: built.id, reason: 'not_configured' });
+    await keepOrDrop(built, outbox(), app.clock, logger);
   }
   const sale =
     (type: string) =>
@@ -114,7 +103,11 @@ export function platformProvider(options: PlatformProviderOptions = {}): Service
       const envState = (): EnvState => {
         if (state === null) {
           state = checkEnv(app.env);
-          if (!state.ok) app.logger.warn('platform.not_configured', { messageKey: state.messageKey, ...state.params });
+          // One warning per part that cannot be used (never the values).
+          for (const part of ['events', 'services'] as const) {
+            const p = state[part];
+            if (!p.ok) app.logger.warn('platform.not_configured', { part, messageKey: p.messageKey, ...p.params });
+          }
         }
         return state;
       };
@@ -135,9 +128,10 @@ export function platformProvider(options: PlatformProviderOptions = {}): Service
         if (cached) return cached;
         const s = envState();
         const box = resolveOutbox();
-        const client = s.ok
+        // A part that cannot be used degrades alone (inside the client); with neither, nothing reaches SoloBrand.
+        const client = s.events.ok || s.services.ok
           ? buildPlatformClient(app.env, executionOf(c), { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) })
-          : unconfiguredClient(s, app, resolveOutbox);
+          : unconfiguredClient(s.services as Problem, app, resolveOutbox);
         clients.set(c, client);
         return client;
       });
@@ -164,9 +158,10 @@ export async function flushPlatformOutboxOf(
 ): Promise<FlushOutboxResult> {
   const none: FlushOutboxResult = { delivered: 0, retried: 0, failed: 0 };
   if (!app.has(platformOutboxToken)) return none;
-  const state = checkEnv(app.env);
+  // Only the events part: the outbox holds events, services are not needed to deliver them.
+  const state = envPart(() => readEventsEnv(app.env));
   if (!state.ok) {
-    app.logger.warn('platform.not_configured', { messageKey: state.messageKey, ...state.params });
+    app.logger.warn('platform.not_configured', { part: 'events', messageKey: state.messageKey, ...state.params });
     return none;
   }
   return flushPlatformOutbox(app.env, { logger: app.logger, clock: app.clock, ...options, outbox: app.make(platformOutboxToken) });

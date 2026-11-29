@@ -455,3 +455,25 @@ describe('defaults', () => {
     spy.mockRestore();
   });
 });
+
+describe('readEventsEnv / readServicesEnv', () => {
+  it('each part asks only for its own two vars', async () => {
+    const { readEventsEnv, readServicesEnv } = await import('./index.js');
+    expect(readEventsEnv({ SOLOBRAND_EVENTS_URL: 'https://e.test/v1', SOLOBRAND_EVENTS_KEY: KEY }).eventsUrl.host).toBe('e.test');
+    expect(() => readEventsEnv({ SOLOBRAND_SERVICES_URL: 'https://s.test', SOLOBRAND_APP_TOKEN: 't' })).toThrowError(/SOLOBRAND_EVENTS_URL, SOLOBRAND_EVENTS_KEY/);
+    expect(readServicesEnv({ SOLOBRAND_SERVICES_URL: 'https://s.test/v1', SOLOBRAND_APP_TOKEN: 't' }).appToken).toBe('t');
+    expect(() => readServicesEnv({ SOLOBRAND_EVENTS_URL: 'https://e.test', SOLOBRAND_EVENTS_KEY: KEY })).toThrowError(/SOLOBRAND_SERVICES_URL, SOLOBRAND_APP_TOKEN/);
+    expect(() => readEventsEnv({ SOLOBRAND_EVENTS_URL: 'https://e.test', SOLOBRAND_EVENTS_KEY: 'short' })).toThrowError(expect.objectContaining({ messageKey: 'platform.env_invalid' }));
+  });
+
+  it('createPlatformClient works with only the events vars, and throws with nothing', async () => {
+    const { createPlatformClient } = await import('./index.js');
+    const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    expect(() => createPlatformClient({ SOLOBRAND_EVENTS_URL: 'https://e.test/v1', SOLOBRAND_EVENTS_KEY: KEY }, ctx)).not.toThrow();
+    expect(() => createPlatformClient({}, ctx)).toThrowError(expect.objectContaining({ messageKey: 'platform.env_missing' }));
+    // A part that is set but wrong is refused at construction, even with the other part fine (T-PL-2).
+    const EV = { SOLOBRAND_EVENTS_URL: 'https://e.test/v1', SOLOBRAND_EVENTS_KEY: KEY };
+    expect(() => createPlatformClient({ ...EV, SOLOBRAND_SERVICES_URL: 'http://s.test', SOLOBRAND_APP_TOKEN: 't' }, ctx)).toThrowError(expect.objectContaining({ messageKey: 'platform.env_invalid' }));
+    expect(() => createPlatformClient({ ...EV, SOLOBRAND_EVENTS_KEY: 'short', SOLOBRAND_SERVICES_URL: 'https://s.test', SOLOBRAND_APP_TOKEN: 't' }, ctx)).toThrowError(expect.objectContaining({ messageKey: 'platform.env_invalid' }));
+  });
+});

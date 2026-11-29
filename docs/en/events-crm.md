@@ -60,7 +60,7 @@ Listeners run inside the request that emitted the event. Keep them short; for sl
 
 `@solobrand/platform` (the client that posts events to SoloBrand) is not implemented yet: `createPlatformClient` still throws. What follows is its frozen contract.
 
-An app declares which CRM events it sends, and posts them through the platform client, which signs them with the app's own token (secret `SOLOBRAND_APP_TOKEN`):
+An app declares which CRM events it sends, and posts them through the platform client, which signs them with the event source's key (secret `SOLOBRAND_EVENTS_KEY`, posted to `SOLOBRAND_EVENTS_URL`; these two are all events need):
 
 ```ts
 import { platformToken } from '@solobrand/platform';
