@@ -125,15 +125,9 @@ export default async function (api) {
   for the exact API rename it exists for.
 - Applied codemods are recorded in the app's `.solobrand/codemods.json` and never run twice.
 
-> **Pending decision (integrator):** `sb upgrade` (`packages/cli/src/commands/upgrade/`)
-> already reads the same `solobrand.codemods` field, but runs each codemod as
-> `fn({ cwd, out, from, to, version })` with direct disk access — no ledger, no buffered
-> writes, no path confinement. Until one contract is chosen, a package must not ship a
-> codemod: it would run differently under `sb upgrade` and under the reference runner.
-
-The reference runner is `codemods/runner.mjs` (`runCodemods`, `planCodemods`); run it by hand with
-`node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd my-app --dry-run`. See
-`codemods/README.md`.
+`sb upgrade` is the one runner (`packages/cli/src/commands/upgrade/codemods.ts`, P24-68): it
+gives every guarantee above and also passes `from`, `to` and `version` in `api`. The old
+reference runner (`codemods/runner.mjs`) was removed with that change.
 
 ## How the release workflow is locked down (SEC-010)
 
@@ -217,7 +211,6 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
 | `scripts/release/pack.mjs` | gate → `npm pack` of every version not on npm → `plan.json` |
 | `scripts/release/publish.mjs` | `--plan`: publish those tarballs with `npm publish --provenance --access public`; without it: gate + publish package dirs (manual) |
 | `scripts/release/prepublish-check.mjs` | the gate |
-| `codemods/runner.mjs` | codemod runner and format reference |
 | `.gitattributes` | LF everywhere |
 
 ## Status
@@ -230,10 +223,10 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
   `NPM_TOKEN`, optional reviewer gate via the `npm` environment, tags + GitHub releases;
   hardened CI (actionlint, CRLF guard, Node 22, npm cache, one job per package, golden
   allowed to fail behind `GOLDEN_REQUIRED`, informational release readiness); pre-publish
-  gate; `version.mjs`, `pack.mjs`, `publish.mjs`; reference codemod runner with ledger, dry
-  run, atomic writes and path confinement; `.gitattributes`; this policy; `SECURITY.md`.
+  gate; `version.mjs`, `pack.mjs`, `publish.mjs`; the codemod runner with ledger, dry
+  run, atomic writes and path confinement (now `sb upgrade`'s, P24-68); `.gitattributes`; this policy; `SECURITY.md`.
   **SEC-010: Fixed.**
-- **Tested** (`node --test scripts/release/*.test.mjs codemods/*.test.mjs`, 50 tests, in
+- **Tested** (`node --test scripts/release/*.test.mjs`, 50 tests, in
   CI; plus `security/tests/ci/supply-chain.test.ts` in `npm test`): the gate refuses stub
   calls, missing/empty Status, missing README, unbuilt dist, version drift, off-version
   internal deps, no repository, missing `main`; allows core's own `notImplemented`
@@ -258,6 +251,4 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
     PRs, make the repository public (npm provenance; also frees Actions minutes), unblock
     Actions billing, then run the first publish explicitly.
   - F3 auth: replace the `notImplemented` above.
-  - Integrator: choose one codemod contract — `sb upgrade`'s own loop or
-    `codemods/runner.mjs` (see the note under “Codemod format”) — and delete the other.
   - `docs/upgrade/` starts at the first breaking release.

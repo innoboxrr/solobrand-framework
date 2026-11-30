@@ -20,6 +20,7 @@ import { declaredPackages, installedPackage, isRecord, readJson, solobrandField,
 import { nodeRunner, tail, type Runner } from '../support/process.js';
 import { compareVersions, maxVersion, parseVersion } from '../support/semver.js';
 import { fetchPackage, registryBase, type FetchLike, type RegistryInfo } from './registry.js';
+import { CodemodFailed, runCodemods } from './codemods.js';
 
 export interface UpgradeDeps {
   readonly runner?: Runner;
@@ -190,19 +191,25 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
         if (pkg !== null) codemods.push(...codemodsOf(r.name, pkg.dir, pkg.json, r.installed, target));
       }
       codemods.sort((a, b) => compareVersions(a.version, b.version) || (a.package < b.package ? -1 : 1));
-      const ran: string[] = [];
-      for (const c of codemods) {
-        const id = `${c.package}@${c.version}`;
-        try {
-          const fn = await loadHook(c.dir, c.module);
-          ctx.out.info(t('cli.upgrade.codemod', { id }));
-          await fn({ cwd: ctx.cwd, out: ctx.out, from: plan.find((p) => p.name === c.package)?.from ?? null, to: target, version: c.version });
-          ran.push(id);
-        } catch (e) {
-          ctx.out.error(e instanceof HookError ? hookErrorText(e, c.package) : t('cli.upgrade.codemod_failed', { id, detail: e instanceof Error ? e.message : String(e) }));
-          setData(ctx, { codemods: ran, failedCodemod: id });
-          return 1;
-        }
+      // The one runner (./codemods.ts): buffered writes, confined to the app, recorded in the ledger.
+      let ran: readonly string[] = [];
+      try {
+        const result = await runCodemods({
+          cwd: ctx.cwd,
+          steps: codemods,
+          from: (name) => plan.find((p) => p.name === name)?.from ?? null,
+          to: target,
+          log: (m) => ctx.out.info(m),
+        });
+        ran = result.ran.map((id) => id.split(':')[0] ?? id);
+        for (const id of result.ran) ctx.out.info(t('cli.upgrade.codemod', { id: id.split(':')[0] ?? id }));
+        setData(ctx, { codemodsSkipped: result.skipped, codemodsChanged: result.changed });
+      } catch (e) {
+        if (!(e instanceof CodemodFailed)) throw e;
+        const id = `${e.step.package}@${e.step.version}`;
+        ctx.out.error(e.cause instanceof HookError ? hookErrorText(e.cause, e.step.package) : t('cli.upgrade.codemod_failed', { id, detail: e.message }));
+        setData(ctx, { codemods: ran, failedCodemod: id });
+        return 1;
       }
       setData(ctx, { codemods: ran });
 

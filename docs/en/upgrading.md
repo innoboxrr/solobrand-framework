@@ -75,21 +75,14 @@ Your code outside generated files, and the code inside your huecos, is rewritten
 
 ## Codemods
 
-A codemod is a small script a package ships to rewrite app code for one breaking change. The runner applies every codemod whose version lies between the one you had and the one you installed. Until `sb upgrade` calls it, run it from a checkout of the framework repository (`codemods/runner.mjs`, Node 22+, no dependencies) against your app. No package ships a codemod yet.
-
-```bash
-node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd ../my-app --dry-run
-node codemods/runner.mjs --from 0.2.0 --cwd ../my-app        # --to = the installed version
-```
-
-It is also callable from code: `runCodemods({ cwd, from, to, dryRun?, packages?, only?, log? })` returns `{ ran, skipped, changed }`; `planCodemods(packages, from, to)` returns the plan without running it.
+A codemod is a small script a package ships to rewrite app code for one breaking change. `sb upgrade` runs them: after installing the new version it applies every codemod the packages declare for the versions between the one you had and the one you installed, in order, then regenerates from `app.json`. `sb upgrade --dry-run` shows the plan without touching anything. It is the one runner (P24-68); no package ships a codemod yet.
 
 The runner guarantees that:
 
 - **writes are all or nothing**: they are buffered and applied only when the codemod returns, so a codemod that throws changes nothing;
 - **only the app is touched**: reads and writes outside the app root are refused, and `node_modules`, `dist`, `.git`, `.wrangler`, `.solobrand` and `coverage` are never listed;
 - **nothing runs twice**: each applied codemod is recorded in the app's `.solobrand/codemods.json`;
-- **`--dry-run` writes nothing**, not even that ledger.
+- **a dry run writes nothing**, not even that ledger.
 
 ### Writing a codemod
 

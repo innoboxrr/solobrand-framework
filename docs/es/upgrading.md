@@ -82,20 +82,11 @@ npx sb verify && npx sb guard && npx sb audit && npm test
 
 ## Codemods
 
-Un codemod es un módulo que hace en tu app el cambio de código que exige una versión. El
-ejecutor es `codemods/runner.mjs` del repositorio del framework (sin dependencias, Node ≥ 20):
-
-```bash
-node codemods/runner.mjs --from 0.2.0 --to 0.3.0 --cwd ../mi-app --dry-run
-node codemods/runner.mjs --from 0.2.0 --cwd ../mi-app   # --to = la versión instalada
-```
-
-| Opción | Qué hace |
-|---|---|
-| `--from` | La versión desde la que actualizas. |
-| `--to` | La versión a la que llegas (por defecto, la instalada). |
-| `--cwd` | La carpeta de la app. |
-| `--dry-run` | No escribe nada, ni siquiera el registro. |
+Un codemod es un módulo que hace en tu app el cambio de código que exige una versión. Los corre
+`sb upgrade`: después de instalar la versión nueva, aplica cada codemod que los paquetes
+declaran para las versiones entre la que tenías y la que instalaste, en orden, y luego
+regenera desde `app.json`. `sb upgrade --dry-run` muestra el plan sin tocar nada. Es el único
+ejecutor (P24-68); todavía ningún paquete trae codemods.
 
 Lo que el ejecutor garantiza (y prueba):
 

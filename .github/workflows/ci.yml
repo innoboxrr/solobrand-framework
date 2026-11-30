@@ -60,8 +60,8 @@ jobs:
             echo "Fix: git add --renormalize . && commit"
             exit 1
           fi
-      - name: Release scripts and codemod runner tests
-        run: node --test scripts/release/*.test.mjs codemods/*.test.mjs
+      - name: Release script tests
+        run: node --test scripts/release/*.test.mjs
 
   # Build + typecheck + the whole suite, on every supported Node.
   build:
