@@ -413,7 +413,7 @@ Lo que el motor garantiza (y prueba):
   se numera).
 - Rutas inseguras de una pieza (`../`, absolutas, el manifiesto, los huérfanos) se rechazan, y
   `generate()` vuelve a validar el spec antes de que corra cualquier pieza.
-- Los archivos obsoletos se reportan en `obsolete` pero no se borran solos: la CLI te pregunta.
+- Los archivos obsoletos se reportan en `obsolete` pero no se borran solos. La CLI los borra sólo con un sí: `sb generate --prune`, o «s» a su pregunta en una terminal interactiva. Antes copia cada uno a `.solobrand/orphans/<cuándo>/<ruta>`, y un «no» queda anotado en `.solobrand/obsolete.json` para un `--prune` posterior (P24-67).
 
 ::: tip Para IAs
 Una IA que trabaja en tu app sigue las mismas reglas (`AGENTS.md` y `CLAUDE.md` vienen en la

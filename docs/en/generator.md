@@ -321,7 +321,7 @@ Nothing you wrote is ever lost:
 - A generated file edited **outside** its huecos (its skeleton no longer matches the manifest) is never overwritten silently: `generate` refuses and writes nothing (`refused` in the report). With `--force` (and always in `sb fix`) the whole file is first kept as `.solobrand/orphans/<path>/__file__.txt`.
 - Files checked out with CRLF (Git for Windows, `core.autocrlf=true`) are read as LF: hashes, huecos and `guard` ignore the line ending, and a rewritten file keeps the one it had. New files are LF; the app template ships a `.gitattributes` with `* text=auto eol=lf`.
 
-A second, different orphan with the same name is numbered, never overwritten. `generate` reports orphans and obsolete files; it leaves obsolete files on disk.
+A second, different orphan with the same name is numbered, never overwritten. `generate` reports orphans and obsolete files; it leaves obsolete files on disk. The CLI deletes them only with a yes: `sb generate --prune`, or «y» to its question in an interactive terminal. Each one is copied first to `.solobrand/orphans/<when>/<path>`, and a «no» is remembered in `.solobrand/obsolete.json` for a later `--prune` (P24-67).
 
 ## The manifest
 

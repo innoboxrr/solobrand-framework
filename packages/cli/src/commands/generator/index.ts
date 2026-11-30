@@ -8,6 +8,7 @@ import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
 import { nodeFileSystem, OutsideRootError, posixRoot } from '../support/fs.js';
+import { pruneObsolete, readPending, terminalConfirm, writePending } from './prune.js';
 
 function isGeneratorKey(key: string): key is GeneratorMessageKey {
   return key in generatorMessages.en;
@@ -32,11 +33,16 @@ export interface GenerateOutcome {
   readonly report: EngineReport | null;
 }
 
-/** generate on an app root, printing as it goes (shared with `sb upgrade`). */
-export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFileSystem()): Promise<GenerateOutcome> {
+/**
+ * generate on an app root, printing as it goes (shared with `sb upgrade`). Files app.json no longer
+ * produces are deleted only with a yes: `--prune`, or `confirm` (the terminal's question) answering
+ * yes; each is copied to `.solobrand/orphans/` first (P24-67).
+ */
+export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFileSystem(), confirm: ((question: string) => Promise<boolean>) | null = null): Promise<GenerateOutcome> {
   const root = posixRoot(ctx.cwd);
   const dryRun = ctx.flags['dry-run'] === true;
   const force = ctx.flags['force'] === true;
+  const prune = ctx.flags['prune'] === true;
   const spec = await readSpec(fs, root);
   if (!spec.ok) {
     printFindings(ctx, spec.findings);
@@ -60,21 +66,45 @@ export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFile
   }
   for (const p of report.written) ctx.out.info(`  ${dryRun ? '~' : '+'} ${p}`);
   for (const o of report.orphans) ctx.out.warn(t('cli.generate.orphan', { path: o.path, name: o.name, orphan: o.orphan }));
-  for (const p of report.obsolete) ctx.out.warn(t('cli.generate.obsolete', { path: p }));
+  let pruned: readonly string[] = [];
+  // This run's obsolete files and the ones left by an earlier «no» (the manifest no longer lists those).
+  const candidates = dryRun ? report.obsolete : [...new Set([...report.obsolete, ...(await readPending(ctx.cwd))])].sort();
+  if (candidates.length > 0 && !dryRun) {
+    const yes = prune || (confirm !== null && (await confirm(t('cli.generate.prune_question', { count: candidates.length }))));
+    if (yes) {
+      try {
+        const result = await pruneObsolete(ctx.cwd, candidates);
+        await writePending(ctx.cwd, []);
+        pruned = result.pruned;
+        for (const p of pruned) ctx.out.info(`  - ${p}`);
+        if (result.backup !== null) ctx.out.success(t('cli.generate.pruned', { count: pruned.length, backup: result.backup }));
+      } catch (e) {
+        if (!(e instanceof OutsideRootError)) throw e;
+        ctx.out.error(t('cli.generate.outside_root', { path: e.path }));
+        return { code: 1, report };
+      }
+    } else {
+      for (const p of candidates) ctx.out.warn(t('cli.generate.obsolete', { path: p }));
+      await writePending(ctx.cwd, candidates);
+      ctx.out.info(t('cli.generate.prune_hint'));
+    }
+  } else {
+    for (const p of report.obsolete) ctx.out.warn(t('cli.generate.obsolete', { path: p }));
+  }
   ctx.out.success(
     t(dryRun ? 'cli.generate.dry_run' : 'cli.generate.done', { written: report.written.length, unchanged: report.unchanged.length, skipped: report.skipped.length }),
   );
-  setData(ctx, { dryRun, written: report.written, unchanged: report.unchanged, skipped: report.skipped, orphans: report.orphans, obsolete: report.obsolete });
+  setData(ctx, { dryRun, written: report.written, unchanged: report.unchanged, skipped: report.skipped, orphans: report.orphans, obsolete: candidates, pruned });
   return { code: 0, report };
 }
 
-export function makeGenerateCommand(name: 'generate' | 'import', fs?: FileSystem): Command {
+export function makeGenerateCommand(name: 'generate' | 'import', fs?: FileSystem, confirm: () => ((question: string) => Promise<boolean>) | null = terminalConfirm): Command {
   return {
     name,
     description: name === 'generate' ? 'cli.generate.description' : 'cli.import.description',
-    usage: `sb ${name} [--dry-run] [--force]`,
+    usage: `sb ${name} [--dry-run] [--force] [--prune]`,
     async run(ctx) {
-      return (await runGenerate(ctx, fs)).code;
+      return (await runGenerate(ctx, fs, confirm())).code;
     },
   };
 }

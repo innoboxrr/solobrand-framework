@@ -4,7 +4,7 @@ import { generatorMessages, type CheckFinding } from '@solobrand/generator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../../output/messages.js';
 import { makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
-import { findingText, generatorCommands, makeCheckCommand } from './index.js';
+import { findingText, generatorCommands, makeCheckCommand, makeGenerateCommand } from './index.js';
 
 const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/reservas.app.json'), 'utf8');
 const cmd = (name: string) => {
@@ -35,6 +35,40 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     const again = makeCtx(cwd);
     expect(await cmd('import').run(again)).toBe(0);
     expect(again.out.collected['written']).toEqual([]);
+  });
+
+  it('a model taken out of app.json: its files stay without a yes; --prune deletes them with a copy in .solobrand/orphans/ (P24-67)', async () => {
+    const cwd = app();
+    expect(await cmd('generate').run(makeCtx(cwd))).toBe(0);
+    const parsed = JSON.parse(spec) as { models: Record<string, unknown> };
+    delete parsed.models['Sala'];
+    (parsed.models['Sede'] as { has_many?: string[] }).has_many = [];
+    writeFileSync(join(cwd, 'app.json'), JSON.stringify(parsed, null, 2));
+    // No terminal and no flag: only a warning, the file is still there.
+    const asked: string[] = [];
+    const no = makeCtx(cwd);
+    expect(await makeGenerateCommand('generate', undefined, () => async (q) => (asked.push(q), false)).run(no)).toBe(0);
+    const obsolete = no.out.collected['obsolete'] as string[];
+    expect(obsolete.length).toBeGreaterThan(0);
+    expect(asked).toHaveLength(1);
+    expect(existsSync(join(cwd, obsolete[0] ?? ''))).toBe(true);
+    // The «no» is remembered: the manifest no longer lists them, .solobrand/obsolete.json does.
+    expect(JSON.parse(readFileSync(join(cwd, '.solobrand/obsolete.json'), 'utf8'))).toEqual(obsolete);
+    // --prune: deleted, each copied first.
+    const yes = makeCtx(cwd, [], { prune: true });
+    expect(await makeGenerateCommand('generate', undefined, () => null).run(yes)).toBe(0);
+    const pruned = yes.out.collected['pruned'] as string[];
+    expect(pruned).toEqual(obsolete);
+    for (const p of pruned) expect(existsSync(join(cwd, p))).toBe(false);
+    expect(yes.text()).toContain('.solobrand/orphans/');
+    const { readdirSync } = await import('node:fs');
+    const runs = readdirSync(join(cwd, '.solobrand/orphans'));
+    expect(runs.length).toBeGreaterThan(0);
+    // Every deleted file has its copy in this run's folder (the generator keeps its hueco orphans there too).
+    for (const p of pruned) expect(runs.some((r) => existsSync(join(cwd, '.solobrand/orphans', r, p)))).toBe(true);
+    expect(existsSync(join(cwd, '.solobrand/obsolete.json'))).toBe(false);
+    // The app is consistent afterwards.
+    expect(await cmd('verify').run(makeCtx(cwd))).toBe(0);
   });
 
   it('--dry-run writes nothing', async () => {
