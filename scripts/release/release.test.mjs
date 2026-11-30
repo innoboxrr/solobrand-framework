@@ -8,7 +8,7 @@ import { checkPackedFiles, checkRepo, findStubCalls, hasStatusSection } from './
 import { packOne } from './pack.mjs';
 import { isPublished, publishArgs, validatePlan } from './publish.mjs';
 import { existsSync, readFileSync } from 'node:fs';
-import { topoSort } from './lib.mjs';
+import { syncGeneratorVersion, topoSort } from './lib.mjs';
 
 const tmp = [];
 after(async () => {
@@ -294,5 +294,36 @@ describe('the tarball holds what "files" promises (sb new needs the cli template
     const cli = JSON.parse(readFileSync(new URL('../../packages/cli/package.json', import.meta.url), 'utf8'));
     assert.ok(cli.files.includes('templates'));
     assert.match(cli.scripts.prepack, /copy-template/);
+  });
+});
+
+describe('syncGeneratorVersion (P24-66)', () => {
+  const made = [];
+  after(async () => {
+    for (const d of made) await rm(d, { recursive: true, force: true });
+  });
+  async function fixture(version, constant) {
+    const root = await mkdtemp(join(tmpdir(), 'sb-genver-'));
+    made.push(root);
+    await mkdir(join(root, 'packages/generator/src/manifest'), { recursive: true });
+    await writeFile(join(root, 'packages/generator/package.json'), JSON.stringify({ name: '@solobrand/generator', version }));
+    await writeFile(join(root, 'packages/generator/src/manifest/version.ts'), `/** doc */\nexport const GENERATOR_VERSION = '${constant}';\n`);
+    return root;
+  }
+  it('rewrites the constant to the bumped package version', async () => {
+    const root = await fixture('0.2.0', '0.1.3');
+    assert.equal(await syncGeneratorVersion(root), '0.2.0');
+    assert.equal(readFileSync(join(root, 'packages/generator/src/manifest/version.ts'), 'utf8'), "/** doc */\nexport const GENERATOR_VERSION = '0.2.0';\n");
+  });
+  it('leaves an up-to-date file alone and refuses a file without the constant', async () => {
+    const root = await fixture('0.1.3', '0.1.3');
+    assert.equal(await syncGeneratorVersion(root), '0.1.3');
+    await writeFile(join(root, 'packages/generator/src/manifest/version.ts'), 'export const OTHER = 1;\n');
+    await assert.rejects(() => syncGeneratorVersion(root), /no GENERATOR_VERSION/);
+  });
+  it('the real repo: the constant equals the generator package version', async () => {
+    const pkg = JSON.parse(readFileSync(new URL('../../packages/generator/package.json', import.meta.url), 'utf8'));
+    const src = readFileSync(new URL('../../packages/generator/src/manifest/version.ts', import.meta.url), 'utf8');
+    assert.ok(src.includes(`GENERATOR_VERSION = '${pkg.version}'`));
   });
 });

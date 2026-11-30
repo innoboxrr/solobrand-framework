@@ -2,8 +2,10 @@
 // The "version" step of the release: consumes .changeset/*.md, bumps every @solobrand/*
 // package to the same version (the "fixed" group in .changeset/config.json), writes each
 // CHANGELOG.md, then refreshes package-lock.json so `npm ci` keeps working on the
-// "Version Packages" PR. changesets/action runs this to build that PR.
+// "Version Packages" PR. changesets/action runs this to build that PR. It also rewrites the
+// generator's GENERATOR_VERSION constant to the new version (P24-66).
 import { spawnSync } from 'node:child_process';
+import { syncGeneratorVersion } from './lib.mjs';
 
 function step(cmd, args) {
   console.log(`→ ${cmd} ${args.join(' ')}`);
@@ -12,4 +14,5 @@ function step(cmd, args) {
 }
 
 step('npx', ['changeset', 'version']);
+console.log(`→ GENERATOR_VERSION = ${await syncGeneratorVersion(process.cwd())}`);
 step('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);

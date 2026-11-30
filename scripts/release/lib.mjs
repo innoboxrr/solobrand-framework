@@ -1,5 +1,5 @@
 // Shared helpers for the release scripts. Node-only, zero dependencies.
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 /**
@@ -91,4 +91,25 @@ export function topoSort(pkgs) {
 
 export function rel(root, p) {
   return relative(root, p).split('\\').join('/');
+}
+
+/**
+ * P24-66: the generator writes its own version into every manifest (`GENERATOR_VERSION`, a
+ * constant: the built code cannot read package.json). After `changeset version` bumps the
+ * packages, this rewrites the constant to the generator's new version, so a release never
+ * breaks the test that keeps the two equal. Returns the version written.
+ * @param {string} root
+ * @returns {Promise<string>}
+ */
+export async function syncGeneratorVersion(root) {
+  const pkg = JSON.parse(await readFile(join(root, 'packages/generator/package.json'), 'utf8'));
+  const version = String(pkg.version);
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`generator package.json: not a version: ${version}`);
+  const file = join(root, 'packages/generator/src/manifest/version.ts');
+  const src = await readFile(file, 'utf8');
+  const pattern = /export const GENERATOR_VERSION = '[^']*';/;
+  if (!pattern.test(src)) throw new Error(`${rel(root, file)}: no GENERATOR_VERSION constant to rewrite`);
+  const next = src.replace(pattern, `export const GENERATOR_VERSION = '${version}';`);
+  if (next !== src) await writeFile(file, next);
+  return version;
 }

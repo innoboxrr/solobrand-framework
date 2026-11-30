@@ -213,7 +213,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
 | `.changeset/config.json` | fixed group `@solobrand/*`, public access, base `main` |
 | `.github/workflows/release.yml` | `version-pr` / `pack` / `publish` (see the lock-down table) |
 | `.github/workflows/ci.yml` | actionlint, LF check, build + test on Node 22 (+ Windows), a job per package, golden (allowed to fail), release readiness |
-| `scripts/release/version.mjs` | `changeset version` + lockfile refresh |
+| `scripts/release/version.mjs` | `changeset version` + lockfile refresh + the generator's `GENERATOR_VERSION` rewritten to the new version (`syncGeneratorVersion`, P24-66) |
 | `scripts/release/pack.mjs` | gate → `npm pack` of every version not on npm → `plan.json` |
 | `scripts/release/publish.mjs` | `--plan`: publish those tarballs with `npm publish --provenance --access public`; without it: gate + publish package dirs (manual) |
 | `scripts/release/prepublish-check.mjs` | the gate |
