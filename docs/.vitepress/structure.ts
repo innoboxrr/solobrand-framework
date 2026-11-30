@@ -75,6 +75,7 @@ export const groups: readonly Group[] = [
     pages: [
       { path: 'events-crm', es: 'Eventos y el CRM', en: 'Events and the CRM' },
       { path: 'services', es: 'Servicios de SoloBrand', en: 'SoloBrand services' },
+      { path: 'owner-access', es: 'Acceso de dueños', en: 'Owner access' },
     ],
   },
   {

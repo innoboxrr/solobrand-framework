@@ -46,6 +46,7 @@ The sidebar groups are in this order; inside each group, pages in this order.
 | 23 | `security` | Seguridad (CSRF, CORS, cabeceras, límites) | Security (CSRF, CORS, headers, limits) | Seguridad / Security |
 | 24 | `events-crm` | Eventos y el CRM de SoloBrand | Events and the SoloBrand CRM | SoloBrand / SoloBrand |
 | 25 | `services` | Servicios de SoloBrand | SoloBrand services | SoloBrand / SoloBrand |
+| 25b | `owner-access` | Acceso de dueños (owner-access@1) | Owner access (owner-access@1) | SoloBrand / SoloBrand |
 | 26 | `frontend` | Frontend (React) | Frontend (React) | Frontend / Frontend |
 | 27 | `generator` | El generador y app.json | The generator and app.json | Herramientas / Tooling |
 | 28 | `cli` | CLI (`sb`) | CLI (`sb`) | Herramientas / Tooling |
@@ -84,6 +85,7 @@ Home pages (not in the sidebar): `docs/index.md` (language picker, F7), `docs/es
 - **authorization**: Gates · Policies · Closed by default · Using in FormRequests · Using in routes
 - **security**: Defaults · CSRF · CORS · Secure headers · Body and rate limits · Reporting a vulnerability
 - **events-crm**: Events · Listeners · CRM events · Measurement
+- **owner-access**: What it is · Declaring it · The key and the signature · Operations · Owners and invitations inside the app · Without the capability · Versions
 - **services**: What SoloBrand provides · Calling a service · Testing with fakes
 - **frontend**: The React kit · Account screens · Calling the API · Translations
 - **generator**: `app.json` · Generating · Huecos · The manifest · verify / guard / audit / fix · Regenerating safely
@@ -109,3 +111,4 @@ Home pages (not in the sidebar): `docs/index.md` (language picker, F7), `docs/es
   from another origin also need `authProvider(config, { trustedOrigins: [...] })` for
   `auth.csrf`, besides CORS.
 
+- **(P24-24, app side, 2026-11-30) — new page `owner-access` (es + en), group SoloBrand, after `services`.** The contract of the optional, versioned capability `owner-access@1` (owners by signed invitation, list owners, invitations) that SoloBrand consumes. Added to `structure.ts` and the tables above as row 25b; F7 may renumber.

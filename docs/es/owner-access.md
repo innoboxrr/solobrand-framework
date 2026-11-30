@@ -1,0 +1,208 @@
+---
+title: Acceso de dueños (owner-access@1)
+outline: deep
+---
+
+# Acceso de dueños (`owner-access@1`)
+
+`owner-access@1` es una **capacidad opcional** que una app expone para que SoloBrand le dé dueños
+sin que nadie copie un código secreto. SoloBrand pide a la app una invitación de dueño firmada con
+una llave que sólo ellos dos conocen. La app la crea con su propio sistema de invitaciones y
+devuelve el enlace una sola vez, y SoloBrand se lo hace llegar a la persona.
+
+La capacidad la implementa **la app**, no un paquete del framework; esta página es el contrato.
+SoloBrand la consume tal cual. La app de referencia (`sb-app-1`, inmobiliaria) la implementa
+completa.
+
+## Qué es
+
+| | |
+|---|---|
+| **Nombre y versión** | `owner-access`, versión `1` (se escribe `owner-access@1`) |
+| **Quién llama** | SoloBrand (la consola de la app), servidor a servidor |
+| **Quién responde** | La app, en su propio Worker |
+| **Para qué** | Dar de alta a uno o **varios** dueños por enlace, ver quiénes son, ver y revocar invitaciones pendientes |
+| **Qué no hace** | No inicia sesión por nadie: el dueño pone su propia contraseña en la app. SoloBrand nunca ve contraseñas ni sesiones |
+
+La app tiene un **conjunto de dueños**, no uno solo. Cualquier dueño activo puede editar todo e
+invitar a otros dueños desde la app. Uno de ellos es el **titular**: el primero que entró. A él le
+llegan los registros que nadie tiene asignados, y no se puede desactivar ni degradar.
+
+## Declararla
+
+La app declara sus capacidades en un manifiesto público, en una ruta fija:
+
+```http
+GET /.well-known/solobrand.json
+```
+
+```json
+{
+  "capabilities": {
+    "owner-access": {
+      "version": 1,
+      "endpoint": "/api/solobrand/owner-access",
+      "configured": true
+    }
+  }
+}
+```
+
+- `version`: la versión mayor del contrato que la app habla. Hoy sólo existe `1`.
+- `endpoint`: la ruta de las operaciones (siempre relativa al dominio de la app).
+- `configured`: `true` si la app tiene la llave `SOLOBRAND_OWNER_ACCESS_KEY`; `false` si declara
+  la capacidad pero todavía no recibió la llave.
+
+El manifiesto no lleva secretos ni datos personales. SoloBrand lo lee después de cada despliegue y,
+si hace falta, cuando abre la consola de la app. Un manifiesto que no responde 200 con JSON válido
+cuenta como «sin capacidades».
+
+El esquema de `app.json` todavía no tiene una clave `capabilities`. El manifiesto en tiempo de
+ejecución es la declaración oficial de la versión 1. Si el framework la agrega al paquete de
+despliegue, será una copia de este mismo objeto, no un contrato distinto.
+
+## La llave y la firma
+
+SoloBrand genera la llave y la pone en la app como secreto, igual que `APP_KEY`:
+
+| Variable | Quién la pone | Formato |
+|---|---|---|
+| `SOLOBRAND_OWNER_ACCESS_KEY` | SoloBrand, al activar la capacidad | 32 caracteres o más, aleatoria, por app. Nunca se reutiliza entre apps |
+
+Cada llamada es un `POST` con cuerpo JSON y la cabecera de firma de SoloBrand. Es **el mismo
+formato** que ya firma los eventos del CRM (`@solobrand/platform`, `signEvent` / `verifyEventSignature`),
+pero en dirección contraria:
+
+```http
+POST /api/solobrand/owner-access
+Content-Type: application/json
+X-SoloBrand-Signature: t=1795000000,v1=<hex HMAC-SHA256(llave, `${t}.${cuerpo}`)>
+
+{"v":1,"op":"owners.list","id":"01JDXQ7Z8R6K3M2N4P5Q6R7S8T"}
+```
+
+- La firma cubre el cuerpo exacto. La app la verifica **antes** de leer el JSON, en tiempo
+  constante, y rechaza un `t` con más de 300 s de diferencia.
+- El cuerpo siempre trae `v` (la versión, `1`), `op` (la operación) e `id`, un ULID que SoloBrand
+  genera por llamada. La app lo devuelve en la respuesta y lo escribe en su auditoría.
+- Reenviar la misma llamada dentro de la ventana no hace daño. Las lecturas no cambian nada; crear
+  una invitación para el mismo correo reemplaza la anterior; revocar dos veces da el mismo
+  resultado.
+
+Respuestas de error (cuerpo `{ "error": { "code": "…" } }`):
+
+| Estado | `code` | Cuándo |
+|---|---|---|
+| 401 | `owner_access.bad_signature` | Falta la firma, es inválida o el `t` está fuera de la ventana |
+| 404 | `owner_access.unknown_op` | `op` no existe en esta versión |
+| 409 | `owner_access.version` | `v` no es una versión que la app hable |
+| 422 | `owner_access.invalid` | Un campo falta o es inválido (`errors` dice cuál) |
+| 503 | `owner_access.not_configured` | La app declara la capacidad pero no tiene la llave |
+
+## Operaciones
+
+### `owners.list`
+
+```json
+{"v":1,"op":"owners.list","id":"…"}
+```
+
+```json
+{
+  "id": "…",
+  "owners": [
+    { "id": 1, "email": "ana@ejemplo.mx", "name": "Ana", "active": true, "titular": true, "since": "2026-11-30T10:00:00.000Z" },
+    { "id": 7, "email": "hilde@ejemplo.mx", "name": "Hilde", "active": true, "titular": false, "since": "2026-12-01T09:30:00.000Z" }
+  ]
+}
+```
+
+Lista todos los dueños, activos e inactivos; el titular va primero.
+
+### `invitations.create`
+
+```json
+{"v":1,"op":"invitations.create","id":"…","email":"hilde@ejemplo.mx","name":"Hilde","role":"owner"}
+```
+
+```json
+{
+  "id": "…",
+  "invitation": { "id": 12, "email": "hilde@ejemplo.mx", "role": "owner", "expires_at": "2026-12-07T09:30:00.000Z" },
+  "link": "https://mi-app.ejemplo.mx/invitacion/3q2…k9"
+}
+```
+
+- `role` es opcional y vale `owner` si no viene. También acepta cualquier otro rol que la app
+  ofrezca en su propia pantalla de equipo (la de referencia: `admin`, `agent`). Un rol que la app
+  no tiene responde 422.
+- `link` sale **una sola vez**. La app guarda sólo el SHA-256 del token, así que SoloBrand
+  tampoco puede volver a pedirlo: si se pierde, crea otra invitación.
+- La invitación sirve una vez y caduca a los 7 días. Hay una pendiente por correo: invitar otra
+  vez al mismo correo reemplaza la anterior y su enlace deja de servir.
+- La persona abre el enlace, pone su nombre y su contraseña en la app, y entra con el rol de la
+  invitación. Si la app todavía no tenía dueños, ese primer dueño queda como titular y recibe los
+  registros que se guardaron sin dueño.
+
+### `invitations.list`
+
+```json
+{"v":1,"op":"invitations.list","id":"…"}
+```
+
+```json
+{
+  "id": "…",
+  "invitations": [
+    { "id": 12, "email": "hilde@ejemplo.mx", "role": "owner", "expires_at": "2026-12-07T09:30:00.000Z", "by": "solobrand" }
+  ]
+}
+```
+
+Sólo las pendientes y vigentes, sin enlaces. `by` vale `"solobrand"` o el id del usuario que la
+creó desde la app.
+
+### `invitations.revoke`
+
+```json
+{"v":1,"op":"invitations.revoke","id":"…","invitation":12}
+```
+
+```json
+{ "id": "…", "revoked": true }
+```
+
+`revoked: false` si ya no estaba pendiente (usada, caducada o revocada). No es un error.
+
+## Dueños e invitaciones dentro de la app
+
+La capacidad no sustituye la pantalla de equipo de la app; la complementa. Una app que la declara
+también ofrece, dentro de su panel:
+
+- **Invitar por rol**: cualquier rol de la app. Sólo un dueño invita a otro dueño.
+- **Varios dueños**: un dueño puede degradar o desactivar a otro dueño, nunca al titular ni a sí
+  mismo. Así la app nunca se queda sin dueño activo.
+- **Auditoría**: cada invitación, aceptación, cambio de rol y operación de SoloBrand se registra.
+  Las operaciones de SoloBrand quedan con `actor` vacío y el `id` de la llamada.
+
+El enlace de alta inicial por código (`/setup#code=…`, con `APP_SETUP_CODE`) sigue funcionando en
+apps que no declaran la capacidad. En una app que la declara, SoloBrand prefiere
+`invitations.create` con `role: "owner"`, que no necesita compartir un código.
+
+## Sin la capacidad
+
+| La app… | SoloBrand… |
+|---|---|
+| No sirve `/.well-known/solobrand.json`, o el manifiesto no trae `owner-access` | No muestra los botones de dueños. Si la app tiene `APP_SETUP_CODE`, ofrece el enlace `/setup#code=…` como hasta hoy |
+| Declara `owner-access` con `configured: false` | Muestra «Activar acceso de dueños»: genera `SOLOBRAND_OWNER_ACCESS_KEY`, la pone como secreto y vuelve a leer el manifiesto |
+| Declara una `version` mayor que la que SoloBrand conoce | No llama. Muestra la capacidad como «versión no compatible» |
+| Responde 503 `owner_access.not_configured` | Trata la capacidad como sin llave, igual que `configured: false` |
+
+## Versiones
+
+- La versión es **mayor**: un cambio incompatible (un campo obligatorio nuevo, otro formato de
+  firma, una operación que cambia de significado) es `owner-access@2`, con su propio `v: 2`.
+- Dentro de la versión 1 se pueden **agregar** operaciones y campos opcionales en las respuestas.
+  SoloBrand ignora lo que no conoce y la app responde `owner_access.unknown_op` a lo que no tiene.
+- Una app puede hablar dos versiones a la vez durante una migración: el manifiesto declara la mayor
+  y el endpoint acepta las dos según `v`.
