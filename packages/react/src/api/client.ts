@@ -27,6 +27,7 @@ export type ApiErrorCode =
   | 'rate_limited'
   | 'csrf_mismatch'
   | 'payload_too_large'
+  | 'unsupported_media_type'
   | 'unavailable'
   | 'internal'
   /** fetch itself failed (offline, DNS, CORS). */
@@ -41,6 +42,7 @@ const CODE_BY_STATUS: Readonly<Record<number, ApiErrorCode>> = {
   404: 'not_found',
   409: 'conflict',
   413: 'payload_too_large',
+  415: 'unsupported_media_type',
   419: 'csrf_mismatch',
   422: 'validation_failed',
   429: 'rate_limited',

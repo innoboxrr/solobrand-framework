@@ -38,9 +38,8 @@ export function envelopeResponse(status: number, body: Envelope<null>, headers?:
 }
 
 export function renderAppError(error: AppErrorShape, t: Translator): Response {
-  // The status comes from the code, never from the error object — except the one 415 this
-  // package raises itself (core has no code for it).
-  const status = error instanceof UnsupportedMediaTypeError ? 415 : STATUS[error.code];
+  // The status comes from the code, never from the error object.
+  const status = STATUS[error.code];
   // A server error is the server's business: the client learns that it failed, not why.
   const internal = status >= 500;
   const body: { data: null; message: string; errors?: Record<string, string[]> } = {

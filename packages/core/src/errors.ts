@@ -17,6 +17,7 @@ export const STATUS: Readonly<Record<ErrorCode, number>> = {
   rate_limited: 429,
   csrf_mismatch: 419,
   payload_too_large: 413,
+  unsupported_media_type: 415,
   invalid_state: 409,
   unavailable: 503,
   internal: 500,

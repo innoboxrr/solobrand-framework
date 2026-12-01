@@ -79,6 +79,7 @@ export type ErrorCode =
   | 'rate_limited'
   | 'csrf_mismatch'
   | 'payload_too_large'
+  | 'unsupported_media_type'
   | 'invalid_state'
   | 'unavailable'
   | 'internal';

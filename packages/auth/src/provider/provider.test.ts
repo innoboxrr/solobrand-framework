@@ -217,7 +217,7 @@ describe('authProvider through the kernel', () => {
     expect(rotated).not.toContain(token);
   });
 
-  it('logout-all closes every session; an API token cannot call it (AUD-28)', async () => {
+  it('logout-all closes every session; an API token cannot call it nor the verification resend (AUD-28, P24-72)', async () => {
     const w = await world();
     await signUpAndIn(w, 'ana@example.com', 'ana');
     await w.send('POST', '/auth/login', { as: 'laptop', body: { email: 'ana@example.com', password: PASSWORD } });
@@ -230,6 +230,8 @@ describe('authProvider through the kernel', () => {
     const { token } = (await w.json(created)).data as { token: string };
     // A leaked token must not be able to sign its owner out everywhere.
     expect((await w.send('POST', '/auth/logout-all', { bearer: token })).status).toBe(401);
+    // Nor make the account mail itself: the verification resend is session-only too (P24-72).
+    expect((await w.send('POST', '/auth/email/resend', { bearer: token })).status).toBe(401);
     expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(200);
   });
 

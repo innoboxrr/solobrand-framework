@@ -106,7 +106,7 @@ export const allMigrations = [...authMigrations, ...migrations];
 | `POST /auth/logout-all` | `auth` | [Sessions](./sessions) |
 | `POST /auth/forgot-password` · `POST /auth/reset-password` | — | [Password reset](./password-reset) |
 | `POST /auth/password` | `auth:session` | [Registration and login](./registration) |
-| `POST /auth/email/verify` · `POST /auth/email/resend` | — · `auth` | [Email verification](./verification) |
+| `POST /auth/email/verify` · `POST /auth/email/resend` | — · `auth:session` (a browser session; an API token gets 401) | [Email verification](./verification) |
 | `GET /auth/me` | `auth` | below |
 | `GET /auth/csrf` | — | [Security](../security) |
 | `GET /auth/tokens` · `POST /auth/tokens` · `DELETE /auth/tokens/:id` | `auth:session` | [API tokens and scopes](./tokens) |

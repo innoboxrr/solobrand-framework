@@ -208,6 +208,7 @@ de `@solobrand/core` es el único mapa de código a estado.
 | `invalid_state` | 409 | `errors.invalid_state` | La operación no se puede hacer en este estado |
 | `csrf_mismatch` | 419 | `errors.csrf_mismatch` | Falta el token CSRF o no coincide |
 | `payload_too_large` | 413 | `errors.payload_too_large` | El cuerpo pasa del límite |
+| `unsupported_media_type` | 415 | `errors.unsupported_media_type` | Un cuerpo en un tipo que el kernel no lee (`text/xml`, `text/plain`) |
 | `rate_limited` | 429 | `errors.rate_limited` | Demasiadas peticiones (con `Retry-After`) |
 | `unavailable` | 503 | `errors.unavailable` | Un servicio del que dependes no responde |
 | `internal` | 500 | `errors.internal` | Un fallo del servidor; el detalle sólo en el log |

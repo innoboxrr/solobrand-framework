@@ -50,6 +50,7 @@
   "errors.conflict": "Esto choca con el estado actual. Recarga e inténtalo de nuevo.",
   "errors.rate_limited": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
   "errors.csrf_mismatch": "La página expiró. Recárgala e inténtalo de nuevo.",
+  "errors.unsupported_media_type": "Ese tipo de contenido no se puede enviar.",
   "errors.payload_too_large": "Es demasiado grande para enviarlo.",
   "errors.unavailable": "El servicio no está disponible ahora. Inténtalo pronto.",
   "errors.internal": "Algo salió mal. Inténtalo de nuevo."

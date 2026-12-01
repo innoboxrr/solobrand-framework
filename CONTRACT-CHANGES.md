@@ -216,7 +216,10 @@ Y una regla nueva: **el framework corre en Windows también** (el dueño desarro
 Nada de `spawn('npm')` sin `.cmd`/`shell` en win32, nada de rutas con `/` fijas: `node:path`
 y prueba que pase en `win32` (los paquetes de Node: cli, mcp, generator).
 
-## core: código de error `unsupported_media_type` → 415 (F1 http, AUD-38)
+## core: código de error `unsupported_media_type` → 415 (F1 http, AUD-38) — APLICADO (P24-72)
+
+Aplicado: `ErrorCode` y `STATUS` lo tienen; http lanza `UnsupportedMediaTypeError` con ese código y
+el renderer ya no tiene excepción (el estado sale de `STATUS`); `@solobrand/react` lo reconoce (415).
 
 - **Qué**: añadir `'unsupported_media_type'` a `ErrorCode` en `packages/core/src/contracts.ts` y
   `unsupported_media_type: 415` a `STATUS`.

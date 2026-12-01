@@ -141,6 +141,7 @@ If rendering itself fails (a broken translator, for example), the kernel answers
 | `rate_limited` | 429 | a limiter or the login throttle refused the request |
 | `csrf_mismatch` | 419 | a cookie-authenticated write without a valid CSRF token, or from a foreign origin |
 | `payload_too_large` | 413 | the body exceeded `maxBody` or a `bodyLimit()` |
+| `unsupported_media_type` | 415 | a body in a type the kernel does not read (`text/xml`, `text/plain`) |
 | `invalid_state` | 409 | the operation doesn't fit the current state (for example, registering a provider after boot) |
 | `unavailable` | 503 | a dependency is temporarily down |
 | `internal` | 500 | a bug: a bad rule, an unbound token, invalid config, an unhandled exception |

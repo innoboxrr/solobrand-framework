@@ -56,6 +56,7 @@ export const en = {
     "errors.rate_limited": "Too many attempts. Wait a moment and try again.",
     "errors.csrf_mismatch": "The page expired. Reload it and try again.",
     "errors.payload_too_large": "That is too large to send.",
+    "errors.unsupported_media_type": "That kind of content cannot be sent.",
     "errors.unavailable": "The service is unavailable right now. Try again soon.",
     "errors.internal": "Something went wrong. Try again.",
   } as const;
@@ -115,6 +116,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     "errors.rate_limited": "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
     "errors.csrf_mismatch": "La página expiró. Recárgala e inténtalo de nuevo.",
     "errors.payload_too_large": "Es demasiado grande para enviarlo.",
+    "errors.unsupported_media_type": "Ese tipo de contenido no se puede enviar.",
     "errors.unavailable": "El servicio no está disponible ahora. Inténtalo pronto.",
     "errors.internal": "Algo salió mal. Inténtalo de nuevo.",
   };

@@ -50,7 +50,8 @@ export function authRoutes(router: Router, options: AuthRoutesOptions = {}): voi
     r.post('/reset-password', ResetPasswordRequest).name('reset-password');
     r.post('/password', ChangePasswordRequest).name('password').middleware('auth:session');
     r.post('/email/verify', VerifyEmailRequest).name('verification.verify');
-    r.post('/email/resend', ResendVerificationRequest).name('verification.resend').middleware('auth');
+    // Session-only, like logout-all (P24-72, AUD-28): a token cannot make the account mail itself.
+    r.post('/email/resend', ResendVerificationRequest).name('verification.resend').middleware('auth:session');
     r.get('/me', MeRequest).name('me').middleware('auth');
     r.get('/csrf', CsrfRequest).name('csrf');
     r.get('/tokens', ListTokensRequest).name('tokens.index').middleware(...tokenMiddleware);
