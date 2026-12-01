@@ -14,7 +14,7 @@ import { BUILD_DIR, buildApp, createViteBuilder, deployApp, parseBundle } from '
  */
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const TEMPLATE = join(REPO, 'templates', 'app');
-const PLACEHOLDERS: Record<string, string> = { app_name: 'reservas', app_title: 'Reservas', framework_version: '0.0.0' };
+const PLACEHOLDERS: Record<string, string> = { app_name: 'bookings', app_title: 'Bookings', framework_version: '0.0.0' };
 
 async function fill(dir: string): Promise<void> {
   for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
@@ -76,7 +76,7 @@ describe('sb build over templates/app', () => {
     expectTypeOf(parsed).toEqualTypeOf<DeployBundle>();
     expect(parsed).toEqual(bundle);
     expect(Object.keys(parsed).sort()).toEqual(['app', 'assets', 'assetsConfig', 'framework', 'main', 'migrations', 'modules']);
-    expect(parsed.app).toBe('reservas');
+    expect(parsed.app).toBe('bookings');
     expect(parsed.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] });
   });
 
@@ -107,7 +107,7 @@ describe('sb build over templates/app', () => {
       expect(entry).toEqual({ hash: createHash('sha256').update(bytes).digest('hex').slice(0, 32), size: bytes.byteLength });
     }
     const html = await readFile(join(app, BUILD_DIR, 'assets', 'index.html'), 'utf8');
-    expect(html).toContain('<title>Reservas</title>');
+    expect(html).toContain('<title>Bookings</title>');
   });
 
   it('the built CSS carries the kit (tokens and every component class) and ONE dark switch: data-theme (AUD-11)', async () => {
@@ -145,7 +145,7 @@ describe('sb build over templates/app', () => {
       called = true;
       return new Response();
     }) as typeof fetch });
-    expect(result).toEqual({ mode: 'validated', app: 'reservas', dir: BUILD_DIR });
+    expect(result).toEqual({ mode: 'validated', app: 'bookings', dir: BUILD_DIR });
     expect(called).toBe(false);
   });
 });

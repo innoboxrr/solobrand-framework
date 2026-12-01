@@ -6,7 +6,7 @@ import { setLocale } from '../../output/messages.js';
 import { makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { findingText, generatorCommands, makeCheckCommand, makeGenerateCommand } from './index.js';
 
-const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/reservas.app.json'), 'utf8');
+const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/bookings.app.json'), 'utf8');
 const cmd = (name: string) => {
   const c = generatorCommands.find((x) => x.name === name);
   if (!c) throw new Error(name);
@@ -41,8 +41,8 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     const cwd = app();
     expect(await cmd('generate').run(makeCtx(cwd))).toBe(0);
     const parsed = JSON.parse(spec) as { models: Record<string, unknown> };
-    delete parsed.models['Sala'];
-    (parsed.models['Sede'] as { has_many?: string[] }).has_many = [];
+    delete parsed.models['Room'];
+    (parsed.models['Location'] as { has_many?: string[] }).has_many = [];
     writeFileSync(join(cwd, 'app.json'), JSON.stringify(parsed, null, 2));
     // No terminal and no flag: only a warning, the file is still there.
     const asked: string[] = [];
@@ -91,11 +91,11 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
   it('guard: an edit outside a hueco is a finding with path:line (exit 1); fix puts it back keeping the huecos', async () => {
     const cwd = app();
     await cmd('generate').run(makeCtx(cwd));
-    const file = join(cwd, 'app/policies/ServicioPolicy.ts');
+    const file = join(cwd, 'app/policies/ServicePolicy.ts');
     writeFileSync(file, readFileSync(file, 'utf8').replace('update: (user, row) => owns(user, row)', 'update: () => true'));
     const ctx = makeCtx(cwd);
     expect(await cmd('guard').run(ctx)).toBe(1);
-    expect(ctx.text()).toMatch(/app\/policies\/ServicioPolicy\.ts:\d+ .*\[edited_outside_hueco\]/);
+    expect(ctx.text()).toMatch(/app\/policies\/ServicePolicy\.ts:\d+ .*\[edited_outside_hueco\]/);
     expect(ctx.text()).toContain('sb fix');
     const fixCtx = makeCtx(cwd);
     expect(await cmd('fix').run(fixCtx)).toBe(0);
@@ -111,29 +111,29 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     const ctx = makeCtx(cwd);
     expect(await cmd('generate').run(ctx)).toBe(1);
     expect(ctx.text()).toContain('outside the app');
-    expect(existsSync(join(outside, 'Reserva.ts'))).toBe(false);
+    expect(existsSync(join(outside, 'Booking.ts'))).toBe(false);
   });
 
   it('AUD-41: a skeleton edited by hand stops generate (exit 1, nothing written); --force keeps the whole file in orphans', async () => {
     const cwd = app();
     await cmd('generate').run(makeCtx(cwd));
-    const file = join(cwd, 'app/policies/ServicioPolicy.ts');
+    const file = join(cwd, 'app/policies/ServicePolicy.ts');
     const edited = readFileSync(file, 'utf8').replace('update: (user, row) => owns(user, row)', 'update: () => true');
     writeFileSync(file, edited);
     const changed = JSON.parse(spec) as { models: Record<string, unknown> };
-    changed.models['Nota'] = { fields: { texto: 'string|max:200' } };
+    changed.models['Note'] = { fields: { text: 'string|max:200' } };
     writeFiles(cwd, { 'app.json': JSON.stringify(changed) });
     const ctx = makeCtx(cwd);
     expect(await cmd('generate').run(ctx)).toBe(1);
-    expect(ctx.text()).toMatch(/app\/policies\/ServicioPolicy\.ts .*\[edited_outside_hueco\]/);
+    expect(ctx.text()).toMatch(/app\/policies\/ServicePolicy\.ts .*\[edited_outside_hueco\]/);
     expect(ctx.text()).toContain('--force');
     expect(readFileSync(file, 'utf8')).toBe(edited);
-    expect(existsSync(join(cwd, 'app/models/Nota.ts'))).toBe(false);
+    expect(existsSync(join(cwd, 'app/models/Note.ts'))).toBe(false);
     const forced = makeCtx(cwd, [], { force: true });
     expect(await cmd('generate').run(forced)).toBe(0);
-    expect(readFileSync(join(cwd, '.solobrand/orphans/app/policies/ServicioPolicy.ts/__file__.txt'), 'utf8')).toContain('update: () => true');
+    expect(readFileSync(join(cwd, '.solobrand/orphans/app/policies/ServicePolicy.ts/__file__.txt'), 'utf8')).toContain('update: () => true');
     expect(readFileSync(file, 'utf8')).toContain('update: (user, row) => owns(user, row)');
-    expect(existsSync(join(cwd, 'app/models/Nota.ts'))).toBe(true);
+    expect(existsSync(join(cwd, 'app/models/Note.ts'))).toBe(true);
   });
 
   // AUD-45: the same app reached through a UNC path (`\\localhost\D$\…`, like `\\wsl$\…` or a share).
@@ -149,7 +149,7 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
   it.runIf(process.env['SOLOBRAND_TEST_UNC'] === '1' && uncOf(tempDir()) !== null)('AUD-45: generate, verify, guard and fix work from a UNC working directory', { timeout: 600_000 }, async () => {
     const cwd = uncOf(app()) ?? '';
     expect(await cmd('generate').run(makeCtx(cwd))).toBe(0);
-    expect(existsSync(`${cwd}\\app\\models\\Reserva.ts`)).toBe(true);
+    expect(existsSync(`${cwd}\\app\\models\\Booking.ts`)).toBe(true);
     for (const c of ['verify', 'guard', 'audit', 'fix']) expect(await cmd(c).run(makeCtx(cwd)), c).toBe(0);
   });
 
@@ -173,7 +173,7 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     const cwd = app();
     await cmd('generate').run(makeCtx(cwd));
     const changed = JSON.parse(spec) as { models: Record<string, unknown> };
-    changed.models['Nota'] = { fields: { texto: 'string|max:200' } };
+    changed.models['Note'] = { fields: { text: 'string|max:200' } };
     writeFiles(cwd, { 'app.json': JSON.stringify(changed) });
     const ctx = makeCtx(cwd);
     expect(await cmd('verify').run(ctx)).toBe(1);

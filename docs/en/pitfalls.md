@@ -31,7 +31,7 @@ A single D1 statement takes at most 100 parameters. Eager loading chunks its key
 
 ### Bundling can rename your classes
 
-Default relation keys come from class names: `belongsTo(() => Cliente)` guesses `cliente_id`. If your bundler minifies class names, the guess breaks. Pass the keys explicitly (`{ foreignKey, ownerKey }`, `{ foreignKey, localKey }`, or the pivot options of `belongsToMany`) in code that will be minified.
+Default relation keys come from class names: `belongsTo(() => Customer)` guesses `customer_id`. If your bundler minifies class names, the guess breaks. Pass the keys explicitly (`{ foreignKey, ownerKey }`, `{ foreignKey, localKey }`, or the pivot options of `belongsToMany`) in code that will be minified.
 
 ## PBKDF2 is capped at 100 000 iterations
 
@@ -66,7 +66,7 @@ A model's `hidden` columns (`password_hash`, for instance) are removed from **ev
 
 ### A relation named like a column overwrites it
 
-Loading a relation whose name equals a column replaces that attribute. Name relations apart from columns (`cliente`, not `cliente_id`). And `refresh()` drops loaded relations: call `load()` again.
+Loading a relation whose name equals a column replaces that attribute. Name relations apart from columns (`customer`, not `customer_id`). And `refresh()` drops loaded relations: call `load()` again.
 
 ## Money is not a `number` with decimals
 

@@ -61,14 +61,14 @@ estado HTTP y su clave de mensaje.
 ```ts
 import { AppError } from '@solobrand/core';
 
-if (reserva.estado === 'cancelada') {
-  throw new AppError('conflict', 'reservas.already_cancelled');
+if (booking.status === 'cancelled') {
+  throw new AppError('conflict', 'bookings.already_cancelled');
 }
 ```
 
 ```json
 // lang/es.json
-{ "reservas.already_cancelled": "La reserva ya estaba cancelada." }
+{ "bookings.already_cancelled": "La reserva ya estaba cancelada." }
 ```
 
 Códigos y estados en [Respuestas y errores](./responses).
@@ -130,9 +130,9 @@ escape del dueño:
 
 ```ts
 const term = `%${String(ctx.query.get('q') ?? '')}%`;
-const page = await Reserva.query(db)
+const page = await Booking.query(db)
   .ownedBy('user_id', ctx.user!.id)
-  .where((q) => q.where('cliente_nombre', 'like', term).orWhere('cliente_email', 'like', term))
+  .where((q) => q.where('customer_name', 'like', term).orWhere('customer_email', 'like', term))
   .paginate(Number(ctx.query.get('page') ?? 1));
 ```
 
@@ -191,8 +191,8 @@ Para un script o una integración, emite un token de API con sólo los alcances 
 protege las rutas por alcance:
 
 ```ts
-router.group({ prefix: '/api', middleware: ['auth:token', 'scope:reservas:read'] }, (r) => {
-  r.get('/reservas', IndexReservaRequest);
+router.group({ prefix: '/api', middleware: ['auth:token', 'scope:bookings:read'] }, (r) => {
+  r.get('/bookings', IndexBookingRequest);
 });
 ```
 

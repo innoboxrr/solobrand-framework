@@ -5,23 +5,23 @@
 `schema/index.ts` and `migrations/index.ts` from the package index.
 
 ```ts
-export const createReservas: Migration = {
-  name: migrationName(new Date('2026-11-27T10:00:00Z'), 'create reservas'), // 2026_11_27_100000_create_reservas
-  up: (schema) => schema.create('reservas', (t) => {
+export const createBookings: Migration = {
+  name: migrationName(new Date('2026-11-27T10:00:00Z'), 'create bookings'), // 2026_11_27_100000_create_bookings
+  up: (schema) => schema.create('bookings', (t) => {
     t.id();
     t.foreignId('user_id').constrained().cascadeOnDelete();
-    t.string('cliente', 120);
+    t.string('customer', 120);
     t.money('total_cents');
-    t.datetime('fecha').index();
+    t.datetime('date').index();
     t.timestamps();
     t.softDeletes();
   }),
-  down: (schema) => schema.drop('reservas'),
+  down: (schema) => schema.drop('bookings'),
 };
 
-const migrator = createMigrator(db, [createReservas]);
+const migrator = createMigrator(db, [createBookings]);
 await migrator.pending();   // [{ name, sql: [...] }]: the deploy rehearses with this
-await migrator.migrate();   // ['2026_11_27_100000_create_reservas']
+await migrator.migrate();   // ['2026_11_27_100000_create_bookings']
 await migrator.rollback();  // last batch
 ```
 

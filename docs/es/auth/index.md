@@ -14,7 +14,7 @@ Si vienes de Laravel, piensa en Breeze + Sanctum + Gates, ya instalados y con la
 | Pieza | Para qué | Página |
 |---|---|---|
 | Sesiones (`__Host-sb_session`) | El navegador de tu propia app (SPA en el mismo origen) | [Sesiones](./sessions) |
-| Tokens de API (`sb_<id>_<secreto>`) | Scripts, integraciones, otras máquinas | [Tokens de API y alcances](./tokens) |
+| Tokens de API (`sb_<id>_<secret>`) | Scripts, integraciones, otras máquinas | [Tokens de API y alcances](./tokens) |
 | Cuentas | Registro, login, cambio de contraseña, limitación de intentos | [Registro e inicio de sesión](./registration) |
 | Verificación | Confirmar que el correo es de quien se registró | [Verificación de correo](./verification) |
 | Recuperación | «Olvidé mi contraseña» con enlace de un solo uso | [Recuperar contraseña](./password-reset) |
@@ -122,7 +122,7 @@ El proveedor aporta al `KernelRegistry` de `@solobrand/http`:
 
 - las rutas `/auth/*` (con nombre `auth.*`);
 - el middleware `auth`, `verified`, `guest`, `auth.cookies`, `auth.csrf`;
-- las fábricas `auth:<session|token>` y `scope:<nombre>`;
+- las fábricas `auth:<session|token>` y `scope:<name>`;
 - los globales `auth.cookies` → `auth.csrf`, **después** de los globales de la app (ponlos tú en `global` si quieres fijar su orden).
 
 Un proveedor no puede reemplazar el middleware ni las rutas de la app.

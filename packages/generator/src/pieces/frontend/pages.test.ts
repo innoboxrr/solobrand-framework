@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Behaviour of the generated pages, rendered for real: the files generated from
- * fixtures/reservas.app.json are written next to the template's own web files
+ * fixtures/bookings.app.json are written next to the template's own web files
  * and imported, with the real React, react-router-dom and @solobrand/react
  * (client, RequireAuth, kit). Only `fetch` is fake: a tiny in-memory server for
- * /api/reservas, /api/clientes and /auth. Each audit row (AUD-14…21) has a test
+ * /api/bookings, /api/customers and /auth. Each audit row (AUD-14…21) has a test
  * here that fails without its fix.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -21,7 +21,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../../..');
 // Outside src/ (never compiled by tsc -b), inside the repo (resolves node_modules).
 const dir = join(repo, 'packages', 'generator', `.render-${process.pid}`);
-const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 
 type Mod = Record<string, ComponentType & ((props: never) => unknown)>;
 const mods: Record<string, Mod> = {};
@@ -34,11 +34,11 @@ beforeAll(async () => {
   };
   for (const f of generateFrontend(spec)) put(f.path, f.contents);
   for (const f of ['web/src/i18n.ts', 'web/src/modules/types.ts']) put(f, readFileSync(join(repo, 'templates/app', f), 'utf8'));
-  put('lang/es.json', '{ "app.name": "Reservas" }\n');
-  put('lang/en.json', '{ "app.name": "Reservas", "web.reservas.title": "Bookings" }\n'); // the app rewords a generated label
+  put('lang/es.json', '{ "app.name": "Bookings" }\n');
+  put('lang/en.json', '{ "app.name": "Bookings", "web.bookings.title": "Bookings" }\n'); // the app rewords a generated label
   put('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', module: 'ESNext', target: 'ES2022' } }));
-  for (const name of ['ListReservaPage', 'ShowReservaPage', 'ReservaForm', 'routes']) {
-    mods[name] = (await import(/* @vite-ignore */ join(dir, 'web/src/modules/reservas', `${name}.tsx`))) as Mod;
+  for (const name of ['ListBookingPage', 'ShowBookingPage', 'BookingForm', 'routes']) {
+    mods[name] = (await import(/* @vite-ignore */ join(dir, 'web/src/modules/bookings', `${name}.tsx`))) as Mod;
   }
 }, 60_000);
 
@@ -49,12 +49,12 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 interface Row {
   id: number;
   user_id: number;
-  cliente_id: number;
-  fecha: string;
-  personas: number;
+  customer_id: number;
+  date: string;
+  party_size: number;
   total: number;
-  estado: string;
-  notas: string | null;
+  status: string;
+  notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,12 +77,12 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 const row = (id: number, extra: Partial<Row> = {}): Row => ({
   id,
   user_id: 1,
-  cliente_id: 7,
-  fecha: '2026-03-05T09:30:45.000Z',
-  personas: 4,
+  customer_id: 7,
+  date: '2026-03-05T09:30:45.000Z',
+  party_size: 4,
   total: 1999,
-  estado: 'pendiente',
-  notas: null,
+  status: 'pending',
+  notes: null,
   created_at: '2026-01-01T00:00:00.000Z',
   updated_at: '2026-01-01T00:00:00.000Z',
   ...extra,
@@ -97,23 +97,23 @@ async function server(input: RequestInfo | URL, init: RequestInit = {}): Promise
   if (custom !== undefined) return custom;
   if (url.pathname === '/auth/csrf') return json(204, null, { 'X-CSRF-Token': 'tok' });
   if (url.pathname === '/auth/me') return user === null ? json(401, { error: { code: 'unauthenticated' } }) : json(200, { data: user });
-  if (url.pathname === '/api/clientes') {
+  if (url.pathname === '/api/customers') {
     const q = url.searchParams.get('q');
     const all = [
-      { id: 7, nombre: 'Ana' },
-      { id: 8, nombre: 'Bruno' },
+      { id: 7, name: 'Ana' },
+      { id: 8, name: 'Bruno' },
     ];
-    const data = q === null ? all : all.filter((c) => c.nombre.toLowerCase().includes(q.toLowerCase()));
+    const data = q === null ? all : all.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
     return json(200, { data, meta: { page: 1, perPage: 100, total: data.length, lastPage: 1 } });
   }
-  const one = /^\/api\/reservas\/(\d+)$/.exec(url.pathname);
-  if (url.pathname === '/api/reservas' && method === 'GET') {
+  const one = /^\/api\/bookings\/(\d+)$/.exec(url.pathname);
+  if (url.pathname === '/api/bookings' && method === 'GET') {
     const page = Number(url.searchParams.get('page') ?? '1');
     const perPage = 15;
     const lastPage = Math.max(1, Math.ceil(rows.length / perPage));
     return json(200, { data: rows.slice((page - 1) * perPage, page * perPage), meta: { page, perPage, total: rows.length, lastPage } });
   }
-  if (url.pathname === '/api/reservas' && method === 'POST') {
+  if (url.pathname === '/api/bookings' && method === 'POST') {
     const created = row(rows.length + 1, body as Partial<Row>);
     rows.push(created);
     return json(201, { data: created });
@@ -164,10 +164,10 @@ function mount(at: string): void {
       createElement(
         Routes,
         null,
-        createElement(Route, { path: '/app/reservas', element: createElement(page('ListReservaPage', 'ListReservaPage')) }),
-        createElement(Route, { path: '/app/reservas/new', element: createElement(page('ReservaForm', 'CreateReservaPage')) }),
-        createElement(Route, { path: '/app/reservas/:id', element: createElement(page('ShowReservaPage', 'ShowReservaPage')) }),
-        createElement(Route, { path: '/app/reservas/:id/edit', element: createElement(page('ReservaForm', 'EditReservaPage')) }),
+        createElement(Route, { path: '/app/bookings', element: createElement(page('ListBookingPage', 'ListBookingPage')) }),
+        createElement(Route, { path: '/app/bookings/new', element: createElement(page('BookingForm', 'CreateBookingPage')) }),
+        createElement(Route, { path: '/app/bookings/:id', element: createElement(page('ShowBookingPage', 'ShowBookingPage')) }),
+        createElement(Route, { path: '/app/bookings/:id/edit', element: createElement(page('BookingForm', 'EditBookingPage')) }),
         createElement(Route, { path: '/login', element: createElement('p', null, 'LOGIN SCREEN') }),
       ),
     ),
@@ -190,29 +190,29 @@ function gate(): { promise: Promise<void>; open: () => void } {
 describe('list', () => {
   it('shows the rows with money in major units and the empty state only when there are none', async () => {
     rows = [row(1)];
-    mount('/app/reservas');
+    mount('/app/bookings');
     expect(await screen.findByText('19.99')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bookings'); // lang/*.json wins over the module catalog
-    expect(screen.getByText('Fecha')).toBeTruthy(); // …and the module catalog fills the rest
+    expect(screen.getByText('Date')).toBeTruthy(); // …and the module catalog fills the rest
     expect(screen.queryByText('Nothing here yet')).toBeNull();
     cleanup();
     rows = [];
-    mount('/app/reservas');
+    mount('/app/bookings');
     expect(await screen.findByText('Nothing here yet')).toBeTruthy();
   });
 
   it('AUD-14: past the last page it goes to the last page instead of an empty state with no controls', async () => {
     rows = Array.from({ length: 3 }, (_, i) => row(i + 1));
-    mount('/app/reservas?page=5');
+    mount('/app/bookings?page=5');
     expect(await screen.findAllByRole('row')).toHaveLength(4); // header + 3
     expect(screen.queryByText('Nothing here yet')).toBeNull();
-    expect(requests('GET', '/api/reservas?page=1')).toHaveLength(1);
+    expect(requests('GET', '/api/bookings?page=1')).toHaveLength(1);
   });
 
   it('AUD-14: rows gone mid-request (total > 0, this page empty) is not "nothing here"', async () => {
     override = (method, url) =>
-      method === 'GET' && url.pathname === '/api/reservas' ? json(200, { data: [], meta: { page: 1, perPage: 15, total: 5, lastPage: 1 } }) : undefined;
-    mount('/app/reservas');
+      method === 'GET' && url.pathname === '/api/bookings' ? json(200, { data: [], meta: { page: 1, perPage: 15, total: 5, lastPage: 1 } }) : undefined;
+    mount('/app/bookings');
     expect(await screen.findByText('5 in total')).toBeTruthy();
     expect(screen.queryByText('Nothing here yet')).toBeNull();
   });
@@ -225,31 +225,31 @@ describe('list', () => {
       await slow.promise;
       return undefined;
     };
-    mount('/app/reservas');
+    mount('/app/bookings');
     const [first] = await screen.findAllByRole('button', { name: 'Delete' });
     fireEvent.click(first!);
     const dialog = await screen.findByRole('alertdialog');
     const confirm = within(dialog).getByRole('button', { name: 'Delete' });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
-    await waitFor(() => expect(requests('DELETE', '/api/reservas/')).toHaveLength(1));
+    await waitFor(() => expect(requests('DELETE', '/api/bookings/')).toHaveLength(1));
     slow.open();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(requests('DELETE', '/api/reservas/')).toHaveLength(1);
+    expect(requests('DELETE', '/api/bookings/')).toHaveLength(1);
     expect(screen.queryByRole('alert')).toBeNull(); // no error after the success
   });
 
   it('AUD-21: a 401 (session ended) goes to the login instead of a generic error', async () => {
-    override = (method, url) => (url.pathname === '/api/reservas' ? json(401, { error: { code: 'unauthenticated', message: 'auth.unauthenticated' } }) : undefined);
-    mount('/app/reservas');
+    override = (method, url) => (url.pathname === '/api/bookings' ? json(401, { error: { code: 'unauthenticated', message: 'auth.unauthenticated' } }) : undefined);
+    mount('/app/bookings');
     expect(await screen.findByText('LOGIN SCREEN')).toBeTruthy();
   });
 
   it('AUD-21: lists go through the shared client (Accept-Language, same origin)', async () => {
     rows = [row(1)];
-    mount('/app/reservas');
+    mount('/app/bookings');
     await screen.findByText('19.99');
-    const call = vi.mocked(fetch).mock.calls.find(([u]) => String(u).startsWith('/api/reservas'));
+    const call = vi.mocked(fetch).mock.calls.find(([u]) => String(u).startsWith('/api/bookings'));
     const headers = new Headers((call?.[1] as RequestInit | undefined)?.headers);
     expect(headers.get('Accept-Language')).toBe('en');
     expect((call?.[1] as RequestInit | undefined)?.credentials).toBe('same-origin');
@@ -258,35 +258,35 @@ describe('list', () => {
 
 describe('form', () => {
   async function fillCreate(): Promise<void> {
-    mount('/app/reservas/new');
+    mount('/app/bookings/new');
     await screen.findByRole('option', { name: 'Ana' });
-    fireEvent.change(screen.getByLabelText(/Cliente/, { selector: 'select' }), { target: { value: '7' } });
-    fireEvent.change(screen.getByLabelText(/Fecha/), { target: { value: '2026-03-05T09:30:45' } });
-    fireEvent.change(screen.getByLabelText(/Personas/), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText(/Customer/, { selector: 'select' }), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText(/Date/), { target: { value: '2026-03-05T09:30:45' } });
+    fireEvent.change(screen.getByLabelText(/Party size/), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText(/Total/), { target: { value: '19.99' } });
-    fireEvent.change(screen.getByLabelText(/Estado/), { target: { value: 'confirmada' } });
+    fireEvent.change(screen.getByLabelText(/Status/), { target: { value: 'confirmed' } });
   }
 
   it('sends money as integer cents and the datetime as UTC ISO', async () => {
     await fillCreate();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(requests('POST', '/api/reservas')).toHaveLength(1));
-    const body = requests('POST', '/api/reservas')[0]?.body as Record<string, unknown>;
+    await waitFor(() => expect(requests('POST', '/api/bookings')).toHaveLength(1));
+    const body = requests('POST', '/api/bookings')[0]?.body as Record<string, unknown>;
     expect(body['total']).toBe(1999);
-    expect(body['cliente_id']).toBe(7);
-    expect(body['fecha']).toBe(new Date('2026-03-05T09:30:45').toISOString());
+    expect(body['customer_id']).toBe(7);
+    expect(body['date']).toBe(new Date('2026-03-05T09:30:45').toISOString());
   });
 
   it('AUD-20: controls are the kit\'s, labelled and described through its Field', async () => {
-    mount('/app/reservas/new');
+    mount('/app/bookings/new');
     await screen.findByRole('option', { name: 'Ana' });
-    const estado = screen.getByLabelText(/Estado/);
-    expect(estado.tagName).toBe('SELECT');
-    expect(estado.className).toContain('sb-select__control');
-    expect(screen.getByLabelText(/Notas/).className).toContain('sb-control');
+    const status = screen.getByLabelText(/Status/);
+    expect(status.tagName).toBe('SELECT');
+    expect(status.className).toContain('sb-select__control');
+    expect(screen.getByLabelText(/Notes/).className).toContain('sb-control');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(estado.getAttribute('aria-invalid')).toBe('true'));
-    const described = estado.getAttribute('aria-describedby') ?? '';
+    await waitFor(() => expect(status.getAttribute('aria-invalid')).toBe('true'));
+    const described = status.getAttribute('aria-describedby') ?? '';
     expect(document.getElementById(described)?.textContent).toBe('This field is required.');
   });
 
@@ -300,31 +300,31 @@ describe('form', () => {
 
   it('AUD-17: a sentence the server already translated is shown whole, even with a "?"', async () => {
     const sentence = '¿Seguro? Máximo 20 personas por mesa.';
-    override = (method) => (method === 'POST' ? json(422, { error: { code: 'validation_failed' }, errors: { personas: [sentence] } }) : undefined);
+    override = (method) => (method === 'POST' ? json(422, { error: { code: 'validation_failed' }, errors: { party_size: [sentence] } }) : undefined);
     await fillCreate();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(sentence)).toBeTruthy();
   });
 
   it('AUD-21: editing keeps the seconds of a datetime (an untouched form saves the same instant)', async () => {
-    rows = [row(1, { fecha: '2026-03-05T09:30:45.000Z' })];
-    mount('/app/reservas/1/edit');
-    const fecha = (await screen.findByLabelText(/Fecha/)) as HTMLInputElement;
-    expect(fecha.value).toMatch(/T\d{2}:30:45(\.000)?$/);
+    rows = [row(1, { date: '2026-03-05T09:30:45.000Z' })];
+    mount('/app/bookings/1/edit');
+    const date = (await screen.findByLabelText(/Date/)) as HTMLInputElement;
+    expect(date.value).toMatch(/T\d{2}:30:45(\.000)?$/);
     await screen.findByRole('option', { name: 'Ana' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(requests('PATCH', '/api/reservas/1')).toHaveLength(1));
-    expect((requests('PATCH', '/api/reservas/1')[0]?.body as Record<string, unknown>)['fecha']).toBe('2026-03-05T09:30:45.000Z');
+    await waitFor(() => expect(requests('PATCH', '/api/bookings/1')).toHaveLength(1));
+    expect((requests('PATCH', '/api/bookings/1')[0]?.body as Record<string, unknown>)['date']).toBe('2026-03-05T09:30:45.000Z');
   });
 
   it('AUD-21: related options are searchable and the chosen one stays listed', async () => {
-    rows = [row(1, { cliente_id: 9 })]; // 9 is not in the first page of options
-    mount('/app/reservas/1/edit');
-    const select = (await screen.findByLabelText(/^Cliente/, { selector: 'select' })) as HTMLSelectElement;
+    rows = [row(1, { customer_id: 9 })]; // 9 is not in the first page of options
+    mount('/app/bookings/1/edit');
+    const select = (await screen.findByLabelText(/^Customer/, { selector: 'select' })) as HTMLSelectElement;
     await screen.findByRole('option', { name: 'Ana' });
     expect(select.value).toBe('9');
-    fireEvent.change(screen.getByLabelText(/Search Cliente/), { target: { value: 'bru' } });
-    await waitFor(() => expect(requests('GET', '/api/clientes?per_page=100&q=bru')).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText(/Search Customer/), { target: { value: 'bru' } });
+    await waitFor(() => expect(requests('GET', '/api/customers?per_page=100&q=bru')).toHaveLength(1));
     expect(await screen.findByRole('option', { name: 'Bruno' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Ana' })).toBeNull();
     expect(select.value).toBe('9');
@@ -333,27 +333,27 @@ describe('form', () => {
 
 describe('show and routes', () => {
   it('another user\'s row (404) reads as not found', async () => {
-    mount('/app/reservas/99');
+    mount('/app/bookings/99');
     expect(await screen.findByText('It does not exist or you have no access to it.')).toBeTruthy();
   });
 
   it('AUD-18: deleting from the detail page is one DELETE, then back to the list', async () => {
     rows = [row(1)];
-    mount('/app/reservas/1');
+    mount('/app/bookings/1');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await screen.findByText('Nothing here yet');
-    expect(requests('DELETE', '/api/reservas/1')).toHaveLength(1);
+    expect(requests('DELETE', '/api/bookings/1')).toHaveLength(1);
   });
 
   it('every module route requires a signed-in user', async () => {
     user = null;
-    const { reservasModule } = (mods['routes'] ?? {}) as unknown as { reservasModule: { routes: { path: string; component: ComponentType }[] } };
+    const { bookingsModule } = (mods['routes'] ?? {}) as unknown as { bookingsModule: { routes: { path: string; component: ComponentType }[] } };
     const { AuthProvider } = await import('@solobrand/react');
-    for (const r of reservasModule.routes) {
-      const at = r.path === '' ? '/app/reservas' : `/app/reservas/${r.path.replace(':id', '1')}`;
+    for (const r of bookingsModule.routes) {
+      const at = r.path === '' ? '/app/bookings' : `/app/bookings/${r.path.replace(':id', '1')}`;
       render(
         createElement(
           AuthProvider,
@@ -364,14 +364,14 @@ describe('show and routes', () => {
             createElement(
               Routes,
               null,
-              createElement(Route, { path: r.path === '' ? '/app/reservas' : `/app/reservas/${r.path}`, element: createElement(r.component) }),
+              createElement(Route, { path: r.path === '' ? '/app/bookings' : `/app/bookings/${r.path}`, element: createElement(r.component) }),
               createElement(Route, { path: '/login', element: createElement('p', null, 'LOGIN SCREEN') }),
             ),
           ),
         ),
       );
       expect(await screen.findByText('LOGIN SCREEN'), r.path).toBeTruthy();
-      expect(requests('GET', '/api/reservas')).toEqual([]);
+      expect(requests('GET', '/api/bookings')).toEqual([]);
       cleanup();
     }
   });

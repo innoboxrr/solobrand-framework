@@ -5,7 +5,7 @@ import { fakeRunner, makeCtx, tempDir, writeFiles } from '../support/ctx.test-he
 import { codemodsOf, makeOutdatedCommand, makeUpgradeCommand } from './index.js';
 import { fetchPackage, registryBase, type FetchLike } from './registry.js';
 
-const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/reservas.app.json'), 'utf8');
+const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/bookings.app.json'), 'utf8');
 
 /** A registry where every package has the given versions and latest. */
 function registry(versions: readonly string[], latest: string | null = versions[versions.length - 1] ?? null, fail: readonly string[] = []): FetchLike & { urls: string[] } {

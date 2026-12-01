@@ -27,7 +27,7 @@ function fakeFetch(respond: (call: Call) => Response | Promise<Response>): { fet
   return { fetch: f, calls };
 }
 
-const okFetch = () => fakeFetch(() => Response.json({ data: { version: 42, url: 'https://reservas.solobrand.app' } }, { status: 201 }));
+const okFetch = () => fakeFetch(() => Response.json({ data: { version: 42, url: 'https://bookings.solobrand.app' } }, { status: 201 }));
 
 async function builtApp(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'sb-deploy-'));
@@ -57,16 +57,16 @@ describe('sb deploy', () => {
   it('POSTs multipart bundle.json + modules + assets to /api/v1/apps/{app}/bundles with the bearer token', async () => {
     const { fetch, calls } = okFetch();
     const result = await deployApp({ cwd: app, env: ENV, fetch });
-    expect(result).toEqual({ mode: 'uploaded', app: 'reservas', version: '42', url: 'https://reservas.solobrand.app' });
+    expect(result).toEqual({ mode: 'uploaded', app: 'bookings', version: '42', url: 'https://bookings.solobrand.app' });
     expect(calls).toHaveLength(1);
     const call = calls[0];
-    expect(call?.url).toBe('https://api.solobrand.test/api/v1/apps/reservas/bundles');
+    expect(call?.url).toBe('https://api.solobrand.test/api/v1/apps/bookings/bundles');
     expect(call?.init.method).toBe('POST');
     expect((call?.init.headers as Record<string, string>)['authorization']).toBe(`Bearer ${TOKEN}`);
     expect(call?.init.redirect).toBe('error');
     const form = call?.init.body as FormData;
     const bundle = JSON.parse(await (form.get('bundle.json') as Blob).text()) as DeployBundle;
-    expect(bundle.app).toBe('reservas');
+    expect(bundle.app).toBe('bookings');
     for (const m of bundle.modules) {
       const part = form.get(m.path) as Blob;
       expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array(await readFile(join(app, BUILD_DIR, m.path))));
@@ -79,7 +79,7 @@ describe('sb deploy', () => {
   it('keeps a base path of the API URL', async () => {
     const { fetch, calls } = okFetch();
     await deployApp({ cwd: app, env: { ...ENV, SOLOBRAND_API_URL: 'https://x.test/solobrand' }, fetch });
-    expect(calls[0]?.url).toBe('https://x.test/solobrand/api/v1/apps/reservas/bundles');
+    expect(calls[0]?.url).toBe('https://x.test/solobrand/api/v1/apps/bookings/bundles');
   });
 
   it('refuses without a token or API URL, before any request', async () => {
@@ -193,8 +193,8 @@ describe('sb deploy', () => {
 
   it('without any SoloBrand key (the app holds none) it only validates the build and sends nothing', async () => {
     const { fetch, calls } = okFetch();
-    expect(await deployApp({ cwd: app, env: {}, fetch })).toEqual({ mode: 'validated', app: 'reservas', dir: BUILD_DIR });
-    expect(await deployApp({ cwd: app, env: ENV, fetch, dryRun: true })).toEqual({ mode: 'validated', app: 'reservas', dir: BUILD_DIR });
+    expect(await deployApp({ cwd: app, env: {}, fetch })).toEqual({ mode: 'validated', app: 'bookings', dir: BUILD_DIR });
+    expect(await deployApp({ cwd: app, env: ENV, fetch, dryRun: true })).toEqual({ mode: 'validated', app: 'bookings', dir: BUILD_DIR });
     expect(calls).toHaveLength(0);
   });
 
@@ -238,7 +238,7 @@ describe('sb deploy command', () => {
   it('prints the version and URL', async () => {
     const { ctx: c, lines } = ctx(app);
     expect(await makeDeployCommand({ env: { ...ENV, LANG: 'en_US.UTF-8' }, fetch: okFetch().fetch }).run(c)).toBe(0);
-    expect(lines.at(-1)).toMatch(/^success:.*42.*https:\/\/reservas\.solobrand\.app/);
+    expect(lines.at(-1)).toMatch(/^success:.*42.*https:\/\/bookings\.solobrand\.app/);
   });
 
   it('--dry-run validates and says it did not upload', async () => {

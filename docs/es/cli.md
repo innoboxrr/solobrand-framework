@@ -28,7 +28,7 @@ npx sb --help
 Para crear una app nueva no necesitas instalar nada:
 
 ```bash
-npx @solobrand/cli new mi-app
+npx @solobrand/cli new my-app
 ```
 
 Los scripts de `package.json` de la plantilla ya llaman a `sb`:
@@ -60,7 +60,7 @@ Los mensajes que imprime son claves de traducción con versión en `es` y en `en
 ### `sb new` <Badge type="warning" text="en construcción" /> {#sb-new}
 
 ```bash
-npx @solobrand/cli new <nombre>
+npx @solobrand/cli new <name>
 ```
 
 Crea una app que funciona desde la plantilla: un Worker, su frontend con Vite y React, una D1,
@@ -70,13 +70,13 @@ Ver [Instalación](./installation) y [Estructura de una app](./structure).
 ### `sb make:*` <Badge type="warning" text="en construcción" /> {#sb-make}
 
 ```bash
-npx sb make:model <Nombre>
-npx sb make:request <Nombre>
-npx sb make:policy <Nombre>
-npx sb make:migration <Nombre>
-npx sb make:provider <Nombre>
-npx sb make:middleware <Nombre>
-npx sb make:test <Nombre>
+npx sb make:model <Name>
+npx sb make:request <Name>
+npx sb make:policy <Name>
+npx sb make:migration <Name>
+npx sb make:provider <Name>
+npx sb make:middleware <Name>
+npx sb make:test <Name>
 ```
 
 Crea un archivo tuyo (no generado) con su esqueleto, como `php artisan make:*`. Lo que
@@ -187,7 +187,7 @@ Escribe el paquete de despliegue (`DeployBundle`) en `.solobrand/build/`:
 
 | Opción | Qué hace |
 |---|---|
-| `--entry <archivo>` | El punto de entrada del Worker. Si no lo das: `"solobrand": { "main": … }` de `package.json`, o el primero que exista de `src/worker.ts`, `app/worker.ts`, `worker.ts`, `src/index.ts`. |
+| `--entry <file>` | El punto de entrada del Worker. Si no lo das: `"solobrand": { "main": … }` de `package.json`, o el primero que exista de `src/worker.ts`, `app/worker.ts`, `worker.ts`, `src/index.ts`. |
 
 Más detalles:
 
@@ -232,7 +232,7 @@ Ver [Desplegar en SoloBrand](./deployment).
 ### `sb add` <Badge type="warning" text="en construcción" /> {#sb-add}
 
 ```bash
-npx sb add <paquete>
+npx sb add <package>
 ```
 
 Instala un paquete `@solobrand/*` y corre su instalador (proveedores, configuración,

@@ -71,7 +71,7 @@ Así lo usa el layout de la plantilla:
 ```tsx
 import { useAuth } from '@solobrand/react';
 
-export function MenuDeUsuario() {
+export function UserMenu() {
   const { user, logout } = useAuth();
   return (
     <div className="flex items-center gap-3 text-sm">
@@ -156,14 +156,14 @@ desarrollo de Vite manda todo `/auth/*` al Worker **excepto** esas dos.
 ### Los módulos generados
 
 Por cada modelo con `"ui": true` en `app.json`, `sb generate` escribe un módulo en
-`web/src/modules/<nombre>/` y lo lista en `web/src/modules/index.ts`. Un módulo le da a la app
-sus rutas (montadas bajo `/app/<nombre>`) y su entrada del menú:
+`web/src/modules/<name>/` y lo lista en `web/src/modules/index.ts`. Un módulo le da a la app
+sus rutas (montadas bajo `/app/<name>`) y su entrada del menú:
 
 ```ts
 import type { ComponentType } from 'react';
 
 export interface AppModule {
-  /** kebab-case, unique: `reservas`. */
+  /** kebab-case, unique: `bookings`. */
   readonly name: string;
   /** Translation key of the menu label. */
   readonly label: string;
@@ -203,17 +203,17 @@ El cliente:
 ```ts
 import { createApiClient } from '@solobrand/react';
 
-interface Reserva {
+interface Booking {
   readonly id: number;
-  readonly cliente_nombre: string;
-  readonly inicia_en: string;
+  readonly customer_name: string;
+  readonly starts_at: string;
 }
 
 const api = createApiClient();
 
-const reservas = await api.get<Reserva[]>('/api/reservas', { page: 1 });
-const nueva = await api.post<Reserva>('/api/reservas', { cliente_nombre: 'Ana', inicia_en: '2026-12-01T10:00:00Z' });
-await api.delete(`/api/reservas/${nueva.id}`);
+const bookings = await api.get<Booking[]>('/api/bookings', { page: 1 });
+const created = await api.post<Booking>('/api/bookings', { customer_name: 'Ana', starts_at: '2026-12-01T10:00:00Z' });
+await api.delete(`/api/bookings/${created.id}`);
 ```
 
 ### Errores
@@ -234,7 +234,7 @@ validación (`422`), `errors` trae los mensajes por campo:
 
 ```tsx
 try {
-  await api.post('/api/reservas', form);
+  await api.post('/api/bookings', form);
 } catch (e) {
   const error = e as ApiError;
   if (error.code === 'validation_failed') setErrores(error.errors ?? {});
@@ -277,12 +277,12 @@ de la app. `web/src/i18n.ts` expone `t()`:
 import { t } from './i18n.js';
 
 t('web.nav.dashboard');                   // «Panel»
-t('web.saludo', { nombre: 'Ana' });       // «Hola, Ana» si lang/es.json tiene "Hola, {nombre}"
+t('web.greeting', { name: 'Ana' });       // «Hola, Ana» si lang/es.json tiene "Hola, {name}"
 ```
 
 - El idioma sale del navegador: `en*` → inglés; cualquier otro → español (`currentLocale()`).
 - Si una clave falta en ese idioma, se usa la de `es`; si tampoco está, se muestra la clave.
-- Los parámetros van entre llaves (`{nombre}`), como en la API.
+- Los parámetros van entre llaves (`{name}`), como en la API.
 
 Todo texto que lee una persona es una clave en los dos archivos, nunca una frase escrita en el
 componente:

@@ -83,21 +83,21 @@ describe('AUD-32: a 5xx says nothing but errors.internal', () => {
 describe('AUD-33: unique / exists work through runFormRequest when a lookup is bound', () => {
   // Rows the fake database "has", by the value a rule looks up.
   const emails = new Set(['taken@example.com']);
-  const servicios = new Set([7]);
+  const services = new Set([7]);
   const queries: { sql: string; params: readonly unknown[] }[] = [];
   const db: LookupDatabase = {
     async first(sql, params = []) {
       queries.push({ sql, params });
       if (sql.includes('"users"')) return { 'COUNT(*)': params.filter((p) => typeof p === 'string' && emails.has(p)).length };
-      return { 'COUNT(DISTINCT "id")': params.filter((p) => typeof p === 'number' && servicios.has(p)).length };
+      return { 'COUNT(DISTINCT "id")': params.filter((p) => typeof p === 'number' && services.has(p)).length };
     },
   };
-  class StoreReserva extends FormRequest {
+  class StoreBooking extends FormRequest {
     override authorize(): boolean {
       return true;
     }
     override rules(): RuleSet {
-      return { email: 'required|email|unique:users,email', servicio_id: 'required|integer|exists:servicios,id' };
+      return { email: 'required|email|unique:users,email', service_id: 'required|integer|exists:services,id' };
     }
     override status = 201;
     handle(_ctx: HttpContext, input: Readonly<Record<string, unknown>>) {
@@ -113,20 +113,20 @@ describe('AUD-33: unique / exists work through runFormRequest when a lookup is b
   const post = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
   it('a fresh value passes both rules (201), with bound parameters only', async () => {
-    const { call } = realKernel((r) => r.post('/reservas', StoreReserva), {}, [lookupProvider]);
-    const res = await call('/reservas', post({ email: 'new@example.com', servicio_id: 7 }));
+    const { call } = realKernel((r) => r.post('/bookings', StoreBooking), {}, [lookupProvider]);
+    const res = await call('/bookings', post({ email: 'new@example.com', service_id: 7 }));
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ data: { email: 'new@example.com', servicio_id: 7 } });
+    expect(await res.json()).toEqual({ data: { email: 'new@example.com', service_id: 7 } });
     expect(queries.at(-2)?.params).toEqual(['new@example.com']);
     expect(queries.every((q) => !q.sql.includes('new@example.com'))).toBe(true);
   });
 
   it('a taken value and a missing foreign key are 422 field errors, not 500', async () => {
-    const { call } = realKernel((r) => r.post('/reservas', StoreReserva), {}, [lookupProvider]);
-    const res = await call('/reservas', post({ email: 'taken@example.com', servicio_id: 999 }));
+    const { call } = realKernel((r) => r.post('/bookings', StoreBooking), {}, [lookupProvider]);
+    const res = await call('/bookings', post({ email: 'taken@example.com', service_id: 999 }));
     expect(res.status).toBe(422);
     const body = (await res.json()) as { errors: Record<string, string[]> };
-    expect(Object.keys(body.errors).sort()).toEqual(['email', 'servicio_id']);
+    expect(Object.keys(body.errors).sort()).toEqual(['email', 'service_id']);
   });
 
   it('a validator bound at validatorToken gets the lookup too', async () => {
@@ -136,8 +136,8 @@ describe('AUD-33: unique / exists work through runFormRequest when a lookup is b
         app.singleton(validatorToken, () => createValidator());
       },
     };
-    const { call } = realKernel((r) => r.post('/reservas', StoreReserva), {}, [lookupProvider, custom]);
-    expect((await call('/reservas', post({ email: 'taken@example.com', servicio_id: 7 }))).status).toBe(422);
+    const { call } = realKernel((r) => r.post('/bookings', StoreBooking), {}, [lookupProvider, custom]);
+    expect((await call('/bookings', post({ email: 'taken@example.com', service_id: 7 }))).status).toBe(422);
   });
 
   it('databaseLookup refuses anything that is not a count', async () => {
@@ -225,7 +225,7 @@ describe('AUD-38: a body in a media type the kernel does not read is 415', () =>
       return true;
     }
     override rules(): RuleSet {
-      return { nombre: 'required|string' };
+      return { name: 'required|string' };
     }
     handle() {
       return null;
@@ -234,15 +234,15 @@ describe('AUD-38: a body in a media type the kernel does not read is 415', () =>
 
   it.each(['text/xml', 'text/plain', 'application/octet-stream'])('%s → 415 with the translated message', async (type) => {
     const { call } = realKernel((r) => r.post('/x', Store));
-    const res = await call('/x', { method: 'POST', headers: { 'content-type': type }, body: '<nombre>x</nombre>' });
+    const res = await call('/x', { method: 'POST', headers: { 'content-type': type }, body: '<name>x</name>' });
     expect(res.status).toBe(415);
     expect(((await res.json()) as { message: string }).message).toBe('Unsupported content type.');
   });
 
   it('JSON, forms and an empty body are still read', async () => {
     const { call } = realKernel((r) => r.post('/x', Store));
-    expect((await call('/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"nombre":"a"}' })).status).toBe(200);
-    expect((await call('/x', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'nombre=a' })).status).toBe(200);
+    expect((await call('/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"a"}' })).status).toBe(200);
+    expect((await call('/x', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'name=a' })).status).toBe(200);
     expect((await call('/x', { method: 'POST' })).status).toBe(422);
   });
 });

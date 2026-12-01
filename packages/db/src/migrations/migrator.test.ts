@@ -189,8 +189,8 @@ describe('Migrator', () => {
 
 describe('migrationName and sortMigrations', () => {
   it('builds Laravel-style UTC names from a date and a slug', () => {
-    expect(migrationName(new Date('2026-11-27T10:30:05Z'), 'Create reservas')).toBe('2026_11_27_103005_create_reservas');
-    expect(migrationName(new Date('2026-01-02T00:00:00Z'), 'addTotalCents to Reservas')).toBe('2026_01_02_000000_add_total_cents_to_reservas');
+    expect(migrationName(new Date('2026-11-27T10:30:05Z'), 'Create bookings')).toBe('2026_11_27_103005_create_bookings');
+    expect(migrationName(new Date('2026-01-02T00:00:00Z'), 'addTotalCents to Bookings')).toBe('2026_01_02_000000_add_total_cents_to_bookings');
     expect(migrationName(new Date('2026-01-02T00:00:00Z'), 'añadir campaña')).toBe('2026_01_02_000000_anadir_campana');
     expect(MIGRATION_NAME.test(migrationName(new Date(), 'x'))).toBe(true);
     expect(errorOf(() => migrationName(new Date(), '!!!')).messageKey).toBe('db.migrations.invalid_slug');

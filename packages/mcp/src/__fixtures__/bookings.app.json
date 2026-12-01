@@ -1,0 +1,42 @@
+{
+  "$schema": "https://solobrand.dev/schema/app.json",
+  "app": "bookings",
+  "framework": "^0.1.0",
+  "locales": ["en", "es"],
+  "auth": { "sessions": true, "api_tokens": { "scopes": ["dining_tables:write"] }, "verify_email": false, "registration": "open" },
+  "models": {
+    "Customer": {
+      "fields": {
+        "name": "string|max:120",
+        "email": "email|nullable",
+        "phone": "phone|nullable"
+      },
+      "has_many": ["Booking"],
+      "policy": { "owner": "user_id" },
+      "searchable": ["name"]
+    },
+    "Booking": {
+      "fields": {
+        "date": "datetime",
+        "party_size": "integer|min:1|max:20",
+        "total": "money",
+        "status": "enum:pending,confirmed,cancelled",
+        "notes": "text|nullable"
+      },
+      "belongs_to": ["Customer"],
+      "policy": { "owner": "user_id" },
+      "events": { "store": "booking.created", "update": "booking.updated", "destroy": "booking.cancelled" },
+      "soft_deletes": true
+    },
+    "DiningTable": {
+      "fields": {
+        "name": "string|max:60",
+        "capacity": "integer|min:1|max:50",
+        "active": "boolean|default:true"
+      },
+      "actions": ["index", "show", "store", "update"],
+      "policy": { "public": ["index", "show"], "scopes": { "store": "dining_tables:write", "update": "dining_tables:write" } },
+      "ui": false
+    }
+  }
+}

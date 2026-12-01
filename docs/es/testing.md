@@ -82,7 +82,7 @@ it('registra, inicia sesión, se ve a sí mismo y cierra sesión', async () => {
 
 Detalles de `request`:
 
-- `json: valor` serializa el cuerpo, pone `content-type` y usa `POST` si no das método.
+- `json: value` serializa el cuerpo, pone `content-type` y usa `POST` si no das método.
 - Manda `accept: application/json` por defecto.
 - Las cookies (`Set-Cookie`) persisten entre llamadas, respetando `path`, `Max-Age` y `Expires`.
 - El trabajo de `ctx.waitUntil` se espera antes de que `request()` resuelva, así sus efectos se
@@ -99,7 +99,7 @@ login y `GET /auth/csrf`) y en `POST`/`PUT`/`PATCH`/`DELETE` lo devuelve en `X-C
 ```ts
 const t = await makeApp();
 await registerAndLogin(t);
-const res = await t.request('/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': 'falso' } });
+const res = await t.request('/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': 'fake' } });
 assertStatus(res, 419);
 ```
 
@@ -130,7 +130,7 @@ await assertValidationError(await t.actingAs(ana).request('/api/posts', { json: 
 
 ## Factories
 
-`defineFactory(tabla, (seq) => fila)` define una factory. `seq` empieza en 1 y nunca se repite
+`defineFactory(tabla, (seq) => row)` define una factory. `seq` empieza en 1 y nunca se repite
 dentro de esa factory.
 
 ```ts
@@ -154,7 +154,7 @@ posts.count(3).makeMany();                // tres filas, sin insertar
 
 Los nombres de tabla y columna se validan como identificadores y los valores siempre van
 ligados (nada de SQL armado con texto). `sb generate` escribe una factory por modelo en
-`database/factories/<Nombre>Factory.ts`.
+`database/factories/<Name>Factory.ts`.
 
 ## La base de datos en las pruebas
 
@@ -214,16 +214,16 @@ const ana = await createUser(t, 'ana@example.com');
 const bob = await createUser(t, 'bob@example.com');
 
 // sesión (por defecto: todos los alcances)
-const res = await t.actingAs(ana).request('/api/reservas', { json: payload });
+const res = await t.actingAs(ana).request('/api/bookings', { json: payload });
 assertStatus(res, 201);
 const { data } = await res.json<{ data: { id: number } }>();
 
 // otro usuario recibe 404, nunca 403
-assertStatus(await t.anotherClient().actingAs(bob).request(`/api/reservas/${data.id}`), 404);
+assertStatus(await t.anotherClient().actingAs(bob).request(`/api/bookings/${data.id}`), 404);
 
 // un token de API con sólo un alcance
-const api = t.anotherClient().actingAs(ana, { via: 'token', scopes: ['reservas:read'] });
-assertStatus(await api.request('/api/reservas'), 200);
+const api = t.anotherClient().actingAs(ana, { via: 'token', scopes: ['bookings:read'] });
+assertStatus(await api.request('/api/bookings'), 200);
 ```
 
 | Opción | Por defecto | Qué hace |

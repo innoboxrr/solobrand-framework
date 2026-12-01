@@ -6,7 +6,7 @@
 import type { ComponentType } from 'react';
 
 export interface AppModule {
-  /** kebab-case, unique: `reservas`. */
+  /** kebab-case, unique: `bookings`. */
   readonly name: string;
   /** Translation key of the menu label. */
   readonly label: string;

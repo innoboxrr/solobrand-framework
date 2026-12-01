@@ -18,7 +18,7 @@ function kernel(routes: (r: Router) => void, extra: Partial<KernelOptions> = {},
 
 const json = async (res: Response): Promise<Record<string, unknown>> => (await res.json()) as Record<string, unknown>;
 
-class ShowReserva extends FormRequest<{ id: string }> {
+class ShowBooking extends FormRequest<{ id: string }> {
   override authorize(): boolean {
     return true;
   }
@@ -31,13 +31,13 @@ describe('kernel: routing', () => {
   it('routes to a handler and to a FormRequest with params', async () => {
     const { call } = kernel((r) => {
       r.get('/', () => new Response('home'));
-      r.get('/reservas/:id(\\d+)', ShowReserva);
+      r.get('/bookings/:id(\\d+)', ShowBooking);
     });
     expect(await (await call('/')).text()).toBe('home');
-    const res = await call('/reservas/42');
+    const res = await call('/bookings/42');
     expect(res.status).toBe(200);
     expect(await json(res)).toEqual({ data: { id: '42' } });
-    expect((await call('/reservas/abc')).status).toBe(404);
+    expect((await call('/bookings/abc')).status).toBe(404);
   });
 
   it('404 renders the translated envelope', async () => {
@@ -266,7 +266,7 @@ describe('kernel: throttle wiring', () => {
 });
 
 describe('kernel: FormRequest pipeline', () => {
-  class StoreReserva extends FormRequest {
+  class StoreBooking extends FormRequest {
     override readonly status = 201;
     override rules(): RuleSet {
       return { email: 'required|email', guests: 'required|integer' };
@@ -293,16 +293,16 @@ describe('kernel: FormRequest pipeline', () => {
   });
 
   it('validates, then handles with only the validated (and cast) fields, honouring status', async () => {
-    const { call } = withValidator((r) => r.post('/reservas', StoreReserva));
-    const res = await call('/reservas', postJson({ email: 'a@b.c', guests: '3', isAdmin: true }));
+    const { call } = withValidator((r) => r.post('/bookings', StoreBooking));
+    const res = await call('/bookings', postJson({ email: 'a@b.c', guests: '3', isAdmin: true }));
     expect(res.status).toBe(201);
     expect(await json(res)).toEqual({ data: { saved: { email: 'a@b.c', guests: 3 } } });
   });
 
   it('validation failure is 422 with translated field errors', async () => {
-    const { call, app } = withValidator((r) => r.post('/reservas', StoreReserva));
+    const { call, app } = withValidator((r) => r.post('/bookings', StoreBooking));
     app.i18n.add('en', { 'validation.required': 'The {attribute} field is required.' });
-    const res = await call('/reservas', postJson({ email: 'nope' }));
+    const res = await call('/bookings', postJson({ email: 'nope' }));
     expect(res.status).toBe(422);
     const body = await json(res);
     expect(body.message).toBe('Please check the data you sent.');
@@ -314,8 +314,8 @@ describe('kernel: FormRequest pipeline', () => {
   });
 
   it('merges query and body (body wins) for validation', async () => {
-    const { call, validator } = withValidator((r) => r.post('/reservas', StoreReserva));
-    await call('/reservas?guests=2&email=q@q.q', postJson({ email: 'b@b.b' }));
+    const { call, validator } = withValidator((r) => r.post('/bookings', StoreBooking));
+    await call('/bookings?guests=2&email=q@q.q', postJson({ email: 'b@b.b' }));
     expect(validator.calls[0]?.input).toEqual({ guests: '2', email: 'b@b.b' });
   });
 
@@ -400,57 +400,57 @@ describe('kernel: FormRequest pipeline', () => {
   });
 
   it('a body past maxBody is 413', async () => {
-    const { call } = withValidator((r) => r.post('/reservas', StoreReserva), { maxBody: 16 });
-    const res = await call('/reservas', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(100) }));
+    const { call } = withValidator((r) => r.post('/bookings', StoreBooking), { maxBody: 16 });
+    const res = await call('/bookings', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(100) }));
     expect(res.status).toBe(413);
     expect((await json(res)).message).toBe('The content you sent is too large.');
   });
 
   it('the default cap is 1 MiB', async () => {
-    const { call } = withValidator((r) => r.post('/reservas', StoreReserva));
-    const res = await call('/reservas', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(1024 * 1024) }));
+    const { call } = withValidator((r) => r.post('/bookings', StoreBooking));
+    const res = await call('/bookings', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(1024 * 1024) }));
     expect(res.status).toBe(413);
   });
 
   it('a route raises its own body cap with .bodyLimit() and every other route keeps the global one (#19)', async () => {
     const big = { email: 'a@b.c', guests: 1, pad: 'x'.repeat(1024 * 1024 + 10) };
     const { call } = withValidator((r) => {
-      r.post('/import', StoreReserva).bodyLimit(2 * 1024 * 1024);
-      r.post('/reservas', StoreReserva);
+      r.post('/import', StoreBooking).bodyLimit(2 * 1024 * 1024);
+      r.post('/bookings', StoreBooking);
     });
     expect((await call('/import', postJson(big))).status).not.toBe(413);
-    expect((await call('/reservas', postJson(big))).status).toBe(413);
+    expect((await call('/bookings', postJson(big))).status).toBe(413);
     // The raised cap is still a cap.
     const past = await call('/import', postJson({ ...big, pad: 'x'.repeat(2 * 1024 * 1024) }));
     expect(past.status).toBe(413);
   });
 
   it('a route may also lower its cap below the global one', async () => {
-    const { call } = withValidator((r) => r.post('/tiny', StoreReserva).bodyLimit(16));
+    const { call } = withValidator((r) => r.post('/tiny', StoreBooking).bodyLimit(16));
     expect((await call('/tiny', postJson({ email: 'a@b.c', guests: 1, pad: 'x'.repeat(100) }))).status).toBe(413);
   });
 
   it('.bodyLimit() refuses a cap that is not a byte count or passes MAX_ROUTE_BODY', () => {
     for (const bad of [-1, 1.5, Number.NaN, MAX_ROUTE_BODY + 1]) {
-      expect(() => createRouter().post('/x', StoreReserva).bodyLimit(bad)).toThrow();
+      expect(() => createRouter().post('/x', StoreBooking).bodyLimit(bad)).toThrow();
     }
-    expect(() => createRouter().post('/x', StoreReserva).bodyLimit(MAX_ROUTE_BODY)).not.toThrow();
+    expect(() => createRouter().post('/x', StoreBooking).bodyLimit(MAX_ROUTE_BODY)).not.toThrow();
     expect(MAX_ROUTE_BODY).toBe(16 * 1024 * 1024);
   });
 
   it('invalid JSON is 422, not 500', async () => {
-    const { call } = withValidator((r) => r.post('/reservas', StoreReserva));
-    const res = await call('/reservas', { method: 'POST', body: '{', headers: { 'content-type': 'application/json' } });
+    const { call } = withValidator((r) => r.post('/bookings', StoreBooking));
+    const res = await call('/bookings', { method: 'POST', body: '{', headers: { 'content-type': 'application/json' } });
     expect(res.status).toBe(422);
   });
 
   it('without a bound validator, the stock @solobrand/validation one runs (never skipped)', async () => {
-    const { call } = kernel((r) => r.post('/reservas', StoreReserva));
-    const bad = await call('/reservas', postJson({ email: 'nope', guests: 'x' }));
+    const { call } = kernel((r) => r.post('/bookings', StoreBooking));
+    const bad = await call('/bookings', postJson({ email: 'nope', guests: 'x' }));
     expect(bad.status).toBe(422);
     const body = await json(bad);
     expect(Object.keys(body.errors as object).sort()).toEqual(['email', 'guests']);
-    const good = await call('/reservas', postJson({ email: 'a@b.co', guests: '2', extra: 1 }));
+    const good = await call('/bookings', postJson({ email: 'a@b.co', guests: '2', extra: 1 }));
     expect(good.status).toBe(201);
     expect(await json(good)).toEqual({ data: { saved: { email: 'a@b.co', guests: 2 } } });
   });
@@ -463,7 +463,7 @@ describe('kernel: FormRequest pipeline', () => {
         return err(new AppError('validation_failed', 'validation.failed', { errors: { name: ['validation.max.string?max=5'] } }));
       },
     });
-    const { call } = kernel((r) => r.post('/x', StoreReserva), {}, app);
+    const { call } = kernel((r) => r.post('/x', StoreBooking), {}, app);
     const res = await call('/x', { ...postJson({}), headers: { 'content-type': 'application/json', 'accept-language': 'en' } });
     const body = await json(res);
     expect((body.errors as Record<string, string[]>).name?.[0]).toContain('5');
@@ -485,7 +485,7 @@ describe('kernel: FormRequest pipeline', () => {
 
   it('the validated input handed to handle is frozen', async () => {
     let frozen = false;
-    class Check extends StoreReserva {
+    class Check extends StoreBooking {
       override handle(_c: HttpContext, input: Readonly<Record<string, unknown>>) {
         frozen = Object.isFrozen(input);
         return null;
@@ -497,7 +497,7 @@ describe('kernel: FormRequest pipeline', () => {
   });
 
   it('handle may read ctx.body() again: parsed once, cached', async () => {
-    class Again extends StoreReserva {
+    class Again extends StoreBooking {
       override async handle(ctx: HttpContext) {
         return { raw: await ctx.body() };
       }
@@ -511,10 +511,10 @@ describe('kernel: errors never leak', () => {
   it('maps any thrown AppError to its status and translated message, with params', async () => {
     const { call, app } = kernel((r) =>
       r.get('/c', () => {
-        throw new AppError('conflict', 'reservas.taken', { params: { day: 'lunes' } });
+        throw new AppError('conflict', 'bookings.taken', { params: { day: 'lunes' } });
       }),
     );
-    app.i18n.add('en', { 'reservas.taken': 'Already taken on {day}.' });
+    app.i18n.add('en', { 'bookings.taken': 'Already taken on {day}.' });
     const res = await call('/c');
     expect(res.status).toBe(409);
     expect(await json(res)).toEqual({ data: null, message: 'Already taken on lunes.' });
@@ -750,8 +750,8 @@ describe('kernel: actingAs() flag warning at boot (SEC-013)', () => {
     const app = fakeApp();
     (app as { env: Record<string, unknown> }).env = { SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key };
     const k = createKernel({ app, routes: (r) => void r.get('/', () => new Response('ok')) });
-    await k.fetch(new Request('https://reservas.example.com/'), {}, execution);
-    await k.fetch(new Request('https://reservas.example.com/'), {}, execution);
+    await k.fetch(new Request('https://bookings.example.com/'), {}, execution);
+    await k.fetch(new Request('https://bookings.example.com/'), {}, execution);
     const warns = app.logs.filter((l) => l.message === 'http.test_hook_enabled');
     expect(warns).toHaveLength(1);
     expect(warns[0]?.level).toBe('warn');
@@ -762,7 +762,7 @@ describe('kernel: actingAs() flag warning at boot (SEC-013)', () => {
     const { generateTestKey } = await import('../context/test-principal.js');
     for (const [env, url] of [
       [{ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: generateTestKey() }, 'https://app.test/'],
-      [{}, 'https://reservas.example.com/'],
+      [{}, 'https://bookings.example.com/'],
     ] as const) {
       const app = fakeApp();
       (app as { env: Record<string, unknown> }).env = env;

@@ -104,7 +104,7 @@ Your application code lives in `app/`, `bootstrap/`, `config/` and `database/`. 
 ## `migrations/`
 
 Migrations live in `database/migrations/`, one file per migration, named by date so they sort:
-`2026_01_01_100002_create_reservas.ts`. `database/migrations/index.ts` lists the app's own
+`2026_01_01_100002_create_bookings.ts`. `database/migrations/index.ts` lists the app's own
 migrations, and `database/index.ts` puts the auth tables first:
 
 ```ts
@@ -144,7 +144,7 @@ default implementation) and `<action>.after`:
 // @fin-hueco
 // @hueco store.handle
 const at = now(ctx);
-const id = await Reserva.query<ReservaAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
+const id = await Booking.query<BookingAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
 // ...
 // @fin-hueco
 // @hueco store.after

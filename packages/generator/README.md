@@ -22,7 +22,7 @@ TERMINADO 2026-11-28. Details, conventions and what is left:
 import { parseSpec, generate, verify, guard, audit, fix, memoryFileSystem } from '@solobrand/generator';
 
 const spec = parseSpec(appJsonText);           // Result<AppSpec>: validation_failed, errors keyed by JSON path
-if (!spec.ok) console.error(spec.error);       // e.g. models.Reserva.fields.total: ['generator.spec.unknown_type']
+if (!spec.ok) console.error(spec.error);       // e.g. models.Booking.fields.total: ['generator.spec.unknown_type']
 const report = await generate(spec.value, fs, { root: '.' }); // { written, unchanged, skipped, orphans, obsolete, files }
 ```
 
@@ -73,7 +73,7 @@ const report = await generate(spec.value, fs, { root: '.' }); // { written, unch
   `generate`/`generateWith`, hueco scan/restore, orphans, manifest, `verify`, `guard`, `audit`, `fix`,
   pieces registry, es/en messages.
 - **Tested** (`src/spec`, `src/engine`, `src/checks`): regenerate twice = identical bytes (fake pieces and the
-  real backend pieces on `fixtures/reservas.app.json`); dryRun; `once` never overwritten; edit inside a hueco
+  real backend pieces on `fixtures/bookings.app.json`); dryRun; `once` never overwritten; edit inside a hueco
   survives regeneration; renamed hueco → orphan; removed file → orphans; broken markers → whole file kept;
   duplicate/unsafe piece paths refused; guard catches an `authorize` edit outside a hueco with its line and a
   smuggled hueco, fix undoes it and keeps hueco code; renamed field → stale; audit flags unmarked hand-rolled

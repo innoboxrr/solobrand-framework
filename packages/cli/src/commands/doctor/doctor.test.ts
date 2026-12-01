@@ -5,7 +5,7 @@ import { generatorCommands } from '../generator/index.js';
 import { makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { ignores, makeDoctorCommand, runChecks, wranglerVars } from './index.js';
 
-const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/reservas.app.json'), 'utf8');
+const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/bookings.app.json'), 'utf8');
 const deps = { nodeVersion: '22.1.0', env: { SOLOBRAND_DEPLOY_TOKEN: 't' }, resolve: () => '/bin/wrangler' };
 
 function app(extra: Readonly<Record<string, string>> = {}): string {
@@ -59,7 +59,7 @@ describe('sb doctor', () => {
     const cwd = app({ 'app.json': spec });
     await generatorCommands[0]?.run(makeCtx(cwd));
     const changed = JSON.parse(spec) as { models: Record<string, unknown> };
-    changed.models['Nota'] = { fields: { texto: 'string|max:200' } };
+    changed.models['Note'] = { fields: { text: 'string|max:200' } };
     writeFiles(cwd, { 'app.json': JSON.stringify(changed) });
     const s = await status(cwd);
     expect(s['app.json']).toBe('ok');

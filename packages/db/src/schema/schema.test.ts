@@ -35,30 +35,30 @@ describe('Schema.create', () => {
   it('generates DDL that SQLite runs, Laravel style', async () => {
     const db = sqliteDatabase();
     const schema = users();
-    schema.create('reservas', (t) => {
+    schema.create('bookings', (t) => {
       t.id();
       t.foreignId('user_id').constrained().cascadeOnDelete();
-      t.string('cliente');
-      t.text('notas').nullable();
-      t.integer('personas').default(2);
-      t.bigInteger('visitas').default(0);
-      t.boolean('confirmada').default(false);
-      t.datetime('fecha').index();
-      t.date('dia').nullable();
+      t.string('customer');
+      t.text('notes').nullable();
+      t.integer('party_size').default(2);
+      t.bigInteger('visits').default(0);
+      t.boolean('confirmed').default(false);
+      t.datetime('date').index();
+      t.date('day').nullable();
       t.json('extras').nullable();
       t.money('total_cents');
       t.timestamps();
       t.softDeletes();
-      t.unique(['user_id', 'fecha']);
+      t.unique(['user_id', 'date']);
     });
     await run(db, schema.toSql());
-    expect(db.tables()).toEqual(['reservas', 'users']);
-    expect(db.columns('reservas')).toEqual([
-      'id', 'user_id', 'cliente', 'notas', 'personas', 'visitas', 'confirmada', 'fecha', 'dia', 'extras', 'total_cents',
+    expect(db.tables()).toEqual(['bookings', 'users']);
+    expect(db.columns('bookings')).toEqual([
+      'id', 'user_id', 'customer', 'notes', 'party_size', 'visits', 'confirmed', 'date', 'day', 'extras', 'total_cents',
       'created_at', 'updated_at', 'deleted_at',
     ]);
     expect(db.indexes('users')).toEqual(['users_email_unique']);
-    expect(db.indexes('reservas')).toEqual(['reservas_fecha_index', 'reservas_user_id_fecha_unique']);
+    expect(db.indexes('bookings')).toEqual(['bookings_date_index', 'bookings_user_id_date_unique']);
     expect(schema.toSql()[0]).toContain('"id" INTEGER PRIMARY KEY AUTOINCREMENT');
   });
 
@@ -351,7 +351,7 @@ describe('drop, dropIfExists, rename', () => {
 
 describe('helpers', () => {
   it('indexName follows Laravel', () => {
-    expect(indexName('reservas', ['user_id', 'fecha'], false)).toBe('reservas_user_id_fecha_index');
+    expect(indexName('bookings', ['user_id', 'date'], false)).toBe('bookings_user_id_date_index');
     expect(indexName('users', ['email'], true)).toBe('users_email_unique');
   });
 

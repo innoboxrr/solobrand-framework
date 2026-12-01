@@ -82,23 +82,23 @@ describe('router', () => {
   it('resources expand to the REST routes with names', () => {
     const r = createRouter();
     const [index, show, store, update, destroy] = [h, h, h, h2, h];
-    r.group({ prefix: '/api', name: 'api.' }, (g) => g.resource('reservas', { index, show, store, update, destroy }));
-    expect(r.url('api.reservas.index')).toBe('/api/reservas');
-    expect(r.url('api.reservas.show', { id: 4 })).toBe('/api/reservas/4');
-    expect(r.url('api.reservas.store')).toBe('/api/reservas');
-    expect(r.url('api.reservas.update', { id: 4 })).toBe('/api/reservas/4');
-    expect(r.url('api.reservas.destroy', { id: 4 })).toBe('/api/reservas/4');
-    const patch = r.match('PATCH', '/api/reservas/4');
+    r.group({ prefix: '/api', name: 'api.' }, (g) => g.resource('bookings', { index, show, store, update, destroy }));
+    expect(r.url('api.bookings.index')).toBe('/api/bookings');
+    expect(r.url('api.bookings.show', { id: 4 })).toBe('/api/bookings/4');
+    expect(r.url('api.bookings.store')).toBe('/api/bookings');
+    expect(r.url('api.bookings.update', { id: 4 })).toBe('/api/bookings/4');
+    expect(r.url('api.bookings.destroy', { id: 4 })).toBe('/api/bookings/4');
+    const patch = r.match('PATCH', '/api/bookings/4');
     expect(patch.kind === 'found' && patch.route.action).toBe(h2);
-    const m = r.match('GET', '/api/reservas/4');
+    const m = r.match('GET', '/api/bookings/4');
     if (m.kind === 'found') expect(m.allowed).toEqual(['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
   });
 
   it('partial resources only register what is given', () => {
     const r = createRouter();
-    r.resource('fotos', { index: h });
-    expect(r.match('POST', '/fotos').kind).toBe('method_not_allowed');
-    expect(() => r.url('fotos.show', { id: 1 })).toThrow();
+    r.resource('photos', { index: h });
+    expect(r.match('POST', '/photos').kind).toBe('method_not_allowed');
+    expect(() => r.url('photos.show', { id: 1 })).toThrow();
   });
 
   it('rejects duplicates, unknown names, late registration and non-function actions', () => {

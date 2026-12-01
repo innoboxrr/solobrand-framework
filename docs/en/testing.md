@@ -93,8 +93,8 @@ export interface TestApp {
 - The response body can be read any number of times.
 
 ```ts
-const res = await t.request('/api/reservas/1', { method: 'PATCH', json: { personas: 4 } });
-const body = await res.json<{ data: { personas: number } }>();
+const res = await t.request('/api/bookings/1', { method: 'PATCH', json: { party_size: 4 } });
+const body = await res.json<{ data: { party_size: number } }>();
 ```
 
 ### CSRF, like the browser
@@ -151,7 +151,7 @@ posts.count(3).makeMany();                 // three rows, not inserted
 `sb generate` writes a factory per model in `database/factories/<Name>Factory.ts`:
 
 ```ts
-const aliceCliente = await ClienteFactory.create(t.db, { user_id: alice.id });
+const aliceCustomer = await CustomerFactory.create(t.db, { user_id: alice.id });
 ```
 
 ## Database in tests
@@ -159,8 +159,8 @@ const aliceCliente = await ClienteFactory.create(t.db, { user_id: alice.id });
 Every `createTestApp` call gets its own database, with your migrations applied through the real migrator. `t.db` is the app's `Database` (`createDatabase` from `@solobrand/db`), so you can seed and inspect with the same API the app uses:
 
 ```ts
-await t.db.execute('update reservas set estado = ? where id = ?', ['confirmada', id]);
-const row = await t.db.first('select * from reservas where id = ?', [id]);
+await t.db.execute('update bookings set status = ? where id = ?', ['confirmed', id]);
+const row = await t.db.first('select * from bookings where id = ?', [id]);
 ```
 
 By default the database is an in-memory SQLite (`better-sqlite3`, Node only, loaded lazily) behind the `D1Database` interface, with D1's behaviour wherever a test could tell: foreign keys on, booleans bound as 0/1, `undefined` refused, `batch()` all or nothing, errors prefixed `D1_ERROR:`.
@@ -198,8 +198,8 @@ The app sees `{ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: <random>, ...options
 ```ts
 const alice = await createUser(t, 'alice@example.com');
 
-await t.actingAs(alice).request('/api/reservas');                                   // a session principal
-await t.actingAs(alice, { via: 'token', scopes: ['reservas:read'] }).request('/api/reservas'); // an API token
+await t.actingAs(alice).request('/api/bookings');                                   // a session principal
+await t.actingAs(alice, { via: 'token', scopes: ['bookings:read'] }).request('/api/bookings'); // an API token
 ```
 
 - By default the principal is a **session** with every scope (`'*'`).

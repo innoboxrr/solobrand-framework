@@ -25,8 +25,8 @@ Nada más. No hay colas que configurar, ni Redis, ni una base de datos aparte. L
 necesita del mundo (correo, IA, imágenes, medición) se lo pide a SoloBrand con su propio token.
 
 ```bash
-npx @solobrand/cli new mi-app
-cd mi-app
+npx @solobrand/cli new my-app
+cd my-app
 npx sb dev
 ```
 

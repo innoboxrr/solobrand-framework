@@ -1,0 +1,13 @@
+{
+  "web.bookings.enum.status.cancelled": "Cancelled",
+  "web.bookings.enum.status.confirmed": "Confirmed",
+  "web.bookings.enum.status.pending": "Pending",
+  "web.bookings.fields.customer_id": "Customer",
+  "web.bookings.fields.date": "Date",
+  "web.bookings.fields.notes": "Notes",
+  "web.bookings.fields.party_size": "Party size",
+  "web.bookings.fields.status": "Status",
+  "web.bookings.fields.total": "Total",
+  "web.bookings.singular": "Booking",
+  "web.bookings.title": "Bookings"
+}

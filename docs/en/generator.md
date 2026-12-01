@@ -14,47 +14,47 @@ Generation is deterministic: the same `app.json` always produces the same bytes.
 ```json
 {
   "$schema": "https://solobrand.dev/schema/app.json",
-  "app": "reservas",
+  "app": "bookings",
   "framework": "^0.1.0",
-  "locales": ["es", "en"],
+  "locales": ["en", "es"],
   "auth": {
     "sessions": true,
-    "api_tokens": { "scopes": ["mesas:write"] },
+    "api_tokens": { "scopes": ["dining_tables:write"] },
     "verify_email": false,
     "registration": "open"
   },
   "models": {
-    "Cliente": {
+    "Customer": {
       "fields": {
-        "nombre": "string|max:120",
+        "name": "string|max:120",
         "email": "email|nullable",
-        "telefono": "phone|nullable"
+        "phone": "phone|nullable"
       },
-      "has_many": ["Reserva"],
+      "has_many": ["Booking"],
       "policy": { "owner": "user_id" },
-      "searchable": ["nombre"]
+      "searchable": ["name"]
     },
-    "Reserva": {
+    "Booking": {
       "fields": {
-        "fecha": "datetime",
-        "personas": "integer|min:1|max:20",
+        "date": "datetime",
+        "party_size": "integer|min:1|max:20",
         "total": "money",
-        "estado": "enum:pendiente,confirmada,cancelada",
-        "notas": "text|nullable"
+        "status": "enum:pending,confirmed,cancelled",
+        "notes": "text|nullable"
       },
-      "belongs_to": ["Cliente"],
+      "belongs_to": ["Customer"],
       "policy": { "owner": "user_id" },
-      "events": { "store": "reserva.creada", "update": "reserva.actualizada", "destroy": "reserva.cancelada" },
+      "events": { "store": "booking.created", "update": "booking.updated", "destroy": "booking.cancelled" },
       "soft_deletes": true
     },
-    "Mesa": {
+    "DiningTable": {
       "fields": {
-        "nombre": "string|max:60",
-        "capacidad": "integer|min:1|max:50",
-        "activa": "boolean|default:true"
+        "name": "string|max:60",
+        "capacity": "integer|min:1|max:50",
+        "active": "boolean|default:true"
       },
       "actions": ["index", "show", "store", "update"],
-      "policy": { "public": ["index", "show"], "scopes": { "store": "mesas:write", "update": "mesas:write" } },
+      "policy": { "public": ["index", "show"], "scopes": { "store": "dining_tables:write", "update": "dining_tables:write" } },
       "ui": false
     }
   }
@@ -79,13 +79,13 @@ The JSON Schema lives in the generator package (`schema/app.schema.json`); point
 | Key | Meaning |
 |---|---|
 | `fields` | Column name (snake_case) → field spec. See below. |
-| `belongs_to` | Models this one points at (`["Cliente"]` adds `cliente_id`). A declared model or `User`. |
+| `belongs_to` | Models this one points at (`["Customer"]` adds `customer_id`). A declared model or `User`. |
 | `has_many` | Models that point at this one. |
 | `actions` | Any of `index`, `show`, `store`, `update`, `destroy`. All five when omitted. |
 | `policy.owner` | The column holding the owner's user id (`"user_id"`). Only the owner sees and changes a row; anyone else gets 404, never 403. |
 | `policy.public` | Actions anyone may call, signed in or not. |
-| `policy.scopes` | Action → the API token scope it requires (`{ "store": "mesas:write" }`). Scopes must be declared in `auth.api_tokens.scopes`. |
-| `events` | Action → the CRM event emitted after it succeeds (`{ "store": "reserva.creada" }`). See [Events](./events-crm). |
+| `policy.scopes` | Action → the API token scope it requires (`{ "store": "dining_tables:write" }`). Scopes must be declared in `auth.api_tokens.scopes`. |
+| `events` | Action → the CRM event emitted after it succeeds (`{ "store": "booking.created" }`). See [Events](./events-crm). |
 | `soft_deletes` | `destroy` sets `deleted_at` instead of deleting the row. |
 | `searchable` | Fields `?q=` searches on `index`. |
 | `ui` | Generate the React module (default `true`). |
@@ -97,12 +97,12 @@ Anything not granted by `policy` is **denied**. A model with no `policy` exposes
 A field spec is a pipe string, like a validation rule. The first segment is the type; the rest are modifiers or validation rules:
 
 ```json
-"nombre": "string|max:120",
-"personas": "integer|min:1|max:20",
+"name": "string|max:120",
+"party_size": "integer|min:1|max:20",
 "total": "money",
-"estado": "enum:pendiente,confirmada,cancelada",
-"notas": "text|nullable",
-"activa": "boolean|default:true"
+"status": "enum:pending,confirmed,cancelled",
+"notes": "text|nullable",
+"active": "boolean|default:true"
 ```
 
 **Types**
@@ -142,7 +142,7 @@ An unknown rule is an **error**, not a silent pass-through: a typo such as `nula
 
 ### What the parser refuses
 
-`parseSpec` is strict, and every problem is reported with its JSON path (`models.Reserva.fields.total`):
+`parseSpec` is strict, and every problem is reported with its JSON path (`models.Booking.fields.total`):
 
 - unknown keys anywhere;
 - a non-kebab app name, a non-PascalCase model, a non-snake_case field;
@@ -180,50 +180,50 @@ npx sb generate
 
 Conventions:
 
-- Resources live under `/api/<kebab plural>`: `GET /api/reservas` (index), `POST` (store, 201), `GET /api/reservas/:id` (show), `PATCH` (update), `DELETE` (destroy, 204).
+- Resources live under `/api/<kebab plural>`: `GET /api/bookings` (index), `POST` (store, 201), `GET /api/bookings/:id` (show), `PATCH` (update), `DELETE` (destroy, 204).
 - `index` answers `{ data, meta }` and reads `?page`, `?per_page` (at most 100, default 15) and `?q`.
 - Table names are the snake-case plural of the model in the app's first locale (`es`: `Cliente` → `clientes`, `Profesional` → `profesionales`; `en`: `Category` → `categories`).
-- Gate subjects are the model names and abilities are the action names; `app/policies/index.ts` registers `gate.policy('Reserva', ReservaPolicy)`.
+- Gate subjects are the model names and abilities are the action names; `app/policies/index.ts` registers `gate.policy('Booking', BookingPolicy)`.
 
 ### A generated FormRequest
 
-This is `StoreReservaRequest`, generated from the `app.json` above:
+This is `StoreBookingRequest`, generated from the `app.json` above:
 
 ```ts
 // Generated by @solobrand/generator from app.json. Edit only inside huecos.
-export class StoreReservaRequest extends FormRequest {
+export class StoreBookingRequest extends FormRequest {
   override readonly status = 201;
 
   override authorize(ctx: HttpContext): Promise<boolean> {
-    return allows(ctx, 'store', Reserva);                  // one line, through the gate
+    return allows(ctx, 'store', Booking);                  // one line, through the gate
   }
 
   override rules(ctx: HttpContext): RuleSet {
     return {
-      cliente_id: ['required', 'integer', ownedBy(ctx, 'clientes', 'user_id')], // the parent must be yours
-      fecha: 'required|datetime',
-      personas: 'required|integer|min:1|max:20',
+      customer_id: ['required', 'integer', ownedBy(ctx, 'customers', 'user_id')], // the parent must be yours
+      date: 'required|datetime',
+      party_size: 'required|integer|min:1|max:20',
       total: 'required|money',
-      estado: 'required|string|in:pendiente,confirmada,cancelada',
-      notas: 'nullable|string',
+      status: 'required|string|in:pending,confirmed,cancelled',
+      notes: 'nullable|string',
     };
   }
 
   override async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
     const db = ctx.container.make(dbTokens.database);
-    let data = pick<ReservaAttrs>(input, Reserva.fillable);  // mass-assignment allowlist
+    let data = pick<BookingAttrs>(input, Booking.fillable);  // mass-assignment allowlist
     let result: Record<string, unknown>;
     // @hueco store.before
     // @fin-hueco
     // @hueco store.handle
     const at = now(ctx);
-    const id = await Reserva.query<ReservaAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
-    const row = await Reserva.query<ReservaAttrs>(db).where('id', id).firstOrFail();
-    result = new Reserva(row).toJSON();
+    const id = await Booking.query<BookingAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
+    const row = await Booking.query<BookingAttrs>(db).where('id', id).firstOrFail();
+    result = new Booking(row).toJSON();
     // @fin-hueco
     // @hueco store.after
     // @fin-hueco
-    await emit(ctx, 'reserva.creada', result);               // only after success
+    await emit(ctx, 'booking.created', result);               // only after success
     return result;
   }
 }
@@ -235,7 +235,7 @@ The policy it consults is just as readable:
 
 ```ts
 /** Deny by default: an ability not listed here is refused. */
-export const ReservaPolicy: Policy<ReservaSubject> = {
+export const BookingPolicy: Policy<BookingSubject> = {
   index: () => true, // any signed-in user; rows are scoped to their user_id
   show: (user, row) => owns(user, row),
   store: () => true, // any signed-in user; rows are scoped to their user_id
@@ -333,7 +333,7 @@ A second, different orphan with the same name is numbered, never overwritten. `g
   "framework": "0.1.0",
   "spec": "…sha256 of app.json…",
   "files": {
-    "app/http/requests/reserva/StoreReservaRequest.ts": {
+    "app/http/requests/booking/StoreBookingRequest.ts": {
       "hash": "…",
       "kind": "generated",
       "generator": "request",

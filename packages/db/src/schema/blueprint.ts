@@ -24,7 +24,7 @@ export function guessTable(column: string): string {
   return `${base}s`;
 }
 
-/** Laravel naming: `reservas_user_id_index`, `reservas_email_unique`. */
+/** Laravel naming: `bookings_user_id_index`, `bookings_email_unique`. */
 export function indexName(table: string, columns: readonly string[], unique: boolean): string {
   return `${table}_${columns.join('_')}_${unique ? 'unique' : 'index'}`.toLowerCase().replace(/[-.]/g, '_');
 }

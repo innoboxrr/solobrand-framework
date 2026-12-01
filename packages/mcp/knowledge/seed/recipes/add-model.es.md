@@ -10,8 +10,8 @@ Los modelos se declaran en `app.json`, nunca se escriben a mano.
 2. Edita `app.json`. Los modelos van en PascalCase singular; los campos con la sintaxis de reglas:
    ```json
    "models": {
-     "Reserva": {
-       "fields": { "nombre": "string|max:120", "personas": "integer|min:1", "total": "money", "estado": "enum:pendiente,confirmada", "fecha": "datetime" },
+     "Booking": {
+       "fields": { "name": "string|max:120", "party_size": "integer|min:1", "total": "money", "status": "enum:pending,confirmed", "date": "datetime" },
        "belongs_to": ["User"],
        "actions": ["index", "show", "store", "update", "destroy"],
        "policy": { "owner": "user_id" }

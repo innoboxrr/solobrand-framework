@@ -6,7 +6,7 @@ import { TOOL_NAMES, type KnowledgeEntry } from './index.js';
 import { LIST_LIMIT, TOOLS, TOOLS_BY_NAME, callTool, insideRoot, installedPackages, slug, type ToolContext } from './tools.js';
 import { loadKnowledge, PACKAGE_ROOT } from './knowledge.js';
 
-const SPEC = readFileSync(join(PACKAGE_ROOT, 'src', '__fixtures__', 'reservas.app.json'), 'utf8');
+const SPEC = readFileSync(join(PACKAGE_ROOT, 'src', '__fixtures__', 'bookings.app.json'), 'utf8');
 const ROOT = '/app';
 
 const entry = (id: string, locale: 'es' | 'en', title: string, body: string, tags: string[] = []): KnowledgeEntry => ({ id, locale, title, body, tags });
@@ -136,7 +136,7 @@ describe('spec_schema', () => {
 
 describe('spec_validate', () => {
   it('accepts a valid spec given as text, as an object, or read from ./app.json', async () => {
-    expect((await call('spec_validate', { spec: SPEC })).text).toContain('"reservas"');
+    expect((await call('spec_validate', { spec: SPEC })).text).toContain('"bookings"');
     expect((await call('spec_validate', { spec: JSON.parse(SPEC) as Record<string, unknown> })).isError).toBeUndefined();
     const fromFile = await call('spec_validate', {}, ctx({ '/app/app.json': SPEC }));
     expect(fromFile.text).toMatch(/3 model/);
@@ -144,7 +144,7 @@ describe('spec_validate', () => {
   });
 
   it('lists every problem with its JSON path', async () => {
-    const bad = { app: 'Bad_Name', models: { reserva: { fields: { total: 'nope' } } } };
+    const bad = { app: 'Bad_Name', models: { booking: { fields: { total: 'nope' } } } };
     const r = await call('spec_validate', { spec: bad });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/problem/);
@@ -181,7 +181,7 @@ describe('generate', () => {
     const r = await call('generate', {}, c);
     expect(r.isError).toBeUndefined();
     expect(r.text).toContain('Dry run');
-    expect(r.text).toContain('app/models/Reserva.ts');
+    expect(r.text).toContain('app/models/Booking.ts');
     expect([...c.fs.files.keys()]).toEqual(['/app/app.json']);
   });
 
@@ -189,7 +189,7 @@ describe('generate', () => {
     const c = ctx({ '/app/app.json': SPEC });
     const r = await call('generate', { write: true }, c);
     expect(r.text).toContain('Generated.');
-    expect(await c.fs.read('/app/app/models/Reserva.ts')).not.toBeNull();
+    expect(await c.fs.read('/app/app/models/Booking.ts')).not.toBeNull();
     expect(await c.fs.read('/app/.solobrand/manifest.json')).not.toBeNull();
     for (const check of ['verify', 'guard', 'audit']) {
       const res = await call(check, {}, c);
@@ -218,16 +218,16 @@ describe('generate', () => {
   it('AUD-41: write: true over a skeleton edited by hand refuses, writes nothing and offers no force', async () => {
     const c = ctx({ '/app/app.json': SPEC });
     await call('generate', { write: true }, c);
-    const model = '/app/app/models/Reserva.ts';
+    const model = '/app/app/models/Booking.ts';
     const edited = `${(await c.fs.read(model)) ?? ''}\nexport const mine = 1;\n`;
     await c.fs.write(model, edited);
     const before = c.fs.snapshot();
     const spec = JSON.parse(SPEC) as { models: Record<string, unknown> };
-    spec.models['Nota'] = { fields: { texto: 'string|max:200' } };
+    spec.models['Note'] = { fields: { text: 'string|max:200' } };
     await c.fs.write('/app/app.json', JSON.stringify(spec));
     const r = await call('generate', { write: true }, c);
     expect(r.isError).toBe(true);
-    expect(r.text).toContain('app/models/Reserva.ts');
+    expect(r.text).toContain('app/models/Booking.ts');
     expect(r.text).toContain('sb generate --force');
     expect(c.fs.snapshot()).toEqual({ ...before, '/app/app.json': JSON.stringify(spec) });
     expect((await call('generate', { write: true, force: true }, c)).isError).toBe(true);
@@ -235,11 +235,11 @@ describe('generate', () => {
 
   it('SEC-019: a write refused because a link leads outside the app says so (by error name), in the caller language', async () => {
     const c = ctx({ '/app/app.json': SPEC });
-    const refused = Object.assign(new Error('refused'), { name: 'OutsideRootError', path: 'app/models/Reserva.ts' });
+    const refused = Object.assign(new Error('refused'), { name: 'OutsideRootError', path: 'app/models/Booking.ts' });
     const fs = Object.assign(c.fs, { writeInside: () => Promise.resolve(), assertInside: () => Promise.reject(refused) });
     const r = await call('generate', { write: true }, { ...c, fs });
     expect(r.isError).toBe(true);
-    expect(r.text).toContain('app/models/Reserva.ts');
+    expect(r.text).toContain('app/models/Booking.ts');
     expect(r.text).toContain('symlink');
     const es = await call('generate', { write: true, locale: 'es' }, { ...c, fs });
     expect(es.text).toContain('enlace simbólico');
@@ -252,16 +252,16 @@ describe('generate', () => {
     await call('generate', { write: true }, c);
     // Put code in a hueco of a model's request, then drop that model from the spec.
     const spec = JSON.parse(SPEC) as { models: Record<string, unknown> };
-    const req = [...c.fs.files.keys()].find((p) => /requests\/mesa\/StoreMesaRequest\.ts$/.test(p)) as string;
+    const req = [...c.fs.files.keys()].find((p) => /requests\/dining-table\/StoreDiningTableRequest\.ts$/.test(p)) as string;
     const text = (await c.fs.read(req)) as string;
     const hueco = /\/\/ @hueco [^\n]+\n/.exec(text);
     expect(hueco).not.toBeNull();
     await c.fs.write(req, text.replace(hueco?.[0] as string, `${hueco?.[0] as string}    await keepMe();\n`));
-    delete spec.models.Mesa;
+    delete spec.models.DiningTable;
     await c.fs.write('/app/app.json', JSON.stringify(spec));
     const r = await call('generate', { write: true }, c);
     expect(r.text).toContain('Obsolete');
-    expect(r.text).toContain('StoreMesaRequest.ts');
+    expect(r.text).toContain('StoreDiningTableRequest.ts');
     expect(r.text).toContain('Orphan huecos');
   });
 });
@@ -275,21 +275,21 @@ describe('verify / guard / audit', () => {
 
   it('verify: a missing generated file and a stale spec are findings with a hint', async () => {
     const c = await generated();
-    c.fs.delete('/app/app/models/Mesa.ts');
+    c.fs.delete('/app/app/models/DiningTable.ts');
     const r = await call('verify', {}, c);
     expect(r.isError).toBe(true);
-    expect(r.text).toContain('missing_file app/models/Mesa.ts');
+    expect(r.text).toContain('missing_file app/models/DiningTable.ts');
     expect(r.text).toContain('generate (write: true)');
     expect((await call('verify', {}, ctx())).text).toContain('missing_file');
   });
 
   it('guard: an edit outside a hueco is reported with path and line', async () => {
     const c = await generated();
-    const path = '/app/app/models/Reserva.ts';
+    const path = '/app/app/models/Booking.ts';
     await c.fs.write(path, `// sneaky\n${(await c.fs.read(path)) as string}`);
     const r = await call('guard', { locale: 'es' }, c);
     expect(r.isError).toBe(true);
-    expect(r.text).toContain('edited_outside_hueco app/models/Reserva.ts:1');
+    expect(r.text).toContain('edited_outside_hueco app/models/Booking.ts:1');
     expect(r.text).toContain('Mueve ese código a un hueco');
   });
 

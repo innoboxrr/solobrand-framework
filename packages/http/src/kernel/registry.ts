@@ -9,7 +9,7 @@
  *     const k = kernelRegistry(app);
  *     k.routes((r) => r.group({ prefix: '/auth' }, authRoutes));
  *     k.middleware('auth', authMiddleware);
- *     k.middlewareFactory('scope', (scope) => scopeMiddleware(scope));   // 'scope:reservas.read'
+ *     k.middlewareFactory('scope', (scope) => scopeMiddleware(scope));   // 'scope:bookings.read'
  *     k.global('auth.cookies');
  *   }
  */

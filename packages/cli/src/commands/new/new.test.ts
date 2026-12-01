@@ -82,10 +82,10 @@ describe('sb new', () => {
     const found = defaultTemplateCandidates().find((c) => existsSync(join(c, 'package.json')));
     expect(found).toBeDefined();
     const cwd = tempDir();
-    const ctx = makeCtx(cwd, ['reservas']);
+    const ctx = makeCtx(cwd, ['bookings']);
     expect(await makeNewCommand({ env: {} }).run(ctx)).toBe(0);
     expect(ctx.out.messages.filter((m) => m.level === 'warn')).toEqual([]);
-    expect(JSON.parse(readFileSync(join(cwd, 'reservas/app.json'), 'utf8')).app).toBe('reservas');
+    expect(JSON.parse(readFileSync(join(cwd, 'bookings/app.json'), 'utf8')).app).toBe('bookings');
   });
 
   it('AUD-44: outside this monorepo only the shipped copy is a candidate (never node_modules/templates/app)', () => {

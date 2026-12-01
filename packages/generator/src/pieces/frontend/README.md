@@ -16,7 +16,7 @@ Every piece is pure: same `app.json`, same bytes. All files are `kind: 'generate
 | `react-i18n` | `<module>/i18n.{es,en}.json`: title, singular, field and enum labels (one file per app locale) |
 | `react` (app level) | `index.ts` (the `modules` list, byte-identical to the template's with no UI models), `messages.ts` (catalogs merged per locale), `support.ts` (the client, `t`, `translate`, `errorsOf`, `useFailure`, `useOptions`), `format.ts` (pure conversions), `i18n.{es,en}.json` (`web.crud.*`) |
 
-`<module>` is the resource (`reservas`), the same name `AppModule.name` and the URL use.
+`<module>` is the resource (`bookings`), the same name `AppModule.name` and the URL use.
 
 ## Fields → inputs
 
@@ -85,7 +85,7 @@ this sub-front (security/AUDIT-2026-11-28.md): AUD-14, 15, 17, 18, 21 fixed; the
 AUD-16 (the client sends the app locale) and AUD-20 (kit `Field`/`Select`/`Textarea`) fixed.
 
 **Tested:**
-- `pages.test.ts` — **behaviour**: the pages generated from `fixtures/reservas.app.json` are
+- `pages.test.ts` — **behaviour**: the pages generated from `fixtures/bookings.app.json` are
   written next to the template's real web files and rendered (jsdom) with the real React,
   react-router-dom and `@solobrand/react`; only `fetch` is a fake server. Money in cents, UTC
   datetimes, the empty state, past-the-last-page (AUD-14), rows gone mid-request, a 422 on an
@@ -95,7 +95,7 @@ AUD-16 (the client sends the app locale) and AUD-20 (kit `Field`/`Select`/`Texta
   (AUD-21), kit controls wired through `Field` (AUD-20), `lang/*.json` wins over module labels,
   404 reads as not found, every module route behind `RequireAuth`. Each fix was checked to be
   load-bearing: undoing it (13 mutations of the generator) makes its test fail.
-- `frontend.test.ts`: file snapshots (`__snapshots__/reservas/**.snap`); determinism; formatting;
+- `frontend.test.ts`: file snapshots (`__snapshots__/bookings/**.snap`); determinism; formatting;
   `ui: false`; byte-identical empty `modules/index.ts`; imports only what `@solobrand/react`
   exports; API paths; declared actions only (kitchen-sink spec in `__fixtures__/`: every field
   type, partial actions, hidden fields, relations to `User` and to a model without index, one

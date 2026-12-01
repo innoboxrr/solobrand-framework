@@ -23,12 +23,12 @@ const REACT_SRC = join(repo, 'packages/react/src/index.ts').replace(/\\/g, '/');
 
 // Proves the kit resolved (against \`any\` these expectations would be unused and fail).
 const SENTINEL = `import { Button } from '@solobrand/react';
-import { reservaApi } from './modules/reservas/api.js';
-import { toInput } from './modules/reservas/ReservaForm.js';
+import { bookingApi } from './modules/bookings/api.js';
+import { toInput } from './modules/bookings/BookingForm.js';
 // @ts-expect-error variant is a closed set
 export const b = <Button variant="nope" />;
 // @ts-expect-error show takes a numeric id
-void reservaApi.show('1');
+void bookingApi.show('1');
 // @ts-expect-error money is integer cents
 export const total: string = toInput({}).input.total;
 `;
@@ -67,8 +67,8 @@ function typecheck(spec: AppSpec, sentinel: boolean): string {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('generated frontend type-checks with the template web config', () => {
-  it('fixtures/reservas.app.json (with sentinels)', () => {
-    const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+  it('fixtures/bookings.app.json (with sentinels)', () => {
+    const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
     expect(typecheck(spec, true)).toBe('');
   }, 120_000);
 
@@ -77,6 +77,6 @@ describe('generated frontend type-checks with the template web config', () => {
   }, 120_000);
 
   it('an app with no UI models', () => {
-    expect(typecheck({ app: 'empty', models: { Mesa: { fields: { n: 'integer' }, ui: false } } }, false)).toBe('');
+    expect(typecheck({ app: 'empty', models: { DiningTable: { fields: { n: 'integer' }, ui: false } } }, false)).toBe('');
   }, 120_000);
 });

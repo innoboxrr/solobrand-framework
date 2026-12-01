@@ -23,7 +23,7 @@ interface Mailer {
 
 const mailer = token<Mailer>('mail.mailer');
 
-function registrar(app: Application) {
+function register(app: Application) {
   // Una instancia nueva en cada make().
   app.bind(mailer, (c) => new SmtpMailer(c.make(tokens.config).get('mail.from')));
 
@@ -78,7 +78,7 @@ Las reglas, para que nada se filtre entre peticiones:
 
 ## Tokens
 
-Un token es un `symbol` con su tipo pegado: `Token<T>`. Lo creas con `token<T>('nombre')`; el
+Un token es un `symbol` con su tipo pegado: `Token<T>`. Lo creas con `token<T>('name')`; el
 nombre sólo sirve para los mensajes de error.
 
 ```ts

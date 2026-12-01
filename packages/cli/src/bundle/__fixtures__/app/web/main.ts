@@ -1,1 +1,1 @@
-document.getElementById('root')!.textContent = 'reservas';
+document.getElementById('root')!.textContent = 'bookings';

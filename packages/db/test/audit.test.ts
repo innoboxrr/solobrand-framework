@@ -8,7 +8,7 @@ const SCHEMA = `
 CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT);
 CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, body TEXT, created_at TEXT, updated_at TEXT);
 CREATE TABLE note_user (note_id INTEGER, user_id INTEGER);
-CREATE TABLE things (id INTEGER PRIMARY KEY, fecha TEXT, "toString" TEXT, "constructor" TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE things (id INTEGER PRIMARY KEY, date TEXT, "toString" TEXT, "constructor" TEXT, created_at TEXT, updated_at TEXT);
 INSERT INTO users (id, email) VALUES (1, 'ana@x.test'), (2, 'bob@x.test');
 INSERT INTO notes (id, user_id, title, body) VALUES
   (1, 1, 'ana diary', 'private ana'), (2, 2, 'bob diary', 'private bob'), (3, 2, 'bob plans', 'secret bob'),
@@ -66,10 +66,10 @@ describe('AUD-04 · casts are validated', () => {
     const db = setup();
     class Typo extends Model {
       static override table = 'things';
-      static override fillable = ['fecha'];
-      static override casts = { fecha: 'date' } as unknown as Readonly<Record<string, 'datetime'>>;
+      static override fillable = ['date'];
+      static override casts = { date: 'date' } as unknown as Readonly<Record<string, 'datetime'>>;
     }
-    await expect(Typo.create(db, { fecha: '2026-11-28' })).rejects.toMatchObject({ code: 'internal', messageKey: 'db.errors.invalid_cast' });
+    await expect(Typo.create(db, { date: '2026-11-28' })).rejects.toMatchObject({ code: 'internal', messageKey: 'db.errors.invalid_cast' });
     expect(() => Typo.query(db)).toThrow(AppError);
     expect(await db.first('SELECT COUNT(*) AS n FROM things')).toEqual({ n: 0 });
   });
@@ -77,7 +77,7 @@ describe('AUD-04 · casts are validated', () => {
   it('a non-string cast is refused too', () => {
     class Bad extends Model {
       static override table = 'things';
-      static override casts = { fecha: 42 } as unknown as Readonly<Record<string, 'datetime'>>;
+      static override casts = { date: 42 } as unknown as Readonly<Record<string, 'datetime'>>;
     }
     expect(() => Bad.query(setup())).toThrow(AppError);
   });
@@ -86,10 +86,10 @@ describe('AUD-04 · casts are validated', () => {
     const db = setup();
     class Thing extends Model {
       static override table = 'things';
-      static override fillable = ['toString', 'constructor', 'fecha'];
+      static override fillable = ['toString', 'constructor', 'date'];
     }
-    const t = await Thing.create(db, { toString: 'kept', constructor: 'also kept', fecha: 'x' } as Record<string, unknown>);
-    expect(await db.first('SELECT "toString", "constructor", fecha FROM things')).toEqual({ toString: 'kept', constructor: 'also kept', fecha: 'x' });
+    const t = await Thing.create(db, { toString: 'kept', constructor: 'also kept', date: 'x' } as Record<string, unknown>);
+    expect(await db.first('SELECT "toString", "constructor", date FROM things')).toEqual({ toString: 'kept', constructor: 'also kept', date: 'x' });
     expect(t.attributes['toString']).toBe('kept');
   });
 });

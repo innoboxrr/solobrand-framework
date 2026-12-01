@@ -13,7 +13,7 @@ maneja la petición en un solo lugar. Para cosas pequeñas también puedes usar 
 | Aquí | Laravel |
 |---|---|
 | `app/routes/api.ts` (tuyo, a mano) | `routes/api.php` |
-| `app/routes/<modelo>.ts` (lo escribe `sb generate`) | — |
+| `app/routes/<model>.ts` (lo escribe `sb generate`) | — |
 | `app/kernel.ts` | `app/Http/Kernel.php` |
 
 ## Rutas básicas
@@ -78,7 +78,7 @@ Sólo se registran las acciones que pasas (el mapa es `Partial`).
 
 ### Rutas con nombre y URLs
 
-`.name('x')` da un nombre a la ruta; `router.url(nombre, params)` construye la URL a partir de
+`.name('x')` da un nombre a la ruta; `router.url(name, params)` construye la URL a partir de
 él. Comprueba las restricciones de los parámetros y los parámetros que sobran se van a la
 query string:
 
@@ -102,7 +102,7 @@ toda petición responde 500 con el error en el log. Nada queda enrutado a medias
 
 ## Parámetros
 
-Un segmento `:nombre` captura un segmento de la ruta (decodificado de URI) y lo pone en
+Un segmento `:name` captura un segmento de la ruta (decodificado de URI) y lo pone en
 `ctx.params`:
 
 ```ts
@@ -173,7 +173,7 @@ export const timing: Middleware = async (ctx, next) => {
 };
 ```
 
-`sb make:middleware Nombre` escribe uno nuevo en `app/http/middleware/`.
+`sb make:middleware Name` escribe uno nuevo en `app/http/middleware/`.
 
 ### El orden: global → grupo → ruta
 
@@ -196,7 +196,7 @@ router.post('/api/invoices/:id(\\d+)/send', SendInvoiceRequest)
 
 ### Límites por ruta: `throttle`
 
-`.throttle('nombre')` aplica un limitador con nombre a una ruta. Los limitadores se declaran en
+`.throttle('name')` aplica un limitador con nombre a una ruta. Los limitadores se declaran en
 el kernel (`limiters`) y los ejecuta el middleware llamado `throttle`:
 
 ```ts
@@ -274,9 +274,9 @@ export const BillingProvider: ServiceProvider = {
 | Método | Qué registra |
 |---|---|
 | `routes(fn)` | Rutas que se añaden después de las de la app |
-| `middleware(nombre, mw)` | Un middleware con nombre |
-| `middlewareFactory(prefijo, arg => mw)` | Middleware parametrizado: `prefijo:<arg>` (se construye una vez por nombre) |
-| `global(nombre)` | Lo añade al final de los globales (si la app ya lo lista, gana la posición de la app) |
+| `middleware(name, mw)` | Un middleware con nombre |
+| `middlewareFactory(prefix, arg => mw)` | Middleware parametrizado: `prefix:<arg>` (se construye una vez por nombre) |
+| `global(name)` | Lo añade al final de los globales (si la app ya lo lista, gana la posición de la app) |
 | `limiter(nombre, límite)` | Un limitador para `.throttle()` |
 
 ::: warning Nadie pisa a nadie

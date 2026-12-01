@@ -22,48 +22,48 @@ se prueba el framework de punta a punta):
 ```json
 {
   "$schema": "./node_modules/@solobrand/generator/schema/app.schema.json",
-  "app": "reservas",
-  "locales": ["es", "en"],
+  "app": "bookings",
+  "locales": ["en", "es"],
   "auth": {
     "sessions": true,
-    "api_tokens": { "scopes": ["reservas:read", "reservas:write"] },
+    "api_tokens": { "scopes": ["bookings:read", "bookings:write"] },
     "verify_email": false,
     "registration": "open"
   },
   "models": {
-    "Servicio": {
+    "Service": {
       "fields": {
-        "nombre": "string|max:120",
-        "duracion_minutos": "integer|min:5|max:480",
-        "precio": "money",
-        "activo": "boolean"
+        "name": "string|max:120",
+        "duration_minutes": "integer|min:5|max:480",
+        "price": "money",
+        "active": "boolean"
       },
       "actions": ["index", "show", "store", "update", "destroy"],
       "policy": { "owner": "user_id", "public": ["index", "show"] },
-      "has_many": ["Reserva"],
-      "searchable": ["nombre"]
+      "has_many": ["Booking"],
+      "searchable": ["name"]
     },
-    "Reserva": {
+    "Booking": {
       "fields": {
-        "cliente_nombre": "string|max:120",
-        "cliente_email": "email",
-        "inicia_en": "datetime",
-        "estado": "enum:pendiente,confirmada,cancelada",
-        "notas": "text|nullable"
+        "customer_name": "string|max:120",
+        "customer_email": "email",
+        "starts_at": "datetime",
+        "status": "enum:pending,confirmed,cancelled",
+        "notes": "text|nullable"
       },
-      "belongs_to": ["Servicio"],
+      "belongs_to": ["Service"],
       "actions": ["index", "show", "store", "update", "destroy"],
       "policy": {
         "owner": "user_id",
         "scopes": {
-          "index": "reservas:read",
-          "show": "reservas:read",
-          "store": "reservas:write",
-          "update": "reservas:write",
-          "destroy": "reservas:write"
+          "index": "bookings:read",
+          "show": "bookings:read",
+          "store": "bookings:write",
+          "update": "bookings:write",
+          "destroy": "bookings:write"
         }
       },
-      "events": { "store": "reserva.creada", "update": "reserva.actualizada" },
+      "events": { "store": "booking.created", "update": "booking.updated" },
       "soft_deletes": true
     }
   }
@@ -84,7 +84,7 @@ cualquier IA) valida y autocompleta `app.json` mientras escribes.
 | `framework` | `string` | Opcional. Rango semver de `@solobrand/*` para el que se escribió. |
 | `locales` | `("es" \| "en")[]` | Idiomas de la app. El primero decide los plurales de las tablas. |
 | `auth` | objeto | Qué partes de la autenticación se encienden (abajo). |
-| `models` | objeto | Un modelo por clave, en PascalCase singular (`Reserva`, `Cliente`). |
+| `models` | objeto | Un modelo por clave, en PascalCase singular (`Booking`, `Customer`). |
 
 La validación es **estricta**: una clave desconocida es un error, no se ignora.
 
@@ -93,7 +93,7 @@ La validación es **estricta**: una clave desconocida es un error, no se ignora.
 | Clave | Valores | Qué hace |
 |---|---|---|
 | `sessions` | `boolean` | Sesiones con cookie para el navegador. |
-| `api_tokens` | `false` \| `{ "scopes": [...] }` | Tokens de API y los alcances que existen (`recurso[:verbo]`, p. ej. `reservas:read`). |
+| `api_tokens` | `false` \| `{ "scopes": [...] }` | Tokens de API y los alcances que existen (`recurso[:verbo]`, p. ej. `bookings:read`). |
 | `verify_email` | `boolean` | Exige verificar el correo. |
 | `registration` | `"open"` \| `"invite"` \| `"closed"` | Quién puede registrarse. |
 
@@ -110,7 +110,7 @@ Más en [Autenticación](./auth/) y [Tokens de API y alcances](./auth/tokens).
 | `policy.owner` | `string` | La columna con el id del usuario dueño. Sólo el dueño ve y cambia la fila; otro usuario recibe **404, nunca 403**. |
 | `policy.public` | acciones | Acciones que cualquiera puede llamar, sin sesión. |
 | `policy.scopes` | `{ acción: alcance }` | El alcance que necesita un token de API para cada acción. |
-| `events` | `{ acción: evento }` | Evento del CRM emitido **después** de que la acción sale bien (`reserva.creada`). Ver [Eventos y el CRM](./events-crm). |
+| `events` | `{ acción: evento }` | Evento del CRM emitido **después** de que la acción sale bien (`booking.created`). Ver [Eventos y el CRM](./events-crm). |
 | `soft_deletes` | `boolean` | Borrado suave (`deleted_at`): las filas borradas no existen para la API. |
 | `searchable` | `string[]` | Campos para `?q=` en el `index` (hoy se busca en el primero). |
 | `ui` | `boolean` | Por defecto `true`: genera también el módulo de React. |
@@ -156,7 +156,7 @@ convierte en regla.
 ### Lo que `app.json` no acepta
 
 `parseSpec` revisa el significado, no sólo la forma, y cada problema trae su ruta JSON
-(`models.Reserva.fields.total`):
+(`models.Booking.fields.total`):
 
 - nombre de app que no sea kebab-case; modelos que no sean PascalCase (≤ 64) o que sean un
   nombre reservado (`Model`, `Promise`, `Request`, `User`…);
@@ -175,7 +175,7 @@ import { parseSpec } from '@solobrand/generator';
 const spec = parseSpec(appJsonText); // Result<AppSpec>
 if (!spec.ok) {
   // error.code === 'validation_failed'; errors por ruta JSON:
-  // { 'models.Reserva.fields.total': ['generator.spec.unknown_type?type=…'] }
+  // { 'models.Booking.fields.total': ['generator.spec.unknown_type?type=…'] }
   console.error(spec.error.errors);
 }
 ```
@@ -209,12 +209,12 @@ cuenta, así corre igual en Node, en el MCP y en pruebas (`memoryFileSystem()`).
 | Pieza | Archivo | Tipo |
 |---|---|---|
 | `migration` | `database/migrations/2026_01_01_1000NN_create_<tabla>.ts` | generated |
-| `model` | `app/models/<Nombre>.ts` | generated |
+| `model` | `app/models/<Name>.ts` | generated |
 | `request` | `app/http/requests/<nombre>/<Acción><Nombre>Request.ts` (uno por acción) | generated |
-| `policy` | `app/policies/<Nombre>Policy.ts` | generated |
-| `routes` | `app/routes/<nombre>.ts` | generated |
-| `factory` | `database/factories/<Nombre>Factory.ts` | generated |
-| `test` | `tests/<nombre>.test.ts` | generated |
+| `policy` | `app/policies/<Name>Policy.ts` | generated |
+| `routes` | `app/routes/<name>.ts` | generated |
+| `factory` | `database/factories/<Name>Factory.ts` | generated |
+| `test` | `tests/<name>.test.ts` | generated |
 
 Y una vez por app: `app/http/support.ts`, `database/migrations/index.ts`,
 `app/routes/index.ts`, `app/policies/index.ts` y `tests/support.ts` (este último `once`).
@@ -227,8 +227,8 @@ de cada modelo, `ui: true`) todavía no están en `main`; el generador las salta
 
 ### Convenciones del código generado
 
-- Los recursos viven en `/api/<recurso>` (kebab plural): `GET /api/reservas`,
-  `GET /api/reservas/:id`, `POST`, `PATCH /api/reservas/:id`, `DELETE` (responde `204`).
+- Los recursos viven en `/api/<recurso>` (kebab plural): `GET /api/bookings`,
+  `GET /api/bookings/:id`, `POST`, `PATCH /api/bookings/:id`, `DELETE` (responde `204`).
 - `index` responde `{ data, meta }` y acepta `?page`, `?per_page` (≤ 100) y `?q`.
 - Las tablas son el plural en snake_case según el primer idioma: `es` → `Cliente` →
   `clientes`, `Profesional` → `profesionales`; `en` → `Category` → `categories`.
@@ -260,43 +260,43 @@ Un hueco es un bloque con nombre dentro de un archivo generado donde va **tu** c
 
 Cada FormRequest generado tiene tres huecos por acción: `<acción>.before`,
 `<acción>.handle` (precargado con la implementación por defecto) y `<acción>.after`. Así se ve
-`app/http/requests/reserva/StoreReservaRequest.ts`:
+`app/http/requests/booking/StoreBookingRequest.ts`:
 
 ```ts
 // Generated by @solobrand/generator from app.json. Edit only inside huecos.
-export class StoreReservaRequest extends FormRequest {
+export class StoreBookingRequest extends FormRequest {
   override readonly status = 201;
 
   override authorize(ctx: HttpContext): Promise<boolean> {
-    return allows(ctx, 'store', Reserva);
+    return allows(ctx, 'store', Booking);
   }
 
   override rules(ctx: HttpContext): RuleSet {
     return {
-      cliente_id: ['required', 'integer', ownedBy(ctx, 'clientes', 'user_id')],
-      fecha: 'required|datetime',
-      personas: 'required|integer|min:1|max:20',
+      customer_id: ['required', 'integer', ownedBy(ctx, 'customers', 'user_id')],
+      date: 'required|datetime',
+      party_size: 'required|integer|min:1|max:20',
       total: 'required|money',
-      estado: 'required|string|in:pendiente,confirmada,cancelada',
-      notas: 'nullable|string',
+      status: 'required|string|in:pending,confirmed,cancelled',
+      notes: 'nullable|string',
     };
   }
 
   override async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
     const db = ctx.container.make(dbTokens.database);
-    let data = pick<ReservaAttrs>(input, Reserva.fillable);
+    let data = pick<BookingAttrs>(input, Booking.fillable);
     let result: Record<string, unknown>;
     // @hueco store.before
     // @fin-hueco
     // @hueco store.handle
     const at = now(ctx);
-    const id = await Reserva.query<ReservaAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
-    const row = await Reserva.query<ReservaAttrs>(db).where('id', id).firstOrFail();
-    result = new Reserva(row).toJSON();
+    const id = await Booking.query<BookingAttrs>(db).insert({ ...data, user_id: userOf(ctx).id, created_at: at, updated_at: at });
+    const row = await Booking.query<BookingAttrs>(db).where('id', id).firstOrFail();
+    result = new Booking(row).toJSON();
     // @fin-hueco
     // @hueco store.after
     // @fin-hueco
-    await emit(ctx, 'reserva.creada', result);
+    await emit(ctx, 'booking.created', result);
     return result;
   }
 }
@@ -318,12 +318,12 @@ Reglas de los huecos:
   // @fin-hueco
   ```
 - Un hueco se conserva **por nombre**. Si renombras una acción o un modelo y un hueco ya no
-  existe, su contenido no se pierde: va a `.solobrand/orphans/<ruta>/<nombre>.txt` y el reporte
+  existe, su contenido no se pierde: va a `.solobrand/orphans/<route>/<name>.txt` y el reporte
   lo dice. Un archivo con marcas rotas se guarda entero como `__file__.txt`.
 - Un archivo generado que se editó **fuera** de sus huecos (su esqueleto ya no coincide con el
   manifiesto) nunca se sobrescribe en silencio: `generate` se niega y no escribe nada (`refused` en
   el reporte). Con `--force` (y siempre en `sb fix`) el archivo entero se guarda antes en
-  `.solobrand/orphans/<ruta>/__file__.txt`.
+  `.solobrand/orphans/<route>/__file__.txt`.
 - Los archivos con CRLF (Git para Windows con `core.autocrlf=true`) se leen como LF: los hashes, los
   huecos y `guard` no ven el fin de línea, y un archivo reescrito conserva el que tenía. Los archivos
   nuevos son LF; la plantilla trae un `.gitattributes` con `* text=auto eol=lf`.
@@ -340,7 +340,7 @@ Reglas de los huecos:
   "framework": "0.0.0",
   "spec": "<sha256 de app.json canónico>",
   "files": {
-    "app/http/requests/reserva/StoreReservaRequest.ts": {
+    "app/http/requests/booking/StoreBookingRequest.ts": {
       "hash": "<sha256 con los huecos vacíos>",
       "kind": "generated",
       "generator": "request",

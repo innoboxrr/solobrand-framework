@@ -23,21 +23,21 @@ SoloBrand**, y cada evento que emites llega firmado a la cuenta de su dueño.
 ```ts
 import type { Application } from '@solobrand/core';
 
-interface UsuarioRegistrado {
+interface UserRegistered {
   readonly userId: number;
 }
 
-export function escuchar(app: Application): void {
-  const dejarDeEscuchar = app.events.on<UsuarioRegistrado>('auth.registered', async ({ userId }, app) => {
+export function listen(app: Application): void {
+  const stopListening = app.events.on<UserRegistered>('auth.registered', async ({ userId }, app) => {
     app.logger.info('nuevo usuario', { userId });
   });
 
   // `on()` devuelve la función para quitar el listener (llamarla dos veces no hace nada).
-  // dejarDeEscuchar();
+  // stopListening();
 }
 
 // En cualquier lugar con acceso a la app:
-await app.events.emit('pedido.pagado', { pedidoId: 42 });
+await app.events.emit('order.paid', { orderId: 42 });
 ```
 
 El contrato (congelado) es éste:
@@ -182,18 +182,18 @@ El cliente se resuelve del contenedor con `platformToken`:
 import { platformToken } from '@solobrand/platform';
 import type { HttpContext } from '@solobrand/http';
 
-export async function avisarReserva(ctx: HttpContext, reserva: { id: number; email: string; personas: number }) {
+export async function notifyBooking(ctx: HttpContext, booking: { id: number; email: string; party_size: number }) {
   await ctx.container.make(platformToken).events.emit({
-    type: 'reserva.creada',
-    contact: { email: reserva.email },
-    data: { reservaId: reserva.id, personas: reserva.personas },
+    type: 'booking.created',
+    contact: { email: booking.email },
+    data: { bookingId: booking.id, party_size: booking.party_size },
   });
 }
 ```
 
 | Campo | Obligatorio | Qué es |
 |---|---|---|
-| `type` | sí | El nombre del evento, declarado en la fuente de eventos de tu app: minúsculas, números, `_` y `-`, en segmentos separados por puntos (`reserva.creada`, `crm.sale.paid`) |
+| `type` | sí | El nombre del evento, declarado en la fuente de eventos de tu app: minúsculas, números, `_` y `-`, en segmentos separados por puntos (`booking.created`, `crm.sale.paid`) |
 | `data` | sí | Los datos del evento |
 | `contact` | no | `email`, `phone` y/o `name` del contacto al que pertenece |
 | `id` | no | Clave de idempotencia: **el mismo id dos veces cuenta una sola vez**. Si no lo das, se genera un ULID |
@@ -212,7 +212,7 @@ await saleEvents(platform).paid({
   amount_minor: 1999,
   currency: 'MXN',
   sale_id: 's_1',
-  contact: { email: 'cliente@example.com' },
+  contact: { email: 'customer@example.com' },
 });
 ```
 
@@ -245,10 +245,10 @@ declarar qué evento del CRM dispara cada acción:
 ```json
 {
   "models": {
-    "Reserva": {
-      "fields": { "cliente_email": "email", "inicia_en": "datetime" },
+    "Booking": {
+      "fields": { "customer_email": "email", "starts_at": "datetime" },
       "actions": ["index", "show", "store", "update", "destroy"],
-      "events": { "store": "reserva.creada", "update": "reserva.actualizada" }
+      "events": { "store": "booking.created", "update": "booking.updated" }
     }
   }
 }
@@ -256,12 +256,12 @@ declarar qué evento del CRM dispara cada acción:
 
 Reglas que comprueba el generador:
 
-- Los nombres van en minúsculas, separados por puntos, con al menos un punto: `reserva.creada`
+- Los nombres van en minúsculas, separados por puntos, con al menos un punto: `booking.created`
   (como máximo 128 caracteres; letras, números y `_`).
 - La acción debe estar declarada en `actions`.
 
 `sb generate` escribe en el FormRequest de esa acción, **después del éxito**, una llamada a la
-ayuda `emit(ctx, 'reserva.creada', result)` de `app/http/support.ts`. Esa ayuda:
+ayuda `emit(ctx, 'booking.created', result)` de `app/http/support.ts`. Esa ayuda:
 
 - envía el resultado de la acción como `data` (en `destroy`, sólo `{ id }`);
 - si no hay un `PlatformClient` registrado en el contenedor (no registraste
@@ -274,4 +274,4 @@ Más en [El generador y app.json](./generator).
 
 La medición (visitas, conversiones) es parte del puente con SoloBrand, pero `@solobrand/platform`
 todavía no expone una API de medición: hoy sólo están `events`, `services` y `mail`. Mientras tanto, mide con eventos del CRM: un `type` por
-cosa que quieras contar (`crm.lead.created`, `reserva.creada`) y su `id` para no contar dos veces.
+cosa que quieras contar (`crm.lead.created`, `booking.created`) y su `id` para no contar dos veces.

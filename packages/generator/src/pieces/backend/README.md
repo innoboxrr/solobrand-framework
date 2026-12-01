@@ -76,7 +76,7 @@ date datetime json money enum:` + `nullable unique index hidden min max default`
 rules), naming/plurals, migration order with cycle detection, and every piece listed above.
 
 **Tested** (`backend.test.ts`, `typecheck.test.ts`, `e2e.test.ts`): snapshots of every file generated from
-`fixtures/reservas.app.json` (`__snapshots__/reservas/**.snap`); determinism; formatting
+`fixtures/bookings.app.json` (`__snapshots__/bookings/**.snap`); determinism; formatting
 (2-space, single quotes, no trailing spaces); huecos well formed in every request; one-line
 `authorize()` through the gate; one test per security rule above (owner not fillable, owner
 scoping + hide, FK ownership, deny by default, scopes, auth middleware, SEC-009 hostile names

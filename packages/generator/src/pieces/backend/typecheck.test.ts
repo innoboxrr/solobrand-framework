@@ -79,8 +79,8 @@ function typecheck(spec: AppSpec): string {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('generated backend type-checks against the contracts', () => {
-  it('fixtures/reservas.app.json', () => {
-    const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+  it('fixtures/bookings.app.json', () => {
+    const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
     expect(typecheck(spec)).toBe('');
   }, 120_000);
 

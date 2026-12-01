@@ -85,7 +85,7 @@ describe('AUD-37: what is not a secret stays readable', () => {
   );
 
   it('ordinary strings and URLs are untouched', () => {
-    for (const text of ['https://example.com/a?page=2&q=reservas', 'mailto:a@b.co', '{"email":"a@b.co","count":2}', 'user a@b.co signed in']) {
+    for (const text of ['https://example.com/a?page=2&q=bookings', 'mailto:a@b.co', '{"email":"a@b.co","count":2}', 'user a@b.co signed in']) {
       expect(redactString(text)).toBe(text);
     }
   });

@@ -26,7 +26,7 @@ aloja la app; un plugin es código de la app.
 ## La carpeta de un plugin
 
 ```
-plugins/acme.tienda.cupones/
+plugins/acme.store.coupons/
   plugin.json          el manifiesto (plugin@1)
   app/index.ts         rutas, oyentes y enlaces del Worker  (opcional)
   migrations/index.ts  sus tablas                            (opcional)
@@ -35,27 +35,27 @@ plugins/acme.tienda.cupones/
   lang/es.json, en.json
 ```
 
-`sb make:plugin acme.tienda.cupones` la crea con un manifiesto que apunta a **esta** app, y la
+`sb make:plugin acme.store.coupons` la crea con un manifiesto que apunta a **esta** app, y la
 primera vez conecta las migraciones de los plugins en `database/index.ts`.
-`sb make:theme acme.tienda.aurora` crea un tema.
+`sb make:theme acme.store.aurora` crea un tema.
 
 ## El manifiesto (`plugin.json`)
 
 ```json
 {
   "$schema": "https://solobrand.ai/schemas/plugin@1.json",
-  "id": "acme.tienda.cupones",
+  "id": "acme.store.coupons",
   "version": "1.0.0",
   "name": { "es": "Cupones", "en": "Coupons" },
   "description": { "es": "Códigos promocionales.", "en": "Promo codes." },
   "publisher": "acme",
-  "targets": { "tienda": "^1.0" },
+  "targets": { "store": "^1.0" },
   "framework": "^0.1",
-  "requires": { "acme.tienda.pedidos": "^1.0" },
-  "permissions": ["cupones.view", "cupones.manage"],
-  "settings": { "max_por_pedido": "integer|min:1|max:10", "api_key": "secret|required|string|max:200" },
+  "requires": { "acme.store.orders": "^1.0" },
+  "permissions": ["coupons.view", "coupons.manage"],
+  "settings": { "max_per_order": "integer|min:1|max:10", "api_key": "secret|required|string|max:200" },
   "services": ["ai.search"],
-  "events": { "emits": ["cupon.aplicado"], "listens": ["pedido.pagado"] }
+  "events": { "emits": ["coupon.applied"], "listens": ["order.paid"] }
 }
 ```
 
@@ -80,18 +80,18 @@ Un tema (`theme.json`) lleva sólo `id`, `version`, `name`, `description`, `publ
 
 ## Las migraciones de un plugin
 
-Un plugin sólo crea **sus** tablas, con el prefijo de su módulo (`cupones_…`; un guion se vuelve
+Un plugin sólo crea **sus** tablas, con el prefijo de su módulo (`coupons_…`; un guion se vuelve
 `_`), y sus migraciones se llaman `<fecha>_<módulo>_…`:
 
 ```ts
-// plugins/acme.tienda.cupones/migrations/index.ts
+// plugins/acme.store.coupons/migrations/index.ts
 import type { Migration } from '@solobrand/db';
 
 export const migrations: readonly Migration[] = [
   {
-    name: '2026_12_01_100000_cupones_create_cupones_table',
-    up: (schema) => schema.create('cupones', (t) => { t.id(); t.string('codigo', 40).unique(); t.timestamps(); }),
-    down: (schema) => schema.dropIfExists('cupones'),
+    name: '2026_12_01_100000_coupons_create_coupons_table',
+    up: (schema) => schema.create('coupons', (t) => { t.id(); t.string('code', 40).unique(); t.timestamps(); }),
+    down: (schema) => schema.dropIfExists('coupons'),
   },
 ];
 ```
@@ -161,21 +161,21 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
   `POST /api/plugins/:id/deactivate`, `GET` y `PUT /api/plugins/:id/settings`.
 
 El middleware `plugin:<id>` sirve también para rutas propias de la app:
-`router.get('/reportes/cupones', h).middleware('plugin:acme.tienda.cupones')`.
+`router.get('/reports/coupons', h).middleware('plugin:acme.store.coupons')`.
 
 ## Un plugin por dentro
 
 ```ts
-// plugins/acme.tienda.cupones/app/index.ts
+// plugins/acme.store.coupons/app/index.ts
 import { defineAppPlugin } from '@solobrand/plugins';
 import { respond } from '@solobrand/http';
 
 export default defineAppPlugin({
   routes: (router) => {
-    router.get('/api/cupones', ListCuponesRequest);
+    router.get('/api/coupons', ListCouponsRequest);
   },
   listeners: {
-    'pedido.pagado': async (pedido, app) => { /* … */ },
+    'order.paid': async (order, app) => { /* … */ },
   },
 });
 ```
@@ -184,8 +184,8 @@ Sus ajustes, desde el Worker:
 
 ```ts
 const registry = ctx.container.make(pluginsToken);
-const max = await registry.setting('acme.tienda.cupones', 'max_por_pedido');
-const llave = await registry.secret('acme.tienda.cupones', 'api_key'); // sólo en el servidor
+const max = await registry.setting('acme.store.coupons', 'max_per_order');
+const key = await registry.secret('acme.store.coupons', 'api_key'); // sólo en el servidor
 ```
 
 ## Un plugin usa otro
@@ -196,8 +196,8 @@ internos y una actualización puede moverlos. Y sólo de un plugin que nombra en
 instalado, en una versión que encaja, y se activa antes.
 
 ```ts
-// plugins/acme.tienda.pedidos/app/index.ts
-import { precioVigente } from '../../acme.tienda.catalogo/app/exports.js';
+// plugins/acme.store.orders/app/index.ts
+import { currentPrice } from '../../acme.store.catalog/app/exports.js';
 ```
 
 `sb generate` (y `sb verify`) lee los imports de cada plugin y rechaza los que van a un archivo

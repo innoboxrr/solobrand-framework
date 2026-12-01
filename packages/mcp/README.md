@@ -153,7 +153,7 @@ MCP `annotations` (only `generate` is not read-only) and `handler(args, ctx) →
   lexically (`insideRoot`) and after resolving symlinks (`resolveInside`, realpath of the
   file and of the root): a link inside the app pointing outside is refused.
 
-**Tested** (67 tests, ~99 % lines): every tool handler with fixtures (the `reservas`
+**Tested** (67 tests, ~99 % lines): every tool handler with fixtures (the `bookings`
 spec, an in-memory app), argument validation and unknown tools, path traversal refused in
 `spec_validate` on POSIX and win32 roots (parent dirs, other drives, drive-relative, rooted,
 UNC), symlink/junction escapes refused on the real file system, an app root reached through a

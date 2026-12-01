@@ -11,21 +11,21 @@ import { createDatabase, Model } from '@solobrand/db';
 
 const db = createDatabase(env.DB);
 
-class Reserva extends Model<ReservaAttrs> {
-  static override table = 'reservas';
+class Booking extends Model<BookingAttrs> {
+  static override table = 'bookings';
   static override softDeletes = true;
-  static override fillable = ['cliente_id', 'fecha', 'personas', 'total_cents'];
-  static override hidden = ['nota_interna'];
-  static override casts = { fecha: 'datetime', total_cents: 'money', confirmada: 'boolean', extras: 'json' } as const;
+  static override fillable = ['customer_id', 'date', 'party_size', 'total_cents'];
+  static override hidden = ['internal_note'];
+  static override casts = { date: 'datetime', total_cents: 'money', confirmed: 'boolean', extras: 'json' } as const;
 }
 
-const page = await Reserva.query<ReservaAttrs>(db).where('cliente_id', user.id).orderBy('fecha', 'desc').paginate(1);
-const r = await Reserva.create(db, input);      // only `fillable` keys are written
-await r.update({ personas: 4 });                // fillable again; touches updated_at
+const page = await Booking.query<BookingAttrs>(db).where('customer_id', user.id).orderBy('date', 'desc').paginate(1);
+const r = await Booking.create(db, input);      // only `fillable` keys are written
+await r.update({ party_size: 4 });                // fillable again; touches updated_at
 await r.delete();                               // soft delete (deleted_at)
-await Reserva.query(db).onlyTrashed().get();    // withTrashed() / onlyTrashed()
-const cliente = await r.belongsTo(Cliente);     // cliente_id → clientes.id
-const hijas = await cliente!.hasMany(Reserva).get();
+await Booking.query(db).onlyTrashed().get();    // withTrashed() / onlyTrashed()
+const customer = await r.belongsTo(Customer);     // customer_id → customers.id
+const children = await customer!.hasMany(Booking).get();
 ```
 
 ### Eager loading and many-to-many
@@ -36,14 +36,14 @@ import { Model, belongsTo, hasMany, belongsToMany } from '@solobrand/db';
 class Post extends Model {
   static override table = 'posts';
   static override relations = {
-    cliente: belongsTo(() => Cliente),            // posts.cliente_id → clientes.id
-    comentarios: hasMany(() => Comentario),       // comentarios.post_id → posts.id
+    customer: belongsTo(() => Customer),            // posts.customer_id → customers.id
+    comments: hasMany(() => Comment),       // comments.post_id → posts.id
     tags: belongsToMany(() => Tag),               // pivot post_tag (post_id, tag_id)
   };
 }
 
-const posts = await Post.query(db).with('cliente', 'tags', 'comentarios.autor').paginate(1);
-posts.data[0].cliente;                            // a Cliente instance (or null); hasMany/belongsToMany: arrays
+const posts = await Post.query(db).with('customer', 'tags', 'comments.author').paginate(1);
+posts.data[0].customer;                            // a Customer instance (or null); hasMany/belongsToMany: arrays
 await post.load('tags');                          // on one instance
 
 const tags = post.belongsToMany(Tag);             // a query: .where(...).get(), .count(), ...
@@ -127,7 +127,7 @@ regressions in `test/audit.test.ts` (each fails without its fix).
   (`` where('title', 'like', `%${escapeLike(q)}%`) ``).
 
 **Left**
-- Default relation keys come from the class name (`Cliente` → `cliente_id`): pass keys explicitly if the bundle
+- Default relation keys come from the class name (`Customer` → `customer_id`): pass keys explicitly if the bundle
   minifies class names.
 - No `hasOne` / polymorphic relations, pivot columns (extra data or pivot timestamps), eager-load constraints
   (`with({ tags: q => … })`), `increment`, or chunked iteration yet.

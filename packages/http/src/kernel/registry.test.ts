@@ -77,15 +77,15 @@ describe('KernelRegistry', () => {
     const kernel = createKernel({
       app,
       routes: (r) => {
-        r.get('/r', () => new Response('read')).middleware('scope:reservas.read');
-        r.get('/r2', () => new Response('read2')).middleware('scope:reservas.read');
-        r.post('/r', () => new Response('write')).middleware('scope:reservas.write');
+        r.get('/r', () => new Response('read')).middleware('scope:bookings.read');
+        r.get('/r2', () => new Response('read2')).middleware('scope:bookings.read');
+        r.post('/r', () => new Response('write')).middleware('scope:bookings.write');
       },
     });
     expect((await get(kernel, '/r')).status).toBe(403);
-    expect((await get(kernel, '/r', { headers: { 'x-scope': 'reservas.read' } })).status).toBe(200);
-    expect((await get(kernel, '/r', { method: 'POST', headers: { 'x-scope': 'reservas.read' } })).status).toBe(403);
-    expect(built).toEqual(['reservas.read', 'reservas.write']);
+    expect((await get(kernel, '/r', { headers: { 'x-scope': 'bookings.read' } })).status).toBe(200);
+    expect((await get(kernel, '/r', { method: 'POST', headers: { 'x-scope': 'bookings.read' } })).status).toBe(403);
+    expect(built).toEqual(['bookings.read', 'bookings.write']);
   });
 
   it('an unknown prefix or an empty argument is a boot error (fail closed)', async () => {

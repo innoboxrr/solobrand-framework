@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** Every field type, relations to User and to models without an index, hidden fields, partial actions, one locale. */
 const KITCHEN_SINK = JSON.parse(readFileSync(join(here, '__fixtures__/kitchen-sink.app.json'), 'utf8')) as AppSpec;
 const repo = join(here, '../../../../..');
-const fixture = (): AppSpec => JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+const fixture = (): AppSpec => JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 
 const byPath = (spec: AppSpec): Map<string, string> => new Map(generateFrontend(spec).map((f) => [f.path, f.contents]));
 const file = (spec: AppSpec, path: string): string => {
@@ -23,14 +23,14 @@ const file = (spec: AppSpec, path: string): string => {
   return c;
 };
 
-describe('snapshots over fixtures/reservas.app.json', () => {
+describe('snapshots over fixtures/bookings.app.json', () => {
   const files = generateFrontend(fixture());
   it('generates the expected set of files', () => {
     expect(files.map((f) => `${f.kind} ${f.generator} ${f.path}`)).toMatchSnapshot();
   });
   for (const f of files) {
     it(f.path, async () => {
-      await expect(f.contents).toMatchFileSnapshot(join(here, '__snapshots__/reservas', `${f.path}.snap`));
+      await expect(f.contents).toMatchFileSnapshot(join(here, '__snapshots__/bookings', `${f.path}.snap`));
     });
   }
 });
@@ -65,28 +65,28 @@ describe('output', () => {
 
   it('each piece answers only its own call (null = app level, else per model)', () => {
     const spec = fixture();
-    const reserva = { name: 'Reserva', spec: spec.models['Reserva']! };
+    const booking = { name: 'Booking', spec: spec.models['Booking']! };
     for (const p of frontendPieces) {
-      if (p.name === 'react') expect(p.generate(spec, reserva)).toEqual([]);
+      if (p.name === 'react') expect(p.generate(spec, booking)).toEqual([]);
       else expect(p.generate(spec, null)).toEqual([]);
     }
   });
 
   it('a model with ui: false gets no module and is not listed', () => {
     const paths = [...byPath(fixture()).keys()];
-    expect(paths.some((p) => p.includes('/mesas/'))).toBe(false);
-    expect(file(fixture(), 'web/src/modules/index.ts')).not.toContain('mesas');
+    expect(paths.some((p) => p.includes('/dining-tables/'))).toBe(false);
+    expect(file(fixture(), 'web/src/modules/index.ts')).not.toMatch(/dining-tables|diningTables/);
     expect([...byPath(KITCHEN_SINK).keys()].some((p) => /hidden/i.test(p))).toBe(false);
   });
 
   it('with no UI models, modules/index.ts is byte-identical to the template\'s', () => {
     const template = readFileSync(join(repo, 'templates/app/web/src/modules/index.ts'), 'utf8');
     expect(file({ app: 'empty', models: {} }, 'web/src/modules/index.ts')).toBe(template);
-    expect(file({ app: 'only-api', models: { Mesa: { fields: { n: 'integer' }, ui: false } } }, 'web/src/modules/index.ts')).toBe(template);
+    expect(file({ app: 'only-api', models: { DiningTable: { fields: { n: 'integer' }, ui: false } } }, 'web/src/modules/index.ts')).toBe(template);
   });
 
   it('modules/index.ts lists every UI module in spec order', () => {
-    expect(file(fixture(), 'web/src/modules/index.ts')).toContain('export const modules: readonly AppModule[] = [clientesModule, reservasModule];');
+    expect(file(fixture(), 'web/src/modules/index.ts')).toContain('export const modules: readonly AppModule[] = [customersModule, bookingsModule];');
   });
 });
 
@@ -122,15 +122,15 @@ describe('security and conventions', () => {
   });
 
   it('calls only the API routes the backend generates (/api/<resource>)', () => {
-    const api = file(fixture(), 'web/src/modules/reservas/api.ts');
+    const api = file(fixture(), 'web/src/modules/bookings/api.ts');
     const support = file(fixture(), 'web/src/modules/support.ts');
     // base '' keeps the client's CSRF endpoint at /auth/csrf (a base would prefix it too)
     expect(support).toContain("createApiClient('', { locale: currentLocale });");
     expect(support).not.toContain('fetch(');
-    expect(api).toContain("api.get<Page<Reserva>>('/api/reservas', { ...query })");
-    expect(api).toContain('api.get<Reserva>(`/api/reservas/${id}`)');
-    expect(api).toContain('api.patch<Reserva>(`/api/reservas/${id}`, input)');
-    expect(api).toContain('api.delete(`/api/reservas/${id}`)');
+    expect(api).toContain("api.get<Page<Booking>>('/api/bookings', { ...query })");
+    expect(api).toContain('api.get<Booking>(`/api/bookings/${id}`)');
+    expect(api).toContain('api.patch<Booking>(`/api/bookings/${id}`, input)');
+    expect(api).toContain('api.delete(`/api/bookings/${id}`)');
   });
 
   it('only declared actions get calls, pages and routes', () => {
@@ -151,11 +151,11 @@ describe('security and conventions', () => {
   });
 
   it('the owner column is in the record type, never in the input nor the form', () => {
-    const api = file(fixture(), 'web/src/modules/reservas/api.ts');
-    const input = api.slice(api.indexOf('export interface ReservaInput'));
+    const api = file(fixture(), 'web/src/modules/bookings/api.ts');
+    const input = api.slice(api.indexOf('export interface BookingInput'));
     expect(api).toContain('readonly user_id: number;');
     expect(input.slice(0, input.indexOf('}'))).not.toContain('user_id');
-    expect(file(fixture(), 'web/src/modules/reservas/ReservaForm.tsx')).not.toContain('user_id');
+    expect(file(fixture(), 'web/src/modules/bookings/BookingForm.tsx')).not.toContain('user_id');
     const product = file(KITCHEN_SINK, 'web/src/modules/products/ProductForm.tsx');
     expect(product).not.toContain('owner_id');
     expect(product).toContain('user_id: int(values'); // a belongs_to User that is not the owner stays editable
@@ -190,14 +190,14 @@ describe('security and conventions', () => {
 describe('huecos', () => {
   const expected: Record<string, string[]> = {
     'api.ts': ['api.record', 'api.input', 'api.methods'],
-    'ListReservaPage.tsx': ['list.columns', 'list.row-actions', 'list.actions'],
-    'ShowReservaPage.tsx': ['show.fields', 'show.actions'],
-    'ReservaForm.tsx': ['form.shown', 'form.values', 'form.payload', 'form.fields'],
+    'ListBookingPage.tsx': ['list.columns', 'list.row-actions', 'list.actions'],
+    'ShowBookingPage.tsx': ['show.fields', 'show.actions'],
+    'BookingForm.tsx': ['form.shown', 'form.values', 'form.payload', 'form.fields'],
     'routes.tsx': ['routes.extra'],
   };
   for (const [name, huecos] of Object.entries(expected)) {
-    it(`reservas/${name} has ${huecos.join(', ')}, well formed`, () => {
-      const scan = scanHuecos(file(fixture(), `web/src/modules/reservas/${name}`));
+    it(`bookings/${name} has ${huecos.join(', ')}, well formed`, () => {
+      const scan = scanHuecos(file(fixture(), `web/src/modules/bookings/${name}`));
       expect(scan.problems).toEqual([]);
       expect(scan.huecos.map((h) => h.name)).toEqual(huecos);
     });
@@ -249,11 +249,11 @@ describe('translations', () => {
 
   it('enum values and fields are labelled', () => {
     const es = catalogs(fixture(), 'es');
-    expect(es['web.reservas.enum.estado.confirmada']).toBe('Confirmada');
-    expect(es['web.reservas.fields.cliente_id']).toBe('Cliente');
-    expect(es['web.clientes.title']).toBe('Clientes');
+    expect(es['web.bookings.enum.status.confirmed']).toBe('Confirmed');
+    expect(es['web.bookings.fields.customer_id']).toBe('Customer');
+    expect(es['web.customers.title']).toBe('Customers');
     expect(CRUD_KEYS).toContain('web.crud.not_found');
-    expect(humanize('ServicioExtra')).toBe('Servicio extra');
+    expect(humanize('ExtraService')).toBe('Extra service');
   });
 });
 
@@ -304,7 +304,7 @@ describe('form inputs follow the field spec', () => {
     expect(m.columns.map((c) => c.name)).not.toContain('body');
     expect(m.columns.at(-1)?.kind).toBe('relation');
     expect(file(KITCHEN_SINK, 'web/src/modules/products/ListProductPage.tsx')).toContain('<form role="search"');
-    expect(file(fixture(), 'web/src/modules/reservas/ListReservaPage.tsx')).not.toContain('role="search"');
+    expect(file(fixture(), 'web/src/modules/bookings/ListBookingPage.tsx')).not.toContain('role="search"');
   });
 });
 

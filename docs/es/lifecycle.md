@@ -128,7 +128,7 @@ El orden es:
    seguridad). En la plantilla: `secure-headers`, `cors` (sólo si configuraste orígenes),
    `auth.cookies` y `auth.csrf`.
 2. **Del grupo**, de afuera hacia adentro.
-3. **De la ruta**, y su `throttle('nombre')` si lo tiene.
+3. **De la ruta**, y su `throttle('name')` si lo tiene.
 
 `next()` corre como mucho una vez. Lo que lance una capa interior vuelve desde `next()` **ya
 renderizado** como respuesta de error, así que las capas exteriores (como `secureHeaders`)

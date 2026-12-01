@@ -20,7 +20,7 @@ Los números de punto flotante no representan bien las fracciones decimales:
 Con centavos, sumar, restar y multiplicar por cantidades es aritmética entera exacta. SQLite (y por
 tanto D1) no tiene un tipo decimal real, así que un entero es la única representación que no pierde
 dinero en el camino. Por convención, las columnas de dinero terminan en `_cents`
-(`total_cents`, `precio_cents`) para que nadie las confunda con pesos.
+(`total_cents`, `price_cents`) para que nadie las confunda con pesos.
 
 ## Las piezas de dinero
 
@@ -28,29 +28,29 @@ El mismo tipo `money` existe en cada capa:
 
 | Capa | Cómo se declara | Qué hace cumplir |
 |---|---|---|
-| `app.json` | `"precio_cents": "money"` | El generador escribe columna, cast, regla y pruebas. |
-| Migración | `t.money('precio_cents')` | `INTEGER` con un `CHECK` de tipo entero: `19.99` o `'abc'` los rechaza la propia base. |
-| Modelo | `casts = { precio_cents: 'money' }` | Sólo enteros seguros: `12.5`, `'1250'`, `NaN` → `validation_failed` (`db.errors.money_not_integer`). |
-| Validación | `precio_cents: 'required\|money'` | Acepta un entero (o un texto entero) y lo convierte a `number`; si no, `validation.money`. |
+| `app.json` | `"price_cents": "money"` | El generador escribe columna, cast, regla y pruebas. |
+| Migración | `t.money('price_cents')` | `INTEGER` con un `CHECK` de tipo entero: `19.99` o `'abc'` los rechaza la propia base. |
+| Modelo | `casts = { price_cents: 'money' }` | Sólo enteros seguros: `12.5`, `'1250'`, `NaN` → `validation_failed` (`db.errors.money_not_integer`). |
+| Validación | `price_cents: 'required\|money'` | Acepta un entero (o un texto entero) y lo convierte a `number`; si no, `validation.money`. |
 
 ```ts
-// app/http/requests/StoreProductoRequest.ts (fragmento)
+// app/http/requests/StoreProductRequest.ts (fragmento)
 rules() {
   return {
-    nombre: 'required|string|max:120',
-    precio_cents: 'required|money|min:0',
+    name: 'required|string|max:120',
+    price_cents: 'required|money|min:0',
   };
 }
 ```
 
 ```ts
-class Producto extends Model<ProductoAttrs> {
-  static override table = 'productos';
-  static override fillable = ['nombre', 'precio_cents'];
-  static override casts = { precio_cents: 'money' } as const;
+class Product extends Model<ProductAttrs> {
+  static override table = 'products';
+  static override fillable = ['name', 'price_cents'];
+  static override casts = { price_cents: 'money' } as const;
 }
 
-const total = lineas.reduce((suma, l) => suma + l.precio_cents * l.cantidad, 0); // exacto
+const total = lines.reduce((sum, l) => sum + l.price_cents * l.quantity, 0); // exacto
 ```
 
 Ver [Validación](../validation) para las demás reglas y [Migraciones](./migrations) para los tipos
@@ -84,12 +84,12 @@ de moneda junto al importe y usa sus decimales al convertir.
 
 ## Trampas
 
-- **No dividas al guardar.** `precio / 100` produce un flotante; el cast y la base lo rechazarán.
+- **No dividas al guardar.** `price / 100` produce un flotante; el cast y la base lo rechazarán.
   Divide sólo para mostrar.
 - **Porcentajes y repartos redondean.** Un 16 % de IVA sobre `999` centavos da `159.84`: decide la
   regla (`Math.round`, hacia abajo…) en un solo lugar y aplícala antes de guardar. Al repartir un
   total entre N partes, asigna el residuo a una de ellas para que la suma cuadre.
 - **Enteros seguros.** Un `number` de JavaScript es exacto hasta `Number.MAX_SAFE_INTEGER`
   (≈ 90 billones de pesos en centavos). El cast `money` rechaza lo que pase de ahí.
-- **JSON del cliente.** Un cliente que manda `"precio_cents": 12.5` recibe un 422, no un redondeo:
+- **JSON del cliente.** Un cliente que manda `"price_cents": 12.5` recibe un 422, no un redondeo:
   asegúrate de que tu frontend envíe enteros.

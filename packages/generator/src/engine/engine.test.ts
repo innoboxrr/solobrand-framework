@@ -12,9 +12,9 @@ import { emptyHuecos } from './huecos.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-const spec = (fields: Record<string, string> = { nombre: 'string|max:60', total: 'money' }): AppSpec => ({
-  app: 'tienda',
-  models: { Producto: { fields }, Pedido: { fields: { fecha: 'datetime' } } },
+const spec = (fields: Record<string, string> = { name: 'string|max:60', total: 'money' }): AppSpec => ({
+  app: 'store',
+  models: { Product: { fields }, Order: { fields: { date: 'datetime' } } },
 });
 
 /** A tiny piece: one file per model with a hueco per field, one app file, one `once` file. */
@@ -43,7 +43,7 @@ describe('generate', () => {
     const snap1 = fs.snapshot();
     const second = await generateWith(spec(), fs, { root: 'app-root' }, [fake]);
     expect(fs.snapshot()).toEqual(snap1);
-    expect(first.written).toContain('app/Producto.ts');
+    expect(first.written).toContain('app/Product.ts');
     expect(second.written).toEqual([]);
     expect(second.skipped).toEqual(['README.md']);
     expect(Object.keys(snap1).every((p) => p.startsWith('app-root/'))).toBe(true);
@@ -53,9 +53,9 @@ describe('generate', () => {
     const a = memoryFileSystem();
     const b = memoryFileSystem();
     const ra = await generateWith(spec(), a, { root: '' }, [fake]);
-    await generateWith(spec({ otro: 'text' }), b, { root: '' }, [fake]);
+    await generateWith(spec({ other: 'text' }), b, { root: '' }, [fake]);
     await generateWith(spec(), b, { root: '' }, [fake]);
-    expect(a.files.get('app/Producto.ts')).toBe(b.files.get('app/Producto.ts'));
+    expect(a.files.get('app/Product.ts')).toBe(b.files.get('app/Product.ts'));
     expect(ra.files).toEqual([...ra.files].sort());
   });
 
@@ -77,11 +77,11 @@ describe('generate', () => {
   it('preserves code inside a hueco across regeneration', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    const edited = (fs.files.get('app/Producto.ts') ?? '').replace('    // @hueco total.body\n    return;', '    // @hueco total.body\n    console.log("negocio");\n    return;');
-    fs.files.set('app/Producto.ts', edited);
-    const r = await generateWith(spec({ nombre: 'string|max:60', extra: 'text', total: 'money' }), fs, { root: '' }, [fake]);
-    const now = fs.files.get('app/Producto.ts') ?? '';
-    expect(now).toContain('console.log("negocio");');
+    const edited = (fs.files.get('app/Product.ts') ?? '').replace('    // @hueco total.body\n    return;', '    // @hueco total.body\n    console.log("business");\n    return;');
+    fs.files.set('app/Product.ts', edited);
+    const r = await generateWith(spec({ name: 'string|max:60', extra: 'text', total: 'money' }), fs, { root: '' }, [fake]);
+    const now = fs.files.get('app/Product.ts') ?? '';
+    expect(now).toContain('console.log("business");');
     expect(now).toContain('extra(): void');
     expect(r.orphans).toEqual([]);
   });
@@ -89,54 +89,54 @@ describe('generate', () => {
   it('keeps an orphaned hueco in .solobrand/orphans and reports it', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    fs.files.set('app/Producto.ts', (fs.files.get('app/Producto.ts') ?? '').replace('// @hueco total.body\n    return;', '// @hueco total.body\n    cobrar();\n    return;'));
-    const r = await generateWith(spec({ nombre: 'string|max:60', importe: 'money' }), fs, { root: '' }, [fake]);
-    const where = orphanPath('app/Producto.ts', 'total.body');
-    expect(r.orphans).toEqual([{ path: 'app/Producto.ts', name: 'total.body', orphan: where }]);
-    expect(fs.files.get(where)).toBe('    cobrar();\n    return;\n');
-    expect(fs.files.get('app/Producto.ts')).not.toContain('cobrar()');
+    fs.files.set('app/Product.ts', (fs.files.get('app/Product.ts') ?? '').replace('// @hueco total.body\n    return;', '// @hueco total.body\n    charge();\n    return;'));
+    const r = await generateWith(spec({ name: 'string|max:60', amount: 'money' }), fs, { root: '' }, [fake]);
+    const where = orphanPath('app/Product.ts', 'total.body');
+    expect(r.orphans).toEqual([{ path: 'app/Product.ts', name: 'total.body', orphan: where }]);
+    expect(fs.files.get(where)).toBe('    charge();\n    return;\n');
+    expect(fs.files.get('app/Product.ts')).not.toContain('charge()');
   });
 
   it('a second, different orphan with the same name does not overwrite the first', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    const put = (code: string): void => fs.files.set('app/Producto.ts', (fs.files.get('app/Producto.ts') ?? '').replace(/\/\/ @hueco total\.body\n[\s\S]*?\/\/ @fin-hueco/, `// @hueco total.body\n${code}\n    // @fin-hueco`));
+    const put = (code: string): void => fs.files.set('app/Product.ts', (fs.files.get('app/Product.ts') ?? '').replace(/\/\/ @hueco total\.body\n[\s\S]*?\/\/ @fin-hueco/, `// @hueco total.body\n${code}\n    // @fin-hueco`));
     put('    uno();');
-    await generateWith(spec({ nombre: 'string' }), fs, { root: '' }, [fake]);
+    await generateWith(spec({ name: 'string' }), fs, { root: '' }, [fake]);
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    put('    dos();');
-    const r = await generateWith(spec({ nombre: 'string' }), fs, { root: '' }, [fake]);
-    expect(fs.files.get(orphanPath('app/Producto.ts', 'total.body'))).toBe('    uno();\n');
-    expect(r.orphans[0]?.orphan).toBe(orphanPath('app/Producto.ts', 'total.body').replace(/\.txt$/, '.2.txt'));
-    expect(fs.files.get(r.orphans[0]?.orphan ?? '')).toBe('    dos();\n');
+    put('    two();');
+    const r = await generateWith(spec({ name: 'string' }), fs, { root: '' }, [fake]);
+    expect(fs.files.get(orphanPath('app/Product.ts', 'total.body'))).toBe('    uno();\n');
+    expect(r.orphans[0]?.orphan).toBe(orphanPath('app/Product.ts', 'total.body').replace(/\.txt$/, '.2.txt'));
+    expect(fs.files.get(r.orphans[0]?.orphan ?? '')).toBe('    two();\n');
   });
 
   it('keeps the huecos of a file the spec no longer produces and lists it as obsolete', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    fs.files.set('app/Pedido.ts', (fs.files.get('app/Pedido.ts') ?? '').replace('return;', 'enviar();'));
-    const r = await generateWith({ app: 'tienda', models: { Producto: { fields: { nombre: 'string' } } } }, fs, { root: '' }, [fake]);
-    expect(r.obsolete).toEqual(['app/Pedido.ts']);
-    expect(fs.files.get(orphanPath('app/Pedido.ts', 'fecha.body'))).toBe('    enviar();\n');
-    expect(Object.keys(parseManifest(fs.files.get(MANIFEST_PATH) ?? null)?.files ?? {})).not.toContain('app/Pedido.ts');
+    fs.files.set('app/Order.ts', (fs.files.get('app/Order.ts') ?? '').replace('return;', 'enviar();'));
+    const r = await generateWith({ app: 'store', models: { Product: { fields: { name: 'string' } } } }, fs, { root: '' }, [fake]);
+    expect(r.obsolete).toEqual(['app/Order.ts']);
+    expect(fs.files.get(orphanPath('app/Order.ts', 'date.body'))).toBe('    enviar();\n');
+    expect(Object.keys(parseManifest(fs.files.get(MANIFEST_PATH) ?? null)?.files ?? {})).not.toContain('app/Order.ts');
   });
 
   it('keeps a whole file whose hueco markers were broken before rewriting it', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    const broken = (fs.files.get('app/Producto.ts') ?? '').replace('    return;\n    // @fin-hueco\n  }\n  total', '    precioso();\n  }\n  total');
-    fs.files.set('app/Producto.ts', broken);
+    const broken = (fs.files.get('app/Product.ts') ?? '').replace('    return;\n    // @fin-hueco\n  }\n  total', '    precious();\n  }\n  total');
+    fs.files.set('app/Product.ts', broken);
     // Broken markers change the skeleton: without force the run is refused (AUD-41) and nothing changes.
     const refused = await generateWith(spec(), fs, { root: '' }, [fake]);
-    expect(refused.refused.map((f) => f.path)).toEqual(['app/Producto.ts']);
-    expect(fs.files.get('app/Producto.ts')).toBe(broken);
+    expect(refused.refused.map((f) => f.path)).toEqual(['app/Product.ts']);
+    expect(fs.files.get('app/Product.ts')).toBe(broken);
     const r = await generateWith(spec(), fs, { root: '' }, [fake]);
     expect(r.refused).toHaveLength(1);
     const forced = await generateWith(spec(), fs, { root: '', force: true }, [fake]);
     expect(forced.orphans.filter((o) => o.name === '__file__')).toHaveLength(1);
     const kept = forced.orphans.find((o) => o.name === '__file__');
     expect(kept).toBeDefined();
-    expect(fs.files.get(kept?.orphan ?? '')).toContain('precioso();');
+    expect(fs.files.get(kept?.orphan ?? '')).toContain('precious();');
   });
 
   it('refuses two pieces writing the same path, and paths outside the app', async () => {
@@ -157,19 +157,19 @@ describe('generate', () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
     const m = parseManifest(fs.files.get(MANIFEST_PATH) ?? null);
-    const file = fs.files.get('app/Producto.ts') ?? '';
+    const file = fs.files.get('app/Product.ts') ?? '';
     expect(m?.framework).toBe(GENERATOR_VERSION);
     expect(m?.spec).toBe(await sha256(canonicalJson(spec())));
-    expect(m?.files['app/Producto.ts']).toEqual({ hash: await sha256(emptyHuecos(file)), kind: 'generated', generator: 'fake', huecos: ['nombre.body', 'total.body'] });
+    expect(m?.files['app/Product.ts']).toEqual({ hash: await sha256(emptyHuecos(file)), kind: 'generated', generator: 'fake', huecos: ['name.body', 'total.body'] });
     expect(m?.files['README.md']?.kind).toBe('once');
     expect(fs.files.get(MANIFEST_PATH)?.endsWith('\n')).toBe(true);
   });
 
-  it('runs the registered pieces (backend) on the reservas fixture, byte-identical twice', async () => {
-    const fixture = JSON.parse(readFileSync(join(here, '../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+  it('runs the registered pieces (backend) on the bookings fixture, byte-identical twice', async () => {
+    const fixture = JSON.parse(readFileSync(join(here, '../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
     const fs = memoryFileSystem();
     const first = await generate(fixture, fs, { root: '' });
-    expect(first.files).toContain('app/models/Reserva.ts');
+    expect(first.files).toContain('app/models/Booking.ts');
     const snap = fs.snapshot();
     const again = await generate(fixture, fs, { root: '' });
     expect(fs.snapshot()).toEqual(snap);
@@ -178,16 +178,16 @@ describe('generate', () => {
 });
 
 describe('AUD-41: code written outside a hueco is never overwritten silently', () => {
-  const edit = (text: string): string => text.replace('export class Producto {', 'export class Producto {\n  mine(): number { return 42; }');
+  const edit = (text: string): string => text.replace('export class Product {', 'export class Product {\n  mine(): number { return 42; }');
 
   it('a skeleton edited by hand refuses the whole run: nothing written, the finding names the file', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    const edited = edit(fs.files.get('app/Producto.ts') ?? '');
-    fs.files.set('app/Producto.ts', edited);
+    const edited = edit(fs.files.get('app/Product.ts') ?? '');
+    fs.files.set('app/Product.ts', edited);
     const before = fs.snapshot();
-    const r = await generateWith(spec({ nombre: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
-    expect(r.refused.map((f) => [f.kind, f.path, f.messageKey])).toEqual([['edited_outside_hueco', 'app/Producto.ts', 'generator.finding.refused_overwrite']]);
+    const r = await generateWith(spec({ name: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
+    expect(r.refused.map((f) => [f.kind, f.path, f.messageKey])).toEqual([['edited_outside_hueco', 'app/Product.ts', 'generator.finding.refused_overwrite']]);
     expect(r.written).toEqual([]);
     expect(fs.snapshot()).toEqual(before);
   });
@@ -195,22 +195,22 @@ describe('AUD-41: code written outside a hueco is never overwritten silently', (
   it('with force the whole file is kept in orphans/<path>/__file__.txt first, then regenerated', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    fs.files.set('app/Producto.ts', edit(fs.files.get('app/Producto.ts') ?? ''));
+    fs.files.set('app/Product.ts', edit(fs.files.get('app/Product.ts') ?? ''));
     const r = await generateWith(spec(), fs, { root: '', force: true }, [fake]);
     expect(r.refused).toEqual([]);
-    expect(r.orphans).toEqual([{ path: 'app/Producto.ts', name: '__file__', orphan: '.solobrand/orphans/app/Producto.ts/__file__.txt' }]);
-    expect(fs.files.get('.solobrand/orphans/app/Producto.ts/__file__.txt')).toContain('mine(): number { return 42; }');
-    expect(fs.files.get('app/Producto.ts')).not.toContain('mine()');
+    expect(r.orphans).toEqual([{ path: 'app/Product.ts', name: '__file__', orphan: '.solobrand/orphans/app/Product.ts/__file__.txt' }]);
+    expect(fs.files.get('.solobrand/orphans/app/Product.ts/__file__.txt')).toContain('mine(): number { return 42; }');
+    expect(fs.files.get('app/Product.ts')).not.toContain('mine()');
   });
 
   it('code inside huecos, a changed app.json and template files without a manifest entry still regenerate', async () => {
     const fs = memoryFileSystem({ 'app/models.ts': 'export const models = [];\n' });
     expect((await generateWith(spec(), fs, { root: '' }, [fake])).refused).toEqual([]);
-    fs.files.set('app/Producto.ts', (fs.files.get('app/Producto.ts') ?? '').replace('    return;', '    console.log(1);'));
-    const r = await generateWith(spec({ nombre: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
+    fs.files.set('app/Product.ts', (fs.files.get('app/Product.ts') ?? '').replace('    return;', '    console.log(1);'));
+    const r = await generateWith(spec({ name: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
     expect(r.refused).toEqual([]);
-    expect(fs.files.get('app/Producto.ts')).toContain('console.log(1);');
-    expect(fs.files.get('app/Producto.ts')).toContain('extra(): void');
+    expect(fs.files.get('app/Product.ts')).toContain('console.log(1);');
+    expect(fs.files.get('app/Product.ts')).toContain('extra(): void');
   });
 });
 
@@ -221,14 +221,14 @@ describe('AUD-39: CRLF checkouts (Git for Windows, autocrlf=true)', () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
     for (const [p, c] of [...fs.files]) if (p !== MANIFEST_PATH) fs.files.set(p, crlf(c));
-    fs.files.set('app/Producto.ts', (fs.files.get('app/Producto.ts') ?? '').replace('    return;', '    keep();'));
+    fs.files.set('app/Product.ts', (fs.files.get('app/Product.ts') ?? '').replace('    return;', '    keep();'));
     const same = await generateWith(spec(), fs, { root: '' }, [fake]);
     expect(same.refused).toEqual([]);
     expect(same.written).toEqual([]);
     // A change that does rewrite the file keeps its CRLF ending, with no mixed lines.
-    const r = await generateWith(spec({ nombre: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
-    expect(r.written).toContain('app/Producto.ts');
-    const text = fs.files.get('app/Producto.ts') ?? '';
+    const r = await generateWith(spec({ name: 'string|max:60', total: 'money', extra: 'text' }), fs, { root: '' }, [fake]);
+    expect(r.written).toContain('app/Product.ts');
+    const text = fs.files.get('app/Product.ts') ?? '';
     expect(text).toContain('    keep();\r\n');
     expect(text.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
   });
@@ -236,7 +236,7 @@ describe('AUD-39: CRLF checkouts (Git for Windows, autocrlf=true)', () => {
   it('new files are LF', async () => {
     const fs = memoryFileSystem();
     await generateWith(spec(), fs, { root: '' }, [fake]);
-    expect(fs.files.get('app/Producto.ts')).not.toContain('\r');
+    expect(fs.files.get('app/Product.ts')).not.toContain('\r');
   });
 });
 
@@ -247,7 +247,7 @@ describe('AUD-43: paths that differ only in case are one file on Windows and mac
   });
 
   it('validateSpec (via generate) refuses model names whose lowercase forms collide', async () => {
-    const s: AppSpec = { app: 'tienda', models: { UserProfile: { fields: { a: 'string' } }, Userprofile: { fields: { b: 'string' } } } };
+    const s: AppSpec = { app: 'store', models: { UserProfile: { fields: { a: 'string' } }, Userprofile: { fields: { b: 'string' } } } };
     await expect(generateWith(s, memoryFileSystem(), { root: '' }, [fake])).rejects.toMatchObject({ messageKey: 'generator.spec_invalid' });
   });
 });
@@ -275,8 +275,8 @@ describe('AUD-45: UNC roots seen as POSIX (//wsl$/…, //server/share/…, //?/C
     for (const root of ['//wsl$/Ubuntu/home/me/app', '//server/share/app', '//?/C:/work/app']) {
       const fs = memoryFileSystem({ [`${root}/app.json`]: JSON.stringify(spec()) });
       const r = await generateWith(spec(), fs, { root }, [fake]);
-      expect(r.written).toContain('app/Producto.ts');
-      expect(fs.files.has(`${root}/app/Producto.ts`)).toBe(true);
+      expect(r.written).toContain('app/Product.ts');
+      expect(fs.files.has(`${root}/app/Product.ts`)).toBe(true);
       expect(await verifyWith(fs, root, [fake]), root).toEqual([]);
       expect(await guardWith(fs, root, [fake]), root).toEqual([]);
       expect((await fixWith(fs, root, [fake])).remaining).toEqual([]);

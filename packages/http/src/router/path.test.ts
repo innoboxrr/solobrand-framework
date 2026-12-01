@@ -5,15 +5,15 @@ describe('path patterns', () => {
   it('normalizes and joins', () => {
     expect(normalizePath('a/b/')).toBe('/a/b');
     expect(normalizePath('/')).toBe('/');
-    expect(joinPath('/api/', '/reservas/')).toBe('/api/reservas');
+    expect(joinPath('/api/', '/bookings/')).toBe('/api/bookings');
     expect(joinPath('', '')).toBe('/');
   });
 
   it('matches params and decodes them', () => {
-    const p = compilePath('/reservas/:id/notas/:nota');
-    expect(matchPath(p, '/reservas/7/notas/a%20b')).toEqual({ id: '7', nota: 'a b' });
-    expect(matchPath(p, '/reservas/7/notas')).toBeNull();
-    expect(matchPath(p, '/reservas/7/notas/x/y')).toBeNull();
+    const p = compilePath('/bookings/:id/notes/:note');
+    expect(matchPath(p, '/bookings/7/notes/a%20b')).toEqual({ id: '7', note: 'a b' });
+    expect(matchPath(p, '/bookings/7/notes')).toBeNull();
+    expect(matchPath(p, '/bookings/7/notes/x/y')).toBeNull();
   });
 
   it('a plain param never spans a slash, even encoded slashes stay inside one segment', () => {
@@ -23,10 +23,10 @@ describe('path patterns', () => {
   });
 
   it('anchors constraints as a whole', () => {
-    const p = compilePath('/reservas/:id(\\d+)');
-    expect(matchPath(p, '/reservas/12')).toEqual({ id: '12' });
-    expect(matchPath(p, '/reservas/12abc')).toBeNull();
-    expect(matchPath(p, '/reservas/abc')).toBeNull();
+    const p = compilePath('/bookings/:id(\\d+)');
+    expect(matchPath(p, '/bookings/12')).toEqual({ id: '12' });
+    expect(matchPath(p, '/bookings/12abc')).toBeNull();
+    expect(matchPath(p, '/bookings/abc')).toBeNull();
     const alt = compilePath('/x/:kind(a|b)');
     expect(matchPath(alt, '/x/a')).toEqual({ kind: 'a' });
     expect(matchPath(alt, '/x/ab')).toBeNull();
@@ -63,8 +63,8 @@ describe('path patterns', () => {
   });
 
   it('builds paths, encodes values, checks constraints, appends extras as query', () => {
-    const p = compilePath('/reservas/:id(\\d+)/:slug');
-    expect(buildPath(p, 'r', { id: 5, slug: 'a b/c', page: 2 })).toBe('/reservas/5/a%20b%2Fc?page=2');
+    const p = compilePath('/bookings/:id(\\d+)/:slug');
+    expect(buildPath(p, 'r', { id: 5, slug: 'a b/c', page: 2 })).toBe('/bookings/5/a%20b%2Fc?page=2');
     expect(() => buildPath(p, 'r', { slug: 'x' })).toThrow();
     expect(() => buildPath(p, 'r', { id: 'abc', slug: 'x' })).toThrow();
     expect(() => buildPath(p, 'r', { id: 1, slug: '' })).toThrow();

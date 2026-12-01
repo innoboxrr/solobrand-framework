@@ -53,7 +53,7 @@ describe('SEC-003 verify: logger redaction', () => {
 
   // SEC-015: the key pattern is anchored `^password.*`, so the framework's OWN field names
   // `current_password` (ChangePasswordRequest), `new_password`, `old_password`, and common
-  // spellings (`passwd`, `pwd`, es `contraseña` / `clave`) are written in clear; so is a session
+  // spellings (`passwd`, `pwd`, es `contraseña` / `key`) are written in clear; so is a session
   // cookie or a `?token=` link inside any string.
   it.each([
     ['current_password (the framework’s own field)', { input: { current_password: SECRET } }],
@@ -70,9 +70,9 @@ describe('SEC-003 verify: logger redaction', () => {
 describe('SEC-014 verify: parseSpec never throws', () => {
   it.each(['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty', 'valueOf'])('top-level and nested %s → Result', (k) => {
     for (const json of [
-      `{"app":"demo","${k}":{"x":1},"models":{"Nota":{"fields":{"a":"string"}}}}`,
-      `{"app":"demo","models":{"Nota":{"${k}":1,"fields":{"a":"string"}}}}`,
-      `{"app":"demo","models":{"Nota":{"fields":{"a":"string"},"policy":{"${k}":1}}}}`,
+      `{"app":"demo","${k}":{"x":1},"models":{"Note":{"fields":{"a":"string"}}}}`,
+      `{"app":"demo","models":{"Note":{"${k}":1,"fields":{"a":"string"}}}}`,
+      `{"app":"demo","models":{"Note":{"fields":{"a":"string"},"policy":{"${k}":1}}}}`,
     ]) {
       expect(() => parseSpec(JSON.parse(json))).not.toThrow();
     }

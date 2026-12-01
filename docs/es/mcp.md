@@ -115,7 +115,7 @@ proyecto, así que dales el directorio:
     "solobrand": {
       "command": "npx",
       "args": ["-y", "-p", "@solobrand/mcp", "solobrand-mcp"],
-      "env": { "SOLOBRAND_APP_DIR": "/ruta/absoluta/a/mi-app" }
+      "env": { "SOLOBRAND_APP_DIR": "/absolute/path/to/my-app" }
     }
   }
 }

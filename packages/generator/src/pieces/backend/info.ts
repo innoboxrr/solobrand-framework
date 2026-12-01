@@ -36,12 +36,12 @@ export interface ContactFields {
 }
 
 export interface ModelInfo {
-  readonly name: string; // Reserva
+  readonly name: string; // Booking
   readonly spec: ModelSpec;
-  readonly kebab: string; // reserva
-  readonly camel: string; // reserva
-  readonly table: string; // reservas
-  readonly resource: string; // reservas (URL segment and route name)
+  readonly kebab: string; // booking
+  readonly camel: string; // booking
+  readonly table: string; // bookings
+  readonly resource: string; // bookings (URL segment and route name)
   readonly fields: readonly Field[];
   readonly belongsTo: readonly BelongsTo[];
   readonly hasMany: readonly Relation[];
@@ -236,7 +236,7 @@ export function migrationOrder(app: AppSpec): ModelInfo[] {
   return out;
 }
 
-/** `2026_01_01_100001_create_clientes`. Fixed date so output is byte-stable; the sequence follows migrationOrder. */
+/** `2026_01_01_100001_create_customers`. Fixed date so output is byte-stable; the sequence follows migrationOrder. */
 export const MIGRATION_DATE = '2026_01_01';
 
 export function migrationName(app: AppSpec, modelName: string): string {

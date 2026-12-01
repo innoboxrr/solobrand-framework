@@ -15,29 +15,29 @@ ocultos ya aplicados.
 ```ts
 import { Model } from '@solobrand/db';
 
-export interface ReservaAttrs {
+export interface BookingAttrs {
   id: number;
   user_id: number;
-  cliente: string;
-  fecha: Date;
-  personas: number;
+  customer: string;
+  date: Date;
+  party_size: number;
   total_cents: number;
-  confirmada: boolean;
+  confirmed: boolean;
   extras: Record<string, unknown> | null;
-  nota_interna: string | null;
+  internal_note: string | null;
   created_at: Date;
   updated_at: Date;
   deleted_at: Date | null;
 }
 
-export class Reserva extends Model<ReservaAttrs> {
-  static override table = 'reservas';
-  static override fillable = ['cliente', 'fecha', 'personas', 'total_cents', 'confirmada', 'extras'];
-  static override hidden = ['nota_interna'];
+export class Booking extends Model<BookingAttrs> {
+  static override table = 'bookings';
+  static override fillable = ['customer', 'date', 'party_size', 'total_cents', 'confirmed', 'extras'];
+  static override hidden = ['internal_note'];
   static override casts = {
-    fecha: 'datetime',
+    date: 'datetime',
     total_cents: 'money',
-    confirmada: 'boolean',
+    confirmed: 'boolean',
     extras: 'json',
   } as const;
   static override softDeletes = true;
@@ -85,12 +85,12 @@ en el log: así descubres un campo que olvidaste permitir.
 ## Leer
 
 ```ts
-const reserva = await Reserva.find(db, 12);          // Reserva | null
-const otra = await Reserva.findOrFail(db, 12);       // o AppError('not_found') → 404
+const booking = await Booking.find(db, 12);          // Booking | null
+const other = await Booking.findOrFail(db, 12);       // o AppError('not_found') → 404
 
-const pagina = await Reserva.query<ReservaAttrs>(db)
-  .where('confirmada', true)
-  .orderBy('fecha', 'desc')
+const page = await Booking.query<BookingAttrs>(db)
+  .where('confirmed', true)
+  .orderBy('date', 'desc')
   .paginate(1);
 ```
 
@@ -101,20 +101,20 @@ const pagina = await Reserva.query<ReservaAttrs>(db)
 - **Casts** aplicados a cada fila.
 - **`hidden` fuera**: las filas llegan sin las columnas ocultas (ver abajo).
 
-Para construir instancias a partir de filas que ya tienes: `Reserva.hydrate(db, fila)` y
-`Reserva.hydrateMany(db, filas)`.
+Para construir instancias a partir de filas que ya tienes: `Booking.hydrate(db, row)` y
+`Booking.hydrateMany(db, rows)`.
 
 ## Crear y actualizar
 
 ```ts
-const reserva = await Reserva.create(db, input);   // sólo las claves de `fillable`
-await reserva.update({ personas: 4 });             // fillable otra vez; toca updated_at
-await reserva.delete();                            // lógico si softDeletes, si no real
-reserva.trashed();                                 // true
-await reserva.restore();
-await reserva.forceDelete();                       // borrado real, siempre
-await reserva.refresh();                           // vuelve a leer de la base
-reserva.getKey();                                  // 12
+const booking = await Booking.create(db, input);   // sólo las claves de `fillable`
+await booking.update({ party_size: 4 });             // fillable otra vez; toca updated_at
+await booking.delete();                            // lógico si softDeletes, si no real
+booking.trashed();                                 // true
+await booking.restore();
+await booking.forceDelete();                       // borrado real, siempre
+await booking.refresh();                           // vuelve a leer de la base
+booking.getKey();                                  // 12
 ```
 
 `id`, `created_at`, `updated_at` y `deleted_at` **nunca** son asignables en masa, aunque los pongas
@@ -135,14 +135,14 @@ en `fillable`. `create()` devuelve la fila tal como quedó guardada.
   y por tanto `JSON.stringify` y las respuestas JSON — los omite. Las fechas salen en ISO.
 
 ```ts
-const r = await Reserva.findOrFail(db, 12);
-JSON.stringify(r);                                  // sin nota_interna
+const r = await Booking.findOrFail(db, 12);
+JSON.stringify(r);                                  // sin internal_note
 
-const filas = await Reserva.query(db).withHidden().get(); // con nota_interna — sólo uso interno
+const rows = await Booking.query(db).withHidden().get(); // con internal_note — sólo uso interno
 ```
 
 ::: warning `db.table()` no conoce modelos
-`db.table('reservas')` no sabe qué es oculto ni qué está borrado lógicamente: no oculta nada y no
+`db.table('bookings')` no sabe qué es oculto ni qué está borrado lógicamente: no oculta nada y no
 filtra `deleted_at`. Para datos que van a un cliente, usa el modelo.
 :::
 
@@ -152,8 +152,8 @@ La mayoría de los recursos de una app pertenecen a un usuario. Filtra siempre c
 nada puede levantar (ni `orWhere`, ni grupos, ni `withTrashed()`):
 
 ```ts
-const mias = await Reserva.query(db).ownedBy('user_id', ctx.user!.id).paginate(1);
-await Reserva.query(db).ownedBy('user_id', ctx.user!.id).where('id', id).delete();
+const mine = await Booking.query(db).ownedBy('user_id', ctx.user!.id).paginate(1);
+await Booking.query(db).ownedBy('user_id', ctx.user!.id).where('id', id).delete();
 ```
 
 En `app.json` el dueño se declara en la política del recurso (`"policy": { "owner": "user_id" }`) y
@@ -164,12 +164,12 @@ el [generador](../generator) lo usa en lo que escribe. La regla de quién puede 
 ### Relaciones al vuelo
 
 ```ts
-const cliente = await reserva.belongsTo(Cliente);          // reservas.cliente_id → clientes.id
-const reservas = await cliente!.hasMany(Reserva).get();    // un builder: .where(), .paginate()…
+const customer = await booking.belongsTo(Customer);          // bookings.customer_id → customers.id
+const bookings = await customer!.hasMany(Booking).get();    // un builder: .where(), .paginate()…
 ```
 
-Las llaves salen del nombre de la clase (`Cliente` → `cliente_id`). Puedes pasarlas:
-`belongsTo(Cliente, 'cliente_id', 'id')`, `hasMany(Reserva, 'cliente_id', 'id')`.
+Las llaves salen del nombre de la clase (`Customer` → `customer_id`). Puedes pasarlas:
+`belongsTo(Customer, 'customer_id', 'id')`, `hasMany(Booking, 'customer_id', 'id')`.
 
 ### Eager loading
 
@@ -181,14 +181,14 @@ import { Model, belongsTo, hasMany, belongsToMany } from '@solobrand/db';
 class Post extends Model {
   static override table = 'posts';
   static override relations = {
-    cliente: belongsTo(() => Cliente),        // posts.cliente_id → clientes.id
-    comentarios: hasMany(() => Comentario),   // comentarios.post_id → posts.id
+    customer: belongsTo(() => Customer),        // posts.customer_id → customers.id
+    comments: hasMany(() => Comment),   // comments.post_id → posts.id
     tags: belongsToMany(() => Tag),           // pivote post_tag (post_id, tag_id)
   };
 }
 
-const posts = await Post.query(db).with('cliente', 'tags', 'comentarios.autor').paginate(1);
-posts.data[0].cliente;          // instancia de Cliente (o null); hasMany / belongsToMany: arreglos
+const posts = await Post.query(db).with('customer', 'tags', 'comments.author').paginate(1);
+posts.data[0].customer;          // instancia de Customer (o null); hasMany / belongsToMany: arreglos
 
 await post.load('tags');        // sobre una instancia
 ```

@@ -9,13 +9,13 @@ import { generatorMessages } from './messages.js';
 import { parseSpec, specFields, validateSpec } from './parse.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const fixture = JSON.parse(readFileSync(join(here, '../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+const fixture = JSON.parse(readFileSync(join(here, '../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 
-const base = (over: Record<string, unknown> = {}, models: Record<string, unknown> = { Cliente: { fields: { nombre: 'string' } } }): unknown => ({ app: 'tienda', models, ...over });
+const base = (over: Record<string, unknown> = {}, models: Record<string, unknown> = { Customer: { fields: { name: 'string' } } }): unknown => ({ app: 'store', models, ...over });
 const paths = (json: unknown): string[] => validateSpec(json).map((i) => i.path);
 
 describe('parseSpec', () => {
-  it('accepts the reservas fixture and returns it as an AppSpec', () => {
+  it('accepts the bookings fixture and returns it as an AppSpec', () => {
     const r = parseSpec(fixture);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.value).toEqual(fixture);
@@ -29,93 +29,93 @@ describe('parseSpec', () => {
   });
 
   it('returns validation_failed with every problem keyed by its JSON path', () => {
-    const r = parseSpec(base({ app: 'Mi_Tienda' }, { cliente: { fields: { Nombre: 'strng' } } }));
+    const r = parseSpec(base({ app: 'Mi_Store' }, { customer: { fields: { Name: 'strng' } } }));
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error.code).toBe('validation_failed');
     expect(r.error.messageKey).toBe('generator.spec_invalid');
     expect(r.error.errors).toEqual({
       app: ['generator.spec.app_name'],
-      'models.cliente': ['generator.spec.model_name'],
-      'models.cliente.fields.Nombre': ['generator.spec.field_name', 'generator.spec.unknown_type'],
+      'models.customer': ['generator.spec.model_name'],
+      'models.customer.fields.Name': ['generator.spec.field_name', 'generator.spec.unknown_type'],
     });
-    expect(r.error instanceof Error && r.error.message).toContain('models.cliente.fields.Nombre: Unknown field type "strng"');
+    expect(r.error instanceof Error && r.error.message).toContain('models.customer.fields.Name: Unknown field type "strng"');
   });
 
   it('names the path of shape errors and unknown keys (typos never pass silently)', () => {
     expect(paths({ models: {} })).toEqual(['app']);
     expect(paths(base({ locales: ['fr'] }))).toEqual(['locales[0]']);
-    expect(paths(base({}, { Cliente: { fields: { a: 'string' }, belong_to: ['X'] } }))).toEqual(['models.Cliente.belong_to']);
-    expect(paths(base({}, { Cliente: { fields: { a: 'string' }, actions: ['index', 'list'] } }))).toEqual(['models.Cliente.actions[1]']);
-    expect(paths(base({}, { Cliente: { fields: { a: 3 } } }))).toEqual(['models.Cliente.fields.a']);
+    expect(paths(base({}, { Customer: { fields: { a: 'string' }, belong_to: ['X'] } }))).toEqual(['models.Customer.belong_to']);
+    expect(paths(base({}, { Customer: { fields: { a: 'string' }, actions: ['index', 'list'] } }))).toEqual(['models.Customer.actions[1]']);
+    expect(paths(base({}, { Customer: { fields: { a: 3 } } }))).toEqual(['models.Customer.fields.a']);
     expect(paths(base({ auth: { api_tokens: true } }))).toEqual(['auth.api_tokens']);
   });
 
   it('requires kebab-case app names and PascalCase model names', () => {
-    for (const ok of ['tienda', 'mi-tienda', 'a1-b2']) expect(paths(base({ app: ok }))).toEqual([]);
-    for (const bad of ['Tienda', 'mi_tienda', 'mi--tienda', '-x', 'x-', '1x', '']) expect(paths(base({ app: bad }))).toEqual(['app']);
-    for (const ok of ['Reserva', 'ServicioExtra', 'Item2']) expect(paths(base({}, { [ok]: { fields: { a: 'string' } } }))).toEqual([]);
-    for (const bad of ['reserva', 'Servicio_Extra', 'SERVICIO', 'User']) expect(paths(base({}, { [bad]: { fields: { a: 'string' } } }))).toEqual([`models.${bad}`]);
+    for (const ok of ['store', 'my-store', 'a1-b2']) expect(paths(base({ app: ok }))).toEqual([]);
+    for (const bad of ['Store', 'mi_store', 'mi--store', '-x', 'x-', '1x', '']) expect(paths(base({ app: bad }))).toEqual(['app']);
+    for (const ok of ['Booking', 'ExtraService', 'Item2']) expect(paths(base({}, { [ok]: { fields: { a: 'string' } } }))).toEqual([]);
+    for (const bad of ['booking', 'Service_Extra', 'SERVICE', 'User']) expect(paths(base({}, { [bad]: { fields: { a: 'string' } } }))).toEqual([`models.${bad}`]);
     expect(paths(base({}, {}))).toEqual(['models']);
   });
 
   it('relations must reference declared models (User is the auth table)', () => {
-    const r = validateSpec(base({}, { Reserva: { fields: { a: 'string' }, belongs_to: ['Cliente', 'User'], has_many: ['Mesa', 'User'] } }));
+    const r = validateSpec(base({}, { Booking: { fields: { a: 'string' }, belongs_to: ['Customer', 'User'], has_many: ['DiningTable', 'User'] } }));
     expect(r.map((i) => [i.path, i.key])).toEqual([
-      ['models.Reserva.belongs_to[0]', 'generator.spec.unknown_model'],
-      ['models.Reserva.has_many[0]', 'generator.spec.unknown_model'],
-      ['models.Reserva.has_many[1]', 'generator.spec.unknown_model'],
+      ['models.Booking.belongs_to[0]', 'generator.spec.unknown_model'],
+      ['models.Booking.has_many[0]', 'generator.spec.unknown_model'],
+      ['models.Booking.has_many[1]', 'generator.spec.unknown_model'],
     ]);
-    expect(r[0]?.message).toContain('Unknown model "Cliente"');
+    expect(r[0]?.message).toContain('Unknown model "Customer"');
   });
 
   it('refuses reserved columns, the owner column and belongs_to keys as fields', () => {
     const r = validateSpec(base({}, {
-      Cliente: { fields: { a: 'string' } },
-      Reserva: { fields: { id: 'integer', created_at: 'datetime', user_id: 'integer', cliente_id: 'integer' }, belongs_to: ['Cliente'], policy: { owner: 'user_id' } },
+      Customer: { fields: { a: 'string' } },
+      Booking: { fields: { id: 'integer', created_at: 'datetime', user_id: 'integer', customer_id: 'integer' }, belongs_to: ['Customer'], policy: { owner: 'user_id' } },
     }));
     expect(r.map((i) => [i.path, i.key])).toEqual([
-      ['models.Reserva.fields.id', 'generator.spec.reserved_field'],
-      ['models.Reserva.fields.created_at', 'generator.spec.reserved_field'],
-      ['models.Reserva.fields.user_id', 'generator.spec.owner_declared'],
-      ['models.Reserva.fields.cliente_id', 'generator.spec.foreign_key_field'],
+      ['models.Booking.fields.id', 'generator.spec.reserved_field'],
+      ['models.Booking.fields.created_at', 'generator.spec.reserved_field'],
+      ['models.Booking.fields.user_id', 'generator.spec.owner_declared'],
+      ['models.Booking.fields.customer_id', 'generator.spec.foreign_key_field'],
     ]);
   });
 
   it('scopes must be declared in auth.api_tokens, and policy/events actions must exist', () => {
-    const r = validateSpec(base({ auth: { api_tokens: { scopes: ['mesas:write'] } } }, {
-      Mesa: {
+    const r = validateSpec(base({ auth: { api_tokens: { scopes: ['dining_tables:write'] } } }, {
+      DiningTable: {
         fields: { a: 'string' },
         actions: ['index', 'store'],
-        policy: { public: ['show'], scopes: { store: 'mesas:write', index: 'mesas:read' } },
-        events: { destroy: 'mesa.borrada', store: 'Creada' },
+        policy: { public: ['show'], scopes: { store: 'dining_tables:write', index: 'dining_tables:read' } },
+        events: { destroy: 'dining_table.deleted', store: 'Created' },
         searchable: ['b'],
       },
     }));
     expect(r.map((i) => [i.path, i.key])).toEqual([
-      ['models.Mesa.policy.public[0]', 'generator.spec.action_not_declared'],
-      ['models.Mesa.policy.scopes.index', 'generator.spec.unknown_scope'],
-      ['models.Mesa.events.store', 'generator.spec.event_name'],
-      ['models.Mesa.events.destroy', 'generator.spec.action_not_declared'],
-      ['models.Mesa.searchable[0]', 'generator.spec.unknown_field'],
+      ['models.DiningTable.policy.public[0]', 'generator.spec.action_not_declared'],
+      ['models.DiningTable.policy.scopes.index', 'generator.spec.unknown_scope'],
+      ['models.DiningTable.events.store', 'generator.spec.event_name'],
+      ['models.DiningTable.events.destroy', 'generator.spec.action_not_declared'],
+      ['models.DiningTable.searchable[0]', 'generator.spec.unknown_field'],
     ]);
   });
 
   it('reports repeated values', () => {
-    expect(paths(base({}, { Cliente: { fields: { a: 'string' }, actions: ['index', 'index'] } }))).toEqual(['models.Cliente.actions[1]']);
+    expect(paths(base({}, { Customer: { fields: { a: 'string' }, actions: ['index', 'index'] } }))).toEqual(['models.Customer.actions[1]']);
   });
 });
 
 describe('parseFieldSpec', () => {
   it('parses type, modifiers and rules into a typed field', () => {
-    const r = parseFieldSpec('nombre', 'string|max:120|unique|alpha_dash|starts_with:a');
+    const r = parseFieldSpec('name', 'string|max:120|unique|alpha_dash|starts_with:a');
     expect(r).toEqual({
       ok: true,
-      field: { name: 'nombre', spec: 'string|max:120|unique|alpha_dash|starts_with:a', type: 'string', nullable: false, unique: true, index: false, hidden: false, readonly: false, min: null, max: 120, default: undefined, values: [], rules: ['alpha_dash', 'starts_with:a'] },
+      field: { name: 'name', spec: 'string|max:120|unique|alpha_dash|starts_with:a', type: 'string', nullable: false, unique: true, index: false, hidden: false, readonly: false, min: null, max: 120, default: undefined, values: [], rules: ['alpha_dash', 'starts_with:a'] },
     });
-    const e = parseFieldSpec('estado', 'enum:a,b|default:b|nullable');
+    const e = parseFieldSpec('status', 'enum:a,b|default:b|nullable');
     expect(e.ok && e.field).toMatchObject({ type: 'enum', values: ['a', 'b'], default: 'b', nullable: true });
-    const b = parseFieldSpec('activa', 'bool|default:true');
+    const b = parseFieldSpec('active', 'bool|default:true');
     expect(b.ok && b.field).toMatchObject({ type: 'boolean', default: true });
   });
 

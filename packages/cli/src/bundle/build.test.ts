@@ -70,7 +70,7 @@ describe('sb build over the fixture app (real esbuild + Vite)', () => {
   it('writes bundle.json matching DeployBundle with the default assetsConfig', async () => {
     const onDisk = JSON.parse(await readFile(join(app, BUILD_DIR, 'bundle.json'), 'utf8')) as DeployBundle;
     expect(onDisk).toEqual(bundle);
-    expect(bundle.app).toBe('reservas');
+    expect(bundle.app).toBe('bookings');
     expect(bundle.main).toBe('index.js');
     expect(bundle.framework).toMatch(/^@solobrand\/core@\d+\.\d+\.\d+/);
     expect(bundle.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] });
@@ -112,9 +112,9 @@ describe('sb build over the fixture app (real esbuild + Vite)', () => {
   });
 
   it('collects the migrations as SQL, sorted by name, schema state carried forward', () => {
-    expect(bundle.migrations.map((m) => m.name)).toEqual(['2026_11_27_100000_create_reservas', '2026_11_28_090000_add_notes_to_reservas']);
-    expect(bundle.migrations[0]?.sql.join('\n')).toMatch(/CREATE TABLE "reservas"/);
-    expect(bundle.migrations[1]?.sql.join('\n')).toMatch(/ALTER TABLE "reservas" ADD COLUMN "notas"/);
+    expect(bundle.migrations.map((m) => m.name)).toEqual(['2026_11_27_100000_create_bookings', '2026_11_28_090000_add_notes_to_bookings']);
+    expect(bundle.migrations[0]?.sql.join('\n')).toMatch(/CREATE TABLE "bookings"/);
+    expect(bundle.migrations[1]?.sql.join('\n')).toMatch(/ALTER TABLE "bookings" ADD COLUMN "notes"/);
   });
 
   it('cleans its scratch files', async () => {
@@ -176,10 +176,10 @@ describe('build inputs', () => {
   it('app name: app.json, else package.json without scope, else an error', async () => {
     const dir = await tempDir();
     await expectBundleError(appName(dir), 'cli.build.no_app_name');
-    await writeFile(join(dir, 'package.json'), '{"name":"@acme/tienda"}');
-    expect(await appName(dir)).toBe('tienda');
-    await writeFile(join(dir, 'app.json'), '{"app":"reservas"}');
-    expect(await appName(dir)).toBe('reservas');
+    await writeFile(join(dir, 'package.json'), '{"name":"@acme/store"}');
+    expect(await appName(dir)).toBe('store');
+    await writeFile(join(dir, 'app.json'), '{"app":"bookings"}');
+    expect(await appName(dir)).toBe('bookings');
   });
 
   it('entry: --entry, package.json solobrand.main, then the candidates', async () => {
@@ -228,7 +228,7 @@ describe('migrations', () => {
 
   it('authMigrations go first, a module allMigrations wins, duplicates of one object are merged', () => {
     const users = m('0001_01_01_000000_create_users_table');
-    const own = m('2026_11_27_100000_create_reservas');
+    const own = m('2026_11_27_100000_create_bookings');
     expect(collectMigrations({ migrations: [own], authMigrations: [users] }, 'f').map((x) => x.name)).toEqual([users.name, own.name]);
     expect(collectMigrations({ migrations: [own, users], authMigrations: [users] }, 'f')).toHaveLength(2);
     expect(collectMigrations({ allMigrations: [own], migrations: [users] }, 'f')).toEqual([own]);

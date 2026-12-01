@@ -133,10 +133,10 @@ The generated routes use exactly this shape: every non-public action of a model 
 `/api` group behind `auth`, and public actions get a group of their own.
 
 ```ts
-// app/routes/reserva.ts (generated)
-export function reservaRoutes(router: Router): void {
+// app/routes/booking.ts (generated)
+export function bookingRoutes(router: Router): void {
   router.group({ prefix: '/api', middleware: ['auth'] }, (r) => {
-    r.resource('reservas', { index: IndexReservaRequest, show: ShowReservaRequest, store: StoreReservaRequest, update: UpdateReservaRequest, destroy: DestroyReservaRequest });
+    r.resource('bookings', { index: IndexBookingRequest, show: ShowBookingRequest, store: StoreBookingRequest, update: UpdateBookingRequest, destroy: DestroyBookingRequest });
   });
 }
 ```

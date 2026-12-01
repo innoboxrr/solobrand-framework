@@ -16,22 +16,22 @@ D1. Cada migración se aplica **completa o no se aplica**: su DDL y su registro 
 Una migración es un objeto con `name`, `up` y `down`:
 
 ```ts
-// database/migrations/2026_11_27_100000_create_reservas.ts
+// database/migrations/2026_11_27_100000_create_bookings.ts
 import type { Migration } from '@solobrand/db';
 
-export const createReservas: Migration = {
-  name: '2026_11_27_100000_create_reservas',
+export const createBookings: Migration = {
+  name: '2026_11_27_100000_create_bookings',
   up: (schema) =>
-    schema.create('reservas', (t) => {
+    schema.create('bookings', (t) => {
       t.id();
       t.foreignId('user_id').constrained().cascadeOnDelete();
-      t.string('cliente', 120);
+      t.string('customer', 120);
       t.money('total_cents');
-      t.datetime('fecha').index();
+      t.datetime('date').index();
       t.timestamps();
       t.softDeletes();
     }),
-  down: (schema) => schema.drop('reservas'),
+  down: (schema) => schema.drop('bookings'),
 };
 ```
 
@@ -40,8 +40,8 @@ El nombre es el orden: `AAAA_MM_DD_HHMMSS_slug`, en UTC. `migrationName()` lo co
 ```ts
 import { migrationName } from '@solobrand/db';
 
-migrationName(new Date('2026-11-27T10:00:00Z'), 'create reservas');
-// '2026_11_27_100000_create_reservas'
+migrationName(new Date('2026-11-27T10:00:00Z'), 'create bookings');
+// '2026_11_27_100000_create_bookings'
 ```
 
 La app junta sus migraciones en `database/index.ts`: primero las tablas de autenticación (vienen de
@@ -78,10 +78,10 @@ implementado. Mientras tanto, crea el archivo a mano con `migrationName()` y agr
 ### Modificar tablas
 
 ```ts
-export const addTelefono: Migration = {
-  name: '2026_11_28_090000_add_telefono_to_reservas',
-  up: (schema) => schema.table('reservas', (t) => { t.string('telefono', 20).nullable(); }),
-  down: (schema) => schema.table('reservas', (t) => { t.dropColumn('telefono'); }),
+export const addPhone: Migration = {
+  name: '2026_11_28_090000_add_phone_to_bookings',
+  up: (schema) => schema.table('bookings', (t) => { t.string('phone', 20).nullable(); }),
+  down: (schema) => schema.table('bookings', (t) => { t.dropColumn('phone'); }),
 };
 ```
 
@@ -98,12 +98,12 @@ con `db.schema.rebuild_would_cascade`. Divide el cambio o recrea la relación a 
 ### Índices y llaves foráneas
 
 ```ts
-schema.create('reserva_mesa', (t) => {
-  t.foreignId('reserva_id').constrained().cascadeOnDelete();   // → reservas.id
-  t.foreignId('mesa_id').constrained('mesas', 'id');
-  t.foreignId('mesero_id').nullable().constrained('users').nullOnDelete();
-  t.unique(['reserva_id', 'mesa_id']);                          // reserva_mesa_reserva_id_mesa_id_unique
-  t.index(['mesa_id']);
+schema.create('booking_dining_table', (t) => {
+  t.foreignId('booking_id').constrained().cascadeOnDelete();   // → bookings.id
+  t.foreignId('dining_table_id').constrained('dining_tables', 'id');
+  t.foreignId('waiter_id').nullable().constrained('users').nullOnDelete();
+  t.unique(['booking_id', 'dining_table_id']);                          // booking_dining_table_booking_id_dining_table_id_unique
+  t.index(['dining_table_id']);
 });
 ```
 
@@ -131,7 +131,7 @@ Todas las columnas son `NOT NULL` salvo que llames `.nullable()`.
 | `unique(cols, name?)`, `index(cols, name?)` | `CREATE [UNIQUE] INDEX` | |
 | `dropColumn(name)` | `ALTER TABLE … DROP COLUMN` o reconstrucción | |
 
-Modificadores de columna: `.nullable()`, `.default(valor)`, `.unique()`, `.index()`.
+Modificadores de columna: `.nullable()`, `.default(value)`, `.unique()`, `.index()`.
 
 Los identificadores deben ser `[A-Za-z_][A-Za-z0-9_]*`: cualquier otro se rechaza (nunca se
 «escapa»). Los literales de `default` se escapan; `NaN`, `Infinity` y bytes NUL se rechazan.
@@ -153,7 +153,7 @@ const migrator = createMigrator(db, allMigrations);
 
 await migrator.status();     // [{ name, applied, appliedAt }]
 await migrator.pending();    // [{ name, sql: [...] }] — lo que migrate() correría, sin correrlo
-await migrator.migrate();    // ['2026_11_27_100000_create_reservas']
+await migrator.migrate();    // ['2026_11_27_100000_create_bookings']
 await migrator.rollback();   // deshace el último lote; rollback(2) los dos últimos
 ```
 

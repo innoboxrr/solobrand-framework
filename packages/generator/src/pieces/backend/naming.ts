@@ -1,8 +1,8 @@
 /**
  * Names derived from a PascalCase singular model name. Pure and deterministic.
  *
- *   ServicioExtra → kebab `servicio-extra`, snake `servicio_extra`, camel `servicioExtra`,
- *   table `servicio_extras`, resource `servicio-extras`, foreign key `servicio_extra_id`.
+ *   ExtraService → kebab `extra-service`, snake `extra_service`, camel `extraService`,
+ *   table `extra_services`, resource `extra-services`, foreign key `extra_service_id`.
  *
  * Plurals follow the app's first locale (`es` rules for Spanish apps, `en` otherwise),
  * applied to the last word only.

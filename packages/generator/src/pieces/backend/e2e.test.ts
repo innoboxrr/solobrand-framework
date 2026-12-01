@@ -1,5 +1,5 @@
 /**
- * End to end: the generated app from fixtures/reservas.app.json, wired the way the
+ * End to end: the generated app from fixtures/bookings.app.json, wired the way the
  * template's kernel does, and its generated tests run with vitest against the real
  * kernel, router, validator, query builder, migrator, authProvider (gate, guards reading
  * the actingAs() hook, CSRF) and an in-memory D1 (SQLite). No stand-ins.
@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../../..');
 const dir = join(repo, 'node_modules', '.cache', `sb-backend-e2e-${process.pid}`);
 
-const FIXTURE = JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+const FIXTURE = JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 const SCOPES = FIXTURE.auth?.api_tokens ? FIXTURE.auth.api_tokens.scopes : [];
 
 const KERNEL = `import { createAuthProvider, authTokens, DatabaseSessionManager, SessionGuard } from '@solobrand/auth';
@@ -65,8 +65,8 @@ ${pkgs.map((p) => `      { find: /^@solobrand\\/${p}$/, replacement: ${JSON.stri
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('generated tests pass against the real stack', () => {
-  it('fixtures/reservas.app.json', () => {
-    const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+  it('fixtures/bookings.app.json', () => {
+    const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
     rmSync(dir, { recursive: true, force: true });
     for (const f of generateBackend(spec)) {
       const p = join(dir, f.path);

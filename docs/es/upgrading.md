@@ -101,7 +101,7 @@ Lo que el ejecutor garantiza (y prueba):
 ### Escribir un codemod (para autores de paquetes)
 
 Un paquete declara sus codemods en su `package.json`. La clave es la versión que **introduce**
-el cambio: corre al actualizar cruzándola (`from < clave <= to`), en orden de versión y luego
+el cambio: corre al actualizar cruzándola (`from < key <= to`), en orden de versión y luego
 de nombre de paquete.
 
 ```json

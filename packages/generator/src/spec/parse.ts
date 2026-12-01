@@ -47,7 +47,7 @@ export const RESERVED_FIELDS: readonly string[] = [
 ];
 
 export interface SpecIssue {
-  /** JSON path, like `models.Reserva.fields.total` or `models.Mesa.actions[2]`. */
+  /** JSON path, like `models.Booking.fields.total` or `models.DiningTable.actions[2]`. */
   readonly path: string;
   readonly key: GeneratorMessageKey;
   readonly params: Readonly<Record<string, string | number>>;

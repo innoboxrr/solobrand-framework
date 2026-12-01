@@ -77,7 +77,7 @@ For every model with `ui: true` (the default), the generator is meant to write a
 
 ```ts
 export interface AppModule {
-  /** kebab-case, unique: `reservas`. */
+  /** kebab-case, unique: `bookings`. */
   readonly name: string;
   /** Translation key of the menu label. */
   readonly label: string;

@@ -1,0 +1,55 @@
+{
+  "app": "bookings",
+  "locales": ["en", "es"],
+  "auth": {
+    "sessions": true,
+    "api_tokens": { "scopes": ["bookings:read", "bookings:write"] },
+    "verify_email": false,
+    "registration": "open"
+  },
+  "models": {
+    "Service": {
+      "fields": {
+        "name": "string|max:120",
+        "duration_minutes": "integer|min:5|max:480",
+        "price": "money",
+        "active": "boolean"
+      },
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id", "public": ["index", "show"] },
+      "has_many": ["Booking"],
+      "searchable": ["name"]
+    },
+    "Booking": {
+      "fields": {
+        "customer_name": "string|max:120",
+        "customer_email": "email",
+        "starts_at": "datetime",
+        "status": "enum:pending,confirmed,cancelled",
+        "notes": "text|nullable"
+      },
+      "belongs_to": ["Service"],
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id", "scopes": { "index": "bookings:read", "show": "bookings:read", "store": "bookings:write", "update": "bookings:write", "destroy": "bookings:write" } },
+      "events": { "store": "booking.created", "update": "booking.updated" },
+      "soft_deletes": true
+    },
+    "Location": {
+      "fields": {
+        "name": "string|max:120"
+      },
+      "actions": ["index", "show", "store"],
+      "policy": { "scopes": { "index": "bookings:read", "show": "bookings:read", "store": "bookings:write" } },
+      "has_many": ["Room"]
+    },
+    "Room": {
+      "fields": {
+        "code": "string|max:20|unique",
+        "capacity": "integer|min:1|max:500"
+      },
+      "belongs_to": ["Location"],
+      "actions": ["index", "show", "store", "update", "destroy"],
+      "policy": { "owner": "user_id" }
+    }
+  }
+}

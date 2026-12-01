@@ -11,7 +11,7 @@ sabes dónde va aquí. Esta página recorre la estructura que deja `sb new`.
 ## El árbol
 
 ```text
-mi-app/
+my-app/
 ├── app.json                 La fuente de verdad: modelos, campos, acciones, políticas, auth
 ├── app/
 │   ├── kernel.ts            Middleware global y con nombre, rutas
@@ -65,7 +65,7 @@ la autenticación y los modelos. Recién creada se ve así:
 ```json
 {
   "$schema": "https://solobrand.dev/schema/app.json",
-  "app": "mi-app",
+  "app": "my-app",
   "framework": "^0.1.0",
   "locales": ["es", "en"],
   "auth": {
@@ -145,9 +145,9 @@ un comentario de apertura y uno de cierre:
 
 ```ts
 // @hueco store.handle
-const reserva = await Reserva.create(db, input);
-await notificarAlNegocio(reserva);
-return reserva;
+const booking = await Booking.create(db, input);
+await notifyBusiness(booking);
+return booking;
 // @fin-hueco
 ```
 
@@ -156,7 +156,7 @@ Las reglas son simples:
 - **Todo lo que escribes dentro de un hueco se conserva** cuando regeneras, por nombre.
 - **Todo lo de fuera es del generador.** Si lo editas, `sb guard` lo detecta y te dice la línea.
 - Si un hueco desaparece porque cambiaste `app.json`, su código se guarda en
-  `.solobrand/orphans/<ruta>/<hueco>.txt` y se reporta. Nunca se borra.
+  `.solobrand/orphans/<route>/<hueco>.txt` y se reporta. Nunca se borra.
 - Los archivos que son sólo tuyos (los proveedores, `app/routes/api.ts`, `config/`,
   `web/src/App.tsx`) nunca se sobrescriben. Un archivo escrito a mano en `app/routes`,
   `app/http/requests` o `app/policies` lleva el comentario `// @a-mano` para que `sb audit`

@@ -110,13 +110,13 @@ Throw an `AppError` with a stable code. The kernel turns it into the response, w
 ```ts
 import { AppError } from '@solobrand/core';
 
-if (reserva.estado === 'cancelada') {
-  throw new AppError('conflict', 'reservas.already_cancelled');
+if (booking.status === 'cancelled') {
+  throw new AppError('conflict', 'bookings.already_cancelled');
 }
 ```
 
 ```json
-{ "reservas.already_cancelled": "The booking was already cancelled." }
+{ "bookings.already_cancelled": "The booking was already cancelled." }
 ```
 
 Put the key in both `lang/en.json` and `lang/es.json`. The client receives `409` with `{ data: null, message }` and can branch on the code, never on the sentence. In a service that should not throw, return `err(new AppError(…))` from a `Result` instead. Codes and statuses: [Responses and errors](./responses).
@@ -207,9 +207,9 @@ Combine the owner filter with a search over several columns, without letting the
 
 ```ts
 const term = `%${String(ctx.query.get('q') ?? '').slice(0, 100)}%`;
-const page = await Reserva.query(db)
+const page = await Booking.query(db)
   .ownedBy('user_id', ctx.user!.id)
-  .where((q) => q.where('cliente_nombre', 'like', term).orWhere('cliente_email', 'like', term))
+  .where((q) => q.where('customer_name', 'like', term).orWhere('customer_email', 'like', term))
   .paginate(Number(ctx.query.get('page') ?? 1));
 ```
 
@@ -288,7 +288,7 @@ The session cookie is `__Host-` and `SameSite=Lax`, so a browser sends it only t
 For a script or an integration, issue an API token with only the scopes it needs, and protect the routes by scope. Declare the scopes in `config/auth.ts` (and `auth.api_tokens.scopes` in `app.json`):
 
 ```ts
-tokens: { scopes: ['reservas:read', 'reservas:write'], defaultTtlDays: 90 },
+tokens: { scopes: ['bookings:read', 'bookings:write'], defaultTtlDays: 90 },
 ```
 
 A signed-in user creates the token from their session. The plain text comes back **once**; only its hash is stored:
@@ -296,18 +296,18 @@ A signed-in user creates the token from their session. The plain text comes back
 ```bash
 curl -X POST https://my-app.example/auth/tokens \
   -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -b cookies.txt \
-  -d '{"name":"Nightly export","scopes":["reservas:read"],"ttl_days":30}'
+  -d '{"name":"Nightly export","scopes":["bookings:read"],"ttl_days":30}'
 ```
 
 ```json
-{ "data": { "id": 7, "token": "sb_7_…", "scopes": ["reservas:read"], "expiresAt": "…" }, "message": "…" }
+{ "data": { "id": 7, "token": "sb_7_…", "scopes": ["bookings:read"], "expiresAt": "…" }, "message": "…" }
 ```
 
-From code, `app.make(authTokens.tokens).issue(userId, 'Nightly export', ['reservas:read'])` returns a `Result<IssuedToken>`; an undeclared scope is refused and nothing is written. Then require the token and its scope:
+From code, `app.make(authTokens.tokens).issue(userId, 'Nightly export', ['bookings:read'])` returns a `Result<IssuedToken>`; an undeclared scope is refused and nothing is written. Then require the token and its scope:
 
 ```ts
-router.group({ prefix: '/api', middleware: ['auth:token', 'scope:reservas:read'] }, (r) => {
-  r.get('/reservas', IndexReservaRequest);
+router.group({ prefix: '/api', middleware: ['auth:token', 'scope:bookings:read'] }, (r) => {
+  r.get('/bookings', IndexBookingRequest);
 });
 ```
 

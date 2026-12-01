@@ -11,8 +11,8 @@ import { registeredPieces } from '../registry.js';
 import { frontendPieces } from './index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
-const LIST = 'web/src/modules/reservas/ListReservaPage.tsx';
+const spec = JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
+const LIST = 'web/src/modules/bookings/ListBookingPage.tsx';
 
 describe('frontend pieces in the engine', () => {
   it('are registered', async () => {
@@ -34,7 +34,7 @@ describe('frontend pieces in the engine', () => {
     await generate(spec, fs, { root: '' });
     expect(await fs.read(LIST)).toContain(custom);
 
-    await fs.write(LIST, ((await fs.read(LIST)) ?? '').replace("{t('web.reservas.title')}", 'Reservas'));
+    await fs.write(LIST, ((await fs.read(LIST)) ?? '').replace("{t('web.bookings.title')}", 'Bookings'));
     expect(await guard(fs, '')).toEqual([expect.objectContaining({ kind: 'edited_outside_hueco', path: LIST })]);
   });
 });

@@ -18,8 +18,8 @@
       "pattern": "^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
       "description": "kebab-case app name; becomes the package name.",
       "examples": [
-        "reservas",
-        "mi-tienda"
+        "bookings",
+        "my-store"
       ],
       "maxLength": 64
     },
@@ -178,7 +178,7 @@
         "string|max:120",
         "integer|min:1|max:20",
         "money",
-        "enum:pendiente,confirmada",
+        "enum:pending,confirmed",
         "datetime|nullable"
       ]
     },
@@ -323,7 +323,7 @@
         },
         "events": {
           "type": "object",
-          "description": "Action → CRM event emitted after it succeeds, like \"reserva.creada\".",
+          "description": "Action → CRM event emitted after it succeeds, like \"booking.created\".",
           "additionalProperties": false,
           "properties": {
             "index": {

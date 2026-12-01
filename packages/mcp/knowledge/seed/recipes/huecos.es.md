@@ -8,9 +8,9 @@ Los archivos generados se regeneran siempre; sólo sobrevive lo que está dentro
 
 ```ts
 // @hueco store.handle
-const reserva = await Reserva.create(this.db, this.validated());
-await this.events.emit('reserva.creada', { id: reserva.id });
-return reserva;
+const booking = await Booking.create(this.db, this.validated());
+await this.events.emit('booking.created', { id: booking.id });
+return booking;
 // @fin-hueco
 ```
 

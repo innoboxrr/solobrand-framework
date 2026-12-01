@@ -16,7 +16,7 @@ export type UiKind = 'text' | 'email' | 'url' | 'tel' | 'textarea' | 'integer' |
 
 export interface UiRelation {
   readonly model: string;
-  /** API path of the related resource: `/api/clientes`. */
+  /** API path of the related resource: `/api/customers`. */
   readonly path: string;
   /** Column shown as the option label, or null for `#id`. */
   readonly labelField: string | null;
@@ -45,14 +45,14 @@ export interface UiField {
 
 export interface UiModel {
   readonly info: ModelInfo;
-  readonly name: string; // Reserva
-  /** Folder and AppModule name: the resource (`reservas`). */
+  readonly name: string; // Booking
+  /** Folder and AppModule name: the resource (`bookings`). */
   readonly module: string;
-  /** camelCase of the module, for identifiers: `reservas`, `servicioExtras`. */
+  /** camelCase of the module, for identifiers: `bookings`, `extraServices`. */
   readonly moduleId: string;
   /** The SPA path the module mounts at. */
   readonly base: string;
-  /** API path of the resource: `/api/reservas` (the backend's `r.resource` under `/api`). */
+  /** API path of the resource: `/api/bookings` (the backend's `r.resource` under `/api`). */
   readonly apiPath: string;
   /** Every field with a label: belongs_to keys first, then the model's own (readonly ones too). */
   readonly all: readonly UiField[];
@@ -82,7 +82,7 @@ export function appLocales(app: AppSpec): Locale[] {
   return ls.length === 0 ? ['es', 'en'] : [...new Set(ls)];
 }
 
-/** `ServicioExtra` → `Servicio extra`; `cliente_id` → `Cliente`. */
+/** `ExtraService` → `Extra service`; `customer_id` → `Customer`. */
 export function humanize(name: string): string {
   const w = words(name.replace(/_id$/, ''));
   const text = w.join(' ');

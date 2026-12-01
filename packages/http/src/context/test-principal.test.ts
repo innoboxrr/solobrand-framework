@@ -136,13 +136,13 @@ describe('actingAs hook — only with SOLOBRAND_TESTING=1 and the matching key',
 
   it('SEC-013: isLocalOrigin knows localhost, loopback and .test only', () => {
     for (const u of ['http://localhost:8787/', 'http://api.localhost/', 'http://127.0.0.1/', 'http://[::1]/', 'https://app.test/x']) expect(isLocalOrigin(u), u).toBe(true);
-    for (const u of ['https://reservas.example.com/', 'https://localhost.evil.com/', 'https://app.test.evil.com/', 'https://10.0.0.1/', 'nonsense']) expect(isLocalOrigin(u), u).toBe(false);
+    for (const u of ['https://bookings.example.com/', 'https://localhost.evil.com/', 'https://app.test.evil.com/', 'https://10.0.0.1/', 'nonsense']) expect(isLocalOrigin(u), u).toBe(false);
   });
 
   it('SEC-013: testHookWarning fires when the flag is on off-localhost, or with a weak key, and never leaks the key', () => {
-    expect(testHookWarning({}, 'https://reservas.example.com/')).toBeNull();
+    expect(testHookWarning({}, 'https://bookings.example.com/')).toBeNull();
     expect(testHookWarning(enabled, 'https://app.test/')).toBeNull();
-    const remote = testHookWarning(enabled, 'https://reservas.example.com/');
+    const remote = testHookWarning(enabled, 'https://bookings.example.com/');
     expect(remote?.message).toBe('http.test_hook_enabled');
     expect(remote?.context).toMatchObject({ local: false, hookActive: true });
     expect(JSON.stringify(remote)).not.toContain(key);
@@ -150,6 +150,6 @@ describe('actingAs hook — only with SOLOBRAND_TESTING=1 and the matching key',
     expect(weak?.context).toMatchObject({ local: true, keyAcceptable: false, hookActive: false });
     expect(JSON.stringify(weak)).not.toContain('changeme');
     // APP_URL pointing at production wins over a local-looking request.
-    expect(testHookWarning({ ...enabled, APP_URL: 'https://reservas.example.com' }, 'http://localhost/')?.context).toMatchObject({ local: false });
+    expect(testHookWarning({ ...enabled, APP_URL: 'https://bookings.example.com' }, 'http://localhost/')?.context).toMatchObject({ local: false });
   });
 });

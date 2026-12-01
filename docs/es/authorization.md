@@ -104,13 +104,13 @@ await gate.authorize(ctx.user, 'update', { ...order, __subject: 'Order' }, { hid
 
 ### Lo que genera `sb generate`
 
-Por cada modelo de `app.json`, el generador escribe `app/policies/<Modelo>Policy.ts` y los registra en `app/policies/index.ts`; el `AuthServiceProvider` de la plantilla los conecta:
+Por cada modelo de `app.json`, el generador escribe `app/policies/<Model>Policy.ts` y los registra en `app/policies/index.ts`; el `AuthServiceProvider` de la plantilla los conecta:
 
 ```ts
 // app/policies/index.ts (generado)
 export function registerPolicies(gate: Gate): void {
-  gate.policy('Reserva', ReservaPolicy);
-  gate.policy('Mesa', MesaPolicy);
+  gate.policy('Booking', BookingPolicy);
+  gate.policy('DiningTable', DiningTablePolicy);
 }
 ```
 
@@ -128,7 +128,7 @@ gate.policy('Note', ownerPolicy('user_id', {
 }));
 ```
 
-Da al dueño `show`, `view`, `update`, `destroy` y `delete` (o las de `abilities`) cuando `row[columna] === user.id`. La columna tiene que existir en la fila y ser un número o un texto estrictamente numérico; `null`, ausente o raro nunca coincide. `extra` añade (o sustituye) habilidades.
+Da al dueño `show`, `view`, `update`, `destroy` y `delete` (o las de `abilities`) cuando `row[column] === user.id`. La columna tiene que existir en la fila y ser un número o un texto estrictamente numérico; `null`, ausente o raro nunca coincide. `extra` añade (o sustituye) habilidades.
 
 ## Cerrado por defecto
 

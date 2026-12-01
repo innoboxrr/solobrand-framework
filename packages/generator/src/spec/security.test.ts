@@ -12,18 +12,18 @@ import { parseSpec, validateSpec } from './parse.js';
 const hostileModels = [
   'X {} ; globalThis.pwned = 1; export class Y',
   '../../../../tmp/Pwned',
-  'Nota/../../Pwned',
-  'Nota\\..\\Pwned',
-  "Nota'); globalThis.pwned = 1; ('",
-  'Nota\nexport const pwned = 1',
-  'Nota\u0000',
+  'Note/../../Pwned',
+  'Note\\..\\Pwned',
+  "Note'); globalThis.pwned = 1; ('",
+  'Note\nexport const pwned = 1',
+  'Note\u0000',
   `N${'a'.repeat(64)}`,
   'Model',
   'Promise',
   'Request',
 ];
 
-const withModel = (name: string, model: Record<string, unknown> = { fields: { titulo: 'string' } }): unknown => ({ app: 'notas', models: { [name]: model } });
+const withModel = (name: string, model: Record<string, unknown> = { fields: { title: 'string' } }): unknown => ({ app: 'notes', models: { [name]: model } });
 
 describe('SEC-009: parseSpec is a strict gate', () => {
   it.each(hostileModels)('refuses the model name %j with its path', (name) => {
@@ -33,47 +33,47 @@ describe('SEC-009: parseSpec is a strict gate', () => {
   });
 
   it.each([
-    "titulo'); globalThis.pwned = 1; ('",
+    "title'); globalThis.pwned = 1; ('",
     '__proto__',
     'constructor',
     'class',
     'a/../b',
-    'Titulo',
+    'Title',
     `t${'a'.repeat(64)}`,
   ])('refuses the field name %j', (field) => {
-    const issues = validateSpec(withModel('Nota', { fields: { [field]: 'string' } }));
-    expect(issues.map((i) => i.path)).toContain(`models.Nota.fields.${field}`);
+    const issues = validateSpec(withModel('Note', { fields: { [field]: 'string' } }));
+    expect(issues.map((i) => i.path)).toContain(`models.Note.fields.${field}`);
   });
 
   it.each(['../x', 'user id', "x'); y('", 'constructor', 'id'])('refuses the owner column %j', (owner) => {
-    const issues = validateSpec(withModel('Nota', { fields: { titulo: 'string' }, policy: { owner } }));
-    expect(issues.map((i) => i.path)).toContain('models.Nota.policy.owner');
+    const issues = validateSpec(withModel('Note', { fields: { title: 'string' }, policy: { owner } }));
+    expect(issues.map((i) => i.path)).toContain('models.Note.policy.owner');
   });
 
-  it.each(["a'; b", 'nota creada', 'Nota.Creada', 'nota.\nx'])('refuses the event name %j', (event) => {
-    const issues = validateSpec(withModel('Nota', { fields: { titulo: 'string' }, events: { store: event } }));
-    expect(issues.map((i) => i.path)).toEqual(['models.Nota.events.store']);
+  it.each(["a'; b", 'note created', 'Note.Created', 'note.\nx'])('refuses the event name %j', (event) => {
+    const issues = validateSpec(withModel('Note', { fields: { title: 'string' }, events: { store: event } }));
+    expect(issues.map((i) => i.path)).toEqual(['models.Note.events.store']);
   });
 
-  it.each(["notas:write'", 'Notas:write', 'a:b:c', 'a b'])('refuses the scope %j', (scope) => {
-    const issues = validateSpec({ app: 'notas', auth: { api_tokens: { scopes: [scope] } }, models: { Nota: { fields: { titulo: 'string' } } } });
+  it.each(["notes:write'", 'Notes:write', 'a:b:c', 'a b'])('refuses the scope %j', (scope) => {
+    const issues = validateSpec({ app: 'notes', auth: { api_tokens: { scopes: [scope] } }, models: { Note: { fields: { title: 'string' } } } });
     expect(issues.map((i) => i.path)).toEqual(['auth.api_tokens.scopes[0]']);
   });
 
   it.each(["enum:a,b'c", 'enum:a,b\\c', 'string|default:x\'); drop table users; --', 'string|default:a\\nb'])('refuses unsafe values in field specs (%j)', (spec) => {
-    const issues = validateSpec(withModel('Nota', { fields: { titulo: spec } }));
+    const issues = validateSpec(withModel('Note', { fields: { title: spec } }));
     expect(issues.map((i) => i.key)).toContain('generator.spec.unsafe_value');
   });
 
   it('refuses __proto__ keys anywhere, also from JSON text', () => {
-    const r = parseSpec('{"app":"notas","models":{"Nota":{"fields":{"__proto__":"string","t":"string"}}}}');
+    const r = parseSpec('{"app":"notes","models":{"Note":{"fields":{"__proto__":"string","t":"string"}}}}');
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error.errors).toEqual({ 'models.Nota.fields.__proto__': ['generator.spec.reserved_name'] });
-    expect(validateSpec(JSON.parse('{"__proto__":{"x":1},"app":"notas","models":{}}')).map((i) => i.path)).toEqual(['__proto__']);
+    if (!r.ok) expect(r.error.errors).toEqual({ 'models.Note.fields.__proto__': ['generator.spec.reserved_name'] });
+    expect(validateSpec(JSON.parse('{"__proto__":{"x":1},"app":"notes","models":{}}')).map((i) => i.path)).toEqual(['__proto__']);
   });
 
   it.each(['__proto__', 'constructor', 'prototype'])('SEC-014: a top-level %s key is an err Result with its path, never a throw', (k) => {
-    const r = parseSpec(`{"app":"notas","${k}":{"x":1},"models":{"Nota":{"fields":{"t":"string"}}}}`);
+    const r = parseSpec(`{"app":"notes","${k}":{"x":1},"models":{"Note":{"fields":{"t":"string"}}}}`);
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(Object.keys(r.error.errors ?? {})).toEqual([k]);
@@ -83,7 +83,7 @@ describe('SEC-009: parseSpec is a strict gate', () => {
   });
 
   it('refuses app names that are not short kebab-case', () => {
-    for (const app of ['../x', 'a/b', 'A', `a${'b'.repeat(64)}`]) expect(validateSpec({ app, models: { Nota: { fields: { t: 'string' } } } }).map((i) => i.path)).toEqual(['app']);
+    for (const app of ['../x', 'a/b', 'A', `a${'b'.repeat(64)}`]) expect(validateSpec({ app, models: { Note: { fields: { t: 'string' } } } }).map((i) => i.path)).toEqual(['app']);
   });
 });
 

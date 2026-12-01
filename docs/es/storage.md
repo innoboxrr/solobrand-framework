@@ -67,13 +67,13 @@ nombre de archivo que manda el cliente.
 ## Leer y borrar
 
 ```ts
-const objeto = await storage.get('avatars/7.png');   // R2ObjectBody | null
-if (!objeto) throw new AppError('not_found');
-return new Response(objeto.body, { headers: { 'content-type': objeto.httpMetadata?.contentType ?? 'application/octet-stream' } });
+const object = await storage.get('avatars/7.png');   // R2ObjectBody | null
+if (!object) throw new AppError('not_found');
+return new Response(object.body, { headers: { 'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream' } });
 
 await storage.delete('avatars/7.png');
 
-const archivos = await storage.list('avatars/', 50);  // StoredFile[]
+const files = await storage.list('avatars/', 50);  // StoredFile[]
 ```
 
 `get` devuelve el objeto de R2 tal cual (`R2ObjectBody`), listo para pasar su `body` a una
@@ -85,7 +85,7 @@ Para que un navegador descargue un archivo privado sin pasar por tu sesión, gen
 **expira**, firmada con HMAC y el secreto de la app:
 
 ```ts
-const url = await storage.signedUrl('facturas/2026-11-001.pdf', 15 * 60); // válida 15 minutos
+const url = await storage.signedUrl('invoices/2026-11-001.pdf', 15 * 60); // válida 15 minutos
 ```
 
 La URL la sirve tu propia app; una firma alterada o vencida se rechaza.

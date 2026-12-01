@@ -7,7 +7,7 @@
  *   3. template   copies templates/app to a temp dir and fills the placeholders
  *   4. link       links the local @solobrand/* packages (and the repo's other deps)
  *   5. typecheck:new, test:new   the app exactly as `sb new` leaves it (auth only)
- *   6. generate   `sb generate` with golden/reservas.app.json as app.json (+ the golden scenario)
+ *   6. generate   `sb generate` with golden/bookings.app.json as app.json (+ the golden scenario)
  *   7. verify     `sb verify`, `sb guard` and `sb audit` on the fresh output: no findings
  *   8. typecheck  tsc on the backend, then on web/
  *   9. test       the app's own tests plus the generated ones (vitest)
@@ -30,8 +30,8 @@ const flag = (name) => args.includes(`--${name}`);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 
 const only = option('only')?.split(',');
-const spec = resolve(option('spec') ?? join(here, 'reservas.app.json'));
-const PLACEHOLDERS = { app_name: 'reservas', app_title: 'Reservas', framework_version: frameworkVersion() };
+const spec = resolve(option('spec') ?? join(here, 'bookings.app.json'));
+const PLACEHOLDERS = { app_name: 'bookings', app_title: 'Bookings', framework_version: frameworkVersion() };
 const color = process.stdout.isTTY ? (c, s) => `\x1b[${c}m${s}\x1b[0m` : (_c, s) => s;
 
 // ── helpers ──────────────────────────────────────────────────────────────

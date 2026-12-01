@@ -85,7 +85,7 @@ describe('the app token (T-PL-2)', () => {
   it('the token is never sent with events, and never written to the logs', async () => {
     const { c, calls, settle, logs } = client(() => new Response('nope', { status: 500 }));
     await c.services.call('ai.generate', {});
-    await c.events.emit({ type: 'reserva.creada', data: { x: 1 } });
+    await c.events.emit({ type: 'booking.created', data: { x: 1 } });
     await settle();
     const ev = calls.find((k) => k.url.startsWith('https://events.'))!;
     expect(JSON.stringify(ev.init.headers)).not.toContain(ENV.SOLOBRAND_APP_TOKEN);
@@ -96,7 +96,7 @@ describe('the app token (T-PL-2)', () => {
 describe('signed CRM events (T-PL-3)', () => {
   it('each event is signed over its exact body; a tampered body fails verification', async () => {
     const { c, calls, settle } = client(() => new Response(null, { status: 204 }));
-    await c.events.emit({ type: 'reserva.creada', data: { total: 100 } });
+    await c.events.emit({ type: 'booking.created', data: { total: 100 } });
     await settle();
     const call = calls[0]!;
     const headers = new Headers(call.init.headers);
@@ -108,7 +108,7 @@ describe('signed CRM events (T-PL-3)', () => {
     expect(await verifyEventSignature(ENV.SOLOBRAND_EVENTS_KEY, sig, body, { now: now + 3600 })).toBe(false); // replay window
   });
 
-  it.each(['../x', 'Reserva Creada', 'x\n', '', 'a'.repeat(200)])('an invalid event type %j is dropped, not sent', async (type) => {
+  it.each(['../x', 'Booking Created', 'x\n', '', 'a'.repeat(200)])('an invalid event type %j is dropped, not sent', async (type) => {
     const { c, calls, settle } = client();
     await c.events.emit({ type, data: {} });
     await settle();
@@ -117,7 +117,7 @@ describe('signed CRM events (T-PL-3)', () => {
 
   it('an id with CR/LF cannot inject headers', async () => {
     const { c, calls, settle } = client(() => new Response(null, { status: 204 }));
-    await c.events.emit({ type: 'reserva.creada', id: 'x\r\nX-Evil: 1', data: {} });
+    await c.events.emit({ type: 'booking.created', id: 'x\r\nX-Evil: 1', data: {} });
     await settle();
     // fetch's Headers refuses a CR/LF value outright, so the request can never carry an injected header.
     for (const k of calls) expect(() => new Headers(k.init.headers)).toThrow();
@@ -146,7 +146,7 @@ describe('unsafe consumption of responses (T-PL-4)', () => {
 describe('what reaches the CRM (T-PL-5)', () => {
   async function sent(data: Record<string, unknown>): Promise<string> {
     const { c, calls, settle } = client(() => new Response(null, { status: 204 }));
-    await c.events.emit({ type: 'reserva.creada', data });
+    await c.events.emit({ type: 'booking.created', data });
     await settle();
     return String(calls[0]?.init.body ?? '');
   }

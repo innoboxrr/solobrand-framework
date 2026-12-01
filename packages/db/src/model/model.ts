@@ -51,7 +51,7 @@ export abstract class Model<A extends Row = Row> {
   static softDeletes = false;
   /**
    * Relations that `with()` / `load()` can eager-load by name:
-   * `static override relations = { cliente: belongsTo(() => Cliente), tags: belongsToMany(() => Tag) }`.
+   * `static override relations = { customer: belongsTo(() => Customer), tags: belongsToMany(() => Tag) }`.
    */
   static relations: Readonly<Record<string, RelationDef>> = {};
 
@@ -189,7 +189,7 @@ export abstract class Model<A extends Row = Row> {
     return this.meta.softDeletes && this.attrs[DELETED_AT] !== null && this.attrs[DELETED_AT] !== undefined;
   }
 
-  /** Eager-loads declared relations onto this instance (`await reserva.load('cliente', 'tags')`). */
+  /** Eager-loads declared relations onto this instance (`await booking.load('customer', 'tags')`). */
   async load(...names: string[]): Promise<this> {
     const meta = this.meta;
     for (const name of names) {
@@ -200,7 +200,7 @@ export abstract class Model<A extends Row = Row> {
     return this;
   }
 
-  /** `reserva.belongsTo(Cliente)` → the owner, via `cliente_id` → `clientes.id` by default. */
+  /** `booking.belongsTo(Customer)` → the owner, via `customer_id` → `customers.id` by default. */
   async belongsTo<R extends Model>(Related: ModelClass<R>, foreignKey?: string, ownerKey?: string): Promise<R | null> {
     const related = metaOf(Related);
     const keys = belongsToKeys(related, {
@@ -215,8 +215,8 @@ export abstract class Model<A extends Row = Row> {
   }
 
   /**
-   * `cliente.hasMany(Reserva)` → a query over the children (`reservas.cliente_id = cliente.id` by
-   * default), soft-delete scope included. Chain it and `Reserva.hydrateMany(db, rows)` if you need instances.
+   * `customer.hasMany(Booking)` → a query over the children (`bookings.customer_id = customer.id` by
+   * default), soft-delete scope included. Chain it and `Booking.hydrateMany(db, rows)` if you need instances.
    */
   hasMany<R extends Model>(Related: ModelClass<R>, foreignKey?: string, localKey?: string): Builder<AttributesOf<R>> {
     const keys = hasManyKeys(this.meta, {

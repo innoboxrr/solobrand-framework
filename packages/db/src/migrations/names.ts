@@ -6,8 +6,8 @@ export const MIGRATION_NAME = /^\d{4}_\d{2}_\d{2}_\d{6}_[a-z0-9]+(?:_[a-z0-9]+)*
 const pad = (n: number, w = 2): string => String(n).padStart(w, '0');
 
 /**
- * `migrationName(new Date('2026-11-27T10:30:00Z'), 'Create reservas')`
- * → `2026_11_27_103000_create_reservas`. UTC, so two machines agree on the order.
+ * `migrationName(new Date('2026-11-27T10:30:00Z'), 'Create bookings')`
+ * → `2026_11_27_103000_create_bookings`. UTC, so two machines agree on the order.
  */
 export function migrationName(date: Date, slug: string): string {
   const clean = slug

@@ -130,7 +130,7 @@ Todas aceptadas. El dueño del frente indicado aplica el cambio en SU contrato
 | validation: token del validador | Aceptada: `validationTokens.validator`; `http.validatorToken` pasa a ser ese mismo símbolo | F1 validation (+ F1 http re-exporta)  F1 validation: Aplicado — d89aedf; F1 http: Aplicado — 39da4a1 |
 | db `ForeignDefinition` estrecha los métodos encadenados | Aceptada (sólo tipos) · Aplicado — 48a933c | F2 db migraciones |
 | http: los proveedores aportan rutas y middleware | Aceptada: `KernelRegistry` en el contenedor (`routes(fn)`, `middleware(name, mw)`, `middlewareFactory(prefix, fn)` para `scope:*`, `global(name)`), leído por `createKernel` al arrancar | F1 http kernel (+ F3 auth provider lo usa) |
-| validation: params dentro de la clave | Aceptada la opción 1 (`clave?param=valor`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react)  F1 validation: Aplicado — ccd78a8 (formato y helpers) · F1 core: Aplicado — 2ae6181 (comentario en `AppErrorShape.errors`) |
+| validation: params dentro de la clave | Aceptada la opción 1 (`key?param=value`); se documenta en el comentario de `AppErrorShape.errors`; http y react usan `parseMessageKey` / `translateErrors` | F1 core (comentario) + F1 validation (+ F6 react)  F1 validation: Aplicado — ccd78a8 (formato y helpers) · F1 core: Aplicado — 2ae6181 (comentario en `AppErrorShape.errors`) |
 
 ## db: grouping and the owner scope on `QueryBuilder` (F2 db, for SEC-004)
 

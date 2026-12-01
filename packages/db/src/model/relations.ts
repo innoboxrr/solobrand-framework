@@ -11,7 +11,7 @@ export const IN_CHUNK = 90;
 
 // ── Declarations (`static relations = { ... }`) ────────────────────────
 
-/** A model class given lazily (`() => Cliente`), so two models can point at each other. */
+/** A model class given lazily (`() => Customer`), so two models can point at each other. */
 export type RelatedModel = () => ModelClass<Model>;
 
 export interface BelongsToOptions {

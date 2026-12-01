@@ -1,5 +1,5 @@
 /**
- * Route path patterns: `/reservas/:id`, constrained `/reservas/:id(\d+)`.
+ * Route path patterns: `/bookings/:id`, constrained `/bookings/:id(\d+)`.
  *
  * A pattern compiles once to an anchored RegExp with named groups. A plain
  * param matches one segment (`[^/]+`); a constraint is the caller's regex,

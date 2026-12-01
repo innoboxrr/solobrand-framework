@@ -27,12 +27,12 @@ manifiesto y los secretos. <Badge type="warning" text="en construcción" />
 ## Crear una app <Badge type="warning" text="en construcción" />
 
 ```bash
-npx @solobrand/cli new mi-app
+npx @solobrand/cli new my-app
 ```
 
 `sb new` copia la plantilla de app, rellena el nombre y la versión del framework, instala las
 dependencias y deja una app que pasa sus propias pruebas. El nombre va en *kebab-case*
-(`mi-app`, `reservas`), porque es también el nombre del Worker.
+(`my-app`, `bookings`), porque es también el nombre del Worker.
 
 ::: warning En construcción
 El comando `sb new` todavía no está publicado: hoy el CLI implementa `sb build` y `sb deploy`.
@@ -42,7 +42,7 @@ Mientras tanto, la plantilla vive en `templates/app/` del repositorio del framew
 ## Correr en local
 
 ```bash
-cd mi-app
+cd my-app
 npm run dev        # sb dev: Worker + D1 local + Vite, en http://localhost:8787
 ```
 

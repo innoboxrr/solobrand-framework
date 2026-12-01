@@ -71,12 +71,12 @@ export type Cast = 'integer' | 'boolean' | 'datetime' | 'json' | 'money' | 'stri
 /**
  * A model is a class with static metadata, Laravel style:
  *
- *   class Reserva extends Model<ReservaAttrs> {
- *     static override table = 'reservas';
- *     static override casts = { fecha: 'datetime', total_cents: 'money' } as const;
- *     static override fillable = ['cliente', 'fecha', 'personas', 'total_cents'];
+ *   class Booking extends Model<BookingAttrs> {
+ *     static override table = 'bookings';
+ *     static override casts = { date: 'datetime', total_cents: 'money' } as const;
+ *     static override fillable = ['customer', 'date', 'party_size', 'total_cents'];
  *   }
- *   await Reserva.query(db).where('user_id', user.id).paginate(1);
+ *   await Booking.query(db).where('user_id', user.id).paginate(1);
  */
 export interface ModelStatics {
   readonly table: string;
@@ -93,7 +93,7 @@ export interface ModelStatics {
 // ── Migrations ─────────────────────────────────────────────────────────
 
 export interface Migration {
-  /** `2026_11_27_000001_create_reservas`: the file name, ordered. */
+  /** `2026_11_27_000001_create_bookings`: the file name, ordered. */
   readonly name: string;
   up(schema: Schema): void;
   down(schema: Schema): void;

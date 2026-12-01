@@ -64,7 +64,7 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/reservas/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `sec:` generator/pieces.test.ts (policy hides). |
+| T-AC-1 | **BOLA/IDOR**: user B reads/updates/deletes user A's row by changing the id in `/api/bookings/:id`. | Generated policy with `owner` scopes every query by `user_id = ctx.user.id`; foreign row → **404**, never 403 (generator, auth Gate `hide`). | **SEC-004** (orWhere escapes the owner filter); `sec:` generator/pieces.test.ts (policy hides). |
 | T-AC-2 | Index endpoints list everyone's rows (filter forgotten in hueco). | Generated `index` query starts from the owner-scoped builder; hueco only refines it. | SEC-004 fixed + verified; `sec:` db/verify-fixes.test.ts, generator/fs-and-guard.test.ts. |
 | T-AC-3 | FormRequest without `authorize()` is open. | `FormRequest.authorize` defaults to `false` (http contract). | `sec:` access-control.test.ts, kernel.test.ts (403). |
 | T-AC-4 | Policy ability not listed → allowed. | Gate: an ability a policy does not list is **denied**; `null` user denied (auth). | `sec:` auth/gate.test.ts. |

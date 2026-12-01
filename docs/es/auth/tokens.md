@@ -8,7 +8,7 @@ outline: deep
 Los tokens de API son para **máquinas**: un script, una integración, otro servicio. Funcionan como los *personal access tokens* de Laravel Sanctum: una persona con sesión crea un token con un nombre y unos **alcances** (*scopes*), lo copia una vez y lo manda en cada petición como `Authorization: Bearer`.
 
 ```bash
-curl https://mi-app.example.com/api/reports \
+curl https://my-app.example.com/api/reports \
   -H "Authorization: Bearer sb_42_Qm9vZ2llLXdvb2dpZS1zZWNyZXQtMzItYnl0ZXM"
 ```
 
@@ -16,11 +16,11 @@ curl https://mi-app.example.com/api/reports \
 
 ### El formato
 
-Un token es `<prefijo><id>_<secreto>`, por ejemplo `sb_42_…`:
+Un token es `<prefix><id>_<secret>`, por ejemplo `sb_42_…`:
 
-- `prefijo`: `tokens.prefix`, por defecto `sb_` (sirve para que los escáneres de secretos lo reconozcan);
+- `prefix`: `tokens.prefix`, por defecto `sb_` (sirve para que los escáneres de secretos lo reconozcan);
 - `id`: la fila en `api_tokens`;
-- `secreto`: 32 bytes aleatorios en base64url. En la base sólo queda `SHA-256(secreto)` en `token_hash`; **ninguna columna contiene el secreto**.
+- `secret`: 32 bytes aleatorios en base64url. En la base sólo queda `SHA-256(secret)` en `token_hash`; **ninguna columna contiene el secreto**.
 
 Al verificar se busca la fila por `id` y se compara el hash en tiempo constante. Un id inventado, un secreto equivocado o un token mal formado hacen exactamente el mismo trabajo criptográfico (se compara contra un hash ficticio), así que el tiempo de respuesta no dice nada.
 
@@ -115,7 +115,7 @@ r.get('/api/export', ExportRequest).middleware('auth:token', 'scope:reports:read
 | Token revocado, caducado o de un usuario borrado | `401` |
 | Sesión del navegador | pasa (tiene `*`) |
 
-Con el proveedor conectado al registro del kernel, `scope:<nombre>` es una fábrica: sirve para cualquier nombre. Si conectas el middleware a mano con `authMiddlewareTable(config)`, sólo existen los `scope:*` de los alcances declarados.
+Con el proveedor conectado al registro del kernel, `scope:<name>` es una fábrica: sirve para cualquier nombre. Si conectas el middleware a mano con `authMiddlewareTable(config)`, sólo existen los `scope:*` de los alcances declarados.
 
 El token se lee **sólo** de `Authorization: Bearer`. `?token=`, `?access_token=` y las cookies se ignoran: así no acaba en logs de acceso ni en el historial.
 

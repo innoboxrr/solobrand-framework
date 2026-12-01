@@ -55,7 +55,7 @@ paquete desplegable. También aplica los límites de Cloudflare antes de escribi
 máximo 100 000 archivos estáticos, 25 MiB por archivo y 64 MiB de código.
 
 ::: info La entrada del Worker
-`sb build` usa `--entry <archivo>` si se lo das; si no, `"solobrand": { "main": … }` de
+`sb build` usa `--entry <file>` si se lo das; si no, `"solobrand": { "main": … }` de
 `package.json`; si no, el primero que exista de `src/worker.ts`, `app/worker.ts`, `worker.ts`
 y `src/index.ts`.
 :::

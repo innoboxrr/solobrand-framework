@@ -118,7 +118,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
   `Note.query(db).where('user_id', user.id).where('title', 'like', q).orWhere('body', 'like', q)`
   — compiles to `WHERE user_id = ? AND title LIKE ? OR body LIKE ?`. Any user searching
   `%secret%` reads **every other user's** matching rows. AI authors write exactly this — and
-  the generator invites it: with `searchable: ["titulo", "cuerpo"]` the generated index
+  the generator invites it: with `searchable: ["title", "body"]` the generated index
   searches **only the first** field (`packages/generator/src/pieces/backend/requests.ts:109`),
   precisely because the builder cannot group, so the first "fix" an AI makes in the
   `index.handle` hueco is the `orWhere` above.
@@ -160,7 +160,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Where**: `packages/db/src/model/model.ts:88` / `:151` — `Model.query(db)` decodes rows
   with casts only; `hidden` is honoured solely by instance `toJSON()`. `get()`, `first()` and
   `paginate()` return plain rows.
-- **Attack**: the contract's own example (`await Reserva.query(db).where(...).paginate(1)`)
+- **Attack**: the contract's own example (`await Booking.query(db).where(...).paginate(1)`)
   is what generated `index` actions and huecos return. For `User` (or any model with
   `hidden: ['password_hash', 'remember_token', 'api_key']`) the envelope serializes every
   hidden column: `GET /api/users` → password hashes.
@@ -405,7 +405,7 @@ Severity: **Critical** (remote compromise / cross-user data with no precondition
 - **Severity**: Medium · **Threat**: T-GE-3, T-GE-5 · **Owner**: F5 cli + F7 mcp (+ F4 generator)
 - **Where**: both Node file systems (`packages/cli/src/commands/support/fs.ts`, `packages/mcp/src/node-fs.ts`)
   wrote with `fs.writeFile` after `mkdir -p`, which follow symlinks and junctions.
-- **Attack**: a cloned repository ships `app/models/Nota.ts -> ~/.npmrc`, a symlinked `app/models/` folder
+- **Attack**: a cloned repository ships `app/models/Note.ts -> ~/.npmrc`, a symlinked `app/models/` folder
   (a junction on Windows) or a symlinked `.solobrand/manifest.json`; `sb generate` or the MCP `generate`
   tool (`write: true`, driven by an assistant) overwrites or creates that file outside the project.
 - **Test**: `security/tests/generator/fs-and-guard.test.ts` → the four `SEC-019: …` tests (file, directory,

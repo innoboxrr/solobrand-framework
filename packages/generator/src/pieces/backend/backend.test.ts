@@ -9,7 +9,7 @@ import { pluralWord, resourceName, tableName } from './naming.js';
 import { parseSpec } from '../../spec/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const fixture = (): AppSpec => JSON.parse(readFileSync(join(here, '../../../fixtures/reservas.app.json'), 'utf8')) as AppSpec;
+const fixture = (): AppSpec => JSON.parse(readFileSync(join(here, '../../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 
 const byPath = (spec: AppSpec): Map<string, string> => new Map(generateBackend(spec).map((f) => [f.path, f.contents]));
 const file = (spec: AppSpec, path: string): string => {
@@ -18,14 +18,14 @@ const file = (spec: AppSpec, path: string): string => {
   return c;
 };
 
-describe('snapshots over fixtures/reservas.app.json', () => {
+describe('snapshots over fixtures/bookings.app.json', () => {
   const files = generateBackend(fixture());
   it('generates the expected set of files', () => {
     expect(files.map((f) => `${f.kind} ${f.generator} ${f.path}`)).toMatchSnapshot();
   });
   for (const f of files) {
     it(f.path, async () => {
-      await expect(f.contents).toMatchFileSnapshot(join(here, '__snapshots__/reservas', `${f.path}.snap`));
+      await expect(f.contents).toMatchFileSnapshot(join(here, '__snapshots__/bookings', `${f.path}.snap`));
     });
   }
 });
@@ -51,9 +51,9 @@ describe('output', () => {
 
   it('each piece answers only its own call (null = app level, else per model)', () => {
     const spec = fixture();
-    const reserva = { name: 'Reserva', spec: spec.models['Reserva']! };
+    const booking = { name: 'Booking', spec: spec.models['Booking']! };
     for (const p of backendPieces) {
-      if (p.name === 'backend') expect(p.generate(spec, reserva)).toEqual([]);
+      if (p.name === 'backend') expect(p.generate(spec, booking)).toEqual([]);
       else expect(p.generate(spec, null)).toEqual([]);
     }
   });
@@ -76,20 +76,20 @@ describe('output', () => {
     for (const f of generateBackend(spec).filter((x) => x.path.includes('/requests/'))) {
       const body = /authorize\([^)]*\)[^{]*\{\n([\s\S]*?)\n {2}\}/.exec(f.contents)?.[1] ?? '';
       expect(body.split('\n'), f.path).toHaveLength(1);
-      const isPublicMesa = /mesa\/(Index|Show)Mesa/.test(f.path);
-      expect(body.trim(), f.path).toMatch(isPublicMesa ? /^return true; \/\/ public/ : /^return (allows|authorizeRecord)\(ctx, '/);
+      const isPublicDiningTable = /dining-table\/(Index|Show)DiningTable/.test(f.path);
+      expect(body.trim(), f.path).toMatch(isPublicDiningTable ? /^return true; \/\/ public/ : /^return (allows|authorizeRecord)\(ctx, '/);
     }
   });
 });
 
-const base1 = (): AppSpec => ({ app: 'x', models: { Nota: { fields: { titulo: 'string' }, policy: { owner: 'user_id' }, searchable: ['titulo'] } } });
+const base1 = (): AppSpec => ({ app: 'x', models: { Note: { fields: { title: 'string' }, policy: { owner: 'user_id' }, searchable: ['title'] } } });
 
 describe('security rules in the generated code', () => {
   it('the owner column is never fillable nor in the rules; it comes from the session', () => {
     const spec = fixture();
-    expect(file(spec, 'app/models/Reserva.ts')).toContain("fillable: readonly string[] = ['cliente_id', 'fecha', 'personas', 'total', 'estado', 'notas']");
-    for (const a of ['Store', 'Update']) expect(file(spec, `app/http/requests/reserva/${a}ReservaRequest.ts`)).not.toMatch(/^\s+user_id:/m);
-    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toContain('user_id: userOf(ctx).id');
+    expect(file(spec, 'app/models/Booking.ts')).toContain("fillable: readonly string[] = ['customer_id', 'date', 'party_size', 'total', 'status', 'notes']");
+    for (const a of ['Store', 'Update']) expect(file(spec, `app/http/requests/booking/${a}BookingRequest.ts`)).not.toMatch(/^\s+user_id:/m);
+    expect(file(spec, 'app/http/requests/booking/StoreBookingRequest.ts')).toContain('user_id: userOf(ctx).id');
   });
 
   it('declaring the owner column as a field is refused', () => {
@@ -100,74 +100,74 @@ describe('security rules in the generated code', () => {
 
   it('owned queries are scoped by the owner, and row actions 404 through the gate (hide)', () => {
     const spec = fixture();
-    expect(file(spec, 'app/http/requests/reserva/IndexReservaRequest.ts')).toContain(".ownedBy('user_id', user.id)");
-    expect(file(spec, 'app/http/requests/reserva/UpdateReservaRequest.ts')).toContain(".where('id', current.id).ownedBy('user_id', user.id).update(");
-    expect(file(spec, 'app/http/requests/reserva/DestroyReservaRequest.ts')).toContain(".ownedBy('user_id', user.id).update({ deleted_at: now(ctx) })");
+    expect(file(spec, 'app/http/requests/booking/IndexBookingRequest.ts')).toContain(".ownedBy('user_id', user.id)");
+    expect(file(spec, 'app/http/requests/booking/UpdateBookingRequest.ts')).toContain(".where('id', current.id).ownedBy('user_id', user.id).update(");
+    expect(file(spec, 'app/http/requests/booking/DestroyBookingRequest.ts')).toContain(".ownedBy('user_id', user.id).update({ deleted_at: now(ctx) })");
     const support = file(spec, 'app/http/support.ts');
     expect(support).toContain('{ hide: true }');
     expect(support).toContain("throw new AppError('not_found')");
   });
 
   it('?q= searches every searchable field in ONE group, inside the owner scope (SEC-004)', () => {
-    const index = file(fixture(), 'app/http/requests/cliente/IndexClienteRequest.ts');
-    expect(index).toContain("let query = Cliente.query<ClienteAttrs>(db).ownedBy('user_id', user.id);");
-    expect(index).toContain("if (search !== null) query = query.where((g) => g.where('nombre', 'like', search).orWhere('email', 'like', search));");
+    const index = file(fixture(), 'app/http/requests/customer/IndexCustomerRequest.ts');
+    expect(index).toContain("let query = Customer.query<CustomerAttrs>(db).ownedBy('user_id', user.id);");
+    expect(index).toContain("if (search !== null) query = query.where((g) => g.where('name', 'like', search).orWhere('email', 'like', search));");
     for (const f of generateBackend(fixture()).filter((x) => x.path.includes('/requests/'))) {
       // the only orWhere is inside the group; the owner filter is never a plain where
       expect(f.contents.replace(/where\(\(g\) => [^;]*\)\);/g, ''), f.path).not.toMatch(/orWhere/);
       expect(f.contents, f.path).not.toMatch(/\.where\('user_id', user\.id\)/);
     }
-    const single = file(base1(), 'app/http/requests/nota/IndexNotaRequest.ts');
-    expect(single).toContain("if (search !== null) query = query.where('titulo', 'like', search);");
-    expect(file(fixture(), 'tests/cliente.test.ts')).toContain("?q= searches nombre, email and never returns another user");
+    const single = file(base1(), 'app/http/requests/note/IndexNoteRequest.ts');
+    expect(single).toContain("if (search !== null) query = query.where('title', 'like', search);");
+    expect(file(fixture(), 'tests/customer.test.ts')).toContain("?q= searches name, email and never returns another user");
   });
 
   it('a foreign key to an owned model must belong to the same user (no IDOR through the FK)', () => {
     const spec = fixture();
-    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toContain("ownedBy(ctx, 'clientes', 'user_id')");
-    expect(file(spec, 'tests/reserva.test.ts')).toContain('cliente_id must be a Cliente of the same user');
+    expect(file(spec, 'app/http/requests/booking/StoreBookingRequest.ts')).toContain("ownedBy(ctx, 'customers', 'user_id')");
+    expect(file(spec, 'tests/booking.test.ts')).toContain('customer_id must be a Customer of the same user');
   });
 
   it('a foreign key to a model without owner uses exists', () => {
     const spec: AppSpec = {
       app: 'x',
-      models: { Categoria: { fields: { nombre: 'string' } }, Producto: { fields: { nombre: 'string' }, belongs_to: ['Categoria'], policy: { owner: 'user_id' } } },
+      models: { Category: { fields: { name: 'string' } }, Product: { fields: { name: 'string' }, belongs_to: ['Category'], policy: { owner: 'user_id' } } },
     };
-    expect(file(spec, 'app/http/requests/producto/StoreProductoRequest.ts')).toContain("categoria_id: 'required|integer|exists:categorias,id'");
+    expect(file(spec, 'app/http/requests/product/StoreProductRequest.ts')).toContain("category_id: 'required|integer|exists:categories,id'");
   });
 
   it('policies deny by default: an action nobody is granted is not listed', () => {
-    const spec: AppSpec = { app: 'x', models: { Nota: { fields: { texto: 'text' }, policy: { public: ['index'] } } } };
-    const policy = file(spec, 'app/policies/NotaPolicy.ts');
+    const spec: AppSpec = { app: 'x', models: { Note: { fields: { text: 'text' }, policy: { public: ['index'] } } } };
+    const policy = file(spec, 'app/policies/NotePolicy.ts');
     expect(policy).toContain('index: () => true, // public');
     for (const a of ['show', 'store', 'update', 'destroy']) {
       expect(policy).toContain(`// ${a}: not granted by app.json, so it is denied.`);
       expect(policy).not.toMatch(new RegExp(`^\\s+${a}:`, 'm'));
     }
-    expect(file(spec, 'tests/nota.test.ts')).toContain('actions app.json does not grant are denied');
+    expect(file(spec, 'tests/note.test.ts')).toContain('actions app.json does not grant are denied');
   });
 
   it('a model with no policy at all grants nothing', () => {
-    const spec: AppSpec = { app: 'x', models: { Log: { fields: { linea: 'text' } } } };
+    const spec: AppSpec = { app: 'x', models: { Log: { fields: { line: 'text' } } } };
     expect(file(spec, 'app/policies/LogPolicy.ts')).not.toMatch(/^\s+(index|show|store|update|destroy):/m);
   });
 
   it('scopes are checked in the policy, and the token test expects 403', () => {
     const spec = fixture();
-    expect(file(spec, 'app/policies/MesaPolicy.ts')).toContain("store: (user) => hasScope(user, 'mesas:write')");
-    expect(file(spec, 'tests/mesa.test.ts')).toContain("const allowed = await tokenFor(t, alice, ['mesas:write']);");
-    expect(file(spec, 'tests/mesa.test.ts')).toContain("const without = await tokenFor(t, alice, ['mesas:read']);");
+    expect(file(spec, 'app/policies/DiningTablePolicy.ts')).toContain("store: (user) => hasScope(user, 'dining_tables:write')");
+    expect(file(spec, 'tests/dining-table.test.ts')).toContain("const allowed = await tokenFor(t, alice, ['dining_tables:write']);");
+    expect(file(spec, 'tests/dining-table.test.ts')).toContain("const without = await tokenFor(t, alice, ['dining_tables:read']);");
   });
 
   it('routes put every non-public action behind auth', () => {
-    const routes = file(fixture(), 'app/routes/mesa.ts');
-    expect(routes).toContain("router.group({ prefix: '/api' }, (r) => {\n    r.resource('mesas', { index: IndexMesaRequest, show: ShowMesaRequest });");
-    expect(routes).toContain("middleware: ['auth'] }, (r) => {\n    r.resource('mesas', { store: StoreMesaRequest, update: UpdateMesaRequest });");
-    expect(file(fixture(), 'app/routes/reserva.ts')).not.toContain("prefix: '/api' }");
+    const routes = file(fixture(), 'app/routes/dining-table.ts');
+    expect(routes).toContain("router.group({ prefix: '/api' }, (r) => {\n    r.resource('dining-tables', { index: IndexDiningTableRequest, show: ShowDiningTableRequest });");
+    expect(routes).toContain("middleware: ['auth'] }, (r) => {\n    r.resource('dining-tables', { store: StoreDiningTableRequest, update: UpdateDiningTableRequest });");
+    expect(file(fixture(), 'app/routes/booking.ts')).not.toContain("prefix: '/api' }");
   });
 
   it('generated tests cover guest 401, happy path, 422, and another user 404', () => {
-    const t = file(fixture(), 'tests/reserva.test.ts');
+    const t = file(fixture(), 'tests/booking.test.ts');
     for (const s of ['a guest gets 401', 'signed-in happy path', 'invalid input gets 422', 'another user gets 404', 'comes from the session']) expect(t).toContain(s);
   });
 
@@ -179,9 +179,9 @@ describe('security rules in the generated code', () => {
 describe('events', () => {
   it('emit after success only for declared actions', () => {
     const spec = fixture();
-    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toMatch(/@hueco store\.after\n\s+\/\/ @fin-hueco\n\s+await emit\(ctx, 'reserva\.creada', result\);\n\s+return result;/);
-    expect(file(spec, 'app/http/requests/reserva/ShowReservaRequest.ts')).not.toContain('emit');
-    expect(file(spec, 'app/http/requests/cliente/StoreClienteRequest.ts')).not.toContain('emit');
+    expect(file(spec, 'app/http/requests/booking/StoreBookingRequest.ts')).toMatch(/@hueco store\.after\n\s+\/\/ @fin-hueco\n\s+await emit\(ctx, 'booking\.created', result\);\n\s+return result;/);
+    expect(file(spec, 'app/http/requests/booking/ShowBookingRequest.ts')).not.toContain('emit');
+    expect(file(spec, 'app/http/requests/customer/StoreCustomerRequest.ts')).not.toContain('emit');
   });
 });
 
@@ -199,11 +199,11 @@ describe('fields', () => {
   });
   it('money is an integer money() column and a money rule', () => {
     const spec = fixture();
-    expect(file(spec, 'database/migrations/2026_01_01_100002_create_reservas.ts')).toContain("t.money('total');");
-    expect(file(spec, 'app/http/requests/reserva/StoreReservaRequest.ts')).toContain("total: 'required|money',");
+    expect(file(spec, 'database/migrations/2026_01_01_100002_create_bookings.ts')).toContain("t.money('total');");
+    expect(file(spec, 'app/http/requests/booking/StoreBookingRequest.ts')).toContain("total: 'required|money',");
   });
   it('a field with a default may be left out on store', () => {
-    expect(file(fixture(), 'app/http/requests/mesa/StoreMesaRequest.ts')).toContain("activa: 'sometimes|required|boolean',");
+    expect(file(fixture(), 'app/http/requests/dining-table/StoreDiningTableRequest.ts')).toContain("active: 'sometimes|required|boolean',");
   });
 });
 
@@ -228,22 +228,22 @@ describe('naming and order', () => {
     expect(() => migrationOrder(circular)).toThrow(/circular/);
   });
   it('belongs_to User points at the auth users table', () => {
-    const spec: AppSpec = { app: 'x', models: { Perfil: { fields: { bio: 'text' }, belongs_to: ['User'] } } };
-    expect(file(spec, 'database/migrations/2026_01_01_100001_create_perfils.ts')).toContain("t.foreignId('user_id').constrained('users').index();");
+    const spec: AppSpec = { app: 'x', models: { Profile: { fields: { bio: 'text' }, belongs_to: ['User'] } } };
+    expect(file(spec, 'database/migrations/2026_01_01_100001_create_profiles.ts')).toContain("t.foreignId('user_id').constrained('users').index();");
   });
 });
 
 describe('SEC-009: names that reach code, SQL or paths are refused by the pieces themselves', () => {
   const base = (models: AppSpec['models']): AppSpec => ({ app: 'x', models });
-  const owned = { fields: { titulo: 'string' }, policy: { owner: 'user_id' } } as const;
+  const owned = { fields: { title: 'string' }, policy: { owner: 'user_id' } } as const;
 
   it.each([
     'X {} ; globalThis.pwned = 1; export class Y',
     "X'); globalThis.pwned = 1; ('",
     '../../../../tmp/Pwned',
-    'Nota/../../Escape',
-    'Nota\nglobalThis.pwned = 1',
-    'nota',
+    'Note/../../Escape',
+    'Note\nglobalThis.pwned = 1',
+    'note',
     '',
   ])('model name %j', (name) => {
     const spec = base({ [name]: owned });
@@ -261,21 +261,21 @@ describe('SEC-009: names that reach code, SQL or paths are refused by the pieces
   });
 
   it('a model passed to a piece must belong to the app', () => {
-    expect(() => backendPieces[0]!.generate(base({ Nota: owned }), { name: 'Otra', spec: owned })).toThrow(/not a model of this app/);
+    expect(() => backendPieces[0]!.generate(base({ Note: owned }), { name: 'Other', spec: owned })).toThrow(/not a model of this app/);
   });
 
   it.each<[string, AppSpec['models']]>([
-    ['field', { Nota: { fields: { "titulo'); x('": 'string' } } }],
-    ['field (upper case)', { Nota: { fields: { Titulo: 'string' } } }],
-    ['reserved column', { Nota: { fields: { created_at: 'datetime' } } }],
-    ['FK declared as field', { Cat: { fields: {} }, Nota: { fields: { cat_id: 'integer' }, belongs_to: ['Cat'] } }],
-    ['owner', { Nota: { fields: {}, policy: { owner: 'user_id; drop table users' } } }],
-    ['searchable', { Nota: { fields: { titulo: 'string' }, searchable: ['titulo) or 1=1 --'] } }],
-    ['relation', { Nota: { fields: {}, belongs_to: ['../User'] } }],
-    ['event', { Nota: { fields: {}, events: { store: "x'); globalThis.pwned = 1; ('" } } }],
-    ['scope', { Nota: { fields: {}, policy: { scopes: { store: "a'b" } } } }],
-    ['action', { Nota: { fields: {}, policy: { public: ['index', 'constructor' as never] } } }],
-    ['enum value', { Nota: { fields: { estado: "enum:a,b');x('" } } }],
+    ['field', { Note: { fields: { "title'); x('": 'string' } } }],
+    ['field (upper case)', { Note: { fields: { Title: 'string' } } }],
+    ['reserved column', { Note: { fields: { created_at: 'datetime' } } }],
+    ['FK declared as field', { Cat: { fields: {} }, Note: { fields: { cat_id: 'integer' }, belongs_to: ['Cat'] } }],
+    ['owner', { Note: { fields: {}, policy: { owner: 'user_id; drop table users' } } }],
+    ['searchable', { Note: { fields: { title: 'string' }, searchable: ['title) or 1=1 --'] } }],
+    ['relation', { Note: { fields: {}, belongs_to: ['../User'] } }],
+    ['event', { Note: { fields: {}, events: { store: "x'); globalThis.pwned = 1; ('" } } }],
+    ['scope', { Note: { fields: {}, policy: { scopes: { store: "a'b" } } } }],
+    ['action', { Note: { fields: {}, policy: { public: ['index', 'constructor' as never] } } }],
+    ['enum value', { Note: { fields: { status: "enum:a,b');x('" } } }],
   ])('a hostile %s is refused with its path', (_what, models) => {
     expect(() => generateBackend(base(models))).toThrow(ModelSpecError);
   });
@@ -293,24 +293,24 @@ describe('app.json plural, on_delete, readonly and contact', () => {
     app: 'inmo',
     locales: ['es', 'en'],
     models: {
-      Propiedad: { fields: { titulo: 'string' }, has_many: ['Lead', 'Foto'], policy: { owner: 'user_id' } },
+      Property: { plural: 'properties', fields: { title: 'string' }, has_many: ['Lead', 'Photo'], policy: { owner: 'user_id' } },
       Lead: {
         plural: 'leads',
-        fields: { nombre: 'string', email: 'email|nullable', telefono: 'phone', origen: 'string|readonly|nullable' },
-        belongs_to: ['Propiedad'],
-        on_delete: { Propiedad: 'cascade' },
-        contact: { name: 'nombre', email: 'email', phone: 'telefono' },
+        fields: { name: 'string', email: 'email|nullable', phone: 'phone', source: 'string|readonly|nullable' },
+        belongs_to: ['Property'],
+        on_delete: { Property: 'cascade' },
+        contact: { name: 'name', email: 'email', phone: 'phone' },
         events: { store: 'lead.created', destroy: 'lead.deleted' },
         policy: { owner: 'user_id' },
       },
-      Foto: { fields: { r2_key: 'string|hidden|readonly|default:x' }, belongs_to: ['Propiedad'], policy: { owner: 'user_id' } },
+      Photo: { fields: { r2_key: 'string|hidden|readonly|default:x' }, belongs_to: ['Property'], policy: { owner: 'user_id' } },
     },
   };
 
   it('plural names the table, the route and the has_many relation', () => {
     const m = modelInfo(spec, 'Lead', spec.models['Lead']!);
     expect([m.table, m.resource]).toEqual(['leads', 'leads']);
-    expect(modelInfo(spec, 'Propiedad', spec.models['Propiedad']!).hasMany.map((r) => r.name)).toContain('leads');
+    expect(modelInfo(spec, 'Property', spec.models['Property']!).hasMany.map((r) => r.name)).toContain('leads');
     expect(tableName('Lead', 'es')).toBe('leades'); // the rule alone
     expect(resourceName('Lead', 'es', 'leads')).toBe('leads');
   });
@@ -318,32 +318,32 @@ describe('app.json plural, on_delete, readonly and contact', () => {
   it('on_delete cascade puts cascadeOnDelete on that foreign key only', () => {
     const files = byPath(spec);
     const lead = [...files].find(([p]) => p.includes('create_leads'))?.[1] ?? '';
-    const foto = [...files].find(([p]) => p.includes('create_fotos'))?.[1] ?? '';
-    expect(lead).toContain("t.foreignId('propiedad_id').constrained('propiedades').cascadeOnDelete().index();");
-    expect(foto).toContain("t.foreignId('propiedad_id').constrained('propiedades').index();");
+    const photo = [...files].find(([p]) => p.includes('create_photos'))?.[1] ?? '';
+    expect(lead).toContain("t.foreignId('property_id').constrained('properties').cascadeOnDelete().index();");
+    expect(photo).toContain("t.foreignId('property_id').constrained('properties').index();");
   });
 
   it('a readonly field is not fillable, not in the rules, not in the generated payloads', () => {
-    const m = modelInfo(spec, 'Foto', spec.models['Foto']!);
+    const m = modelInfo(spec, 'Photo', spec.models['Photo']!);
     expect(m.fillable).not.toContain('r2_key');
     expect(m.readonly).toEqual(['r2_key']);
-    expect(file(spec, 'app/http/requests/foto/UpdateFotoRequest.ts')).not.toContain('r2_key');
-    expect(file(spec, 'app/http/requests/foto/StoreFotoRequest.ts')).not.toContain('r2_key');
-    expect(file(spec, 'tests/foto.test.ts')).not.toContain('r2_key');
+    expect(file(spec, 'app/http/requests/photo/UpdatePhotoRequest.ts')).not.toContain('r2_key');
+    expect(file(spec, 'app/http/requests/photo/StorePhotoRequest.ts')).not.toContain('r2_key');
+    expect(file(spec, 'tests/photo.test.ts')).not.toContain('r2_key');
   });
 
   it('a readonly field store cannot fill must be nullable or have a default', () => {
-    const bad: AppSpec = { app: 'x', models: { Foto: { fields: { r2_key: 'string|readonly' } } } };
+    const bad: AppSpec = { app: 'x', models: { Photo: { fields: { r2_key: 'string|readonly' } } } };
     const res = parseSpec(bad);
     expect(res.ok).toBe(false);
-    expect(res.ok ? '' : res.error.message).toContain('models.Foto.fields.r2_key');
-    expect(parseSpec({ app: 'x', models: { Foto: { fields: { r2_key: 'string|readonly' }, actions: ['index'] } } }).ok).toBe(true);
+    expect(res.ok ? '' : res.error.message).toContain('models.Photo.fields.r2_key');
+    expect(parseSpec({ app: 'x', models: { Photo: { fields: { r2_key: 'string|readonly' }, actions: ['index'] } } }).ok).toBe(true);
   });
 
   it('events carry the contact from the fields app.json names', () => {
     const store = file(spec, 'app/http/requests/lead/StoreLeadRequest.ts');
-    expect(store).toContain("await emit(ctx, 'lead.created', result, contactOf(result, { name: 'nombre', email: 'email', phone: 'telefono' }));");
-    expect(file(spec, 'app/http/requests/lead/DestroyLeadRequest.ts')).toContain("contactOf(current, { name: 'nombre'");
+    expect(store).toContain("await emit(ctx, 'lead.created', result, contactOf(result, { name: 'name', email: 'email', phone: 'phone' }));");
+    expect(file(spec, 'app/http/requests/lead/DestroyLeadRequest.ts')).toContain("contactOf(current, { name: 'name'");
   });
 
   it('the spec refuses an on_delete parent outside belongs_to, an unknown contact field and a bad plural', () => {

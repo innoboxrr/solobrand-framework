@@ -65,10 +65,10 @@ que se pagó nunca se pierde:
   pase `timeoutMs` (20 s por omisión); entonces responde `platform.pending` y lo intentas más tarde.
 
 ```ts
-const clave = `portada-${post.id}`;
-const inicio = await platform.services.call<{ status: string; operation_id: string }>('ai.image', { prompt }, { idempotencyKey: clave });
-if (!inicio.ok) throw new AppError(inicio.error.code, inicio.error.messageKey);
-const listo = inicio.value.status === 'pending' ? await platform.services.wait(inicio.value.operation_id) : inicio;
+const key = `cover-${post.id}`;
+const start = await platform.services.call<{ status: string; operation_id: string }>('ai.image', { prompt }, { idempotencyKey: key });
+if (!start.ok) throw new AppError(start.error.code, start.error.messageKey);
+const done = start.value.status === 'pending' ? await platform.services.wait(start.value.operation_id) : start;
 ```
 
 ### El token de la app
@@ -115,13 +115,13 @@ vuelve es un `Result`: los errores son valores, no excepciones (ver
 import { platformToken } from '@solobrand/platform';
 import type { HttpContext } from '@solobrand/http';
 
-interface Resumen {
+interface Summary {
   readonly text: string;
 }
 
-export async function resumir(ctx: HttpContext, texto: string): Promise<string | null> {
+export async function summarize(ctx: HttpContext, text: string): Promise<string | null> {
   const platform = ctx.container.make(platformToken);
-  const result = await platform.services.call<Resumen>('ai.summarize', { text: texto });
+  const result = await platform.services.call<Summary>('ai.summarize', { text: text });
 
   if (!result.ok) {
     ctx.app.logger.warn('resumen no disponible', { code: result.error.code });
@@ -131,7 +131,7 @@ export async function resumir(ctx: HttpContext, texto: string): Promise<string |
 }
 ```
 
-`services.call(nombre, entrada)` hace `POST ${SOLOBRAND_SERVICES_URL}/${nombre}` con
+`services.call(name, input)` hace `POST ${SOLOBRAND_SERVICES_URL}/${name}` con
 `Authorization: Bearer ${SOLOBRAND_APP_TOKEN}`, sin seguir redirecciones, con 10 s de tiempo
 límite y leyendo como mucho 1 MiB de respuesta. El nombre usa el mismo patrón que los tipos de
 evento (sin `/`, `..`, `@`, `:`, `%` ni espacios); uno inválido no llega a hacer la petición.
@@ -162,9 +162,9 @@ Lo que SoloBrand responde se traduce a un `AppError` estable, que puedes mostrar
 
 ```ts
 const sent = await ctx.container.make(platformToken).mail.send({
-  to: 'cliente@example.com',
-  subject: ctx.app.i18n.t('mail.reserva.subject'),
-  text: ctx.app.i18n.t('mail.reserva.text', { fecha: '2026-12-01' }),
+  to: 'customer@example.com',
+  subject: ctx.app.i18n.t('mail.booking.subject'),
+  text: ctx.app.i18n.t('mail.booking.text', { date: '2026-12-01' }),
 });
 
 if (!sent.ok) {
@@ -226,7 +226,7 @@ Regístralo en la app de prueba con `app.instance(platformToken, fake.client)` y
 después qué se emitió o se envió:
 
 ```ts
-expect(fake.events).toContainEqual(expect.objectContaining({ type: 'reserva.creada' }));
+expect(fake.events).toContainEqual(expect.objectContaining({ type: 'booking.created' }));
 ```
 
 Para probar el cliente real sin red, `createPlatformClient(env, ctx, options)` acepta su propio

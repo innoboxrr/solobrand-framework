@@ -1,7 +1,7 @@
 # Golden test (F5)
 
 The whole framework, end to end, the way a user meets it: the app template, the local
-`@solobrand/*` packages, `sb generate` on a real spec ([`reservas.app.json`](./reservas.app.json):
+`@solobrand/*` packages, `sb generate` on a real spec ([`bookings.app.json`](./bookings.app.json):
 services and bookings, owner policies, public actions, scopes, CRM events, soft deletes, and
 rooms with a `unique` code and a foreign key to a site checked by `exists`), then
 typecheck and the app's own tests.
@@ -125,13 +125,13 @@ and an un-interpolated `{scope}` message (table above).
   helpers, auth smoke, config, APP_KEY, lang), `wrangler.jsonc`, manifest, `package.json`,
   `.gitignore`, `.dev.vars.example` (`CHANGE_ME`), README, `AGENTS.md` / `CLAUDE.md`.
 - `golden/run.mjs` (PASS/FAIL/BLOCKED per step, blame per package/front, JSON report),
-  `golden/e2e/golden.e2e.test.ts`, `golden/reservas.app.json`, `golden/patches/tailwind-v4.patch`,
+  `golden/e2e/golden.e2e.test.ts`, `golden/bookings.app.json`, `golden/patches/tailwind-v4.patch`,
   root `npm run golden`.
 
 **Tested** — green: guests 401, session isolation, no enumeration on forgot-password, 419 on a
 forged CSRF token, 422 on a short password, secure headers, no CORS by default, config refusals,
 APP_KEY refusals (SEC-012 and its verify cases), the golden scenario (another user's record 404 on
-show/update/delete, list scoped to its owner, 422 on a foreign `servicio_id`, public read /
+show/update/delete, list scoped to its owner, 422 on a foreign `service_id`, public read /
 owner-only write) and the 14 generated tests (owner policies, scopes on real API tokens, `user_id`
 from the session).
 

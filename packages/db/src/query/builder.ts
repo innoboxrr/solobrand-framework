@@ -225,7 +225,7 @@ export class Builder<T extends Row = Row> implements QueryBuilder<T> {
   }
 
   /**
-   * Eager-loads relations declared in the model's `static relations` (`'cliente'`, `'cliente.reservas'`).
+   * Eager-loads relations declared in the model's `static relations` (`'customer'`, `'customer.bookings'`).
    * Unknown names throw right away; a plain `db.table()` builder has no relations.
    */
   with(...names: string[]): this {

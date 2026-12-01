@@ -1,26 +1,26 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`snapshots over fixtures/reservas.app.json > generates the expected set of files 1`] = `
+exports[`snapshots over fixtures/bookings.app.json > generates the expected set of files 1`] = `
 [
-  "generated react web/src/modules/clientes/ClienteForm.tsx",
-  "generated react web/src/modules/clientes/ListClientePage.tsx",
-  "generated react web/src/modules/clientes/ShowClientePage.tsx",
-  "generated react web/src/modules/clientes/api.ts",
-  "generated react web/src/modules/clientes/i18n.en.json",
-  "generated react web/src/modules/clientes/i18n.es.json",
-  "generated react web/src/modules/clientes/routes.tsx",
+  "generated react web/src/modules/bookings/BookingForm.tsx",
+  "generated react web/src/modules/bookings/ListBookingPage.tsx",
+  "generated react web/src/modules/bookings/ShowBookingPage.tsx",
+  "generated react web/src/modules/bookings/api.ts",
+  "generated react web/src/modules/bookings/i18n.en.json",
+  "generated react web/src/modules/bookings/i18n.es.json",
+  "generated react web/src/modules/bookings/routes.tsx",
+  "generated react web/src/modules/customers/CustomerForm.tsx",
+  "generated react web/src/modules/customers/ListCustomerPage.tsx",
+  "generated react web/src/modules/customers/ShowCustomerPage.tsx",
+  "generated react web/src/modules/customers/api.ts",
+  "generated react web/src/modules/customers/i18n.en.json",
+  "generated react web/src/modules/customers/i18n.es.json",
+  "generated react web/src/modules/customers/routes.tsx",
   "generated react web/src/modules/format.ts",
   "generated react web/src/modules/i18n.en.json",
   "generated react web/src/modules/i18n.es.json",
   "generated react web/src/modules/index.ts",
   "generated react web/src/modules/messages.ts",
-  "generated react web/src/modules/reservas/ListReservaPage.tsx",
-  "generated react web/src/modules/reservas/ReservaForm.tsx",
-  "generated react web/src/modules/reservas/ShowReservaPage.tsx",
-  "generated react web/src/modules/reservas/api.ts",
-  "generated react web/src/modules/reservas/i18n.en.json",
-  "generated react web/src/modules/reservas/i18n.es.json",
-  "generated react web/src/modules/reservas/routes.tsx",
   "generated react web/src/modules/support.ts",
 ]
 `;

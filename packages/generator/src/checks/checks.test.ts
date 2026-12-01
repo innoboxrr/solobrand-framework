@@ -33,8 +33,8 @@ const piece: PieceGenerator = {
 };
 const pieces = [piece];
 
-const spec = (fields: Record<string, string> = { nombre: 'string' }): AppSpec => ({ app: 'tienda', models: { Producto: { fields } } });
-const REQ = 'app/http/requests/Producto.ts';
+const spec = (fields: Record<string, string> = { name: 'string' }): AppSpec => ({ app: 'store', models: { Product: { fields } } });
+const REQ = 'app/http/requests/Product.ts';
 
 async function app(s: AppSpec = spec()): Promise<MemoryFileSystem> {
   const fs = memoryFileSystem({ 'app.json': JSON.stringify(s, null, 2) });
@@ -76,7 +76,7 @@ describe('guard', () => {
   it('still catches the edit (without a line) when app.json changed meanwhile', async () => {
     const fs = await app();
     edit(fs, REQ, (t) => t.replace('return false;', 'return true;'));
-    fs.files.set('app.json', JSON.stringify(spec({ titulo: 'string' })));
+    fs.files.set('app.json', JSON.stringify(spec({ title: 'string' })));
     expect(await guardWith(fs, '', pieces)).toEqual([expect.objectContaining({ kind: 'edited_outside_hueco', path: REQ })]);
     expect((await guardWith(fs, '', pieces))[0]?.line).toBeUndefined();
   });
@@ -109,7 +109,7 @@ describe('fix', () => {
     edit(fs, REQ, (t) => t.replace('    return false;', '    // @hueco authorize\n    return true;\n    // @fin-hueco'));
     const r = await fixWith(fs, '', pieces);
     expect(r.remaining).toEqual([]);
-    expect(fs.files.get('.solobrand/orphans/app/http/requests/Producto.ts/authorize.txt')).toBe('    return true;\n');
+    expect(fs.files.get('.solobrand/orphans/app/http/requests/Product.ts/authorize.txt')).toBe('    return true;\n');
     expect(fs.files.get(REQ)).toContain('return false;');
   });
 
@@ -130,13 +130,13 @@ describe('verify', () => {
 
   it('a renamed field makes app.json and the affected file stale', async () => {
     const fs = await app();
-    fs.files.set('app.json', JSON.stringify(spec({ titulo: 'string' })));
+    fs.files.set('app.json', JSON.stringify(spec({ title: 'string' })));
     const findings = await verifyWith(fs, '', pieces);
     expect(findings.map((f) => [f.kind, f.path])).toEqual([
       ['stale', 'app.json'],
       ['stale', REQ],
     ]);
-    await generateWith(spec({ titulo: 'string' }), fs, { root: '' }, pieces);
+    await generateWith(spec({ title: 'string' }), fs, { root: '' }, pieces);
     expect(await verifyWith(fs, '', pieces)).toEqual([]);
   });
 
@@ -146,20 +146,20 @@ describe('verify', () => {
     expect((await verifyWith(fs, '', pieces)).map((f) => [f.kind, f.path])).toEqual([['missing_file', REQ]]);
 
     const fs2 = await app();
-    fs2.files.set('app.json', JSON.stringify({ app: 'tienda', models: { Pedido: { fields: { a: 'string' } } } }));
+    fs2.files.set('app.json', JSON.stringify({ app: 'store', models: { Order: { fields: { a: 'string' } } } }));
     expect((await verifyWith(fs2, '', pieces)).map((f) => [f.kind, f.path, f.messageKey])).toEqual([
       ['stale', 'app.json', 'generator.finding.stale'],
-      ['stale', 'app/http/requests/Pedido.ts', 'generator.finding.not_generated'],
+      ['stale', 'app/http/requests/Order.ts', 'generator.finding.not_generated'],
       ['stale', REQ, 'generator.finding.obsolete'],
     ]);
   });
 
   it('reports an invalid app.json with its JSON path and line', async () => {
     const fs = await app();
-    fs.files.set('app.json', '{\n  "app": "tienda",\n  "models": {\n    "Producto": { "fields": { "nombre": "strng" } }\n  }\n}');
+    fs.files.set('app.json', '{\n  "app": "store",\n  "models": {\n    "Product": { "fields": { "name": "strng" } }\n  }\n}');
     const [f] = await verifyWith(fs, '', pieces);
     expect(f).toMatchObject({ kind: 'spec_invalid', path: 'app.json', line: 4 });
-    expect(f?.message).toContain('models.Producto.fields.nombre');
+    expect(f?.message).toContain('models.Product.fields.name');
     fs.files.set('app.json', '{ nope');
     expect((await verifyWith(fs, '', pieces)).map((x) => x.kind)).toEqual(['spec_invalid']);
     fs.delete('app.json');
@@ -170,24 +170,24 @@ describe('verify', () => {
 describe('audit', () => {
   it('flags a hand-written request, route or policy without `// @a-mano`', async () => {
     const fs = await app();
-    fs.files.set('app/http/requests/Pago.ts', 'export class PagoRequest {}\n');
+    fs.files.set('app/http/requests/Payment.ts', 'export class PaymentRequest {}\n');
     fs.files.set('app/routes/extra.ts', '// @a-mano: webhook de Stripe\nexport const r = 1;\n');
     fs.files.set('app/policies/Secret.ts', 'export const p = 1;\n');
     fs.files.set('app/services/Cobro.ts', 'export const s = 1;\n');
     expect((await audit(fs, '')).map((f) => [f.kind, f.path, f.line])).toEqual([
-      ['hand_rolled_without_mark', 'app/http/requests/Pago.ts', 1],
+      ['hand_rolled_without_mark', 'app/http/requests/Payment.ts', 1],
       ['hand_rolled_without_mark', 'app/policies/Secret.ts', 1],
     ]);
   });
 
   it('works under a root folder', async () => {
     const s = spec();
-    const fs = memoryFileSystem({ 'apps/tienda/app.json': JSON.stringify(s) });
-    await generateWith(s, fs, { root: 'apps/tienda' }, pieces);
-    fs.files.set('apps/tienda/app/routes/x.ts', 'export {};\n');
-    expect((await audit(fs, 'apps/tienda')).map((f) => f.path)).toEqual(['app/routes/x.ts']);
-    expect(await guardWith(fs, 'apps/tienda', pieces)).toEqual([]);
-    expect(await verifyWith(fs, 'apps/tienda', pieces)).toEqual([]);
+    const fs = memoryFileSystem({ 'apps/store/app.json': JSON.stringify(s) });
+    await generateWith(s, fs, { root: 'apps/store' }, pieces);
+    fs.files.set('apps/store/app/routes/x.ts', 'export {};\n');
+    expect((await audit(fs, 'apps/store')).map((f) => f.path)).toEqual(['app/routes/x.ts']);
+    expect(await guardWith(fs, 'apps/store', pieces)).toEqual([]);
+    expect(await verifyWith(fs, 'apps/store', pieces)).toEqual([]);
   });
 });
 

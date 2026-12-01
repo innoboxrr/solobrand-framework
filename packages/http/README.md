@@ -9,7 +9,7 @@ Part of the [SoloBrand framework](../../README.md). Public API: `src/contracts.t
 ```ts
 import { createKernel, throttle, secureHeaders, D1RateLimitStore, FormRequest } from '@solobrand/http';
 
-class StoreReserva extends FormRequest {
+class StoreBooking extends FormRequest {
   override readonly status = 201;
   override rules() { return { email: 'required|email', guests: 'required|integer' }; }
   override authorize(ctx) { return ctx.user !== null; } // default is FALSE
@@ -23,8 +23,8 @@ export default createKernel({
   limiters: { login: { max: 5, perSeconds: 60 } },
   routes: (r) => {
     r.group({ prefix: '/api', middleware: ['auth'], name: 'api.' }, (api) => {
-      api.resource('reservas', { index: IndexReserva, show: ShowReserva, store: StoreReserva });
-      api.get('/reservas/:id(\\d+)/pdf', pdf).name('reservas.pdf');
+      api.resource('bookings', { index: IndexBooking, show: ShowBooking, store: StoreBooking });
+      api.get('/bookings/:id(\\d+)/pdf', pdf).name('bookings.pdf');
     });
     r.post('/login', Login).throttle('login');
   },

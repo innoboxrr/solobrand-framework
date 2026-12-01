@@ -28,7 +28,7 @@ const spec = (models: Record<string, ModelSpec>): AppSpec => ({ app: 'demo', mod
 const spec_ = spec;
 
 describe('safe defaults in generated code (T-GE-1)', () => {
-  const { files } = generateAll(spec({ Nota: { ...owned({ titulo: 'string|max:120', cuerpo: 'string' }), searchable: ['titulo', 'cuerpo'] } }));
+  const { files } = generateAll(spec({ Note: { ...owned({ title: 'string|max:120', body: 'string' }), searchable: ['title', 'body'] } }));
   const byPath = (re: RegExp) => files.filter((f) => re.test(f.path)).map((f) => f.contents).join('\n');
 
   it('every generated route group is behind auth', () => {
@@ -43,7 +43,7 @@ describe('safe defaults in generated code (T-GE-1)', () => {
   });
 
   it('a field named like the owner column is refused', () => {
-    const { files: f, errors } = generateAll(spec({ Nota: owned({ user_id: 'integer' }) }));
+    const { files: f, errors } = generateAll(spec({ Note: owned({ user_id: 'integer' }) }));
     expect(errors.length > 0 || f.length === 0).toBe(true);
   });
 
@@ -51,16 +51,16 @@ describe('safe defaults in generated code (T-GE-1)', () => {
     const requests = byPath(/requests\//);
     expect(requests).toMatch(/\.ownedBy\('user_id', user\.id\)/);
     expect(requests).not.toMatch(/\.where\('user_id', user\.id\)/);
-    expect(byPath(/IndexNotaRequest/)).toContain("query.where((g) => g.where('titulo', 'like', search).orWhere('cuerpo', 'like', search))");
+    expect(byPath(/IndexNoteRequest/)).toContain("query.where((g) => g.where('title', 'like', search).orWhere('body', 'like', search))");
     expect(requests.replace(/where\(\(g\) => [^;]*\)\);/g, '')).not.toMatch(/orWhere/);
   });
 
   it('index serializes through the model (hidden applied, see SEC-005)', () => {
-    expect(byPath(/IndexNotaRequest/)).toMatch(/new Nota\(row\)\.toJSON\(\)/);
+    expect(byPath(/IndexNoteRequest/)).toMatch(/new Note\(row\)\.toJSON\(\)/);
   });
 
   it('policies deny by default and answer 404 to non-owners (hide)', () => {
-    expect(byPath(/policies\/NotaPolicy/)).toMatch(/Deny by default/);
+    expect(byPath(/policies\/NotePolicy/)).toMatch(/Deny by default/);
     expect(byPath(/support\.ts$/)).toMatch(/hide: true/);
   });
 });
@@ -70,13 +70,13 @@ describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
     'X {} ; globalThis.pwned = 1; export class Y',
     "X'); globalThis.pwned = 1; ('",
     '../../../../tmp/Pwned',
-    'Nota/../../Escape',
-    'Nota\nglobalThis.pwned = 1',
+    'Note/../../Escape',
+    'Note\nglobalThis.pwned = 1',
   ];
 
   // SEC-009 (fixed): the backend pieces refuse non-identifier model names (assertSafeModel) and unsafe paths.
   it.each(hostileModels)('SEC-009: model name %j is refused or never reaches code or paths', (name) => {
-    const { files } = generateAll(spec({ [name]: owned({ titulo: 'string' }) }));
+    const { files } = generateAll(spec({ [name]: owned({ title: 'string' }) }));
     for (const f of files) {
       expect(f.path.split('/'), f.path).not.toContain('..');
       expect(f.path).toMatch(/^[a-z0-9_./-]+$/i);
@@ -85,17 +85,17 @@ describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
   });
 
   it.each([
-    "titulo'); globalThis.pwned = 1; ('",
-    'titulo: 1 }; globalThis.pwned = 1; const z = { a',
+    "title'); globalThis.pwned = 1; ('",
+    'title: 1 }; globalThis.pwned = 1; const z = { a',
   ])('a hostile FIELD name is quoted in code (%j)', (field) => {
-    const { files } = generateAll(spec({ Nota: owned({ [field]: 'string' }) }));
+    const { files } = generateAll(spec({ Note: owned({ [field]: 'string' }) }));
     for (const f of files) expect(f.contents, f.path).not.toMatch(/^[^'/]*globalThis\.pwned = 1/m);
   });
 
   it.each(["demo'); globalThis.pwned = 1; ('", '../../../tmp/pwned', 'demo\nglobalThis.pwned = 1', 'demo`${globalThis.pwned = 1}`'])(
     'SEC-009 (verify): a hostile APP name %j never reaches code or paths',
     (appName) => {
-      const { files } = generateAll({ app: appName, models: { Nota: owned({ titulo: 'string' }) } });
+      const { files } = generateAll({ app: appName, models: { Note: owned({ title: 'string' }) } });
       for (const f of files) {
         expect(f.path.split('/'), f.path).not.toContain('..');
         expect(f.contents, f.path).not.toMatch(/^[^'`"/]*globalThis\.pwned = 1/m);
@@ -106,11 +106,11 @@ describe('code and path injection from app.json (T-GE-2, T-GE-3)', () => {
 
   it('SEC-009 (verify): enum values, events and scopes with code are refused', () => {
     for (const spec of [
-      { fields: { estado: "enum:a,b'); globalThis.pwned = 1; ('" }, policy: { owner: 'user_id' } },
-      { fields: { titulo: 'string' }, policy: { owner: 'user_id' }, events: { store: "x.y'); globalThis.pwned = 1; ('" } },
-      { fields: { titulo: 'string' }, policy: { owner: 'user_id', scopes: { index: "a'); globalThis.pwned = 1; ('" } } },
+      { fields: { status: "enum:a,b'); globalThis.pwned = 1; ('" }, policy: { owner: 'user_id' } },
+      { fields: { title: 'string' }, policy: { owner: 'user_id' }, events: { store: "x.y'); globalThis.pwned = 1; ('" } },
+      { fields: { title: 'string' }, policy: { owner: 'user_id', scopes: { index: "a'); globalThis.pwned = 1; ('" } } },
     ] as ModelSpec[]) {
-      const { files } = generateAll(spec_({ Nota: spec }));
+      const { files } = generateAll(spec_({ Note: spec }));
       for (const f of files) expect(f.contents, f.path).not.toMatch(/^[^'/]*globalThis\.pwned = 1/m);
     }
   });
