@@ -108,6 +108,7 @@ export type FindingKind =
   | 'stale' // verify: app.json changed, not regenerated
   | 'unknown_hueco'
   | 'hand_rolled_without_mark' // audit: a route/request/policy not in the manifest and not `// @a-mano`
+  | 'spanish_identifier' // verify: a table, column or index name of the final schema carries a Spanish word
   | 'spec_invalid';
 
 export interface Finding {

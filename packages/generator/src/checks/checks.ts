@@ -9,9 +9,13 @@ import { scanHuecos } from '../engine/huecos.js';
 import { skeletonHash, specHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
 import { lintHuecos } from './lint.js';
+import { checkSchemaIdentifiers } from './schema-english.js';
 import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
 
-/** verify: every file the manifest lists exists, and the manifest matches app.json (else `stale`). */
+/**
+ * verify: every file the manifest lists exists, the manifest matches app.json (else `stale`), and
+ * the app's final database schema is English (`spanish_identifier`, see schema-english.ts).
+ */
 export async function verifyWith(fs: FileSystem, root: string, pieces: readonly PieceGenerator[]): Promise<CheckFinding[]> {
   const out: CheckFinding[] = [];
   const manifest = await readManifest(fs, root);
@@ -23,6 +27,8 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
     // AUD-42: a hueco that escapes its method or reaches the class is reported by verify too.
     else if (entry.kind === 'generated') out.push(...lintHuecos(path, scanHuecos(text).huecos));
   }
+
+  out.push(...(await checkSchemaIdentifiers(fs, root)));
 
   const spec = await readSpec(fs, root);
   if (!spec.ok) return sortFindings([...out, ...spec.findings]);

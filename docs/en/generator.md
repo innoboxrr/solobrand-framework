@@ -353,10 +353,20 @@ Run the checks before every commit (the template's `npm run verify` runs `sb ver
 
 | Command | Finding kinds | Catches |
 |---|---|---|
-| `sb verify` | `missing_file`, `stale`, `spec_invalid` | A generated file is missing; `app.json` changed and was not regenerated (the spec, each file whose skeleton would change, files not generated yet, obsolete files); `app.json` is invalid (with its JSON path and line). |
+| `sb verify` | `missing_file`, `stale`, `spec_invalid`, `spanish_identifier` | A generated file is missing; `app.json` changed and was not regenerated (the spec, each file whose skeleton would change, files not generated yet, obsolete files); `app.json` is invalid (with its JSON path and line); a table, column or index of the final schema carries a Spanish word (below). |
 | `sb guard` | `edited_outside_hueco`, `unknown_hueco` | A generated file was edited outside its huecos (with the first differing line); a hueco was smuggled in that the skeleton does not have; broken markers; a hueco with unbalanced braces or one that reaches the class (`prototype`, `static { … }`; `sb verify` reports these too). `once` files are not guarded. |
 | `sb audit` | `hand_rolled_without_mark` | A file in `app/routes`, `app/http/requests` or `app/policies` that the manifest does not know and that is not marked `// @a-mano`. |
 | `sb fix` | | Regenerates the skeletons from `app.json`, keeping hueco code, and reports what it fixed and what remains. |
+
+### The schema is English (`spanish_identifier`)
+
+Tables, columns, indexes and code are English; only the text users read is Spanish, through `lang/`. `sb verify` replays every migration of the app without running it (`database/migrations/*.ts` and `plugins/<id>/migrations/*.ts`, not the framework's), in name order, through `create`, `table`, `drop`, `dropIfExists`, `rename`, `dropColumn`, `renameColumn` and the common DDL in `raw(sql)` (`CREATE TABLE`, `ALTER TABLE … ADD/DROP/RENAME`, `DROP TABLE`, `CREATE INDEX`). It judges the **final** schema, not the history: a migration that already ran in production is never edited or removed, so a Spanish table is fixed by a later migration that creates the English one, copies the rows and drops the old one (or renames it), and from then on `verify` passes. Each finding names the migration file and line, the table, the identifier and the word. A migration that cannot be read without running it (a computed name, a helper that builds the tables) is skipped.
+
+The word list is `packages/generator/src/checks/spanish-words.ts` (whole words, case- and accent-insensitive, with their regular plural; words that are English too, such as `total`, `color` or `general`, are left out). A genuine proper noun is declared in the migration file that introduces it:
+
+```ts
+// sb-allow-identifier: monterrey
+```
 
 ### `// @a-mano`
 

@@ -373,7 +373,7 @@ aún no están registrados en la CLI; las funciones `verify`, `guard`, `audit` y
 
 | Revisión | Hallazgos (`FindingKind`) | Qué detecta |
 |---|---|---|
-| `verify` | `missing_file`, `stale`, `spec_invalid` | Archivos que faltan; `app.json` inválido (con ruta JSON y línea); `app.json` cambió y no regeneraste (cada archivo cuyo esqueleto cambiaría, los no generados, los obsoletos). |
+| `verify` | `missing_file`, `stale`, `spec_invalid`, `spanish_identifier` | Archivos que faltan; `app.json` inválido (con ruta JSON y línea); `app.json` cambió y no regeneraste (cada archivo cuyo esqueleto cambiaría, los no generados, los obsoletos); una tabla, columna o índice del esquema final con una palabra en español (ver abajo). |
 | `guard` | `edited_outside_hueco`, `unknown_hueco` | Un archivo generado editado fuera de los huecos (con la primera línea distinta); un hueco «colado» que el generador no conoce; marcas rotas; un hueco con llaves desbalanceadas o que toca la clase (`prototype`, `static { … }`; `sb verify` también los reporta). Los archivos `once` son tuyos y no se revisan. |
 | `audit` | `hand_rolled_without_mark` | Archivos en `app/routes`, `app/http/requests` o `app/policies` que no vienen del manifiesto y no dicen `// @a-mano`. |
 | `fix` | — | Regenera los esqueletos desde `app.json` conservando los huecos; devuelve qué arregló y qué queda. |
@@ -392,6 +392,16 @@ import { verify, guard, audit, fix } from '@solobrand/generator';
 
 const findings = [...(await verify(fs, '.')), ...(await guard(fs, '.')), ...(await audit(fs, '.'))];
 for (const f of findings) console.log(`${f.path}:${f.line ?? 1} ${f.kind} ${f.message}`);
+```
+
+### El esquema va en inglés (`spanish_identifier`)
+
+Tablas, columnas, índices y código van en inglés; sólo el texto que lee el usuario va en español, por `lang/`. `sb verify` repasa sin ejecutarlas todas las migraciones de la app (`database/migrations/*.ts` y `plugins/<id>/migrations/*.ts`, no las del framework), en orden de nombre, a través de `create`, `table`, `drop`, `dropIfExists`, `rename`, `dropColumn`, `renameColumn` y el DDL común de `raw(sql)` (`CREATE TABLE`, `ALTER TABLE … ADD/DROP/RENAME`, `DROP TABLE`, `CREATE INDEX`). Juzga el esquema **final**, no la historia: una migración que ya corrió en producción no se edita ni se borra, así que una tabla en español se arregla con una migración posterior que crea la inglesa, copia las filas y borra la vieja (o la renombra), y desde ese momento `verify` pasa. Cada hallazgo dice el archivo y la línea de la migración, la tabla, el identificador y la palabra. Una migración que no se puede leer sin ejecutarla (un nombre calculado, un helper que arma las tablas) se salta.
+
+La lista de palabras está en `packages/generator/src/checks/spanish-words.ts` (palabras completas, sin mayúsculas ni acentos, con su plural regular; deja fuera las que también son inglés, como `total`, `color` o `general`). Un nombre propio de verdad se declara en el archivo de la migración que lo introduce:
+
+```ts
+// sb-allow-identifier: monterrey
 ```
 
 ## Regenerar sin miedo

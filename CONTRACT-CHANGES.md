@@ -285,3 +285,17 @@ Cambios aditivos (opcionales, sin romper lo congelado):
   sobrescribir textos ajenos. Que gane la app deja a la agencia cambiar la redacción sin tocar la
   carpeta del plugin (no se la lleva una actualización).
 - **Quién lo necesita**: la tienda (P24-111 y sus plugins) y cualquier app con plugins.
+
+## generator: `FindingKind` suma `spanish_identifier` (`sb verify`) — APLICADO
+
+- **Qué**: en `packages/generator/src/contracts.ts`, `FindingKind` suma `'spanish_identifier'`. `sb verify`
+  repasa sin ejecutarlas las migraciones de la app (`database/migrations/*.ts`) y de sus plugins
+  (`plugins/<id>/migrations/*.ts`), en orden de nombre, y reporta cada tabla, columna o índice con
+  nombre del esquema FINAL que lleve una palabra en español (`generator.finding.spanish_identifier`,
+  lista en `packages/generator/src/checks/spanish-words.ts`). Escape para un nombre propio:
+  `// sb-allow-identifier: <palabra>` en el archivo de la migración.
+- **Por qué**: regla del dueño: tablas, columnas, índices y código en inglés; sólo el texto visible en
+  español (i18n). Juzga el estado final porque una migración que ya corrió no se edita: se arregla
+  con una migración posterior que crea la tabla inglesa y borra (o renombra) la española.
+- **Quién lo necesita**: toda app; quien consuma `Finding.kind` con un `switch` exhaustivo (CLI y MCP
+  sólo lo imprimen).
