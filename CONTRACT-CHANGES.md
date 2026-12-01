@@ -259,3 +259,16 @@ Cambios aditivos (opcionales, sin romper lo congelado):
   bytes mágicos (`sniff`).
 - **http `RouteDefinition.bodyLimit(bytes)`**: el tope de `ctx.body()` de ESA ruta (hasta
   `MAX_ROUTE_BODY`, 16 MiB); las demás siguen con `maxBody` del kernel.
+
+## plugins: `plugin@1` y `theme@1`, paquete nuevo `@solobrand/plugins` (P24-110) — APLICADO
+
+- **Qué**: un paquete nuevo con el contrato de plugins y temas de una app (manifiesto, rangos,
+  resolución de dependencias, `_plugin_states`, activar sin compilar, ajustes con secretos
+  cifrados, `pluginsProvider` y el middleware `plugin:<id>`). El generador escribe la composición
+  (`app/plugins.generated.ts`, `web/src/plugins.generated.ts`, `shared/plugins.generated.ts`)
+  sólo cuando la app tiene `plugins/` o `themes/`: una app sin ellos genera exactamente lo mismo
+  que antes. El CLI suma `make:plugin` y `make:theme` a su lista de comandos.
+- **Por qué**: las apps base de SoloBrand (la tienda primero) traen todos sus módulos y quien las
+  revende enciende los que vendió; una agencia escribe los suyos como plugins sin tocar la base.
+- **Quién lo necesita**: la app base de comercio electrónico (P24-111) y el marketplace de plugins
+  de SoloBrand (P24-116). Contrato en `docs/es/plugins.md`.

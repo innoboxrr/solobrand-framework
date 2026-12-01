@@ -26,6 +26,7 @@ import { MANIFEST_PATH, type AppSpec, type FileSystem, type GenerateOptions, typ
 import { finding, type CheckFinding } from '../checks/support.js';
 import { buildManifest, parseManifest, serializeManifest, skeletonHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
+import { APP_COMPOSITION, appPluginsPiece, discoverAppPlugins } from '../plugins/index.js';
 import { specError, validateSpec } from '../spec/parse.js';
 import { isConfined, isSafeRelativePath, joinPath, writeUnder } from './fs.js';
 import { huecoBodies, restoreHuecos, scanHuecos, toLf } from './huecos.js';
@@ -166,9 +167,13 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   // SEC-009: the spec is checked here too, whoever calls generate(): no piece ever sees an unvalidated name.
   const issues = validateSpec(spec);
   if (issues.length > 0) throw specError(issues);
-  const files = collectFiles(spec, pieces);
-  const planned = await planFiles(files, fs, root);
   const previous = await readManifest(fs, root);
+  // App plugins and themes (plugins/*, themes/*): their composition is written once the app has
+  // any, and kept (empty) after the last one goes, so the app's imports never break.
+  const found = await discoverAppPlugins(fs, root);
+  const usesPlugins = found.plugins.length > 0 || found.themes.length > 0 || previous?.files[APP_COMPOSITION] !== undefined;
+  const files = collectFiles(spec, usesPlugins ? [...pieces, appPluginsPiece(found)] : pieces);
+  const planned = await planFiles(files, fs, root);
 
   const written: string[] = [];
   const unchanged: string[] = [];

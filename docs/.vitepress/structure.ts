@@ -88,6 +88,7 @@ export const groups: readonly Group[] = [
     en: 'Tooling',
     pages: [
       { path: 'generator', es: 'El generador y app.json', en: 'The generator and app.json' },
+      { path: 'plugins', es: 'Plugins y temas', en: 'Plugins and themes' },
       { path: 'cli', es: 'CLI (sb)', en: 'CLI (sb)' },
       { path: 'mcp', es: 'MCP para IAs', en: 'MCP for AI assistants' },
       { path: 'testing', es: 'Pruebas', en: 'Testing' },

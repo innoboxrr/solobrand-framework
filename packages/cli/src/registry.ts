@@ -14,6 +14,7 @@ import { devCommand } from './commands/dev/index.js';
 import { doctorCommand } from './commands/doctor/index.js';
 import { generatorCommands } from './commands/generator/index.js';
 import { makeCommands } from './commands/make/index.js';
+import { pluginCommands } from './commands/make/plugin.js';
 import { migrateCommand } from './commands/migrate/index.js';
 import { cliVersion, newCommand } from './commands/new/index.js';
 import { parseArgs } from './commands/support/args.js';
@@ -25,6 +26,7 @@ import { describe, t } from './output/messages.js';
 export const commands: readonly Command[] = [
   newCommand,
   ...makeCommands,
+  ...pluginCommands,
   ...generatorCommands,
   devCommand,
   migrateCommand,

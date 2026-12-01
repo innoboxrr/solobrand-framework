@@ -5,6 +5,7 @@
 export const generatorMessages = {
   en: {
     'generator.spec_invalid': 'app.json is not valid: {count} problem(s).',
+    'generator.plugins_invalid': 'The plugins and themes of this app do not fit: {count} problem(s).',
     'generator.spec.not_json': 'app.json is not valid JSON.',
     'generator.spec.required': 'This field is required.',
     'generator.spec.unknown_key': 'Unknown key "{key}".',
@@ -55,6 +56,7 @@ export const generatorMessages = {
   },
   es: {
     'generator.spec_invalid': 'app.json no es válido: {count} problema(s).',
+    'generator.plugins_invalid': 'Los plugins y temas de esta app no encajan: {count} problema(s).',
     'generator.spec.not_json': 'app.json no es JSON válido.',
     'generator.spec.required': 'Este campo es obligatorio.',
     'generator.spec.unknown_key': 'Clave desconocida "{key}".',

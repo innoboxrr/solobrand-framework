@@ -1,0 +1,116 @@
+/**
+ * `pluginsProvider({ set })` wires a composition into the app:
+ *  - binds the registry (`pluginsToken`);
+ *  - `plugin:<id>` middleware: an inactive plugin's route is a 404;
+ *  - mounts every plugin's routes behind its own `plugin:<id>` (a plugin cannot forget it);
+ *  - subscribes every plugin's listeners, each one gated by the plugin being active;
+ *  - `GET <prefix>/active` (public: which plugins are on, nothing else);
+ *  - the administration routes (list, activate, deactivate, settings) ONLY when the app
+ *    passes `authorize`: closed unless the app says who may configure.
+ */
+import { AppError, token, type Application, type ServiceProvider, type Token } from '@solobrand/core';
+import { dbTokens, type Database } from '@solobrand/db';
+import { kernelRegistry, respond, type HttpContext, type Middleware } from '@solobrand/http';
+import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
+import type { PluginSet } from './compose.js';
+import { pluginsMessages } from './messages.js';
+import { createPluginRegistry, type PluginRegistry } from './registry.js';
+import { createSecretBox, isStrongAppKey } from './secrets.js';
+
+export const pluginsToken: Token<PluginRegistry> = token<PluginRegistry>('plugins.registry');
+
+export interface PluginsProviderOptions {
+  readonly set: PluginSet;
+  /** Who may list, activate, deactivate and configure plugins (the app's Administración). Absent ⇒ no admin routes. */
+  readonly authorize?: (ctx: HttpContext) => boolean | Promise<boolean>;
+  /** Named middleware before the admin routes (e.g. `['auth']`). */
+  readonly adminMiddleware?: readonly string[];
+  /** Where the routes live (default `/api/plugins`). */
+  readonly prefix?: string;
+  /** Secret binding for settings encryption (default `APP_KEY`). */
+  readonly secretBinding?: string;
+}
+
+export function pluginGate(id: string): Middleware {
+  return async (ctx, next) => {
+    const registry = ctx.container.make(pluginsToken);
+    if (!(await registry.isActive(id))) throw new AppError('not_found');
+    return next();
+  };
+}
+
+export function pluginsProvider(options: PluginsProviderOptions): ServiceProvider {
+  const prefix = options.prefix ?? '/api/plugins';
+  const secretBinding = options.secretBinding ?? 'APP_KEY';
+  const { set } = options;
+  return {
+    name: 'plugins',
+    register(app: Application) {
+      app.i18n.add('en', pluginsMessages.en);
+      app.i18n.add('es', pluginsMessages.es);
+      app.singleton(pluginsToken, (c) => {
+        if (!c.has(dbTokens.database)) throw new AppError('internal', 'plugins.errors.database_missing');
+        const db: Database = c.make(dbTokens.database);
+        const validator: Validator = c.has(validationTokens.validator) ? c.make(validationTokens.validator) : createValidator();
+        let box: ReturnType<typeof createSecretBox> | null = null;
+        return createPluginRegistry(set.plugins, {
+          db,
+          validator,
+          clock: app.clock,
+          secrets: () => {
+            if (box === null) {
+              const secret = app.env[secretBinding];
+              if (!isStrongAppKey(secret)) throw new AppError('internal', 'plugins.errors.app_key_missing');
+              box = createSecretBox(secret);
+            }
+            return box;
+          },
+        });
+      });
+
+      const k = kernelRegistry(app);
+      k.middlewareFactory('plugin', (id) => pluginGate(id));
+
+      for (const [id, entry] of set.entries) {
+        entry.register?.(app);
+        const routes = entry.routes;
+        if (routes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, routes));
+        for (const [event, listener] of Object.entries(entry.listeners ?? {})) {
+          app.events.on(event, async (payload, a) => {
+            if (await a.make(pluginsToken).isActive(id)) await (listener as (p: unknown, app: Application) => void | Promise<void>)(payload, a);
+          });
+        }
+      }
+
+      k.routes((r) =>
+        r.group({ prefix }, (g) => {
+          g.get('/active', async (ctx) => respond({ ids: await ctx.container.make(pluginsToken).active() })).name('plugins.active');
+          const authorize = options.authorize;
+          if (authorize === undefined) return;
+          const guard = async (ctx: HttpContext): Promise<PluginRegistry> => {
+            if (!(await authorize(ctx))) throw new AppError('forbidden');
+            return ctx.container.make(pluginsToken);
+          };
+          g.group({ middleware: [...(options.adminMiddleware ?? [])] }, (a) => {
+            a.get('/', async (ctx) => respond(await (await guard(ctx)).states())).name('plugins.index');
+            a.post('/:id/activate', async (ctx) => {
+              const registry = await guard(ctx);
+              await registry.activate(ctx.params['id'] ?? '');
+              return respond({ id: ctx.params['id'], active: true });
+            }).name('plugins.activate');
+            a.post('/:id/deactivate', async (ctx) => {
+              const registry = await guard(ctx);
+              await registry.deactivate(ctx.params['id'] ?? '');
+              return respond({ id: ctx.params['id'], active: false });
+            }).name('plugins.deactivate');
+            a.get('/:id/settings', async (ctx) => respond(await (await guard(ctx)).settings(ctx.params['id'] ?? ''))).name('plugins.settings.show');
+            a.put('/:id/settings', async (ctx) => {
+              const registry = await guard(ctx);
+              return respond(await registry.configure(ctx.params['id'] ?? '', await ctx.body()));
+            }).name('plugins.settings.update');
+          });
+        }),
+      );
+    },
+  };
+}

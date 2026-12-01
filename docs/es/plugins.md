@@ -1,0 +1,192 @@
+---
+title: Plugins y temas (plugin@1, theme@1)
+outline: deep
+---
+
+# Plugins y temas (`plugin@1`, `theme@1`)
+
+Un **plugin** es un módulo completo de la app (cupones, envíos, reseñas…) que vive en su propia
+carpeta, `plugins/<id>/`. Un **tema** es una plantilla de sitio en `themes/<id>/`. Es el modelo de
+WordPress, PrestaShop o Moodle, con una diferencia que viene de Cloudflare: un Worker no carga
+código en caliente. Por eso **instalar** y **activar** son cosas distintas.
+
+| | Qué hace | Cuánto tarda |
+|---|---|---|
+| **Instalar** | Copiar la carpeta del plugin a la app, `sb generate`, compilar y desplegar | Una compilación |
+| **Activar / desactivar** | Un renglón en la D1 de la app (`_plugin_states`) | Inmediato, sin compilar |
+| **Desinstalar** | Desactivar, quitar la carpeta, `sb generate`, compilar. Sus tablas **se quedan** | Una compilación |
+
+Un plugin desactivado desaparece de punta a punta: sus rutas contestan 404, sus oyentes de
+eventos no corren, la app no lo pinta. Activarlo de nuevo no pierde nada.
+
+El paquete es `@solobrand/plugins`. No confundas los plugins de la app con los **servicios de
+SoloBrand** ([Servicios](./services)): un servicio es de la plataforma y lo paga el workspace que
+aloja la app; un plugin es código de la app.
+
+## La carpeta de un plugin
+
+```
+plugins/acme.tienda.cupones/
+  plugin.json          el manifiesto (plugin@1)
+  app/index.ts         rutas, oyentes y enlaces del Worker  (opcional)
+  migrations/index.ts  sus tablas                            (opcional)
+  web/index.ts(x)      lo que aporta al navegador           (opcional)
+  shared/index.ts      lo que comparten Worker y navegador   (opcional)
+  lang/es.json, en.json
+```
+
+`sb make:plugin acme.tienda.cupones` la crea con un manifiesto que apunta a **esta** app, y la
+primera vez conecta las migraciones de los plugins en `database/index.ts`.
+`sb make:theme acme.tienda.aurora` crea un tema.
+
+## El manifiesto (`plugin.json`)
+
+```json
+{
+  "$schema": "https://solobrand.ai/schemas/plugin@1.json",
+  "id": "acme.tienda.cupones",
+  "version": "1.0.0",
+  "name": { "es": "Cupones", "en": "Coupons" },
+  "description": { "es": "Códigos promocionales.", "en": "Promo codes." },
+  "publisher": "acme",
+  "targets": { "tienda": "^1.0" },
+  "framework": "^0.1",
+  "requires": { "acme.tienda.pedidos": "^1.0" },
+  "permissions": ["cupones.view", "cupones.manage"],
+  "settings": { "max_por_pedido": "integer|min:1|max:10", "api_key": "secret|required|string|max:200" },
+  "services": ["ai.search"],
+  "events": { "emits": ["cupon.aplicado"], "listens": ["pedido.pagado"] }
+}
+```
+
+| Campo | Regla |
+|---|---|
+| `id` | `<publicador>.<app>.<módulo>`, tres o más segmentos en minúsculas. Nunca cambia. La carpeta se llama igual. El **módulo** es el último segmento. |
+| `version` | Semver exacto (`1.2.3`). |
+| `name`, `description` | En `es` **y** `en`. |
+| `targets` | Nombre de app (`app.json` → `app`) → rango de la versión de esa app (su `package.json`). Un plugin para otra app no entra. |
+| `framework` | Rango de `@solobrand/*`. |
+| `requires` | Otros plugins con su rango. Se instalan juntos; se activan en orden. |
+| `permissions` | Cada una empieza con `<módulo>.`. Los roles de la app las reciben. |
+| `settings` | Reglas de [validación](./validation). El token `secret` marca un secreto: se guarda cifrado y nunca se devuelve. |
+| `services` | Los servicios de SoloBrand que usa, para que quien lo instala sepa qué consume. |
+| `events` | Lo que emite y escucha. Un plugin habla con otro por eventos o por lo que el otro exporta, nunca importando sus archivos internos. |
+
+Rangos aceptados: `*`, `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3`, `>`, `<`, `<=`, parciales (`1`,
+`1.2`, `^0.2`) y varios separados por espacio (`>=1.0.0 <2.0.0`). `||` no.
+
+Un tema (`theme.json`) lleva sólo `id`, `version`, `name`, `description`, `publisher`, `targets` y
+`framework`.
+
+## Las migraciones de un plugin
+
+Un plugin sólo crea **sus** tablas, con el prefijo de su módulo (`cupones_…`; un guion se vuelve
+`_`), y sus migraciones se llaman `<fecha>_<módulo>_…`:
+
+```ts
+// plugins/acme.tienda.cupones/migrations/index.ts
+import type { Migration } from '@solobrand/db';
+
+export const migrations: readonly Migration[] = [
+  {
+    name: '2026_12_01_100000_cupones_create_cupones_table',
+    up: (schema) => schema.create('cupones', (t) => { t.id(); t.string('codigo', 40).unique(); t.timestamps(); }),
+    down: (schema) => schema.dropIfExists('cupones'),
+  },
+];
+```
+
+Una migración con otro prefijo, o con el nombre de otra, hace fallar el arranque.
+
+## La composición: la escribe `sb generate`
+
+`sb generate` lee `plugins/*/plugin.json` y `themes/*/theme.json`, comprueba que todo encaja
+(manifiestos válidos, para esta app y esta versión, dependencias presentes y sin ciclos) y escribe:
+
+| Archivo | Qué exporta |
+|---|---|
+| `app/plugins.generated.ts` | `plugins` (el conjunto, en orden de dependencias) y `pluginMigrations` |
+| `web/src/plugins.generated.ts` | `webPlugins`: `[{ id, kind, entry }]` de lo que tiene capa `web` |
+| `shared/plugins.generated.ts` | `sharedPlugins`, igual, para la capa `shared` |
+
+Son archivos **generados**: `sb guard` rechaza una edición a mano. Si algo no encaja, `sb generate`
+no escribe nada y dice cada problema. Al arrancar, `definePlugins` vuelve a comprobarlo todo.
+
+## Conectarlo en la app
+
+```ts
+// bootstrap/app.ts
+import { pluginsProvider } from '@solobrand/plugins';
+import { plugins } from '../app/plugins.generated.js';
+
+export function providers(): ServiceProvider[] {
+  return [
+    new DatabaseServiceProvider(),
+    // …
+    pluginsProvider({
+      set: plugins,
+      // Quién configura los plugins: el rol Administración de la app. Sin esto no hay rutas de administración.
+      authorize: (ctx) => ctx.user !== null && esAdministracion(ctx.user),
+      adminMiddleware: ['auth'],
+    }),
+  ];
+}
+```
+
+```ts
+// database/index.ts — sb make:plugin lo agrega la primera vez
+import { pluginMigrations } from '../app/plugins.generated.js';
+export const allMigrations: readonly Migration[] = [...authMigrations, /* … */ ...migrations, ...pluginMigrations];
+```
+
+`pluginsProvider`:
+
+- monta las rutas de cada plugin detrás de `plugin:<id>` (un plugin no puede olvidarlo);
+- registra sus oyentes y sólo los llama mientras está activo;
+- expone `GET /api/plugins/active` (público: qué plugins están encendidos, nada más), para que el
+  frontend esconda lo apagado;
+- con `authorize`: `GET /api/plugins`, `POST /api/plugins/:id/activate`,
+  `POST /api/plugins/:id/deactivate`, `GET` y `PUT /api/plugins/:id/settings`.
+
+El middleware `plugin:<id>` sirve también para rutas propias de la app:
+`router.get('/reportes/cupones', h).middleware('plugin:acme.tienda.cupones')`.
+
+## Un plugin por dentro
+
+```ts
+// plugins/acme.tienda.cupones/app/index.ts
+import { defineAppPlugin } from '@solobrand/plugins';
+import { respond } from '@solobrand/http';
+
+export default defineAppPlugin({
+  routes: (router) => {
+    router.get('/api/cupones', ListCuponesRequest);
+  },
+  listeners: {
+    'pedido.pagado': async (pedido, app) => { /* … */ },
+  },
+});
+```
+
+Sus ajustes, desde el Worker:
+
+```ts
+const registry = ctx.container.make(pluginsToken);
+const max = await registry.setting('acme.tienda.cupones', 'max_por_pedido');
+const llave = await registry.secret('acme.tienda.cupones', 'api_key'); // sólo en el servidor
+```
+
+## Activar y desactivar
+
+- **Activar** se niega (`invalid_state`, `plugins.errors.requires_inactive`) mientras un plugin que
+  requiere no esté activo en una versión que encaje.
+- **Desactivar** se niega (`plugins.errors.required_by`) mientras un plugin activo lo requiera.
+- Un renglón de un plugin que ya no está instalado se conserva (sus datos no se borran), pero
+  nunca cuenta como activo.
+
+## Secretos
+
+Los ajustes `secret` se cifran con AES-GCM-256. La llave se deriva de `APP_KEY` (HKDF-SHA-256), cada
+valor lleva su propio IV, y el id del plugin más la clave del ajuste van como datos adicionales:
+un valor copiado a otro plugin o a otro ajuste no se abre. Un secreto que se deja vacío al guardar
+conserva el que había. Nunca sale al navegador: la pantalla sólo sabe si hay uno guardado.

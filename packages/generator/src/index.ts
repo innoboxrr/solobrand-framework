@@ -28,6 +28,16 @@ export {
 } from './spec/index.js';
 
 export {
+  discoverAppPlugins,
+  appPluginsPiece,
+  APP_COMPOSITION,
+  WEB_COMPOSITION,
+  SHARED_COMPOSITION,
+  COMPOSITION_FILES,
+  type DiscoveredPlugins,
+} from './plugins/index.js';
+
+export {
   generate,
   generateWith,
   collectFiles,
