@@ -39,5 +39,13 @@
   "auth.mailer_not_configured": "No mailer is configured.",
   "auth.config_invalid": "The auth configuration is invalid at {path}.",
   "auth.deferred_failed": "A background account task failed.",
-  "auth.custom_sessions_need_guard": "A custom SessionManager needs its own sessionGuard part."
+  "auth.custom_sessions_need_guard": "A custom SessionManager needs its own sessionGuard part.",
+  "auth.identity.email_required": "Write the email address to send the sign-in link to.",
+  "auth.identity.no_url": "The sign-in service did not answer where to go. Try again.",
+  "auth.identity.state_mismatch": "This sign-in was not started in this browser, or it was already used. Start again.",
+  "auth.identity.email_not_verified": "Your Google email is not verified. Verify it with Google or use the email link.",
+  "auth.identity.cancelled": "You cancelled the sign-in.",
+  "auth.identity.failed": "The sign-in did not go through. Try again.",
+  "auth.identity.code_missing": "The sign-in did not come back with its code. Start again.",
+  "auth.identity.bad_answer": "The sign-in service gave an unexpected answer. Try again."
 }

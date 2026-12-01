@@ -92,6 +92,18 @@ export { DbTokenManager, TokenGuard, createTokenManager, createTokenGuard, token
 // ── maintenance + credential version (AUD-29, AUD-23) ─────────────────
 export { pruneAuth, pruneAuthTables, PRUNE_SQL, type PruneResult } from './prune.js';
 export { rememberCredential, verifiedCredential, type VerifiedCredential } from './credential.js';
+export {
+  beginIdentity,
+  completeIdentity,
+  IDENTITY_COOKIE,
+  IDENTITY_COOKIE_SECONDS,
+  type BeginIdentityInput,
+  type BegunIdentity,
+  type CompletedIdentity,
+  type IdentityProvider,
+  type IdentityServices,
+  type VerifiedIdentity,
+} from './identity/index.js';
 export { addAuthVersionColumns, limitAccountFlow, FLOW_BUDGET_FACTOR, type AccountFlow } from './accounts/index.js';
 
 // ── gate + policies (sub-front) ────────────────────────────────────────

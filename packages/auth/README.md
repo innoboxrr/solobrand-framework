@@ -29,6 +29,25 @@ forgot-password · reset-password · password · email/verify · email/resend`, 
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`. Middleware names: `auth`, `auth:session`,
 `auth:token`, `verified`, `guest`, `scope:<s>`, `auth.cookies`, `auth.csrf`.
 
+## Sign in with Google or an email link, through SoloBrand (P24-35)
+
+No OAuth client or secret in the app: SoloBrand authenticates the visitor and the app redeems a
+one-time code from its server. `platform` is anything with `services.call` (`@solobrand/platform`).
+
+```ts
+// GET /auth/google → send the visitor to Google
+const begun = await beginIdentity(platform, { provider: 'google', returnTo: 'https://my-app.example/auth/return' });
+if (begun.ok) return redirect(begun.value.redirectTo!, { 'set-cookie': begun.value.setCookie });
+
+// GET /auth/return → who came back (once), then find or create YOUR user and its session
+const done = await completeIdentity(platform, request);
+if (done.ok) { /* done.value.identity: { email, emailVerified, name, provider, sub } */ }
+```
+
+`provider: 'email'` (with `email`) sends a one-time link (15 min) instead. The state lives in
+`__Host-sb_identity` on the visitor; `completeIdentity` refuses a code that came back to another
+browser. The service is off until SoloBrand turns `identity` on.
+
 ## API tokens and the gate (AUD-28)
 
 A session carries every scope and the gate decides by the policy alone, as always. **An API

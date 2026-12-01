@@ -39,5 +39,13 @@
   "auth.mailer_not_configured": "No hay un servicio de correo configurado.",
   "auth.config_invalid": "La configuración de auth no es válida en {path}.",
   "auth.deferred_failed": "Falló una tarea de cuenta en segundo plano.",
-  "auth.custom_sessions_need_guard": "Un SessionManager propio necesita también su propia pieza sessionGuard."
+  "auth.custom_sessions_need_guard": "Un SessionManager propio necesita también su propia pieza sessionGuard.",
+  "auth.identity.email_required": "Escribe el correo al que mandar el enlace para entrar.",
+  "auth.identity.no_url": "El servicio de inicio de sesión no dijo adónde ir. Inténtalo de nuevo.",
+  "auth.identity.state_mismatch": "Este inicio de sesión no empezó en este navegador, o ya se usó. Empieza de nuevo.",
+  "auth.identity.email_not_verified": "Tu correo de Google no está verificado. Verifícalo en Google o usa el enlace por correo.",
+  "auth.identity.cancelled": "Cancelaste el inicio de sesión.",
+  "auth.identity.failed": "El inicio de sesión no se completó. Inténtalo de nuevo.",
+  "auth.identity.code_missing": "El inicio de sesión no volvió con su código. Empieza de nuevo.",
+  "auth.identity.bad_answer": "El servicio de inicio de sesión dio una respuesta inesperada. Inténtalo de nuevo."
 }
