@@ -41,6 +41,10 @@ export interface PluginState {
   readonly active: boolean;
   readonly requires: Readonly<Record<string, string>>;
   readonly permissions: readonly string[];
+  /** Setting key → its validation rule (`secret` marks a secret), so a screen can draw the form. Labels: `<module>.settings.<key>`. */
+  readonly settings: Readonly<Record<string, string>>;
+  /** The SoloBrand services it consumes (paid by the workspace that hosts the app). */
+  readonly services: readonly string[];
 }
 
 export interface PluginSettingsView {
@@ -148,10 +152,12 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         active: isOn(all.get(m.id)),
         requires: m.requires,
         permissions: m.permissions,
+        settings: m.settings,
+        services: m.services,
       }));
       for (const r of all.values()) {
         if (byId.has(r.plugin_id)) continue;
-        out.push({ id: r.plugin_id, name: { es: r.plugin_id, en: r.plugin_id }, description: { es: '', en: '' }, version: r.version, installed: false, active: false, requires: {}, permissions: [] });
+        out.push({ id: r.plugin_id, name: { es: r.plugin_id, en: r.plugin_id }, description: { es: '', en: '' }, version: r.version, installed: false, active: false, requires: {}, permissions: [], settings: {}, services: [] });
       }
       return out;
     },

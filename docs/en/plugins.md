@@ -155,7 +155,8 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
 - registers its listeners and only calls them while it is active;
 - exposes `GET /api/plugins/active` (public: which plugins are on, nothing else), so the frontend
   hides what is off;
-- with `authorize`: `GET /api/plugins`, `POST /api/plugins/:id/activate`,
+- with `authorize`: `GET /api/plugins` (each plugin with its state, its `settings` —each setting's
+  rule, to draw the form; the label is the text `<module>.settings.<key>`— and its `services`), `POST /api/plugins/:id/activate`,
   `POST /api/plugins/:id/deactivate`, `GET` and `PUT /api/plugins/:id/settings`.
 
 The `plugin:<id>` middleware also works on the app's own routes:

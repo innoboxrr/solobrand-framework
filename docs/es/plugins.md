@@ -155,7 +155,9 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
 - registra sus oyentes y sólo los llama mientras está activo;
 - expone `GET /api/plugins/active` (público: qué plugins están encendidos, nada más), para que el
   frontend esconda lo apagado;
-- con `authorize`: `GET /api/plugins`, `POST /api/plugins/:id/activate`,
+- con `authorize`: `GET /api/plugins` (cada plugin con su estado, sus `settings` —la regla de cada
+  ajuste, para dibujar el formulario; la etiqueta es el texto `<módulo>.settings.<clave>`— y sus
+  `services`), `POST /api/plugins/:id/activate`,
   `POST /api/plugins/:id/deactivate`, `GET` y `PUT /api/plugins/:id/settings`.
 
 El middleware `plugin:<id>` sirve también para rutas propias de la app:

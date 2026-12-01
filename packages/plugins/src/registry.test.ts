@@ -80,6 +80,11 @@ describe('the registry', () => {
       ['s.e.quitado', false, false],
     ]);
     expect(await registry.isActive('s.e.quitado')).toBe(false);
+    // A screen draws the settings form from the rules; a removed plugin has none.
+    const catalogo = states.find((s) => s.id === 's.e.catalogo');
+    expect(catalogo?.settings).toEqual(registry.manifest('s.e.catalogo')?.settings);
+    expect(Array.isArray(catalogo?.services)).toBe(true);
+    expect(states.find((s) => s.id === 's.e.quitado')).toMatchObject({ settings: {}, services: [] });
   });
 
   it('settings: validated, secrets sealed and never shown, kept when left out', async () => {
