@@ -7,9 +7,13 @@
 import { spawnSync } from 'node:child_process';
 import { syncGeneratorVersion } from './lib.mjs';
 
+// On Windows npx and npm are .cmd files, which spawnSync only runs through a shell (the args
+// here are fixed literals, nothing to quote), like publish.mjs.
+const WIN = process.platform === 'win32';
+
 function step(cmd, args) {
   console.log(`→ ${cmd} ${args.join(' ')}`);
-  const r = spawnSync(cmd, args, { stdio: 'inherit' });
+  const r = spawnSync(cmd, args, { stdio: 'inherit', shell: WIN });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
