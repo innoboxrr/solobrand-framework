@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/http",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Router, FormRequest, responses, secure headers, CORS, CSRF, rate limiting for Workers.",
   "license": "MIT",
   "type": "module",
@@ -23,8 +23,8 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.3",
-    "@solobrand/validation": "0.1.3"
+    "@solobrand/core": "0.1.4",
+    "@solobrand/validation": "0.1.4"
   },
   "repository": {
     "type": "git",
