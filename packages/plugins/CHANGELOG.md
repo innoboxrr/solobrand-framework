@@ -1,5 +1,16 @@
 # @solobrand/plugins
 
+## 0.1.7
+
+### Patch Changes
+
+- 1c7ca9b: `sb generate` refuses a plugin or theme with two entries for one layer (`web/index.ts` and `web/index.tsx`), naming both: before, the `.ts` one won silently.
+- 4ef3271: A plugin may import another plugin only through its public entries (`app/exports.ts`, `web/index`, `shared/index`) and only one it names in `requires`. `sb generate` and `sb verify` refuse the rest (`plugins.compose.internal_import`, `plugins.compose.undeclared_import`).
+  - @solobrand/core@0.1.7
+  - @solobrand/db@0.1.7
+  - @solobrand/http@0.1.7
+  - @solobrand/validation@0.1.7
+
 ## 0.1.6
 
 ### Patch Changes

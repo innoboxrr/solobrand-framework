@@ -1,5 +1,19 @@
 # @solobrand/cli
 
+## 0.1.7
+
+### Patch Changes
+
+- 84015a9: Error messages give English identifiers as examples (`Booking`, `ExtraService`, `tables:write`, `create_bookings`, `my-shop`) in both locales, matching the convention that tables, columns, models and code are named in English and only the visible text is translated.
+- Updated dependencies [84015a9]
+- Updated dependencies [1c7ca9b]
+- Updated dependencies [4ef3271]
+- Updated dependencies [20d0a0c]
+  - @solobrand/generator@0.1.7
+  - @solobrand/plugins@0.1.7
+  - @solobrand/core@0.1.7
+  - @solobrand/db@0.1.7
+
 ## 0.1.6
 
 ### Patch Changes

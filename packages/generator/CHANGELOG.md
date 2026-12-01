@@ -1,5 +1,18 @@
 # @solobrand/generator
 
+## 0.1.7
+
+### Patch Changes
+
+- 84015a9: Error messages give English identifiers as examples (`Booking`, `ExtraService`, `tables:write`, `create_bookings`, `my-shop`) in both locales, matching the convention that tables, columns, models and code are named in English and only the visible text is translated.
+- 1c7ca9b: `sb generate` refuses a plugin or theme with two entries for one layer (`web/index.ts` and `web/index.tsx`), naming both: before, the `.ts` one won silently.
+- 4ef3271: A plugin may import another plugin only through its public entries (`app/exports.ts`, `web/index`, `shared/index`) and only one it names in `requires`. `sb generate` and `sb verify` refuse the rest (`plugins.compose.internal_import`, `plugins.compose.undeclared_import`).
+- 20d0a0c: `sb verify` refuses Spanish identifiers in the app's final database schema (`spanish_identifier`, `generator.finding.spanish_identifier`). It replays the app's `database/migrations/*.ts` and each plugin's `plugins/<id>/migrations/*.ts` statically, in name order (create, table, drop, dropIfExists, rename, dropColumn, renameColumn and common raw DDL), and judges only the tables, columns and named indexes left at the end, so a later migration that drops or renames a Spanish table clears it. A proper noun is declared with `// sb-allow-identifier: <word>` in the migration file. The word list lives in `packages/generator/src/checks/spanish-words.ts`.
+- Updated dependencies [1c7ca9b]
+- Updated dependencies [4ef3271]
+  - @solobrand/plugins@0.1.7
+  - @solobrand/core@0.1.7
+
 ## 0.1.6
 
 ### Patch Changes
