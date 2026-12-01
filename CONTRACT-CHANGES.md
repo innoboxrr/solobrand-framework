@@ -272,3 +272,16 @@ Cambios aditivos (opcionales, sin romper lo congelado):
   revende enciende los que vendió; una agencia escribe los suyos como plugins sin tocar la base.
 - **Quién lo necesita**: la app base de comercio electrónico (P24-111) y el marketplace de plugins
   de SoloBrand (P24-116). Contrato en `docs/es/plugins.md`.
+
+## core + plugins + generator: los textos de un plugin se componen solos; `Translator.has` (P24-111) — APLICADO
+
+- **Qué**: `Translator.has(locale, key)` (opcional en el contrato; `createTranslator` lo trae) dice si
+  ese idioma, sin respaldo, tiene la clave. `definePlugins` acepta `messages: { es, en }` por plugin
+  y tema y expone `PluginSet.messages`; `pluginsProvider` los registra sin pisar los de la app. El
+  generador importa `plugins/<id>/lang/{es,en}.json` en `app/plugins.generated.ts` y en
+  `web/src/plugins.generated.ts` (`messages` por entrada) y rechaza textos incompletos o fuera de
+  `<módulo>.` (`plugins.lang.*`).
+- **Por qué**: cada app tenía que cablear a mano el `lang/` de cada plugin, y un plugin podía
+  sobrescribir textos ajenos. Que gane la app deja a la agencia cambiar la redacción sin tocar la
+  carpeta del plugin (no se la lleva una actualización).
+- **Quién lo necesita**: la tienda (P24-111 y sus plugins) y cualquier app con plugins.

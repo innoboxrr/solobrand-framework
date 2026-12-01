@@ -48,6 +48,13 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
     register(app: Application) {
       app.i18n.add('en', pluginsMessages.en);
       app.i18n.add('es', pluginsMessages.es);
+      // Every plugin's and theme's texts, as defaults: a text the app already has (its own
+      // lang/, where an agency customizes a plugin's wording) is never overwritten.
+      for (const locale of ['es', 'en'] as const) {
+        const own = app.i18n.has?.bind(app.i18n);
+        const texts = own === undefined ? set.messages[locale] : Object.fromEntries(Object.entries(set.messages[locale]).filter(([key]) => !own(locale, key)));
+        app.i18n.add(locale, texts);
+      }
       app.singleton(pluginsToken, (c) => {
         if (!c.has(dbTokens.database)) throw new AppError('internal', 'plugins.errors.database_missing');
         const db: Database = c.make(dbTokens.database);

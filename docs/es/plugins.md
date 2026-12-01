@@ -109,6 +109,16 @@ Una migración con otro prefijo, o con el nombre de otra, hace fallar el arranqu
 | `web/src/plugins.generated.ts` | `webPlugins`: `[{ id, kind, entry }]` de lo que tiene capa `web` |
 | `shared/plugins.generated.ts` | `sharedPlugins`, igual, para la capa `shared` |
 
+### Sus textos
+
+El `lang/es.json` y `lang/en.json` de cada plugin (o tema) entran solos en la composición: los del
+Worker en `plugins.messages` (los registra `pluginsProvider`) y los del navegador en cada entrada de
+`webPlugins` (`messages`). La app no cablea nada. Reglas: los dos idiomas con las mismas claves,
+ninguna vacía, y cada clave empieza con `<módulo>.` (un plugin no puede pisar textos de la app ni de
+otro plugin). **La app gana:** una clave que la app ya tiene en su propio `lang/` no se sobrescribe,
+así una agencia cambia la redacción de un plugin sin tocar su carpeta y la actualización no se la
+lleva.
+
 Son archivos **generados**: `sb guard` rechaza una edición a mano. Si algo no encaja, `sb generate`
 no escribe nada y dice cada problema. Al arrancar, `definePlugins` vuelve a comprobarlo todo.
 

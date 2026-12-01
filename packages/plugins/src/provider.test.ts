@@ -33,6 +33,7 @@ function makeSet(): PluginSet {
           register: () => void registered++,
         }),
         migrations: [{ name: '2026_12_01_100000_catalogo_create_productos_table', up: (s) => s.create('catalogo_productos', (t) => t.id()), down: (s) => s.dropIfExists('catalogo_productos') }],
+        messages: { es: { 'catalogo.titulo': 'Catálogo', 'catalogo.vacio': 'Sin productos' }, en: { 'catalogo.titulo': 'Catalog', 'catalogo.vacio': 'No products' } },
       },
       { manifest: JSON.parse(JSON.stringify(plugin('s.e.pedidos', { requires: { 's.e.catalogo': '^1' } }))) as unknown },
     ],
@@ -43,6 +44,8 @@ function kernel(set: PluginSet, admin: boolean) {
   return (env: Record<string, unknown>): { kernel: Kernel; app: Application } => {
     const app = createApplication({
       env,
+      // The app customizes one of the plugin's texts in its own lang/: the app's wins.
+      messages: { es: { 'catalogo.titulo': 'Nuestra tienda' } },
       providers: [databaseProvider, pluginsProvider(admin ? { set, authorize: (ctx) => ctx.request.headers.get('x-admin') === 'yes' } : { set, prefix: '/plugins' })],
     });
     return { kernel: createKernel({ app, routes: () => {} }), app };
@@ -64,6 +67,23 @@ describe('pluginsProvider', () => {
     const res = await t.request('/api/catalogo');
     await assertStatus(res, 200);
     await assertJsonPath(res, 'data.items', []);
+  });
+
+  it('registers the plugins’ texts without overwriting the app’s own', async () => {
+    const t = await boot();
+    const es = t.app.i18n.withLocale('es');
+    expect(es.t('catalogo.titulo')).toBe('Nuestra tienda');
+    expect(es.t('catalogo.vacio')).toBe('Sin productos');
+    expect(t.app.i18n.withLocale('en').t('catalogo.titulo')).toBe('Catalog');
+  });
+
+  it('a plugin’s texts outside its module fail the composition', () => {
+    expect(() =>
+      definePlugins({
+        context: { app: 'ecommerce', appVersion: '1.0.0', framework: '0.1.4' },
+        plugins: [{ manifest: JSON.parse(JSON.stringify(plugin('s.e.catalogo'))) as unknown, messages: { es: { 'auth.login': 'x' }, en: { 'auth.login': 'x' } } }],
+      }),
+    ).toThrow();
   });
 
   it('listeners run only while their plugin is active', async () => {

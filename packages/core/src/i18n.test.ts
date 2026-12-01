@@ -42,6 +42,14 @@ describe('Translator', () => {
     expect(tr.t('extra')).toBe('x');
   });
 
+  it('has looks at the locale itself, without falling back', () => {
+    const tr = t();
+    expect(tr.has?.('es', 'hello')).toBe(true);
+    expect(tr.has?.('es', 'only_en')).toBe(false);
+    expect(tr.has?.('en', 'only_en')).toBe(true);
+    expect(tr.withLocale('en').has?.('es', 'hello')).toBe(true);
+  });
+
   it('defaults to en with no messages', () => {
     const tr = createTranslator();
     expect(tr.locale).toBe('en');

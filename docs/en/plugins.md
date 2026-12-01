@@ -110,6 +110,15 @@ writes:
 | `web/src/plugins.generated.ts` | `webPlugins`: `[{ id, kind, entry }]` for what has a `web` layer |
 | `shared/plugins.generated.ts` | `sharedPlugins`, the same for the `shared` layer |
 
+### Its texts
+
+Each plugin's (or theme's) `lang/es.json` and `lang/en.json` go into the composition by themselves:
+the Worker's in `plugins.messages` (registered by `pluginsProvider`) and the browser's in each
+`webPlugins` entry (`messages`). The app wires nothing. Rules: both languages with the same keys,
+none empty, and every key starts with `<module>.` (a plugin cannot overwrite the app's or another
+plugin's texts). **The app wins:** a key the app already has in its own `lang/` is not overwritten,
+so an agency rewords a plugin without touching its folder and an update does not take it away.
+
 They are **generated** files: `sb guard` refuses a hand edit. When something does not fit,
 `sb generate` writes nothing and names every problem. At boot, `definePlugins` checks it all again.
 

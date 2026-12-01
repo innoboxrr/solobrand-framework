@@ -31,6 +31,8 @@ function shop(extra: Record<string, string> = {}): Record<string, string> {
     'r/plugins/s.e.cupones/app/index.ts': 'export default {};\n',
     'r/plugins/s.e.cupones/web/index.tsx': 'export default {};\n',
     'r/plugins/s.e.cupones/migrations/index.ts': 'export const migrations = [];\n',
+    'r/plugins/s.e.cupones/lang/es.json': JSON.stringify({ 'cupones.titulo': 'Cupones' }),
+    'r/plugins/s.e.cupones/lang/en.json': JSON.stringify({ 'cupones.titulo': 'Coupons' }),
     'r/plugins/s.e.pedidos/plugin.json': manifest('s.e.pedidos'),
     'r/plugins/s.e.pedidos/shared/index.ts': 'export default {};\n',
     'r/themes/s.e.aurora/theme.json': manifest('s.e.aurora'),
@@ -107,6 +109,22 @@ describe('app plugins in the generator', () => {
     expect(fs.files.has(`r/${MANIFEST_PATH}`)).toBe(false);
   });
 
+  it('composes each plugin’s lang/ (Worker and web), and refuses texts that are incomplete or outside the module', async () => {
+    const fs = memoryFileSystem(shop());
+    await generateWith(spec, fs, { root: 'r' }, []);
+    const app = (await fs.read(`r/${APP_COMPOSITION}`)) ?? '';
+    expect(app).toContain("import lang_1_es from '../plugins/s.e.cupones/lang/es.json';");
+    expect(app).toContain('messages: { es: lang_1_es, en: lang_1_en }');
+    const web = (await fs.read(`r/${WEB_COMPOSITION}`)) ?? '';
+    expect(web).toContain("import lang_0_en from '../../plugins/s.e.cupones/lang/en.json';");
+    expect(web).toContain('entry: web_0, messages: { es: lang_0_es, en: lang_0_en } }');
+
+    const only = memoryFileSystem(shop({ 'r/plugins/s.e.pedidos/lang/es.json': JSON.stringify({ 'pedidos.x': 'x' }) }));
+    await expect(generateWith(spec, only, { root: 'r' }, [])).rejects.toThrow(/s\.e\.pedidos has lang\/ in only one language/);
+    const outside = memoryFileSystem(shop({ 'r/plugins/s.e.cupones/lang/en.json': JSON.stringify({ 'cupones.titulo': 'Coupons', 'auth.login': 'Hijack' }) }));
+    await expect(generateWith(spec, outside, { root: 'r' }, [])).rejects.toThrow(/auth\.login of s\.e\.cupones must start with cupones\./);
+  });
+
   it('refuses plugins that do not fit the app (resolution)', async () => {
     const fs = memoryFileSystem(shop({ 'r/plugins/s.e.otra-app/plugin.json': manifest('s.e.otra-app', { targets: { inmobiliaria: '*' }, requires: { 's.e.nada': '*' } }) }));
     await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/is for inmobiliaria, not for ecommerce[\s\S]*requires s\.e\.nada/);
@@ -134,12 +152,13 @@ describe('app plugins in the generator', () => {
     const dir = mkdtempSync(join(here, '..', '..', '.composition-'));
     try {
       for (const [path, contents] of fs.files) {
-        if (!path.startsWith('r/') || !path.endsWith('.ts')) continue;
+        if (!path.startsWith('r/') || !/\.(ts|json)$/.test(path)) continue;
         const target = join(dir, path.slice(2));
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, contents);
       }
-      const mod = (await import(pathToFileURL(join(dir, APP_COMPOSITION)).href)) as { plugins: { plugins: { id: string }[]; themes: { id: string }[] }; pluginMigrations: { name: string }[] };
+      const mod = (await import(pathToFileURL(join(dir, APP_COMPOSITION)).href)) as { plugins: { plugins: { id: string }[]; themes: { id: string }[]; messages: { es: Record<string, string> } }; pluginMigrations: { name: string }[] };
+      expect(mod.plugins.messages.es).toEqual({ 'cupones.titulo': 'Cupones' });
       expect(mod.plugins.plugins.map((p) => p.id)).toEqual(['s.e.pedidos', 's.e.cupones']);
       expect(mod.plugins.themes.map((t) => t.id)).toEqual(['s.e.aurora']);
       expect(mod.pluginMigrations.map((m) => m.name)).toEqual(['0001_01_01_000100_create_plugin_states_table']);

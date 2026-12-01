@@ -25,6 +25,6 @@ export { resolvePlugins, type ResolveContext, type Resolution } from './resolve.
 export { satisfies, isRange, isVersion, parseVersion, compareVersions, type Version } from './semver.js';
 export { createSecretBox, isStrongAppKey, type SecretBox } from './secrets.js';
 export { createPluginRegistry, createPluginStatesTable, STATES_TABLE, type PluginRegistry, type PluginState, type PluginSettingsView, type RegistryOptions } from './registry.js';
-export { definePlugins, defineAppPlugin, type AppPluginEntry, type CompositionInput, type PluginInput, type PluginSet, type ThemeInput } from './compose.js';
+export { checkPluginMessages, definePlugins, defineAppPlugin, type AppPluginEntry, type CompositionInput, type PluginInput, type PluginMessages, type PluginSet, type ThemeInput } from './compose.js';
 export { pluginsProvider, pluginGate, pluginsToken, type PluginsProviderOptions } from './provider.js';
 export { pluginsMessages } from './messages.js';

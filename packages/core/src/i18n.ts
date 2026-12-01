@@ -42,6 +42,10 @@ class CatalogTranslator implements Translator {
     return new CatalogTranslator(locale, this.catalog);
   }
 
+  has(locale: Locale, key: string): boolean {
+    return this.catalog.get(locale)?.has(key) === true;
+  }
+
   add(locale: Locale, messages: Readonly<Record<string, string>>): void {
     let map = this.catalog.get(locale);
     if (!map) {

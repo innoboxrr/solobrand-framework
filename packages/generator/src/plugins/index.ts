@@ -2,8 +2,10 @@
  * App plugins and themes (plugin@1, theme@1 — `@solobrand/plugins`), as the generator sees
  * them: folders on disk. Not to be confused with the generator's own piece "plugins".
  *
- *   plugins/<id>/plugin.json   app/index.ts  web/index.ts(x)  shared/index.ts  migrations/index.ts
- *   themes/<id>/theme.json     web/index.ts(x)  shared/index.ts
+ *   plugins/<id>/plugin.json   app/index.ts  web/index.ts(x)  shared/index.ts  migrations/index.ts  lang/{es,en}.json
+ *   themes/<id>/theme.json     web/index.ts(x)  shared/index.ts  lang/{es,en}.json
+ *
+ * Its `lang/` goes into the composition (Worker and web): the app never wires a plugin's texts.
  *
  * `discoverAppPlugins` reads them; `appPluginsPiece` writes the composition, one file per
  * layer that some plugin or theme has (`app/` always, once the app has any):
@@ -15,7 +17,7 @@
  * The files are `generated` (no huecos): `sb guard` refuses a hand edit; `sb generate` rewrites them.
  */
 import { AppError } from '@solobrand/core';
-import { parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
+import { checkPluginMessages, parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
 import type { AppSpec, FileSystem, GeneratedFile, PieceGenerator } from '../contracts.js';
 import { joinPath, listFiles } from '../engine/fs.js';
 import { GENERATOR_VERSION } from '../manifest/version.js';
@@ -33,6 +35,8 @@ interface Discovered<M> {
   readonly manifest: M;
   /** Layer → the module path to import, relative to the app root, without extension. */
   readonly layers: Partial<Record<Layer, string>>;
+  /** Its `lang/es.json` and `lang/en.json` (root-relative), when it has texts. */
+  readonly lang?: { readonly es: string; readonly en: string };
 }
 
 export interface DiscoveredPlugins {
@@ -97,7 +101,25 @@ async function scan<M extends { id: string }>(
       const hit = candidates.find((c) => files.has(`${dir}/${folder}/${c}`));
       if (hit !== undefined) layers[layer] = `${dir}/${folder}/${hit.replace(/\.tsx?$/, '')}`;
     }
-    out.push({ folder, manifest: r.manifest, layers });
+    const es = `${dir}/${folder}/lang/es.json`;
+    const en = `${dir}/${folder}/lang/en.json`;
+    let lang: { es: string; en: string } | undefined;
+    if (files.has(es) || files.has(en)) {
+      const read = async (f: string): Promise<unknown> => {
+        try {
+          return JSON.parse((await fs.read(joinPath(root, f))) ?? 'null') as unknown;
+        } catch {
+          return null;
+        }
+      };
+      const found = checkPluginMessages(r.manifest.id, { es: files.has(es) ? await read(es) : null, en: files.has(en) ? await read(en) : null });
+      if (found.length > 0) {
+        issues.push(...found.map((i) => ({ ...i, path: `${dir}/${folder}/lang` })));
+        continue;
+      }
+      lang = { es, en };
+    }
+    out.push({ folder, manifest: r.manifest, layers, ...(lang === undefined ? {} : { lang }) });
   }
   return out;
 }
@@ -133,11 +155,28 @@ function json(value: unknown, indent: string): string {
   return JSON.stringify(value, null, 2).replace(/\n/g, `\n${indent}`);
 }
 
+/** `from` (a root-relative file) → `to` (a root-relative JSON file), as an import specifier. */
+function jsonSpecifier(from: string, to: string): string {
+  return `${'../'.repeat(from.split('/').length - 1)}${to}`;
+}
+
+/** Imports for an entry's texts, and the `{ es, en }` expression for them. */
+function langImports(path: string, prefix: string, lang: { es: string; en: string } | undefined, imports: string[]): string | null {
+  if (lang === undefined) return null;
+  imports.push(`import ${prefix}_es from '${jsonSpecifier(path, lang.es)}';`, `import ${prefix}_en from '${jsonSpecifier(path, lang.en)}';`);
+  return `{ es: ${prefix}_es, en: ${prefix}_en }`;
+}
+
 function layerFile(path: string, exportName: string, layer: 'web' | 'shared', d: DiscoveredPlugins): GeneratedFile | null {
   const entries = [...d.plugins.map((p) => ({ kind: 'plugin', ...p })), ...d.themes.map((t) => ({ kind: 'theme', ...t }))].filter((e) => e.layers[layer] !== undefined);
   if (entries.length === 0) return null;
-  const imports = entries.map((e, i) => `import ${layer}_${i} from '${specifier(path, e.layers[layer] ?? '')}';`);
-  const items = entries.map((e, i) => `  { id: '${e.manifest.id}', kind: '${e.kind}', entry: ${layer}_${i} },`);
+  const imports: string[] = [];
+  // The web layer carries each entry's texts too (shared code shows none).
+  const items = entries.map((e, i) => {
+    imports.push(`import ${layer}_${i} from '${specifier(path, e.layers[layer] ?? '')}';`);
+    const messages = layer === 'web' ? langImports(path, `lang_${i}`, e.lang, imports) : null;
+    return `  { id: '${e.manifest.id}', kind: '${e.kind}', entry: ${layer}_${i}${messages === null ? '' : `, messages: ${messages}`} },`;
+  });
   const contents = `${HEADER}${imports.join('\n')}\n\nexport const ${exportName} = [\n${items.join('\n')}\n] as const;\n`;
   return { path, contents, kind: 'generated', generator: 'plugins' };
 }
@@ -169,9 +208,14 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
           imports.push(`import { migrations as migrations_${i} } from '${specifier(APP_COMPOSITION, p.layers.migrations)}';`);
           parts.push(`migrations: migrations_${i}`);
         }
+        const messages = langImports(APP_COMPOSITION, `lang_${i}`, p.lang, imports);
+        if (messages !== null) parts.push(`messages: ${messages}`);
         items.push(`    {\n      ${parts.join(',\n      ')},\n    },`);
       });
-      const themes = d.themes.map((t) => `    { manifest: ${json(t.manifest, '    ')} },`);
+      const themes = d.themes.map((t, i) => {
+        const messages = langImports(APP_COMPOSITION, `theme_lang_${i}`, t.lang, imports);
+        return `    { manifest: ${json(t.manifest, '    ')}${messages === null ? '' : `, messages: ${messages}`} },`;
+      });
       const context = `{ app: '${app.app}', appVersion: '${d.appVersion}', framework: '${GENERATOR_VERSION}' }`;
       const appFile: GeneratedFile = {
         path: APP_COMPOSITION,

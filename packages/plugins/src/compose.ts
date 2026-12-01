@@ -7,7 +7,7 @@
 import { AppError, type Application, type Listener } from '@solobrand/core';
 import type { Migration } from '@solobrand/db';
 import type { Router } from '@solobrand/http';
-import { parsePluginManifest, parseThemeManifest, pluginTablePrefix, type ManifestIssue, type PluginManifest, type ThemeManifest } from './manifest.js';
+import { parsePluginManifest, parseThemeManifest, pluginModule, pluginTablePrefix, type ManifestIssue, type PluginManifest, type ThemeManifest } from './manifest.js';
 import { createPluginStatesTable } from './registry.js';
 import { resolvePlugins, type ResolveContext } from './resolve.js';
 
@@ -26,14 +26,47 @@ export function defineAppPlugin(entry: AppPluginEntry): AppPluginEntry {
   return entry;
 }
 
+/** A plugin's or theme's `lang/es.json` and `lang/en.json`. */
+export interface PluginMessages {
+  readonly es: Readonly<Record<string, string>>;
+  readonly en: Readonly<Record<string, string>>;
+}
+
 export interface PluginInput {
   readonly manifest: unknown;
   readonly app?: AppPluginEntry;
   readonly migrations?: readonly Migration[];
+  readonly messages?: PluginMessages;
 }
 
 export interface ThemeInput {
   readonly manifest: unknown;
+  readonly messages?: PluginMessages;
+}
+
+/**
+ * A plugin's (or theme's) messages: both languages, the same keys, none empty, every key under
+ * its module (`<module>.…`), so no plugin can overwrite the app's or another plugin's texts.
+ */
+export function checkPluginMessages(id: string, messages: unknown): ManifestIssue[] {
+  const path = `${id}.lang`;
+  const module = pluginModule(id);
+  const m = messages as Partial<Record<'es' | 'en', unknown>> | null;
+  const catalog = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  const es = catalog(m?.es);
+  const en = catalog(m?.en);
+  if (es === null || en === null) return [{ path, key: 'plugins.lang.incomplete', params: { id } }];
+  const issues: ManifestIssue[] = [];
+  for (const [locale, other, name] of [[es, en, 'en'], [en, es, 'es']] as const) {
+    for (const key of Object.keys(locale)) if (!(key in other)) issues.push({ path, key: 'plugins.lang.missing', params: { id, key, locale: name } });
+  }
+  for (const [locale, c] of [['es', es], ['en', en]] as const) {
+    for (const [key, value] of Object.entries(c)) {
+      if (!key.startsWith(`${module}.`)) issues.push({ path, key: 'plugins.lang.prefix', params: { id, key, module } });
+      else if (typeof value !== 'string' || value.trim() === '') issues.push({ path, key: 'plugins.lang.empty', params: { id, key, locale } });
+    }
+  }
+  return issues.slice(0, 50);
 }
 
 export interface CompositionInput {
@@ -50,6 +83,8 @@ export interface PluginSet {
   readonly entries: ReadonlyMap<string, AppPluginEntry>;
   /** `_plugin_states` first, then every plugin's own (the migrator orders by name). */
   readonly migrations: readonly Migration[];
+  /** Every plugin's and theme's texts, merged (keys never collide: each lives under its module). */
+  readonly messages: PluginMessages;
 }
 
 const MIGRATION_NAME = /^\d{4}_\d{2}_\d{2}_\d{6}_([a-z0-9]+(?:_[a-z0-9]+)*)$/;
@@ -70,10 +105,23 @@ export function definePlugins(input: CompositionInput): PluginSet {
     else issues.push(...r.issues);
   }
   const themes: ThemeManifest[] = [];
+  const messages = { es: {} as Record<string, string>, en: {} as Record<string, string> };
+  const addMessages = (id: string, m: PluginMessages | undefined): void => {
+    if (m === undefined) return;
+    const found = checkPluginMessages(id, m);
+    if (found.length > 0) issues.push(...found);
+    else {
+      Object.assign(messages.es, m.es);
+      Object.assign(messages.en, m.en);
+    }
+  };
+  for (const p of parsed) addMessages(p.manifest.id, p.input.messages);
   for (const t of input.themes ?? []) {
     const r = parseThemeManifest(t.manifest);
-    if (r.ok) themes.push(r.manifest);
-    else issues.push(...r.issues);
+    if (r.ok) {
+      themes.push(r.manifest);
+      addMessages(r.manifest.id, t.messages);
+    } else issues.push(...r.issues);
   }
   if (issues.length > 0) fail(issues);
 
@@ -111,5 +159,6 @@ export function definePlugins(input: CompositionInput): PluginSet {
     themes,
     entries,
     migrations,
+    messages,
   };
 }

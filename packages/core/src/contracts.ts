@@ -122,6 +122,8 @@ export interface Translator {
   t(key: string, params?: Readonly<Record<string, string | number>>): string;
   withLocale(locale: Locale): Translator;
   add(locale: Locale, messages: Readonly<Record<string, string>>): void;
+  /** Whether `locale` itself (no fallback) has `key`: lets a provider add defaults without overriding the app's texts. */
+  has?(locale: Locale, key: string): boolean;
 }
 
 export interface Clock {
