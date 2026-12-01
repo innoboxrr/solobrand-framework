@@ -188,6 +188,22 @@ const max = await registry.setting('acme.tienda.cupones', 'max_por_pedido');
 const llave = await registry.secret('acme.tienda.cupones', 'api_key'); // sólo en el servidor
 ```
 
+## Un plugin usa otro
+
+Un plugin habla con otro por eventos o por lo que el otro **exporta**: su `app/exports.ts` (lo del
+Worker: funciones, tipos), su `web/index` y su `shared/index`. Nada más; sus demás archivos son
+internos y una actualización puede moverlos. Y sólo de un plugin que nombra en `requires`, así está
+instalado, en una versión que encaja, y se activa antes.
+
+```ts
+// plugins/acme.tienda.pedidos/app/index.ts
+import { precioVigente } from '../../acme.tienda.catalogo/app/exports.js';
+```
+
+`sb generate` (y `sb verify`) lee los imports de cada plugin y rechaza los que van a un archivo
+interno de otro (`plugins.compose.internal_import`) o a uno que no está en `requires`
+(`plugins.compose.undeclared_import`).
+
 ## Activar y desactivar
 
 - **Activar** se niega (`invalid_state`, `plugins.errors.requires_inactive`) mientras un plugin que

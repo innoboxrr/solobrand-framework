@@ -127,11 +127,62 @@ async function scan<M extends { id: string }>(
   return out;
 }
 
+/**
+ * What one plugin may import from another (P24-128): only its public entries —
+ * `app/exports.ts` (the Worker side), `web/index` and `shared/index` — and only from a plugin it
+ * names in `requires` (so the other is installed, in a fitting version, and active first). Its
+ * internal files stay internal: an update can move them without breaking anyone.
+ */
+export const PUBLIC_ENTRIES: readonly string[] = ['app/exports', 'web/index', 'shared/index'];
+
+const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"\n]+)\1/g;
+
+/** `dir` (root-relative) + a relative specifier → the root-relative path, or null when it leaves the root. */
+function resolveRelative(dir: string, spec: string): string | null {
+  const parts = dir === '' ? [] : dir.split('/');
+  for (const seg of spec.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+async function checkCrossImports(fs: FileSystem, root: string, entries: readonly (Discovered<PluginManifest> | Discovered<ThemeManifest>)[]): Promise<ManifestIssue[]> {
+  const issues: ManifestIssue[] = [];
+  for (const dir of ['plugins', 'themes'] as const) {
+    for (const file of await listFiles(fs, root, dir)) {
+      if (!/\.(ts|tsx|mts)$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+      const [, folder] = file.split('/');
+      const owner = entries.find((e) => e.folder === folder && ('requires' in e.manifest) === (dir === 'plugins'));
+      if (owner === undefined) continue;
+      const text = (await fs.read(joinPath(root, file))) ?? '';
+      const fileDir = file.slice(0, file.lastIndexOf('/'));
+      for (const m of text.matchAll(IMPORT)) {
+        const spec = m[2] ?? '';
+        if (!spec.startsWith('.')) continue;
+        const target = resolveRelative(fileDir, spec);
+        if (target === null) continue;
+        const [area, other, ...rest] = target.split('/');
+        if ((area !== 'plugins' && area !== 'themes') || other === undefined || other === folder) continue;
+        const entry = rest.join('/').replace(/\.(js|ts|tsx|mjs)$/, '');
+        const requires = 'requires' in owner.manifest ? owner.manifest.requires : {};
+        if (!(other in requires)) issues.push({ path: file, key: 'plugins.compose.undeclared_import', params: { id: owner.manifest.id, other } });
+        else if (!PUBLIC_ENTRIES.includes(entry)) issues.push({ path: file, key: 'plugins.compose.internal_import', params: { id: owner.manifest.id, other, file: rest.join('/') } });
+      }
+    }
+  }
+  return issues;
+}
+
 /** Reads every plugin and theme of the app. Throws `generator.plugins_invalid` with every problem. */
 export async function discoverAppPlugins(fs: FileSystem, root: string): Promise<DiscoveredPlugins> {
   const issues: ManifestIssue[] = [];
   const plugins = await scan(fs, root, 'plugins', 'plugin.json', parsePluginManifest, issues);
   const themes = await scan(fs, root, 'themes', 'theme.json', parseThemeManifest, issues);
+  if (issues.length === 0) issues.push(...(await checkCrossImports(fs, root, [...plugins, ...themes])));
   if (issues.length > 0) throw pluginsError(issues);
   let appVersion = '0.0.0';
   const pkg = await fs.read(joinPath(root, 'package.json'));

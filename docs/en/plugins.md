@@ -187,6 +187,22 @@ const max = await registry.setting('acme.shop.coupons', 'max_per_order');
 const key = await registry.secret('acme.shop.coupons', 'api_key'); // server only
 ```
 
+## A plugin using another
+
+A plugin talks to another through events or through what the other **exports**: its
+`app/exports.ts` (the Worker side: functions, types), its `web/index` and its `shared/index`.
+Nothing else; its other files are internal and an update may move them. And only from a plugin it
+names in `requires`, so it is installed, in a fitting version, and activated first.
+
+```ts
+// plugins/acme.shop.orders/app/index.ts
+import { currentPrice } from '../../acme.shop.catalog/app/exports.js';
+```
+
+`sb generate` (and `sb verify`) reads every plugin's imports and refuses those that reach another
+plugin's internal file (`plugins.compose.internal_import`) or a plugin missing from `requires`
+(`plugins.compose.undeclared_import`).
+
 ## Activating and deactivating
 
 - **Activate** is refused (`invalid_state`, `plugins.errors.requires_inactive`) while a plugin it

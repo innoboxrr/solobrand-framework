@@ -130,6 +130,23 @@ describe('app plugins in the generator', () => {
     await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/s\.e\.cupones has two entries for one layer \(web\/index\.ts, web\/index\.tsx\)/);
   });
 
+  it('a plugin imports another only through its public entries, and only one it requires', async () => {
+    const ok = memoryFileSystem(
+      shop({
+        'r/plugins/s.e.pedidos/app/exports.ts': 'export const precio = () => 1;\n',
+        'r/plugins/s.e.cupones/app/index.ts': "import { precio } from '../../s.e.pedidos/app/exports.js';\nexport default { precio };\n",
+        'r/plugins/s.e.cupones/web/index.tsx': "export { x } from '../../s.e.pedidos/shared/index.js';\nexport default {};\n",
+      }),
+    );
+    await expect(generateWith(spec, ok, { root: 'r' }, [])).resolves.toBeDefined();
+
+    const internal = memoryFileSystem(shop({ 'r/plugins/s.e.cupones/app/index.ts': "import { x } from '../../s.e.pedidos/app/internal/db.js';\nexport default {};\n" }));
+    await expect(generateWith(spec, internal, { root: 'r' }, [])).rejects.toThrow(/s\.e\.cupones imports app\/internal\/db\.js of s\.e\.pedidos: only its app\/exports\.ts/);
+
+    const undeclared = memoryFileSystem(shop({ 'r/plugins/s.e.pedidos/shared/index.ts': "import type { C } from '../../s.e.cupones/app/exports';\nexport default {};\n" }));
+    await expect(generateWith(spec, undeclared, { root: 'r' }, [])).rejects.toThrow(/s\.e\.pedidos imports s\.e\.cupones without naming it in requires/);
+  });
+
   it('refuses plugins that do not fit the app (resolution)', async () => {
     const fs = memoryFileSystem(shop({ 'r/plugins/s.e.otra-app/plugin.json': manifest('s.e.otra-app', { targets: { inmobiliaria: '*' }, requires: { 's.e.nada': '*' } }) }));
     await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/is for inmobiliaria, not for ecommerce[\s\S]*requires s\.e\.nada/);
