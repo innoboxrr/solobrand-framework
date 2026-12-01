@@ -6,12 +6,15 @@ name: release
 #               Opens / updates the "Version Packages" PR from .changeset/*.md. Never publishes.
 #   pack        dispatch / tag   read-only, no secrets. Install (no install scripts), build,
 #               pre-publish gate, `npm pack` of every version not yet on npm -> artifact.
-#   publish     dispatch / tag   NPM_TOKEN + OIDC (provenance) + contents write (releases).
-#               Installs and builds NOTHING: publishes the tarballs from `pack`.
+#   publish     dispatch / tag   OIDC only (npm Trusted Publishing, P24-70) + contents write
+#               (releases). No npm token anywhere. Installs and builds NOTHING: publishes
+#               the tarballs from `pack`, with provenance.
 #
 # Nothing reaches npm without the owner's explicit yes: publishing only happens on a manual
 # "Run workflow" from main (typing `publish`) or on pushing a `v*` tag that is on main, and
-# only while the NPM_TOKEN secret exists (otherwise it is skipped with a notice, never red).
+# only while the repository variable NPM_TRUSTED_PUBLISHING is "true" (set it once this
+# workflow is the Trusted Publisher of every @solobrand/* on npm; otherwise it is skipped
+# with a notice, never red).
 # Every action is pinned to a full commit SHA (the tag is in the comment). See RELEASING.md.
 
 on:
@@ -117,17 +120,17 @@ jobs:
     environment: npm   # optional: add required reviewers to this environment for a second yes
     permissions:
       contents: write  # tags + GitHub releases
-      id-token: write  # npm provenance (OIDC)
+      id-token: write  # npm Trusted Publishing (OIDC): the only credential to npm, and provenance
     steps:
-      - name: Is publishing configured?
+      - name: Is Trusted Publishing configured?
         id: npm
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TRUSTED: ${{ vars.NPM_TRUSTED_PUBLISHING }}
         run: |
-          if [ -z "$NPM_TOKEN" ]; then
+          if [ "$TRUSTED" != "true" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=npm publish skipped::The NPM_TOKEN secret is not set, so nothing was published. Create the npm org 'solobrand' and an automation token, and add it as the secret NPM_TOKEN (see RELEASING.md)."
-            echo "### npm publish skipped: \`NPM_TOKEN\` is not set (see RELEASING.md)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=npm publish skipped::The repository variable NPM_TRUSTED_PUBLISHING is not \"true\", so nothing was published. On npm, make this workflow (release.yml, environment npm) the Trusted Publisher of every @solobrand/* package, then set the variable (see RELEASING.md)."
+            echo "### npm publish skipped: \`NPM_TRUSTED_PUBLISHING\` is not \`true\` (see RELEASING.md)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
@@ -139,8 +142,10 @@ jobs:
       - if: steps.npm.outputs.ready == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          # No registry URL setting: it would write an .npmrc that expects a token. npm reaches the
+          # public registry by default and authenticates with the job's OIDC token.
+          # Node 24 ships npm 11 (Trusted Publishing needs npm >= 11.5.1): nothing to install here.
+          node-version: 24
       - if: steps.npm.outputs.ready == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -149,7 +154,6 @@ jobs:
       - name: npm publish --provenance --access public
         if: steps.npm.outputs.ready == 'true'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |

@@ -133,15 +133,15 @@ reference runner (`codemods/runner.mjs`) was removed with that change.
 
 | Job | Runs on | Can | Cannot |
 |---|---|---|---|
-| `version-pr` | push to `main` | push `changeset-release/main`, open the PR | see `NPM_TOKEN`, mint OIDC, publish |
+| `version-pr` | push to `main` | push `changeset-release/main`, open the PR | mint OIDC, publish |
 | `pack` | dispatch `publish` from `main` / `v*` tag on `main` | read the repo; install (no scripts), build, gate, `npm pack` | write anything, see any secret |
-| `publish` | after `pack`, only if something is new | `NPM_TOKEN`, OIDC for provenance, create releases | install or build anything (it only publishes the packed tarballs) |
+| `publish` | after `pack`, only if something is new | OIDC (npm Trusted Publishing and provenance), create releases | install or build anything (it only publishes the packed tarballs); there is no npm token at all |
 
 - Every `uses:` is pinned to a full commit SHA, with the version in a comment. Update them
   on purpose (Dependabot/Renovate PR, or `git ls-remote --tags https://github.com/<action>`).
 - Every `npm ci` is `--ignore-scripts`; every checkout is `persist-credentials: false`.
 - The commit being released must be on `main` (checked with `git merge-base`).
-- Without `NPM_TOKEN` the `publish` job ends green with a notice; nothing is published.
+- Until the repository variable `NPM_TRUSTED_PUBLISHING` is `true`, the `publish` job ends green with a notice; nothing is published.
 - Optional second yes: the `publish` job runs in the GitHub environment `npm`; add
   *required reviewers* to it (Settings → Environments → npm) and every publish waits for them.
 - Tests: `scripts/release/release.test.mjs` (`release.yml (SEC-010 …)`) and
@@ -164,11 +164,14 @@ reference runner (`codemods/runner.mjs`) was removed with that change.
 
 ## One-time setup (repository owner)
 
-1. **npm**: create the npm organization **`solobrand`** (free, public packages). Create a
-   granular **automation** access token with *Read and write* on the `@solobrand` scope
-   (or a classic *Automation* token).
-2. **GitHub → Settings → Secrets and variables → Actions → New repository secret**:
-   `NPM_TOKEN` = that token. Until it exists, the release workflow stays green, keeps the
+1. **npm → each @solobrand/* package → Settings → Trusted Publisher** (P24-70): GitHub Actions,
+   organization/user and repository of this repo, workflow `release.yml`, environment `npm`.
+   The packages: `@solobrand/auth`, `cli`, `core`, `db`, `generator`, `http`, `mcp`,
+   `platform`, `react`, `storage`, `testing`, `validation`. Then, on each package, set
+   *Publishing access* to require 2FA and disallow tokens.
+2. **GitHub → Settings → Secrets and variables → Actions → Variables**: `NPM_TRUSTED_PUBLISHING`
+   = `true`. Delete the old `NPM_TOKEN` secret (the workflow no longer reads it) and revoke
+   that token on npm. Until the variable is `true`, the release workflow stays green, keeps the
    Version Packages PR up to date and, on a publish run, prints “npm publish skipped”.
 3. **GitHub → Settings → Actions → General → Workflow permissions**: enable *“Allow GitHub
    Actions to create and approve pull requests”* (the workflow opens the Version Packages
@@ -220,7 +223,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
   installs nothing and only runs on a manual dispatch typing `publish` from `main` or a `v*`
   tag on `main`); every action pinned by SHA, `npm ci --ignore-scripts`,
   `persist-credentials: false`, released commit must be on `main`, clean green skip without
-  `NPM_TOKEN`, optional reviewer gate via the `npm` environment, tags + GitHub releases;
+  npm Trusted Publishing (OIDC, no token; P24-70), optional reviewer gate via the `npm` environment, tags + GitHub releases;
   hardened CI (actionlint, CRLF guard, Node 22, npm cache, one job per package, golden
   allowed to fail behind `GOLDEN_REQUIRED`, informational release readiness); pre-publish
   gate; `version.mjs`, `pack.mjs`, `publish.mjs`; the codemod runner with ledger, dry
@@ -233,7 +236,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
   definition and private packages. Publish args carry `--provenance --access public`; plans
   refuse foreign packages, escaping tarball paths and version drift; E404 vs real registry
   errors; dependency order and cycles. `release.yml`: SHA pins, no install scripts, no
-  persisted credentials, the NPM_TOKEN job installs nothing, only it sees NPM_TOKEN/OIDC,
+  persisted credentials, the publishing job installs nothing, only it mints an OIDC token,
   publishing only on dispatch-`publish`-from-main or a `v*` tag on main, missing token =
   notice. Codemods: semver order incl. pre-releases, range selection, downgrade refusal,
   path escape refusal, idempotent ledger, dry run, atomic failure, skipped dirs. Both
@@ -247,7 +250,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
   `sessionGuard`. That is a real error, not an F0 stub: F3 auth should throw an `AppError` /
   `internalError` with a translation key there instead. The gate stays strict.
 - **Left**:
-  - Owner: create the npm org `solobrand`, add the `NPM_TOKEN` secret, allow Actions to open
+  - Owner: make release.yml the npm Trusted Publisher of the 12 packages, set `NPM_TRUSTED_PUBLISHING`, delete the old `NPM_TOKEN` secret (P24-70), allow Actions to open
     PRs, make the repository public (npm provenance; also frees Actions minutes), unblock
     Actions billing, then run the first publish explicitly.
   - F3 auth: replace the `notImplemented` above.

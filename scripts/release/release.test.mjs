@@ -211,14 +211,14 @@ describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes t
     assert.equal(yml.match(/persist-credentials: false/g).length, checkouts);
   });
 
-  it('the job with NPM_TOKEN / OIDC installs and builds nothing', () => {
+  it('the publishing job (OIDC) installs and builds nothing', () => {
     const p = job('publish');
     assert.match(p, /id-token: write/);
     assert.doesNotMatch(p, /npm (ci|install)|npm run|changesets\/action/);
     assert.match(p, /--plan/);
   });
 
-  it('only the publish job sees NPM_TOKEN or id-token', () => {
+  it('only the publish job mints an OIDC token; no job uses an npm token (P24-70)', () => {
     for (const j of ['version-pr', 'pack']) {
       assert.doesNotMatch(job(j), /NPM_TOKEN|id-token|NODE_AUTH_TOKEN/, j);
     }
@@ -236,8 +236,10 @@ describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes t
     assert.match(job('version-pr'), /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   });
 
-  it('a missing NPM_TOKEN skips with a notice instead of failing', () => {
+  it('without NPM_TRUSTED_PUBLISHING the publish job skips with a notice instead of failing; no token anywhere', () => {
     const p = job('publish');
+    assert.match(p, /vars.NPM_TRUSTED_PUBLISHING/);
+    assert.doesNotMatch(yml, /NPM_TOKEN|NODE_AUTH_TOKEN|registry-url/);
     assert.match(p, /::notice title=npm publish skipped::/);
     for (const step of p.split(/\n      - /).slice(2)) assert.match(step, /if: steps\.npm\.outputs\.ready == 'true'/);
   });
