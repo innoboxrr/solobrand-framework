@@ -154,3 +154,17 @@ export {
   verifyEventSignature,
 } from './signature.js';
 export { ULID_PATTERN, ulid } from './ulid.js';
+export {
+  RATES_MAX_AGE_MS,
+  RATES_SERVICE,
+  RATES_STALE_MS,
+  RATES_TABLE,
+  createExchangeRatesTable,
+  isStaleRate,
+  readExchangeRates,
+  readRatesAnswer,
+  refreshExchangeRates,
+  type RatesAnswer,
+  type RefreshRatesOptions,
+  type RefreshRatesResult,
+} from './rates.js';

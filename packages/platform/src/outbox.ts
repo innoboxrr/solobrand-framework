@@ -10,6 +10,7 @@
  * type-only import (an optional peer, like `@solobrand/auth`).
  */
 import type { Database, Migration } from '@solobrand/db';
+import { createExchangeRatesTable } from './rates.js';
 
 export const OUTBOX_TABLE = 'platform_event_outbox';
 
@@ -38,8 +39,8 @@ export const createPlatformOutboxTable: Migration = {
   },
 };
 
-/** Every migration @solobrand/platform needs. */
-export const platformMigrations: readonly Migration[] = [createPlatformOutboxTable];
+/** Every migration @solobrand/platform needs (the exchange rates' table is in rates.ts). */
+export const platformMigrations: readonly Migration[] = [createPlatformOutboxTable, createExchangeRatesTable];
 
 export interface OutboxEvent {
   readonly id: string;
