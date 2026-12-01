@@ -1,0 +1,43 @@
+{
+  "name": "@solobrand/buyers",
+  "version": "0.1.7",
+  "description": "An app's buyer accounts, apart from its team: sign-in by e-mail link or Google through SoloBrand (identity.*), their own session cookie, nothing stored by SoloBrand.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "dependencies": {
+    "@solobrand/auth": "0.1.7",
+    "@solobrand/core": "0.1.7",
+    "@solobrand/db": "0.1.7",
+    "@solobrand/http": "0.1.7",
+    "@solobrand/platform": "0.1.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/innoboxrr/solobrand-framework.git",
+    "directory": "packages/buyers"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@solobrand/testing": "0.1.7"
+  }
+}

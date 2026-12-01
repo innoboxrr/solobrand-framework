@@ -10,6 +10,7 @@
     { "path": "packages/storage" },
     { "path": "packages/platform" },
     { "path": "packages/plugins" },
+    { "path": "packages/buyers" },
     { "path": "packages/testing" },
     { "path": "packages/generator" },
     { "path": "packages/cli" },

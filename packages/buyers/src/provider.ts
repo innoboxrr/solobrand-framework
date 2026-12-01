@@ -1,0 +1,264 @@
+/**
+ * The HTTP side of an app's buyers (docs/buyers.md). Sign-in is SoloBrand's identity exchange
+ * (`beginIdentity` / `completeIdentity` of @solobrand/auth, P24-35): an e-mail link or Google, with
+ * no password, no OAuth client and nothing kept by SoloBrand. The app keeps the buyer (`buyers`) and
+ * its session (`buyer_sessions`, cookie `sb_buyer`), apart from the team's users and sessions.
+ *
+ *   GET  {prefix}/access/options            → { google, email }: whether sign-in can work here
+ *   POST {prefix}/access/email {email,next} → 202: SoloBrand mails the link (never says if the address exists)
+ *   GET  {prefix}/access/google?next=       → 302 to Google through SoloBrand
+ *   GET  {prefix}/access/callback           → the code redeemed once: session cookie, 302 to next
+ *   POST {prefix}/logout                    → 204, the session ends
+ *   GET  {prefix}/me                        → the buyer (401 signed out)
+ *   PUT  {prefix}/me {name?, phone?}        → the buyer, updated
+ *
+ * An app's own buyer routes (cart, orders, favourites…) call `requireBuyer(ctx)`. The first sign-in
+ * of a new buyer emits `user.registered` to the app's CRM, only when the app turned it on
+ * (`events.enabled('user.registered')`, P24-120): off, nothing about the buyer leaves the app.
+ */
+import { beginIdentity, completeIdentity, type IdentityProvider } from '@solobrand/auth';
+import { AppError, type Application, type ServiceProvider } from '@solobrand/core';
+import { dbTokens, type Database } from '@solobrand/db';
+import { kernelRegistry, respond, type HttpContext } from '@solobrand/http';
+import { platformToken, type PlatformClient } from '@solobrand/platform';
+import { buyersMessages } from './messages.js';
+import { buyerBySession, buyerView, endBuyerSession, findOrCreateBuyer, normalizeEmail, startBuyerSession, type Buyer, type BuyerRow } from './service.js';
+
+export const BUYER_COOKIE = 'sb_buyer';
+const NEXT_COOKIE = 'sb_buyer_next';
+const NEXT_SECONDS = 15 * 60;
+
+export interface BuyersProviderOptions {
+  /** Where the routes live (default `/api/buyer`). */
+  readonly prefix?: string;
+  /** The buyer's page on the site: where sign-in lands by default and where a failure is told (default `/mi-cuenta`). */
+  readonly landing?: string;
+  /** How long a session lasts (default 30 days). */
+  readonly sessionDays?: number;
+  /** Named middleware on the routes that send mail or start a sign-in (a per-IP limiter of the app); the callback needs none: its code works once. */
+  readonly throttle?: readonly string[];
+}
+
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const PHONE = /^\+[1-9][0-9]{6,14}$/;
+const NEXT = /^\/[A-Za-z0-9/_?=&%.,~-]{0,300}$/;
+
+function readCookie(ctx: HttpContext, name: string): string | null {
+  for (const part of (ctx.request.headers.get('cookie') ?? '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) return decodeURIComponent(part.slice(eq + 1).trim());
+  }
+  return null;
+}
+
+function cookie(ctx: HttpContext, name: string, value: string, maxAge: number, path = '/'): string {
+  const secure = ctx.url.protocol === 'https:' ? '; Secure' : '';
+  return `${name}=${encodeURIComponent(value)}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(maxAge))}${maxAge <= 0 ? '; Expires=Thu, 01 Jan 1970 00:00:00 GMT' : ''}${secure}`;
+}
+
+const noStore = (res: Response): Response => {
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
+};
+
+function goTo(location: string, cookies: readonly string[] = []): Response {
+  const res = new Response(null, { status: 302, headers: { Location: location } });
+  for (const c of cookies) res.headers.append('Set-Cookie', c);
+  return noStore(res);
+}
+
+/** Only a path of this site, never another host (`//evil`) nor the panel. */
+export function safeNext(raw: unknown, landing: string): string {
+  return typeof raw === 'string' && NEXT.test(raw) && !raw.startsWith('//') && !raw.startsWith('/app') && !raw.startsWith('/api') ? raw : landing;
+}
+
+/** A write from another site's page is refused (its Origin, or its Referer when there is no Origin). */
+function sameOrigin(ctx: HttpContext): void {
+  let origin = ctx.request.headers.get('origin');
+  if (origin === null) {
+    const ref = ctx.request.headers.get('referer');
+    try {
+      origin = ref === null ? null : new URL(ref).origin;
+    } catch {
+      origin = null;
+    }
+  }
+  if (origin !== null && origin !== ctx.url.origin) throw new AppError('forbidden', 'buyers.foreign_origin');
+}
+
+async function bodyOf(ctx: HttpContext): Promise<Record<string, unknown>> {
+  try {
+    const v: unknown = await ctx.request.clone().json();
+    return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const dbOf = (ctx: HttpContext): Database => ctx.container.make(dbTokens.database);
+const fieldError = (field: string, key: string): AppError => new AppError('validation_failed', key, { errors: { [field]: [key] } });
+
+const CURRENT = Symbol('buyers.current');
+
+/** The signed-in buyer, or null (no cookie, an ended session, a blocked buyer). Once per request. */
+export async function currentBuyer(ctx: HttpContext): Promise<Buyer | null> {
+  if (ctx.locals.has(CURRENT)) return ctx.locals.get(CURRENT) as Buyer | null;
+  const row = await buyerBySession(dbOf(ctx), readCookie(ctx, BUYER_COOKIE), ctx.app.clock.now());
+  const buyer = row === null ? null : buyerView(row);
+  ctx.locals.set(CURRENT, buyer);
+  return buyer;
+}
+
+/** The signed-in buyer, or 401 `buyers.signed_out`. Every buyer route of the app starts here. */
+export async function requireBuyer(ctx: HttpContext): Promise<Buyer> {
+  const buyer = await currentBuyer(ctx);
+  if (buyer === null) throw new AppError('unauthenticated', 'buyers.signed_out');
+  return buyer;
+}
+
+/** Whether SoloBrand's identity services are linked to this app (cached a few minutes per isolate). */
+let linked: { at: number; ttl: number; ok: boolean } | null = null;
+
+/** Tests only. */
+export function forgetLinkedIdentity(): void {
+  linked = null;
+}
+
+async function identityLinked(platform: PlatformClient): Promise<boolean> {
+  const now = Date.now();
+  if (linked !== null && now - linked.at < linked.ttl) return linked.ok;
+  try {
+    const r = await platform.services.call<{ services?: unknown }>('services.linked', {});
+    const list: unknown[] = r.ok && Array.isArray(r.value.services) ? r.value.services : [];
+    linked = { at: now, ttl: r.ok ? 300_000 : 60_000, ok: list.includes('identity.login') && list.includes('identity.verify') };
+  } catch {
+    linked = { at: now, ttl: 60_000, ok: false };
+  }
+  return linked.ok;
+}
+
+type EventsWithSwitch = PlatformClient['events'] & { enabled?: (type: string) => boolean };
+
+/** `user.registered` to the app's CRM, only when the app turned it on (P24-120). */
+async function announce(app: Application, platform: PlatformClient, row: BuyerRow, provider: IdentityProvider): Promise<void> {
+  const events = platform.events as EventsWithSwitch;
+  if (typeof events.enabled !== 'function' || !events.enabled('user.registered')) return;
+  try {
+    await events.emit({
+      type: 'user.registered',
+      id: `user.registered:${row.id}`,
+      contact: { email: row.email, ...(row.name ? { name: row.name } : {}) },
+      data: { provider, user_id: Number(row.id) },
+    });
+  } catch (error) {
+    app.logger.warn('buyers.announce_failed', { error: error instanceof Error ? error.message : 'unknown' });
+  }
+}
+
+export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProvider {
+  const prefix = options.prefix ?? '/api/buyer';
+  const landing = options.landing ?? '/mi-cuenta';
+  const days = options.sessionDays ?? 30;
+  const throttle = options.throttle ?? [];
+  const accessPath = `${prefix}/access`;
+  const fail = (ctx: HttpContext, why: string, next: string): Response =>
+    goTo(`${landing}?access=${why}${next === landing ? '' : `&next=${encodeURIComponent(next)}`}`, [cookie(ctx, NEXT_COOKIE, '', 0, accessPath)]);
+
+  return {
+    name: 'buyers',
+    register(app: Application) {
+      app.i18n.add('en', buyersMessages.en);
+      app.i18n.add('es', buyersMessages.es);
+
+      kernelRegistry(app).routes((r) =>
+        r.group({ prefix, name: 'buyers.' }, (g) => {
+          g.get('/access/options', async (ctx) => {
+            const on = await identityLinked(ctx.container.make(platformToken));
+            return noStore(respond({ google: on, email: on }));
+          }).name('access.options');
+
+          g.post('/access/email', async (ctx) => {
+            sameOrigin(ctx);
+            const body = await bodyOf(ctx);
+            const email = typeof body['email'] === 'string' ? normalizeEmail(body['email']) : '';
+            if (!EMAIL.test(email) || email.length > 255) throw fieldError('email', 'buyers.email_invalid');
+            const next = safeNext(body['next'], landing);
+            const begun = await beginIdentity(ctx.container.make(platformToken), { provider: 'email', email, returnTo: `${ctx.url.origin}${accessPath}/callback` });
+            if (!begun.ok) {
+              ctx.app.logger.warn('buyers.email_unavailable', { messageKey: begun.error.messageKey });
+              throw new AppError('unavailable', 'buyers.unavailable');
+            }
+            const res = noStore(respond({ sent: true }, 202));
+            res.headers.append('Set-Cookie', begun.value.setCookie);
+            res.headers.append('Set-Cookie', cookie(ctx, NEXT_COOKIE, next, NEXT_SECONDS, accessPath));
+            return res;
+          }).name('access.email').middleware(...throttle);
+
+          g.get('/access/google', async (ctx) => {
+            const next = safeNext(ctx.query.get('next'), landing);
+            const begun = await beginIdentity(ctx.container.make(platformToken), { provider: 'google', returnTo: `${ctx.url.origin}${accessPath}/callback` }).catch(() => null);
+            if (begun === null || !begun.ok || begun.value.redirectTo === null || !begun.value.redirectTo.startsWith('https://')) {
+              ctx.app.logger.warn('buyers.google_unavailable', {});
+              return fail(ctx, 'unavailable', next);
+            }
+            return goTo(begun.value.redirectTo, [begun.value.setCookie, cookie(ctx, NEXT_COOKIE, next, NEXT_SECONDS, accessPath)]);
+          }).name('access.google').middleware(...throttle);
+
+          g.get('/access/callback', async (ctx) => {
+            const next = safeNext(readCookie(ctx, NEXT_COOKIE), landing);
+            const platform = ctx.container.make(platformToken);
+            const done = await completeIdentity(platform, ctx.request).catch(() => null);
+            if (done === null || !done.ok) {
+              const key = done?.ok === false ? done.error.messageKey : '';
+              return fail(ctx, key.endsWith('.cancelled') ? 'cancelled' : key.endsWith('.email_not_verified') ? 'unverified' : 'failed', next);
+            }
+            const { identity, clearCookie } = done.value;
+            if (!identity.emailVerified) return fail(ctx, 'unverified', next);
+            const db = dbOf(ctx);
+            const now = ctx.app.clock.now();
+            const { row, created } = await findOrCreateBuyer(db, identity.email, identity.name, now.toISOString());
+            if (row.blocked_at !== null && row.blocked_at !== undefined) return fail(ctx, 'blocked', next);
+            const token = await startBuyerSession(db, Number(row.id), now, days);
+            if (created) await announce(app, platform, row, identity.provider);
+            return goTo(next, [clearCookie, cookie(ctx, NEXT_COOKIE, '', 0, accessPath), cookie(ctx, BUYER_COOKIE, token, days * 86_400)]);
+          }).name('access.callback');
+
+          g.post('/logout', async (ctx) => {
+            sameOrigin(ctx);
+            const token = readCookie(ctx, BUYER_COOKIE);
+            if (token !== null) await endBuyerSession(dbOf(ctx), token);
+            const res = new Response(null, { status: 204 });
+            res.headers.append('Set-Cookie', cookie(ctx, BUYER_COOKIE, '', 0));
+            return noStore(res);
+          }).name('logout');
+
+          g.get('/me', async (ctx) => noStore(respond(await requireBuyer(ctx)))).name('me');
+
+          g.put('/me', async (ctx) => {
+            sameOrigin(ctx);
+            const buyer = await requireBuyer(ctx);
+            const body = await bodyOf(ctx);
+            const sets: string[] = [];
+            const params: (string | number | null)[] = [];
+            if (body['name'] !== undefined) {
+              const name = typeof body['name'] === 'string' ? body['name'].trim() : '';
+              if (name === '' || name.length > 120) throw fieldError('name', 'buyers.name_invalid');
+              sets.push('name = ?');
+              params.push(name);
+            }
+            if (body['phone'] !== undefined) {
+              const phone = body['phone'] === null || body['phone'] === '' ? null : typeof body['phone'] === 'string' ? body['phone'].trim() : '';
+              if (phone !== null && !PHONE.test(phone)) throw fieldError('phone', 'buyers.phone_invalid');
+              sets.push('phone = ?');
+              params.push(phone);
+            }
+            const db = dbOf(ctx);
+            if (sets.length > 0) await db.execute(`update buyers set ${sets.join(', ')}, updated_at = ? where id = ?`, [...params, ctx.app.clock.now().toISOString(), buyer.id]);
+            const row = await db.first<BuyerRow>('select id, email, name, phone, blocked_at, created_at from buyers where id = ? limit 1', [buyer.id]);
+            return noStore(respond(row === null ? null : buyerView(row)));
+          }).name('me.update');
+        }),
+      );
+    },
+  };
+}
