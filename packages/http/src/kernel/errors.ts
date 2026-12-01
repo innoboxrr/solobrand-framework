@@ -8,7 +8,6 @@
 import { STATUS, type AppErrorShape, type Application, type Translator } from '@solobrand/core';
 import { parseMessageKey } from '@solobrand/validation';
 import type { Envelope } from '../contracts.js';
-import { UnsupportedMediaTypeError } from '../context/body.js';
 
 export const SUPPORTED_LOCALES = ['es', 'en'] as const;
 
