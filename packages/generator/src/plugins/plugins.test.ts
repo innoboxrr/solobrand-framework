@@ -2,9 +2,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MANIFEST_PATH, type AppSpec } from '../contracts.js';
+import { MANIFEST_PATH, type AppSpec, type PieceGenerator } from '../contracts.js';
 import { guardWith, verifyWith } from '../checks/checks.js';
-import { generateWith } from '../engine/generate.js';
+import { composeAppPlugins, generateWith } from '../engine/generate.js';
 import { memoryFileSystem } from '../engine/fs.js';
 import { parseManifest } from '../manifest/manifest.js';
 import { GENERATOR_VERSION } from '../manifest/version.js';
@@ -187,5 +187,56 @@ describe('app plugins in the generator', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('sb generate --plugins (composeAppPlugins)', () => {
+  // A stand-in for app.json's generated code: one file with a hueco.
+  const stub: PieceGenerator = {
+    name: 'stub',
+    generate: (_app, model) => (model === null ? [{ path: 'app/routes/index.ts', contents: '// generated\n// @hueco extra\n// @fin-hueco\nexport {};\n', kind: 'generated', generator: 'stub' }] : []),
+  };
+  const ROUTES = 'r/app/routes/index.ts';
+
+  it('composes a plugin copied in and touches nothing else, not even a file edited outside its huecos', async () => {
+    const base = shop();
+    const withoutCoupons = Object.fromEntries(Object.entries(base).filter(([k]) => !k.includes('s.e.coupons')));
+    const fs = memoryFileSystem({ ...withoutCoupons, 'r/app.json': JSON.stringify(spec) });
+    await generateWith(spec, fs, { root: 'r' }, [stub]);
+    const before = parseManifest(await fs.read(`r/${MANIFEST_PATH}`));
+    // The client edited the generated file outside its hueco: verify reports it, compose leaves it.
+    const edited = `${(await fs.read(ROUTES)) ?? ''}export const mine = 1;\n`;
+    await fs.write(ROUTES, edited);
+    // SoloBrand's marketplace copies a plugin in.
+    for (const [k, v] of Object.entries(base)) if (k.includes('s.e.coupons')) await fs.write(k, v);
+
+    const report = await composeAppPlugins(spec, fs, { root: 'r' });
+    expect(report.written).toEqual(expect.arrayContaining([APP_COMPOSITION, WEB_COMPOSITION, MANIFEST_PATH]));
+    expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain("../plugins/s.e.coupons/app/index.js");
+    expect(await fs.read(ROUTES)).toBe(edited);
+    const after = parseManifest(await fs.read(`r/${MANIFEST_PATH}`));
+    expect(after?.files['app/routes/index.ts']).toEqual(before?.files['app/routes/index.ts']);
+    expect(after?.spec).toBe(before?.spec);
+    // Afterwards the composition is in sync (verify is clean); the client's edit is still caught (guard).
+    expect(await verifyWith(fs, 'r', [stub])).toEqual([]);
+    expect((await guardWith(fs, 'r', [stub])).map((f) => f.path)).toEqual(['app/routes/index.ts']);
+    // Again: nothing to do.
+    expect((await composeAppPlugins(spec, fs, { root: 'r' })).written).toEqual([]);
+  });
+
+  it('refuses a broken plugin with the same checks as generate, and writes nothing', async () => {
+    const fs = memoryFileSystem({ ...shop(), 'r/app.json': JSON.stringify(spec) });
+    await generateWith(spec, fs, { root: 'r' }, []);
+    const composition = await fs.read(`r/${APP_COMPOSITION}`);
+    const manifestText = await fs.read(`r/${MANIFEST_PATH}`);
+    await fs.write('r/plugins/s.e.coupons/lang/en.json', JSON.stringify({ 'other.title': 'X' }));
+    await expect(composeAppPlugins(spec, fs, { root: 'r' })).rejects.toThrow();
+    expect(await fs.read(`r/${APP_COMPOSITION}`)).toBe(composition);
+    expect(await fs.read(`r/${MANIFEST_PATH}`)).toBe(manifestText);
+  });
+
+  it('needs an app generated once', async () => {
+    const fs = memoryFileSystem(shop());
+    await expect(composeAppPlugins(spec, fs, { root: 'r' })).rejects.toThrow(/run `sb generate` once first/);
   });
 });

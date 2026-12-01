@@ -22,6 +22,7 @@ export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   'dev',
   'strict',
   'yes',
+  'plugins',
 ]);
 
 const SHORT: Readonly<Record<string, string>> = { h: 'help', v: 'version', f: 'force', D: 'dev', y: 'yes' };

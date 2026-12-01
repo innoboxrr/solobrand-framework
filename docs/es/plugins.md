@@ -122,6 +122,15 @@ lleva.
 Son archivos **generados**: `sb guard` rechaza una edición a mano. Si algo no encaja, `sb generate`
 no escribe nada y dice cada problema. Al arrancar, `definePlugins` vuelve a comprobarlo todo.
 
+### Sólo la composición: `sb generate --plugins`
+
+Tras copiar o quitar la carpeta de un plugin (el marketplace de SoloBrand lo hace así),
+`sb generate --plugins` escribe **sólo** la composición y sus entradas en `.solobrand/manifest.json`.
+No toca ningún otro archivo generado, ni siquiera uno editado fuera de sus huecos: eso lo sigue
+reportando `sb guard`, nunca lo «arregla» este comando. Hace las mismas comprobaciones que
+`sb generate` (manifiesto, textos, prefijos de migraciones, imports entre plugins) y, si algo falla,
+no escribe nada y termina con código 1. La app tiene que haberse generado una vez antes.
+
 ## Conectarlo en la app
 
 ```ts

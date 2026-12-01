@@ -249,6 +249,62 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   return { written, unchanged, skipped, orphans, obsolete, files: files.map((f) => f.path), refused };
 }
 
+/** What `composeAppPlugins` did. */
+export interface ComposeReport {
+  readonly written: readonly string[];
+  readonly unchanged: readonly string[];
+}
+
+/**
+ * Only the app's plugin composition (`sb generate --plugins`): after a plugin or theme folder was
+ * copied in or taken out (SoloBrand's marketplace, P24-116), write the composition files and their
+ * manifest entries, and touch nothing else. Every other generated file stays exactly as it is,
+ * even one edited outside its huecos: that is `sb verify`'s to report, never this command's to
+ * "fix". The plugin checks are the same as `sb generate`'s (a broken manifest, texts, migration
+ * prefixes, cross imports…): they throw, and nothing is written. The app must have been generated
+ * once (`.solobrand/manifest.json`).
+ */
+export async function composeAppPlugins(spec: AppSpec, fs: FileSystem, options: Pick<EngineOptions, 'root' | 'dryRun'>): Promise<ComposeReport> {
+  const root = options.root;
+  const issues = validateSpec(spec);
+  if (issues.length > 0) throw specError(issues);
+  const previous = await readManifest(fs, root);
+  if (previous === null) throw new Error('generator: no .solobrand/manifest.json; run `sb generate` once first');
+  const pieces = await withAppPlugins(fs, root, [], previous);
+  const files = collectFiles(spec, pieces);
+  const planned = await planFiles(files, fs, root);
+
+  const written: string[] = [];
+  const unchanged: string[] = [];
+  const writes: PendingWrite[] = [];
+  for (const p of planned) {
+    if (p.contents === null || p.contents === p.current) {
+      unchanged.push(p.file.path);
+      continue;
+    }
+    written.push(p.file.path);
+    writes.push({ path: p.file.path, contents: p.contents });
+  }
+
+  // The manifest keeps every other entry (and its spec hash and framework) as it was.
+  const own = await buildManifest(spec, files);
+  const manifest = { ...previous, files: { ...previous.files, ...own.files } };
+  const text = serializeManifest(manifest);
+  const manifestPath = joinPath(root, MANIFEST_PATH);
+  if ((await fs.read(manifestPath)) !== text) {
+    written.push(MANIFEST_PATH);
+    writes.push({ path: MANIFEST_PATH, contents: text });
+  } else {
+    unchanged.push(MANIFEST_PATH);
+  }
+
+  if (options.dryRun !== true) {
+    if (isConfined(fs)) for (const w of writes) await fs.assertInside(root, w.path);
+    for (const w of writes) await writeUnder(fs, root, w.path, w.contents);
+  }
+  return { written, unchanged };
+}
+
 /** app.json → files, with the registered pieces. */
 export async function generate(spec: AppSpec, fs: FileSystem, options: EngineOptions): Promise<EngineReport> {
   return generateWith(spec, fs, options, await registeredPieces());

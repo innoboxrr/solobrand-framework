@@ -3,7 +3,7 @@
  * the generator (@solobrand/generator) on the app's real files.
  * Findings print as `path:line  message  [kind]`; any finding exits 1.
  */
-import { audit, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
+import { audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
@@ -49,6 +49,21 @@ export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFile
     ctx.out.error(t('cli.generate.spec_invalid', { count: spec.findings.length }));
     setData(ctx, { findings: json(spec.findings) });
     return { code: 1, report: null };
+  }
+  // `--plugins`: only the plugin composition and its manifest entries (SoloBrand's marketplace
+  // runs it after copying a plugin in; P24-116). Nothing else is written, nothing is pruned.
+  if (ctx.flags['plugins'] === true) {
+    try {
+      const composed = await composeAppPlugins(spec.spec, fs, { root, dryRun });
+      for (const p of composed.written) ctx.out.info(`  ${dryRun ? '~' : '+'} ${p}`);
+      ctx.out.success(t('cli.generate.plugins_done', { written: composed.written.length, unchanged: composed.unchanged.length }));
+      setData(ctx, { dryRun, written: composed.written, unchanged: composed.unchanged });
+      return { code: 0, report: null };
+    } catch (e) {
+      if (!(e instanceof OutsideRootError)) throw e;
+      ctx.out.error(t('cli.generate.outside_root', { path: e.path }));
+      return { code: 1, report: null };
+    }
   }
   let report: EngineReport;
   try {
@@ -102,7 +117,7 @@ export function makeGenerateCommand(name: 'generate' | 'import', fs?: FileSystem
   return {
     name,
     description: name === 'generate' ? 'cli.generate.description' : 'cli.import.description',
-    usage: `sb ${name} [--dry-run] [--force] [--prune]`,
+    usage: `sb ${name} [--dry-run] [--force] [--prune] [--plugins]`,
     async run(ctx) {
       return (await runGenerate(ctx, fs, confirm())).code;
     },

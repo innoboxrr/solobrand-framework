@@ -122,6 +122,15 @@ so an agency rewords a plugin without touching its folder and an update does not
 They are **generated** files: `sb guard` refuses a hand edit. When something does not fit,
 `sb generate` writes nothing and names every problem. At boot, `definePlugins` checks it all again.
 
+### Only the composition: `sb generate --plugins`
+
+After a plugin folder is copied in or taken out (SoloBrand's marketplace does exactly that),
+`sb generate --plugins` writes **only** the composition and its entries in
+`.solobrand/manifest.json`. It touches no other generated file, not even one edited outside its
+huecos: `sb guard` keeps reporting that, this command never "fixes" it. It runs the same checks as
+`sb generate` (manifest, texts, migration prefixes, imports between plugins) and, when one fails,
+writes nothing and exits 1. The app must have been generated once before.
+
 ## Wiring it into the app
 
 ```ts

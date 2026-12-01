@@ -40,6 +40,8 @@ export {
 export {
   generate,
   generateWith,
+  composeAppPlugins,
+  type ComposeReport,
   collectFiles,
   planFiles,
   orphanPath,
