@@ -1,5 +1,16 @@
 # @solobrand/cli
 
+## 0.1.9
+
+### Patch Changes
+
+- 688bf90: `sb generate --plugins` (`composeAppPlugins`): writes only the plugin composition and its manifest entries after a plugin folder is copied in or taken out, with the same plugin checks as `sb generate`; every other generated file is left as it is.
+- Updated dependencies [688bf90]
+  - @solobrand/generator@0.1.9
+  - @solobrand/core@0.1.9
+  - @solobrand/db@0.1.9
+  - @solobrand/plugins@0.1.9
+
 ## 0.1.8
 
 ### Patch Changes
