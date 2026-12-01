@@ -22,7 +22,8 @@ export interface PlatformClient {
     emit(event: Omit<PlatformEvent, 'id' | 'occurredAt'> & Partial<Pick<PlatformEvent, 'id' | 'occurredAt'>>): Promise<void>;
   };
   readonly services: {
-    call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>): Promise<Result<O>>;
+    call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>, options?: { idempotencyKey?: string }): Promise<Result<O>>;
+    wait<O = unknown>(operationId: string, options?: { timeoutMs?: number; intervalMs?: number }): Promise<Result<O>>;
   };
   readonly mail: {
     send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>>;
@@ -42,6 +43,7 @@ export function createPlatformClient(
 |---|---|
 | `events.emit()` | Enviar eventos al CRM. Ver [Eventos y el CRM](./events-crm) |
 | `services.call()` | Pedir un servicio de SoloBrand por nombre (IA, imágenes…) |
+| `services.wait()` | Esperar una operación que quedó `pending` (sondea `operations.get`, gratis) |
 | `mail.send()` | Mandar un correo desde tu app |
 
 Lo normal es registrar `platformProvider()` en `bootstrap/app.ts`, que enlaza `platformToken`. Los
@@ -49,6 +51,25 @@ servicios sólo piden `SOLOBRAND_SERVICES_URL` y `SOLOBRAND_APP_TOKEN`; si falta
 `services.call` y el correo responden `platform.env_missing` con su nombre, y los eventos del CRM
 siguen saliendo (piden sólo `SOLOBRAND_EVENTS_URL` y `SOLOBRAND_EVENTS_KEY`). Cómo se activa, en
 [Eventos y el CRM](./events-crm#activar-el-puente).
+
+### Servicios lentos: idempotencia y `wait()`
+
+Una petición a SoloBrand se corta a los 10 s, pero hay servicios que tardan más (una imagen, una
+respuesta larga). Cada llamada es una **operación** en SoloBrand y su resultado se guarda, así que lo
+que se pagó nunca se pierde:
+
+- Manda `idempotencyKey`: la misma clave dos veces es UNA operación (una reserva, un cobro). Una
+  llamada cortada por el tiempo se repite tal cual con la misma clave.
+- Un servicio que no termina a tiempo contesta `{ status: 'pending', operation_id }`. Léelo después
+  con `services.wait(operation_id)`, que sondea `operations.get` (gratis) hasta que termine, falle o
+  pase `timeoutMs` (20 s por omisión); entonces responde `platform.pending` y lo intentas más tarde.
+
+```ts
+const clave = `portada-${post.id}`;
+const inicio = await platform.services.call<{ status: string; operation_id: string }>('ai.image', { prompt }, { idempotencyKey: clave });
+if (!inicio.ok) throw new AppError(inicio.error.code, inicio.error.messageKey);
+const listo = inicio.value.status === 'pending' ? await platform.services.wait(inicio.value.operation_id) : inicio;
+```
 
 ### El token de la app
 

@@ -1,5 +1,5 @@
 import { AppError, createLogger, err, ok, redactString, SECRET_KEY_PATTERN, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
-import type { PlatformClient, SaleInput } from './index.js';
+import type { PlatformClient, SaleInput, ServiceCallOptions, ServiceWaitOptions } from './index.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv, type EventsEnv, type ServicesEnv } from './env.js';
 import { outboxDelayMs, type EventOutbox } from './outbox.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
@@ -88,6 +88,11 @@ export function scrubData(value: unknown, depth = 0): unknown {
 }
 
 const CURRENCY = /^[A-Z]{3}$/;
+
+/** What SoloBrand accepts as `idempotency_key`: 1–191 printable characters, no spaces. */
+export function isValidIdempotencyKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length >= 1 && key.length <= 191 && /^[!-~]+$/.test(key);
+}
 const RETRYABLE = (status: number): boolean => status >= 500 || status === 429;
 
 export function appError(code: ErrorCode, messageKey: string, extra: { params?: Record<string, string | number>; errors?: Record<string, readonly string[]> } = {}): AppErrorShape {
@@ -439,7 +444,10 @@ export function buildPlatformClient(
   // ── services ──
   const servicesBase = servicesEnv.ok ? servicesEnv.value.servicesUrl.href.replace(/\/+$/, '') : '';
 
-  async function call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>): Promise<Result<O>> {
+  async function call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>, options: ServiceCallOptions = {}): Promise<Result<O>> {
+    if (options.idempotencyKey !== undefined && !isValidIdempotencyKey(options.idempotencyKey)) {
+      return err(appError('validation_failed', 'platform.idempotency_invalid'));
+    }
     if (!isValidName(service)) {
       logger.error('platform.service_invalid', {});
       return err(appError('internal', 'platform.service_invalid', { params: { service: String(service).slice(0, 40) } }));
@@ -458,7 +466,8 @@ export function buildPlatformClient(
           method: 'POST',
           redirect: 'manual',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${appToken}` },
-          body: JSON.stringify(input ?? {}),
+          // The key travels in the INPUT (a reserved field SoloBrand reads before validating).
+          body: JSON.stringify(options.idempotencyKey !== undefined ? { ...(input ?? {}), idempotency_key: options.idempotencyKey } : (input ?? {})),
         }),
       );
     } catch (error) {
@@ -493,6 +502,31 @@ export function buildPlatformClient(
     return ok(body as O);
   }
 
+  /** Polls `operations.get` until the operation leaves `pending` or the time runs out (P24-76). */
+  async function wait<O = unknown>(operationId: string, options: ServiceWaitOptions = {}): Promise<Result<O>> {
+    if (!/^[1-9][0-9]{0,18}$/.test(String(operationId))) {
+      return err(appError('validation_failed', 'platform.invalid_input'));
+    }
+    const timeout = Math.max(0, options.timeoutMs ?? 20_000);
+    const interval = Math.max(250, options.intervalMs ?? 1_000);
+    const started = clock.now().getTime();
+    for (;;) {
+      const r = await call<Record<string, unknown>>('operations.get', { operation_id: Number(operationId) });
+      if (!r.ok) return r;
+      const value = r.value ?? {};
+      const status = value['status'];
+      if (status === 'succeeded') return ok(value as O);
+      if (status === 'failed') {
+        logger.warn('platform.operation_failed', { operation_id: operationId, reason: typeof value['reason'] === 'string' ? value['reason'] : 'unknown' });
+        return err(errorForReason({ reason: value['reason'] }, 200, 'operations.get'));
+      }
+      if (clock.now().getTime() - started + interval > timeout) {
+        return err(appError('unavailable', 'platform.pending', { params: { operation_id: String(operationId) } }));
+      }
+      await sleep(interval);
+    }
+  }
+
   // ── mail ──
   async function send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>> {
     const lineBreak = /[\r\n]/;
@@ -520,7 +554,7 @@ export function buildPlatformClient(
       emit,
       sale: { paid: saleEmitter('crm.sale.paid'), refunded: saleEmitter('crm.sale.refunded'), failed: saleEmitter('crm.sale.failed') },
     },
-    services: { call },
+    services: { call, wait },
     mail: { send },
   };
 }

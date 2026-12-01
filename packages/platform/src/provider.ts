@@ -80,7 +80,7 @@ function unconfiguredClient(state: Problem, app: Application, outbox: () => Even
     };
   return {
     events: { emit, sale: { paid: sale('crm.sale.paid'), refunded: sale('crm.sale.refunded'), failed: sale('crm.sale.failed') } },
-    services: { call: async () => err(problem()) },
+    services: { call: async () => err(problem()), wait: async () => err(problem()) },
     mail: { send: async () => err(problem()) },
   };
 }

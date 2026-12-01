@@ -43,6 +43,24 @@ return { summary: summary.value.text };
 
 The service names and their inputs are defined by SoloBrand's catalogue, not by the framework.
 
+### Slow services: idempotency and `wait()`
+
+A request to SoloBrand is cut at 10 s, but some services take longer (an image, a long answer). Every
+call is an **operation** on SoloBrand and its result is stored, so nothing paid for is lost:
+
+- Pass `idempotencyKey`: the same key twice is ONE operation (one hold, one charge). A call cut by the
+  timeout can simply be repeated with the same key.
+- A service that does not finish in time answers `{ status: 'pending', operation_id }`. Read it later
+  with `services.wait(operation_id)`, which polls the free `operations.get` until it succeeds, fails,
+  or `timeoutMs` (default 20 s) passes — then it answers `platform.pending` and you try again later.
+
+```ts
+const key = `cover-${post.id}`;
+const started = await platform.services.call<{ status: string; operation_id: string }>('ai.image', { prompt }, { idempotencyKey: key });
+if (!started.ok) throw new AppError(started.error.code, started.error.messageKey);
+const done = started.value.status === 'pending' ? await platform.services.wait(started.value.operation_id) : started;
+```
+
 ### Mail and the `Mailer` port
 
 Account mails (verification, reset, "account already exists", "password changed") are sent by `@solobrand/auth` through a port, `authTokens.mailer`:

@@ -40,6 +40,18 @@ export interface SaleEvents {
   failed(sale: SaleInput): Promise<void>;
 }
 
+export interface ServiceCallOptions {
+  /** 1–191 chars. The same key twice is the same operation on SoloBrand (never charged twice). */
+  readonly idempotencyKey?: string;
+}
+
+export interface ServiceWaitOptions {
+  /** How long to keep polling. Default 20 000 ms (fits a Worker request). */
+  readonly timeoutMs?: number;
+  /** Between polls. Default 1 000 ms, never under 250. */
+  readonly intervalMs?: number;
+}
+
 export interface PlatformClient {
   readonly events: {
     /** Fire-and-keep: queued with waitUntil, retried; a failure is logged, never thrown at the user. */
@@ -48,7 +60,18 @@ export interface PlatformClient {
     readonly sale: SaleEvents;
   };
   readonly services: {
-    call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>): Promise<Result<O>>;
+    /**
+     * Calls a SoloBrand service. With `idempotencyKey` the same key twice is ONE operation on
+     * SoloBrand (one hold, one charge): a call cut by the 10 s timeout can be repeated safely, or
+     * its result read with `wait()`. A slow service answers `{ status: 'pending', operation_id }`.
+     */
+    call<O = unknown>(service: string, input: Readonly<Record<string, unknown>>, options?: ServiceCallOptions): Promise<Result<O>>;
+    /**
+     * Waits for an operation (`operation_id` from a `pending` answer) by polling `operations.get`,
+     * which is free. Resolves with its value once it succeeded, its error once it failed, or
+     * `platform.pending` (with `{operation_id}`) when `timeoutMs` passes first — call again later.
+     */
+    wait<O = unknown>(operationId: string, options?: ServiceWaitOptions): Promise<Result<O>>;
   };
   readonly mail: {
     send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>>;

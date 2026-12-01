@@ -368,6 +368,51 @@ describe('services.call', () => {
   });
 });
 
+describe('services: idempotency and wait (P24-76)', () => {
+  it('sends the idempotency key in the input, and refuses a bad one without a fetch', async () => {
+    const t = harness([json({ ok: true, value: { status: 'pending', operation_id: '42' } }, 202)]);
+    const r = await t.client.services.call('ai.chat', { prompt: 'hola' }, { idempotencyKey: 'pedido-7' });
+    expect(r).toEqual({ ok: true, value: { status: 'pending', operation_id: '42' } });
+    expect(JSON.parse(t.calls[0]!.body)).toEqual({ prompt: 'hola', idempotency_key: 'pedido-7' });
+
+    for (const bad of ['', 'con espacio', 'x'.repeat(192)]) {
+      expect(await t.client.services.call('ai.chat', {}, { idempotencyKey: bad })).toMatchObject({ ok: false, error: { messageKey: 'platform.idempotency_invalid' } });
+    }
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it('wait() polls operations.get until the operation succeeds', async () => {
+    const t = harness([
+      json({ ok: true, value: { status: 'pending', operation_id: '42' } }),
+      json({ ok: true, value: { status: 'succeeded', operation_id: '42', text: 'listo' } }),
+    ]);
+    const r = await t.client.services.wait<{ text: string }>('42', { intervalMs: 500 });
+    expect(r).toEqual({ ok: true, value: { status: 'succeeded', operation_id: '42', text: 'listo' } });
+    expect(t.calls.map((c) => c.url)).toEqual([
+      'https://api.solobrand.test/v1/services/operations.get',
+      'https://api.solobrand.test/v1/services/operations.get',
+    ]);
+    expect(JSON.parse(t.calls[0]!.body)).toEqual({ operation_id: 42 });
+    expect(t.sleeps).toEqual([500]);
+  });
+
+  it('wait() maps a failed operation to its error and gives up with platform.pending after timeoutMs', async () => {
+    const t = harness([
+      json({ ok: true, value: { status: 'failed', operation_id: '9', reason: 'no_credits' } }),
+      json({ ok: true, value: { status: 'pending', operation_id: '10' } }),
+    ]);
+    expect(await t.client.services.wait('9')).toMatchObject({ ok: false, error: { messageKey: 'platform.no_credits' } });
+    expect(await t.client.services.wait('10', { timeoutMs: 100 })).toMatchObject({ ok: false, error: { code: 'unavailable', messageKey: 'platform.pending', params: { operation_id: '10' } } });
+    expect(t.sleeps).toEqual([]);
+  });
+
+  it('wait() refuses an id that is not a positive integer, without a fetch', async () => {
+    const t = harness();
+    expect(await t.client.services.wait('../x')).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    expect(t.calls).toHaveLength(0);
+  });
+});
+
 describe('mail', () => {
   it('sends through the mail.send service', async () => {
     const t = harness([json({ ok: true })]);
