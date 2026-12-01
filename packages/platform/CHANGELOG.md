@@ -1,5 +1,14 @@
 # @solobrand/platform
 
+## 0.1.8
+
+### Patch Changes
+
+- `events.enabled(type)`: whether the app's CRM source accepts a type, read from `SOLOBRAND_EVENTS_TYPES` (written by SoloBrand). Optional events such as `user.registered` (off by default, switched on per app in SoloBrand) are emitted only when it is true; an app not linked to its CRM answers false.
+  - @solobrand/auth@0.1.8
+  - @solobrand/core@0.1.8
+  - @solobrand/db@0.1.8
+
 ## 0.1.7
 
 ### Patch Changes

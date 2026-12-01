@@ -9,6 +9,20 @@ import { AppError } from '@solobrand/core';
  * An app linked only as an event source has the first two; its events go out all the same.
  */
 export const EVENTS_ENV_KEYS = ['SOLOBRAND_EVENTS_URL', 'SOLOBRAND_EVENTS_KEY'] as const;
+
+/**
+ * The event types the app's CRM source accepts, comma separated. SoloBrand writes it when it links
+ * the app to its source and again when someone switches an optional event on or off for this app
+ * (e.g. `user.registered`). Missing means none: an optional event is OFF unless it is listed here.
+ */
+export const EVENTS_TYPES_KEY = 'SOLOBRAND_EVENTS_TYPES';
+
+/** The types listed in `SOLOBRAND_EVENTS_TYPES` (empty when it is missing or not a string). */
+export function readEnabledEventTypes(env: Readonly<Record<string, unknown>>): ReadonlySet<string> {
+  const raw = env[EVENTS_TYPES_KEY];
+  if (typeof raw !== 'string') return new Set();
+  return new Set(raw.split(',').map((t) => t.trim()).filter((t) => t !== ''));
+}
 export const SERVICES_ENV_KEYS = ['SOLOBRAND_SERVICES_URL', 'SOLOBRAND_APP_TOKEN'] as const;
 /** All four (events + services): what `readPlatformEnv` and `strict: true` require. */
 export const PLATFORM_ENV_KEYS = [...EVENTS_ENV_KEYS, ...SERVICES_ENV_KEYS] as const;

@@ -1,6 +1,6 @@
 import { AppError, createLogger, err, ok, redactString, SECRET_KEY_PATTERN, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
 import type { PlatformClient, SaleInput, ServiceCallOptions, ServiceWaitOptions } from './index.js';
-import { readEventsEnv, readPlatformEnv, readServicesEnv, type EventsEnv, type ServicesEnv } from './env.js';
+import { readEnabledEventTypes, readEventsEnv, readPlatformEnv, readServicesEnv, type EventsEnv, type ServicesEnv } from './env.js';
 import { outboxDelayMs, type EventOutbox } from './outbox.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
 import { ulid } from './ulid.js';
@@ -549,9 +549,11 @@ export function buildPlatformClient(
     return result.ok ? ok(undefined) : result;
   }
 
+  const enabledTypes = readEnabledEventTypes(env);
   return {
     events: {
       emit,
+      enabled: (type: string): boolean => enabledTypes.has(type),
       sale: { paid: saleEmitter('crm.sale.paid'), refunded: saleEmitter('crm.sale.refunded'), failed: saleEmitter('crm.sale.failed') },
     },
     services: { call, wait },

@@ -56,6 +56,12 @@ export interface PlatformClient {
   readonly events: {
     /** Fire-and-keep: queued with waitUntil, retried; a failure is logged, never thrown at the user. */
     emit(event: Omit<PlatformEvent, 'id' | 'occurredAt'> & Partial<Pick<PlatformEvent, 'id' | 'occurredAt'>>): Promise<void>;
+    /**
+     * Whether the app's CRM source accepts this type (`SOLOBRAND_EVENTS_TYPES`). An OPTIONAL event —
+     * `user.registered`, off by default and switched on per app in SoloBrand — is emitted only when
+     * this is true: off, nothing about the app's users leaves the app.
+     */
+    enabled(type: string): boolean;
     /** `crm.sale.*` helpers (accepted change, CONTRACT-CHANGES.md 2nd round, 2026-11-28). */
     readonly sale: SaleEvents;
   };
@@ -122,9 +128,11 @@ export {
 } from './outbox.js';
 export {
   EVENTS_ENV_KEYS,
+  EVENTS_TYPES_KEY,
   MIN_EVENTS_KEY_LENGTH,
   PLATFORM_ENV_KEYS,
   SERVICES_ENV_KEYS,
+  readEnabledEventTypes,
   readEventsEnv,
   readPlatformEnv,
   readServicesEnv,

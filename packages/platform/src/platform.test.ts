@@ -239,6 +239,22 @@ describe('events.emit', () => {
   });
 });
 
+describe('events.enabled (optional events, P24-120)', () => {
+  it('is on only for the types SoloBrand listed for this app', () => {
+    const on = harness([], {}, { ...ENV, SOLOBRAND_EVENTS_TYPES: 'lead.created, user.registered' });
+    expect(on.client.events.enabled('user.registered')).toBe(true);
+    expect(on.client.events.enabled('lead.created')).toBe(true);
+
+    const off = harness([], {}, { ...ENV, SOLOBRAND_EVENTS_TYPES: 'lead.created' });
+    expect(off.client.events.enabled('user.registered')).toBe(false);
+  });
+
+  it('is off when SoloBrand listed nothing (an app not switched on, or an older link)', () => {
+    expect(harness().client.events.enabled('user.registered')).toBe(false);
+    expect(harness([], {}, { ...ENV, SOLOBRAND_EVENTS_TYPES: 7 }).client.events.enabled('user.registered')).toBe(false);
+  });
+});
+
 describe('events.sale', () => {
   it('maps paid/refunded/failed to crm.sale.*', async () => {
     const t = harness();

@@ -91,6 +91,13 @@ describe('platformProvider without SOLOBRAND_*', () => {
     expect(await client.mail.send({ to: 'a@b.co', subject: 's', text: 't' })).toMatchObject({ ok: false, error: { messageKey: 'platform.env_missing' } });
   });
 
+  it('an app not linked to its CRM has no optional event on, even if the types var is there', async () => {
+    const app = createApplication({ env: { SOLOBRAND_EVENTS_TYPES: 'user.registered' }, logger: recorder().logger });
+    app.register(platformProvider());
+    await app.boot();
+    expect(app.make(platformToken).events.enabled('user.registered')).toBe(false);
+  });
+
   it('a wrong var (http URL) also degrades instead of failing the boot', async () => {
     const app = createApplication({ env: { ...ENV, SOLOBRAND_SERVICES_URL: 'http://evil.test/x' }, logger: recorder().logger });
     app.register(platformProvider());

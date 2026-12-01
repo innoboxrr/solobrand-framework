@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/testing",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Tests on the real Workers runtime: factories, per-test D1, actingAs.",
   "license": "MIT",
   "type": "module",
@@ -31,10 +31,10 @@
     "typecheck": "tsc -b --noEmit && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@solobrand/auth": "0.1.7",
-    "@solobrand/core": "0.1.7",
-    "@solobrand/db": "0.1.7",
-    "@solobrand/http": "0.1.7",
+    "@solobrand/auth": "0.1.8",
+    "@solobrand/core": "0.1.8",
+    "@solobrand/db": "0.1.8",
+    "@solobrand/http": "0.1.8",
     "better-sqlite3": "^13.2.0"
   },
   "repository": {

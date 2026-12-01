@@ -79,7 +79,8 @@ function unconfiguredClient(state: Problem, app: Application, outbox: () => Even
       await emit({ type, data: { ...rest, amount_minor, currency }, ...(contact ? { contact } : {}), ...(id !== undefined ? { id } : {}), ...(occurredAt !== undefined ? { occurredAt } : {}) });
     };
   return {
-    events: { emit, sale: { paid: sale('crm.sale.paid'), refunded: sale('crm.sale.refunded'), failed: sale('crm.sale.failed') } },
+    // Not linked to its CRM source: no optional event is on.
+    events: { emit, enabled: () => false, sale: { paid: sale('crm.sale.paid'), refunded: sale('crm.sale.refunded'), failed: sale('crm.sale.failed') } },
     services: { call: async () => err(problem()), wait: async () => err(problem()) },
     mail: { send: async () => err(problem()) },
   };
