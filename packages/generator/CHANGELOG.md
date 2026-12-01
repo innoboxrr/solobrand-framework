@@ -1,5 +1,13 @@
 # @solobrand/generator
 
+## 0.1.5
+
+### Patch Changes
+
+- 77dd07f: `sb verify` and `sb guard` now compose the app's plugins and themes like `sb generate` does: an app with `plugins/` no longer gets its `plugins.generated.ts` files reported as obsolete, and a hand edit to them is caught. Nothing to change in your app.
+  - @solobrand/plugins@0.1.5
+  - @solobrand/core@0.1.5
+
 ## 0.1.4
 
 ### Patch Changes
