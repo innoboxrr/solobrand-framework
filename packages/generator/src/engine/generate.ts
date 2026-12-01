@@ -159,6 +159,17 @@ async function keepOrphan(fs: FileSystem, root: string, writes: PendingWrite[], 
   return { path, name, orphan };
 }
 
+/**
+ * The pieces plus the app's plugin composition (plugins/*, themes/*). The composition is produced
+ * once the app has any plugin or theme, and kept (empty) after the last one goes, so the app's
+ * imports never break. generate, verify and guard all use this, so they agree on what is produced.
+ */
+export async function withAppPlugins(fs: FileSystem, root: string, pieces: readonly PieceGenerator[], previous: { readonly files: Readonly<Record<string, unknown>> } | null): Promise<readonly PieceGenerator[]> {
+  const found = await discoverAppPlugins(fs, root);
+  const usesPlugins = found.plugins.length > 0 || found.themes.length > 0 || previous?.files[APP_COMPOSITION] !== undefined;
+  return usesPlugins ? [...pieces, appPluginsPiece(found)] : pieces;
+}
+
 /** generate() with explicit pieces (tests, the CLI with plugins). */
 export async function generateWith(spec: AppSpec, fs: FileSystem, options: EngineOptions, pieces: readonly PieceGenerator[]): Promise<EngineReport> {
   const root = options.root;
@@ -168,11 +179,7 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   const issues = validateSpec(spec);
   if (issues.length > 0) throw specError(issues);
   const previous = await readManifest(fs, root);
-  // App plugins and themes (plugins/*, themes/*): their composition is written once the app has
-  // any, and kept (empty) after the last one goes, so the app's imports never break.
-  const found = await discoverAppPlugins(fs, root);
-  const usesPlugins = found.plugins.length > 0 || found.themes.length > 0 || previous?.files[APP_COMPOSITION] !== undefined;
-  const files = collectFiles(spec, usesPlugins ? [...pieces, appPluginsPiece(found)] : pieces);
+  const files = collectFiles(spec, await withAppPlugins(fs, root, pieces, previous));
   const planned = await planFiles(files, fs, root);
 
   const written: string[] = [];

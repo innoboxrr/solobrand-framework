@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MANIFEST_PATH, type AppSpec } from '../contracts.js';
+import { guardWith, verifyWith } from '../checks/checks.js';
 import { generateWith } from '../engine/generate.js';
 import { memoryFileSystem } from '../engine/fs.js';
 import { parseManifest } from '../manifest/manifest.js';
@@ -43,6 +44,17 @@ describe('app plugins in the generator', () => {
     const fs = memoryFileSystem({ 'r/package.json': '{}' });
     const report = await generateWith(spec, fs, { root: 'r' }, []);
     expect(report.files).toEqual([]);
+  });
+
+  it('verify and guard see the composition too: clean after generate, a hand edit is caught', async () => {
+    const fs = memoryFileSystem(shop({ 'r/app.json': JSON.stringify(spec) }));
+    await generateWith(spec, fs, { root: 'r' }, []);
+    expect(await verifyWith(fs, 'r', [])).toEqual([]);
+    expect(await guardWith(fs, 'r', [])).toEqual([]);
+    const path = `r/${APP_COMPOSITION}`;
+    await fs.write(path, `${(await fs.read(path)) ?? ''}export const hack = 1;
+`);
+    expect((await guardWith(fs, 'r', [])).map((f) => f.path)).toEqual([APP_COMPOSITION]);
   });
 
   it('writes one composition per layer, plugins in dependency order, themes last', async () => {

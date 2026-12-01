@@ -4,7 +4,7 @@
  */
 import { MANIFEST_PATH, type FileSystem, type PieceGenerator } from '../contracts.js';
 import { joinPath, listFiles } from '../engine/fs.js';
-import { collectFiles, generateWith, planFiles } from '../engine/generate.js';
+import { collectFiles, generateWith, planFiles, withAppPlugins } from '../engine/generate.js';
 import { scanHuecos } from '../engine/huecos.js';
 import { skeletonHash, specHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
@@ -28,7 +28,7 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
   if (!spec.ok) return sortFindings([...out, ...spec.findings]);
 
   if ((await specHash(spec.spec)) !== manifest.spec) out.push(finding('stale', SPEC_PATH, 'generator.finding.stale'));
-  const files = collectFiles(spec.spec, pieces);
+  const files = collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest));
   const produced = new Set<string>();
   for (const f of files) {
     produced.add(f.path);
@@ -49,7 +49,7 @@ export async function guardWith(fs: FileSystem, root: string, pieces: readonly P
   const spec = await readSpec(fs, root);
   const expected = new Map<string, string>();
   if (spec.ok && (await specHash(spec.spec)) === manifest.spec) {
-    const files = collectFiles(spec.spec, pieces).filter((f) => f.kind === 'generated' && manifest.files[f.path] !== undefined);
+    const files = collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest)).filter((f) => f.kind === 'generated' && manifest.files[f.path] !== undefined);
     for (const p of await planFiles(files, fs, root)) if (p.contents !== null) expected.set(p.file.path, p.contents);
   }
 
