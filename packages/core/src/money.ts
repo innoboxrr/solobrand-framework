@@ -147,3 +147,27 @@ export function roundPrice(m: Money, rule: PriceRounding): Money {
   const step = (rule === '10' ? 10 : 100) * unit;
   return { minor: Math.ceil(m.minor / step) * step, currency: m.currency };
 }
+
+export interface DisplayedPrice {
+  /** What to show first: the amount in the visitor's currency (with `≈` when converted) or the original. */
+  readonly text: string;
+  /** Converted for display: say so, and show `original` and `asOf` beside it. */
+  readonly approx: boolean;
+  /** The amount as stored (what is charged), when `text` is a conversion. */
+  readonly original: string | null;
+  /** The oldest date of the rates used, when converted. */
+  readonly asOf: string | null;
+}
+
+/**
+ * A price for a visitor who wants `wanted`: the conversion (`≈`, whole units) with the original and
+ * the rate's date beside it, or the original alone when it is already in `wanted` or the rates
+ * cannot connect the two. What is charged is always the original.
+ */
+export function displayPrice(m: Money, wanted: CurrencyCode, rates: readonly Rate[], locale: string, opts: { readonly whole?: boolean } = {}): DisplayedPrice {
+  const original = formatMoney(m, locale, opts.whole === true ? { whole: true } : {});
+  const converted = m.currency === wanted ? null : convert(m, wanted, rates);
+  if (converted === null) return { text: original, approx: false, original: null, asOf: null };
+  const asOf = converted.rates.map((r) => r.asOf).sort()[0] ?? null;
+  return { text: formatMoney(converted.money, locale, { approx: true }), approx: true, original, asOf };
+}

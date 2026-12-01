@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convert, formatMoney, isCurrencyCode, minorUnits, money, roundPrice, type Rate } from './money.js';
+import { convert, displayPrice, formatMoney, isCurrencyCode, minorUnits, money, roundPrice, type Rate } from './money.js';
 
 const rate = (base: string, quote: string, value: number): Rate => ({ base, quote, rate_e8: Math.round(value * 1e8), asOf: '2026-12-01', source: 'ecb' });
 
@@ -43,5 +43,16 @@ describe('money', () => {
     expect(roundPrice(money(24_530_017, 'USD'), '100')).toEqual({ minor: 24_540_000, currency: 'USD' });
     expect(roundPrice(money(150_251, 'JPY'), '0.99')).toEqual({ minor: 150_251, currency: 'JPY' });
     expect(roundPrice(money(5, 'MXN'), 'none')).toEqual({ minor: 5, currency: 'MXN' });
+  });
+});
+
+describe('displayPrice', () => {
+  const rates = [rate('USD', 'MXN', 17.45)];
+  it('converts for a visitor who wants another currency, keeping the original and the rate date', () => {
+    expect(displayPrice(money(450_000_000, 'MXN'), 'USD', rates, 'en-US', { whole: true })).toEqual({ text: '≈ $257,880', approx: true, original: 'MX$4,500,000', asOf: '2026-12-01' });
+  });
+  it('shows the original when it is already in that currency or there is no rate', () => {
+    expect(displayPrice(money(100_000, 'USD'), 'USD', rates, 'en-US')).toEqual({ text: '$1,000.00', approx: false, original: null, asOf: null });
+    expect(displayPrice(money(100_000, 'EUR'), 'USD', rates, 'en-US')).toEqual({ text: '€1,000.00', approx: false, original: null, asOf: null });
   });
 });

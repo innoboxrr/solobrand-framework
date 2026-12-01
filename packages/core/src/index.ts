@@ -7,6 +7,6 @@ export { ConfigRepository, deepMerge, defineConfig } from './config.js';
 export { Events, describeError } from './events.js';
 export { FALLBACK_LOCALE, createTranslator, interpolate } from './i18n.js';
 export { coreMessages } from './messages.js';
-export { convert, formatMoney, isCurrencyCode, minorUnits, money, roundPrice, type Converted, type CurrencyCode, type FormatMoneyOptions, type Money, type PriceRounding, type Rate } from './money.js';
+export { convert, displayPrice, formatMoney, isCurrencyCode, minorUnits, money, roundPrice, type Converted, type CurrencyCode, type DisplayedPrice, type FormatMoneyOptions, type Money, type PriceRounding, type Rate } from './money.js';
 export { fakeClock, systemClock, type FakeClock } from './clock.js';
 export { createLogger, redactString, isSecretKey, secretKind, keyWords, REDACTED, SECRET_KEY_PATTERN, type LogLevel, type LogSink, type LoggerOptions, type StructuredLogger } from './logger.js';
