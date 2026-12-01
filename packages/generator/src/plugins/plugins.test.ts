@@ -125,6 +125,11 @@ describe('app plugins in the generator', () => {
     await expect(generateWith(spec, outside, { root: 'r' }, [])).rejects.toThrow(/auth\.login of s\.e\.cupones must start with cupones\./);
   });
 
+  it('refuses a layer with two entries (web/index.ts and web/index.tsx): which one counts would be a guess', async () => {
+    const fs = memoryFileSystem(shop({ 'r/plugins/s.e.cupones/web/index.ts': 'export default {};\n' }));
+    await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/s\.e\.cupones has two entries for one layer \(web\/index\.ts, web\/index\.tsx\)/);
+  });
+
   it('refuses plugins that do not fit the app (resolution)', async () => {
     const fs = memoryFileSystem(shop({ 'r/plugins/s.e.otra-app/plugin.json': manifest('s.e.otra-app', { targets: { inmobiliaria: '*' }, requires: { 's.e.nada': '*' } }) }));
     await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/is for inmobiliaria, not for ecommerce[\s\S]*requires s\.e\.nada/);

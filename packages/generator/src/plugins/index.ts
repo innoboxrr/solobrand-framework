@@ -98,7 +98,10 @@ async function scan<M extends { id: string }>(
     }
     const layers: Partial<Record<Layer, string>> = {};
     for (const [layer, candidates] of Object.entries(LAYER_FILES) as [Layer, readonly string[]][]) {
-      const hit = candidates.find((c) => files.has(`${dir}/${folder}/${c}`));
+      const hits = candidates.filter((c) => files.has(`${dir}/${folder}/${c}`));
+      // web/index.ts and web/index.tsx together: which one is the entry would be a guess.
+      if (hits.length > 1) issues.push({ path: `${dir}/${folder}`, key: 'plugins.manifest.ambiguous_entry', params: { id: r.manifest.id, files: hits.join(', ') } });
+      const hit = hits[0];
       if (hit !== undefined) layers[layer] = `${dir}/${folder}/${hit.replace(/\.tsx?$/, '')}`;
     }
     const es = `${dir}/${folder}/lang/es.json`;
