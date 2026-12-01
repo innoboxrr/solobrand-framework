@@ -1,5 +1,17 @@
 # @solobrand/plugins
 
+## 0.1.6
+
+### Patch Changes
+
+- c552251: `GET /api/plugins` (and `registry.states()`) now include each plugin's `settings` rules and `services`, so an administration screen can draw the settings form. Label convention: the plugin's text `<module>.settings.<key>`.
+- 6232093: A plugin's `lang/es.json` and `lang/en.json` are composed by `sb generate` (Worker: `plugins.messages`, registered by `pluginsProvider`; browser: `messages` on each `webPlugins` entry). Keys must start with the plugin's module and exist in both languages. A text the app already has in its own `lang/` wins. `Translator.has(locale, key)` is new (optional in the contract). Apps that listed plugin texts by hand can drop that wiring after `sb generate`.
+- Updated dependencies [6232093]
+  - @solobrand/core@0.1.6
+  - @solobrand/db@0.1.6
+  - @solobrand/http@0.1.6
+  - @solobrand/validation@0.1.6
+
 ## 0.1.5
 
 ### Patch Changes
