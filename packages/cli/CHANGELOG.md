@@ -1,5 +1,16 @@
 # @solobrand/cli
 
+## 0.1.11
+
+### Patch Changes
+
+- 24381bd: `sb verify`: the English-schema check follows a `drop`/`dropIfExists` in a loop over a literal array (`for (const t of [...])`, a `const TABLES = [...]` of the file, `.forEach`). A drop it cannot follow is one advisory (`schema_unverifiable`, a warning that never fails `verify`, `fix` or `doctor`) instead of a finding per name it could no longer judge.
+- Updated dependencies [24381bd]
+  - @solobrand/generator@0.1.11
+  - @solobrand/core@0.1.11
+  - @solobrand/db@0.1.11
+  - @solobrand/plugins@0.1.11
+
 ## 0.1.10
 
 ### Patch Changes
