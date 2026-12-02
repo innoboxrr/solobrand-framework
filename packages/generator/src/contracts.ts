@@ -109,6 +109,7 @@ export type FindingKind =
   | 'unknown_hueco'
   | 'hand_rolled_without_mark' // audit: a route/request/policy not in the manifest and not `// @a-mano`
   | 'spanish_identifier' // verify: a table, column or index name of the final schema carries a Spanish word
+  | 'schema_unverifiable' // verify (advisory): a migration drops tables through an expression the replay cannot follow
   | 'spec_invalid';
 
 export interface Finding {
@@ -116,6 +117,8 @@ export interface Finding {
   readonly path: string;
   readonly line?: number;
   readonly message: string;
+  /** Reported, but it does not fail the command (what a check could not judge, never a defect it found). */
+  readonly advisory?: true;
 }
 
 export interface GenerateOptions {

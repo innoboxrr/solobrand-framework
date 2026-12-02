@@ -85,7 +85,7 @@ export async function runChecks(ctx: CommandContext, deps: DoctorDeps = {}): Pro
     if (spec.ok) {
       if (!existsSync(join(ctx.cwd, MANIFEST_PATH))) add('manifest', 'fail', 'cli.doctor.no_manifest');
       else {
-        const findings = await verify(fs, root);
+        const findings = (await verify(fs, root)).filter((f) => f.advisory !== true); // an advisory never fails
         add('manifest', findings.length === 0 ? 'ok' : 'fail', findings.length === 0 ? 'cli.doctor.manifest_ok' : 'cli.doctor.manifest_findings', { count: findings.length });
       }
     }

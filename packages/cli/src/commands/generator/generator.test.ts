@@ -88,6 +88,18 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     expect(await cmd('verify').run(makeCtx(cwd))).toBe(1);
   });
 
+  it('an advisory (what the check could not judge) is printed as a warning and never fails the command', async () => {
+    const advisory: CheckFinding = { kind: 'schema_unverifiable', path: 'database/migrations/x.ts', line: 7, message: 'm', messageKey: 'generator.finding.schema_unverifiable', params: { count: 3 }, advisory: true };
+    const real: CheckFinding = { kind: 'spanish_identifier', path: 'database/migrations/y.ts', message: 'n', messageKey: 'generator.finding.spanish_identifier', params: { table: 't', identifier: 'fecha', word: 'fecha' } };
+    const only = makeCtx(app());
+    expect(await makeCheckCommand('verify', async () => [advisory]).run(only)).toBe(0);
+    expect(only.text()).toContain('! database/migrations/x.ts:7');
+    expect(only.out.collected['findings']).toEqual([{ kind: 'schema_unverifiable', path: 'database/migrations/x.ts', line: 7, message: 'm', advisory: true }]);
+    const both = makeCtx(app());
+    expect(await makeCheckCommand('verify', async () => [advisory, real]).run(both)).toBe(1);
+    expect(both.text()).toContain('verify`: 1 finding(s)');
+  });
+
   it('guard: an edit outside a hueco is a finding with path:line (exit 1); fix puts it back keeping the huecos', async () => {
     const cwd = app();
     await cmd('generate').run(makeCtx(cwd));

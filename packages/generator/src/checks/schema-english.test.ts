@@ -169,6 +169,41 @@ export const migrations: readonly Migration[] = [
     expect(spanishWordIn('Telefono', new Set(['telefono']))).toBeNull();
   });
 
+  it('follows a drop in a loop: an inline array, a const array of the file, or forEach', () => {
+    const files = (up: string, extra = '') => ({
+      'database/migrations/a.ts': CREATE_RESERVAS,
+      'database/migrations/b.ts': migration('2026_01_01_100001_create_clientes', "    schema.create('clientes', (t) => {\n      t.id();\n    });"),
+      'database/migrations/c.ts': migration('2026_02_01_000000_drop_legacy', up, extra),
+    });
+    // the sb-app-1 shape: `for (const table of [...]) { schema.dropIfExists(table); }`
+    expect(judge(files("    for (const table of [\n      'reservas',\n      'clientes',\n    ]) {\n      schema.dropIfExists(table);\n    }"))).toEqual([]);
+    expect(judge(files('    for (const t of LEGACY) schema.drop(t);', "const LEGACY: readonly string[] = ['reservas', 'clientes'] as const;"))).toEqual([]);
+    expect(judge(files('    LEGACY.forEach((name) => schema.dropIfExists(name));', "const LEGACY = ['reservas', 'clientes'];"))).toEqual([]);
+    expect(judge(files("    ['reservas', 'clientes'].forEach(n => {\n      schema.dropIfExists(n);\n    });"))).toEqual([]);
+    // only the names it lists: a table the loop leaves out is still judged
+    expect(judge(files("    for (const table of ['clientes']) schema.dropIfExists(table);")).map((r) => r[2])).toEqual(['reservas', 'cliente_id', 'fecha', 'notas', 'reservas_fecha_unique']);
+  });
+
+  it('a drop it cannot follow makes what existed before it unverifiable (one advisory), never a pile of findings', () => {
+    const dynamic = migration('2026_02_01_000000_drop_legacy', '    for (const t of legacyTables()) schema.dropIfExists(t);');
+    const after = migration('2026_03_01_000000_create_pagos', "    schema.create('pagos', (t) => {\n      t.id();\n    });");
+    const findings = judgeSchema(replaySchema({ 'database/migrations/a.ts': CREATE_RESERVAS, 'database/migrations/b.ts': dynamic, 'database/migrations/c.ts': after }));
+    expect(findings.map((f) => [f.kind, f.path, f.params['count'] ?? f.params['identifier'], f.advisory ?? false])).toEqual([
+      ['schema_unverifiable', 'database/migrations/b.ts', 5, true],
+      // a table created after the drop is judged as always
+      ['spanish_identifier', 'database/migrations/c.ts', 'pagos', false],
+    ]);
+    expect(findings[0]?.line).toBe(7);
+    expect(findings[0]?.message).toContain('5 Spanish name(s)');
+    // a non-literal array element, or a name declared twice, is not followed either
+    const kinds = (up: string, extra = '') =>
+      judgeSchema(replaySchema({ 'database/migrations/a.ts': CREATE_RESERVAS, 'database/migrations/b.ts': migration('2026_02_01_000000_x', up, extra) })).map((f) => f.kind);
+    expect(kinds("    for (const t of ['reservas', other]) schema.drop(t);")).toEqual(['schema_unverifiable']);
+    expect(kinds('    for (const t of L) schema.drop(t);', "const L = ['reservas'];\nfunction f() { const L = ['x']; return L; }")).toEqual(['schema_unverifiable']);
+    // nothing Spanish before it: no advisory at all
+    expect(judgeSchema(replaySchema({ 'database/migrations/b.ts': dynamic }))).toEqual([]);
+  });
+
   it('a migration it cannot read is skipped, never a crash', () => {
     const weird = [
       "import { build } from './helpers.js';",

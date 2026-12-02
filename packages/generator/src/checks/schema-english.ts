@@ -8,6 +8,10 @@
  * in name (timestamp) order — the app's `database/migrations/*.ts` and each plugin's
  * `plugins/<id>/migrations/*.ts` — through `create`, `table`, `drop`, `dropIfExists`, `rename`,
  * `dropColumn`, `renameColumn` and the common `raw(sql)` statements, and judges only what is left.
+ * A drop by a loop variable is followed when the loop runs over a literal array: `for (const t of
+ * ['a', 'b'])`, `for (const t of TABLES)` with a `const TABLES = [...]` of the file, or `.forEach`.
+ * A drop it cannot follow is reported once, as an advisory (`schema_unverifiable`, never failing):
+ * what existed before it may be gone, so those names are not judged.
  * Framework migrations (auth, platform, the plugin states table) are not scanned.
  *
  * It reads source text, never runs it: a migration whose `up` it cannot read (a computed name, a
@@ -32,6 +36,7 @@ interface Origin {
 
 interface Table {
   origin: Origin | null; // null: a table the app did not create (auth's `users`): its name is not the app's
+  unsure?: Origin; // a later drop the replay could not follow (this origin) may have removed it: not judged
   readonly columns: Map<string, Origin>;
   readonly indexes: Map<string, Origin>;
 }
@@ -269,6 +274,80 @@ function migrationsIn(file: string, text: string): Found[] {
   return out;
 }
 
+/** The string literals of the array `[` at `open`, or null when an element is anything else. */
+function literalArray(src: Source, open: number): string[] | null {
+  if (src.code[open] !== '[') return null;
+  const out: string[] = [];
+  for (const el of src.args(open)) {
+    const lit = src.stringAt(el[0]);
+    const end = lit === null ? undefined : src.strings.get(lit.at)?.end;
+    if (lit === null || end === undefined || src.code.slice(end + 1, el[1]).trim() !== '') return null; // the literal alone
+    out.push(lit.value);
+  }
+  return out;
+}
+
+/** The literal array an iterable expression ending at `end` (exclusive) or starting at `start` names. */
+function iterableNames(src: Source, at: { start: number } | { end: number }): string[] | null {
+  const code = src.code;
+  if ('start' in at) {
+    const i = src.skipSpace(at.start);
+    if (code[i] === '[') return literalArray(src, i);
+    const id = IDENT.exec(code.slice(i));
+    return id === null ? null : constArray(src, id[0]);
+  }
+  let j = at.end - 1;
+  while (j >= 0 && /\s/.test(code[j] ?? '')) j--;
+  if (code[j] === ']') {
+    let depth = 0;
+    for (let k = j; k >= 0; k--) {
+      const c = code[k];
+      if (c === ']' || c === ')' || c === '}') depth++;
+      else if (c === '[' || c === '(' || c === '{') {
+        depth--;
+        if (depth === 0) return c === '[' ? literalArray(src, k) : null;
+      }
+    }
+    return null;
+  }
+  const id = /[A-Za-z_$][\w$]*$/.exec(code.slice(0, j + 1));
+  return id === null ? null : constArray(src, id[0]);
+}
+
+/** An identifier inside a RegExp (`$` is its only special character). */
+const escapeName = (name: string): string => name.replaceAll('$', '\\$');
+
+/** `const NAME = [...]` (or `let`, with a type or `as const`) of the file, as literals. */
+function constArray(src: Source, name: string): string[] | null {
+  const re = new RegExp(String.raw`(?<![\w$.])(?:const|let)\s+${escapeName(name)}\s*(?::[^=]+)?=\s*\[`, 'g');
+  const all = [...src.code.matchAll(re)];
+  if (all.length !== 1) return null; // none, or shadowed: not followable
+  const m = all[0];
+  return m === undefined ? null : literalArray(src, (m.index ?? 0) + m[0].length - 1);
+}
+
+/**
+ * The table names a non-literal `drop(x)` argument stands for: the loop variable of
+ * `for (const x of [...])`, `for (const x of NAME)`, `[...].forEach((x) => …)` or
+ * `NAME.forEach(x => …)`, with NAME a literal array of the file. null: not followable.
+ */
+function droppedNames(src: Source, arg: [number, number], scope: readonly [number, number]): string[] | null {
+  const name = src.code.slice(arg[0], arg[1]).trim();
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
+  const e = escapeName(name);
+  const before = src.code.slice(scope[0], arg[0]);
+  let best: { index: number; names: string[] | null } | null = null;
+  for (const m of before.matchAll(new RegExp(String.raw`for\s*\(\s*(?:const|let|var)\s+${e}\s+of\s+`, 'g'))) {
+    const index = scope[0] + (m.index ?? 0);
+    best = { index, names: iterableNames(src, { start: index + m[0].length }) };
+  }
+  for (const m of before.matchAll(new RegExp(String.raw`\.\s*forEach\s*\(\s*(?:async\s*)?(?:\(\s*${e}\s*(?::[^)]*)?\)|${e})\s*=>`, 'g'))) {
+    const index = scope[0] + (m.index ?? 0);
+    if (best === null || index > best.index) best = { index, names: iterableNames(src, { end: index }) };
+  }
+  return best?.names ?? null;
+}
+
 // ---------------------------------------------------------------- replay
 
 function allowsOf(text: string): Set<string> {
@@ -339,9 +418,16 @@ class Replay {
           break;
         }
         case 'drop':
-        case 'dropIfExists':
-          if (first !== null) this.drop(first.value);
+        case 'dropIfExists': {
+          if (first !== null) {
+            this.drop(first.value);
+            break;
+          }
+          const names = args[0] === undefined ? null : droppedNames(src, args[0], m.body);
+          if (names !== null) for (const n of names) this.drop(n);
+          else if (args[0] !== undefined) for (const t of this.tables.values()) t.unsure ??= at(args[0][0]);
           break;
+        }
         case 'rename': {
           const to = args[1] === undefined ? null : src.stringAt(args[1][0]);
           if (first !== null && to !== null) this.rename(first.value, to.value, at(to.at));
@@ -484,14 +570,27 @@ export function spanishWordIn(identifier: string, allow: ReadonlySet<string> = n
 /** Findings for every Spanish identifier left in the final schema. */
 export function judgeSchema(tables: SchemaState): CheckFinding[] {
   const out: CheckFinding[] = [];
-  const judge = (table: string, identifier: string, origin: Origin): void => {
-    const word = spanishWordIn(identifier, origin.allow);
-    if (word !== null) out.push(finding('spanish_identifier', origin.file, 'generator.finding.spanish_identifier', { table, identifier, word }, origin.line));
-  };
+  // what a drop the replay could not follow may have removed: counted on that drop, never judged
+  const unsure = new Map<string, { origin: Origin; count: number }>();
   for (const [name, t] of tables) {
-    if (t.origin !== null) judge(name, name, t.origin);
-    for (const [col, origin] of t.columns) judge(name, col, origin);
-    for (const [idx, origin] of t.indexes) judge(name, idx, origin);
+    const judge = (identifier: string, origin: Origin): void => {
+      const word = spanishWordIn(identifier, origin.allow);
+      if (word === null) return;
+      if (t.unsure === undefined) {
+        out.push(finding('spanish_identifier', origin.file, 'generator.finding.spanish_identifier', { table: name, identifier, word }, origin.line));
+        return;
+      }
+      const key = `${t.unsure.file}:${t.unsure.line}`;
+      const seen = unsure.get(key) ?? { origin: t.unsure, count: 0 };
+      seen.count++;
+      unsure.set(key, seen);
+    };
+    if (t.origin !== null) judge(name, t.origin);
+    for (const [col, origin] of t.columns) judge(col, origin);
+    for (const [idx, origin] of t.indexes) judge(idx, origin);
+  }
+  for (const { origin, count } of unsure.values()) {
+    out.push({ ...finding('schema_unverifiable', origin.file, 'generator.finding.schema_unverifiable', { count }, origin.line), advisory: true });
   }
   return sortFindings(out);
 }

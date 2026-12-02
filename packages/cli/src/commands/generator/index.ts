@@ -23,10 +23,16 @@ export function findingText(f: Finding | CheckFinding): string {
 }
 
 export function printFindings(ctx: CommandContext, findings: readonly Finding[]): void {
-  for (const f of findings) ctx.out.error(findingText(f));
+  for (const f of findings) {
+    if (f.advisory === true) ctx.out.warn(findingText(f));
+    else ctx.out.error(findingText(f));
+  }
 }
 
-const json = (findings: readonly Finding[]) => findings.map((f) => ({ kind: f.kind, path: f.path, line: f.line ?? null, message: f.message }));
+/** What fails a check: every finding except an advisory (what the check could not judge). */
+const blocking = (findings: readonly Finding[]): Finding[] => findings.filter((f) => f.advisory !== true);
+
+const json = (findings: readonly Finding[]) => findings.map((f) => ({ kind: f.kind, path: f.path, line: f.line ?? null, message: f.message, ...(f.advisory === true ? { advisory: true } : {}) }));
 
 export interface GenerateOutcome {
   readonly code: number;
@@ -135,8 +141,9 @@ export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Chec
       const findings = await check(fs ?? nodeFileSystem(), posixRoot(ctx.cwd));
       printFindings(ctx, findings);
       setData(ctx, { findings: json(findings) });
-      if (findings.length > 0) {
-        ctx.out.error(t('cli.check.findings', { command: name, count: findings.length }));
+      const failing = blocking(findings);
+      if (failing.length > 0) {
+        ctx.out.error(t('cli.check.findings', { command: name, count: failing.length }));
         if (name === 'guard') ctx.out.info(t('cli.guard.hint'));
         if (name === 'verify') ctx.out.info(t('cli.verify.hint'));
         if (name === 'audit') ctx.out.info(t('cli.audit.hint'));
@@ -158,8 +165,9 @@ export function makeFixCommand(fs?: FileSystem): Command {
       for (const f of report.fixed) ctx.out.info(`  ✓ ${findingText(f)}`);
       printFindings(ctx, report.remaining);
       setData(ctx, { fixed: json(report.fixed), remaining: json(report.remaining), written: report.written });
-      if (report.remaining.length > 0) {
-        ctx.out.error(t('cli.fix.remaining', { count: report.remaining.length }));
+      const failing = blocking(report.remaining);
+      if (failing.length > 0) {
+        ctx.out.error(t('cli.fix.remaining', { count: failing.length }));
         return 1;
       }
       ctx.out.success(report.fixed.length === 0 ? t('cli.fix.nothing') : t('cli.fix.done', { count: report.fixed.length, files: report.written.length }));
