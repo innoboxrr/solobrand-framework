@@ -24,10 +24,18 @@ export function isStrongAppKey(value: unknown): value is string {
   return new Set(value).size >= MIN_DISTINCT;
 }
 
-/** A fresh key (WebCrypto): 32 random bytes, base64url. */
+/**
+ * A fresh key (WebCrypto): 32 random bytes, base64url, that `isStrongAppKey` accepts. Random bytes
+ * spell «xxx», «todo» or «your» now and then (about 1 key in 800 has «xxx»): such a draw is thrown
+ * away and another one taken, so a generated key is never refused (a test app given one answered
+ * 500 `app.errors.app_key_missing` at random).
+ */
 export function generateAppKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    let binary = '';
+    for (const b of bytes) binary += String.fromCharCode(b);
+    const key = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    if (isStrongAppKey(key)) return key;
+  }
 }

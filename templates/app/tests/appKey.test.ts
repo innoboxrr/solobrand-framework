@@ -1,5 +1,5 @@
 /** SEC-012: APP_KEY must be random bytes; placeholders and sentences are refused. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { generateAppKey, isStrongAppKey } from '../app/support/appKey.js';
 
 describe('APP_KEY', () => {
@@ -22,5 +22,34 @@ describe('APP_KEY', () => {
     ['not a string', 42],
   ])('refuses %s', (_label, value) => {
     expect(isStrongAppKey(value)).toBe(false);
+  });
+});
+
+describe('generateAppKey', () => {
+  it('never returns a key that isStrongAppKey refuses: a draw that spells a placeholder word is drawn again', () => {
+    // «xxx» in base64 is the bytes c7 1c 71: the first draw spells it, the second is random.
+    const real = crypto.getRandomValues.bind(crypto);
+    let calls = 0;
+    const spy = vi.spyOn(crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+      calls++;
+      if (calls === 1 && array instanceof Uint8Array) {
+        real(array);
+        array.set([0xc7, 0x1c, 0x71], 0);
+        return array;
+      }
+      return real(array as never) as T;
+    });
+    try {
+      const key = generateAppKey();
+      expect(calls).toBe(2);
+      expect(key.toLowerCase()).not.toContain('xxx');
+      expect(isStrongAppKey(key)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a thousand keys in a row are all accepted (the suite makes hundreds of apps)', () => {
+    for (let i = 0; i < 1000; i++) expect(isStrongAppKey(generateAppKey())).toBe(true);
   });
 });
