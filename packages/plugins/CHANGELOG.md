@@ -1,5 +1,18 @@
 # @solobrand/plugins
 
+## 1.0.0
+
+### Minor Changes
+
+- a2883b2: Contracts between plugins (P24-141.1): `plugin.json` declares `provides` (contract → version) and `consumes` (contract → range, or `{ range, optional }`); the composition fails when a required contract has no provider in range, or when the code's `provides: [provide(contract, impl)]` differs from the manifest. At run time `contractsToken` answers the active implementations of the same major; the app can provide contracts to its plugins with `pluginsProvider({ provides })`.
+
+### Patch Changes
+
+- @solobrand/core@1.0.0
+- @solobrand/db@1.0.0
+- @solobrand/http@1.0.0
+- @solobrand/validation@1.0.0
+
 ## 0.1.12
 
 ### Patch Changes
