@@ -50,7 +50,7 @@ jobs:
             exit 1
           fi
       - name: actionlint
-        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 -color
       - name: Every tracked text file is LF (see .gitattributes)
         run: |
           bad="$(git ls-files --eol | awk '$1 ~ /crlf|mixed/ {print $NF}')"

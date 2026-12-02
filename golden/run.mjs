@@ -11,6 +11,7 @@
  *   7. verify     `sb verify`, `sb guard` and `sb audit` on the fresh output: no findings
  *   8. typecheck  tsc on the backend, then on web/
  *   9. test       the app's own tests plus the generated ones (vitest)
+ *  10. workers    the golden scenario on workerd (Miniflare) with a real D1 and R2 (P24-71)
  *
  * Every step prints PASS/FAIL; a failure names the step and the package to blame,
  * with the relevant lines of output. Exit code 0 only if every step passed.
@@ -244,6 +245,26 @@ const steps = [
   typecheckStep('typecheck', ['generate']),
   testStep('test', ['typecheck']),
   generatedTestStep('test:generated', ['typecheck']),
+  {
+    // P24-71: the same app on the real Workers runtime — workerd through Miniflare
+    // (@cloudflare/vitest-pool-workers), a real D1 and R2, and the app's real entry via SELF.
+    name: 'workers',
+    needs: ['test'],
+    run() {
+      if (!existsSync(join(repo, 'node_modules/@cloudflare/vitest-pool-workers/package.json'))) {
+        throw new StepFailure('@cloudflare/vitest-pool-workers is not installed (npm ci at the root)', 'repo setup');
+      }
+      const src = join(here, 'workers');
+      cpSync(join(src, 'vitest.workers.config.ts'), join(dir, 'vitest.workers.config.ts'));
+      cpSync(join(src, 'empty-module.js'), join(dir, 'empty-module.js'));
+      mkdirSync(join(dir, 'tests-workers'), { recursive: true });
+      for (const f of readdirSync(src).filter((f) => f.endsWith('.test.ts'))) cpSync(join(src, f), join(dir, 'tests-workers', f));
+      const r = run(node, [bin('vitest', 'vitest.mjs'), 'run', '--root', dir, '--config', join(dir, 'vitest.workers.config.ts'), '--reporter', 'verbose'], dir);
+      const summary = r.out.match(/Tests\s+[^\n]+/)?.[0] ?? '';
+      if (r.code !== 0) throw new StepFailure(`the app fails on workerd ${summary}`, blameFrom(r.out, generated, 'golden/workers or the framework on workerd'), r.out);
+      return `workerd + D1 + R2: ${summary || 'passed'}`;
+    },
+  },
   webStep('web', ['generate']),
   webBuildStep('web:build', ['web']),
 ];

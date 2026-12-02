@@ -187,6 +187,8 @@ const t = await createTestApp({ kernel, migrations: allMigrations, env: { DB: en
 
 The SQLite adapter is imported only when no `env.DB` is given; if your bundler still tries to resolve `better-sqlite3`, alias it to an empty module in the Workers config.
 
+The framework itself is checked this way on every push: the golden test's `workers` step (`golden/workers/`) runs the golden scenario on workerd with a real D1 and R2 — migrations on D1, two accounts kept apart, the API through the app's real entry (`SELF`) — with `@cloudflare/vitest-pool-workers` 0.12 (the line that supports vitest 3.2). Run it with `npm run golden -- --only=build,generate,typecheck,test,workers`.
+
 ### The environment
 
 The app sees `{ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: <random>, ...options.env, DB }`. Your values win, so `env: { SOLOBRAND_TESTING: '0' }` runs the app exactly as production would — `actingAs()` then has no effect.

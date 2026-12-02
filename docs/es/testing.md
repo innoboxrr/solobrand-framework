@@ -203,6 +203,8 @@ const t = await createTestApp({ kernel, migrations: allMigrations, env: { DB: en
 El adaptador de SQLite sólo se importa cuando no das `env.DB`; si tu bundler aun así intenta
 resolverlo, apunta `better-sqlite3` a un módulo vacío en la configuración de Workers.
 
+El framework mismo se comprueba así en cada push: el paso `workers` de la prueba golden (`golden/workers/`) corre el escenario golden en workerd con D1 y R2 reales —migraciones sobre D1, dos cuentas que no se ven, la API por la entrada real de la app (`SELF`)— con `@cloudflare/vitest-pool-workers` 0.12 (la línea que soporta vitest 3.2). Se corre con `npm run golden -- --only=build,generate,typecheck,test,workers`.
+
 ## `actingAs`
 
 `actingAs(user, { via?, scopes? })` hace que las siguientes peticiones de ese cliente vayan
