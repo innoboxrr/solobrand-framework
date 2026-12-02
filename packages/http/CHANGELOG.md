@@ -1,5 +1,13 @@
 # @solobrand/http
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [d5e9eda]
+  - @solobrand/core@0.1.10
+  - @solobrand/validation@0.1.10
+
 ## 0.1.9
 
 ### Patch Changes
