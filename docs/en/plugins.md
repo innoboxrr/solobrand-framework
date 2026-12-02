@@ -212,6 +212,41 @@ import { currentPrice } from '../../acme.shop.catalog/app/exports.js';
 plugin's internal file (`plugins.compose.internal_import`) or a plugin missing from `requires`
 (`plugins.compose.undeclared_import`).
 
+## Contracts: `provides` and `consumes`
+
+`requires` ties a plugin to another **specific** one. A contract ties it to a **capability**:
+"something that charges" (`payments.gateway`), whether it is Mercado Pago or Stripe. So a plugin
+depends neither on the app's inside nor on another plugin, and works the same in any app its
+`targets` names (one of SoloBrand's or one built from scratch).
+
+```jsonc
+// plugins/solobrand.payments.stripe/plugin.json
+"provides": { "payments.gateway": "1.0.0" }
+// plugins/solobrand.ecommerce.orders/plugin.json
+"consumes": { "payments.gateway": "^1", "shipping.rates": { "range": "^1", "optional": true } }
+```
+
+Whoever uses the contract **defines** it and exports it from its public entry; whoever implements
+it hands it over in its `app/index.ts`; whoever consumes it asks the registry:
+
+```ts
+// the one that defines it (e.g. solobrand.payments, app/exports.ts)
+export const gatewayContract = defineContract<PaymentGateway>('payments.gateway', '1.0.0');
+// a provider (app/index.ts)
+export default defineAppPlugin({ provides: [provide(gatewayContract, stripeGateway)] });
+// a consumer
+const gateways = await ctx.container.make(contractsToken).implementations(gatewayContract);
+```
+
+- Only **active** plugins answer, and only those of the same **major** as the version the consumer
+  was written against (semver: a new major is a different shape).
+- `sb generate` and the boot fail when a required contract has no provider in its range
+  (`plugins.resolve.no_provider`, `plugins.resolve.contract_version`); an `optional` one may be missing.
+- What the code hands over must be what `plugin.json` says, version included
+  (`plugins.compose.undeclared_provision`, `provision_version`, `missing_provision`).
+- The app can provide contracts to its plugins too (`pluginsProvider({ provides })`, always on):
+  its side of what a plugin must not touch from inside.
+
 ## Activating and deactivating
 
 - **Activate** is refused (`invalid_state`, `plugins.errors.requires_inactive`) while a plugin it

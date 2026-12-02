@@ -213,6 +213,41 @@ import { currentPrice } from '../../acme.store.catalog/app/exports.js';
 interno de otro (`plugins.compose.internal_import`) o a uno que no está en `requires`
 (`plugins.compose.undeclared_import`).
 
+## Contratos: `provides` y `consumes`
+
+`requires` ata un plugin a otro **concreto**. Un contrato lo ata a una **capacidad**: «alguien que
+cobre» (`payments.gateway`), sin saber si es Mercado Pago o Stripe. Así un plugin no depende del
+interior de la app ni de otro plugin, y sirve igual en cualquier app que nombre en `targets` (una de
+SoloBrand o una hecha desde cero).
+
+```jsonc
+// plugins/solobrand.payments.stripe/plugin.json
+"provides": { "payments.gateway": "1.0.0" }
+// plugins/solobrand.ecommerce.orders/plugin.json
+"consumes": { "payments.gateway": "^1", "shipping.rates": { "range": "^1", "optional": true } }
+```
+
+Quien usa el contrato lo **define** y lo exporta de su entrada pública; quien lo implementa lo
+entrega en su `app/index.ts`; quien lo consume lo pide al registro:
+
+```ts
+// el que lo define (p. ej. solobrand.payments, app/exports.ts)
+export const gatewayContract = defineContract<PaymentGateway>('payments.gateway', '1.0.0');
+// el que lo provee (app/index.ts)
+export default defineAppPlugin({ provides: [provide(gatewayContract, stripeGateway)] });
+// el que lo consume
+const gateways = await ctx.container.make(contractsToken).implementations(gatewayContract);
+```
+
+- Sólo contestan los plugins **activos**, y sólo los del mismo **major** que la versión con la que
+  se escribió el consumidor (semver: un major nuevo es otra forma).
+- `sb generate` y el arranque fallan si un contrato requerido no tiene quien lo provea en su rango
+  (`plugins.resolve.no_provider`, `plugins.resolve.contract_version`); uno `optional` puede faltar.
+- Lo que el código entrega tiene que ser lo que dice `plugin.json`, versión incluida
+  (`plugins.compose.undeclared_provision`, `provision_version`, `missing_provision`).
+- La app también puede proveer contratos a sus plugins (`pluginsProvider({ provides })`, siempre
+  activos): su lado de lo que un plugin no debe tocar por dentro.
+
 ## Activar y desactivar
 
 - **Activar** se niega (`invalid_state`, `plugins.errors.requires_inactive`) mientras un plugin que

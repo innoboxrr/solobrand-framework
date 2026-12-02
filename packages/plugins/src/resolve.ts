@@ -13,6 +13,8 @@ export interface ResolveContext {
   readonly appVersion: string;
   /** The installed `@solobrand/*` version. */
   readonly framework: string;
+  /** Contracts the app itself provides (contract → version): a host's own `team.staff`, say. */
+  readonly provides?: Readonly<Record<string, string>>;
 }
 
 export interface Resolution {
@@ -44,6 +46,22 @@ export function resolvePlugins(plugins: readonly PluginManifest[], themes: reado
       const d = byId.get(dep);
       if (d === undefined) issues.push({ path: `${p.id}.requires.${dep}`, key: 'plugins.resolve.missing', params: { id: p.id, requires: dep, range } });
       else if (!satisfies(d.version, range)) issues.push({ path: `${p.id}.requires.${dep}`, key: 'plugins.resolve.version', params: { id: p.id, requires: dep, range, version: d.version } });
+    }
+  }
+
+  // Contracts: a required one needs a provider (a plugin or the app) in its range.
+  const providers = new Map<string, { by: string; version: string }[]>();
+  const offer = (contract: string, by: string, version: string): void => {
+    providers.set(contract, [...(providers.get(contract) ?? []), { by, version }]);
+  };
+  for (const [contract, version] of Object.entries(ctx.provides ?? {})) offer(contract, 'app', version);
+  for (const p of plugins) for (const [contract, version] of Object.entries(p.provides)) offer(contract, p.id, version);
+  for (const p of plugins) {
+    for (const [contract, want] of Object.entries(p.consumes)) {
+      const offered = providers.get(contract) ?? [];
+      if (offered.some((o) => satisfies(o.version, want.range)) || want.optional) continue;
+      if (offered.length === 0) issues.push({ path: `${p.id}.consumes.${contract}`, key: 'plugins.resolve.no_provider', params: { id: p.id, contract, range: want.range } });
+      else issues.push({ path: `${p.id}.consumes.${contract}`, key: 'plugins.resolve.contract_version', params: { id: p.id, contract, range: want.range, offered: offered.map((o) => `${o.by} ${o.version}`).join(', ') } });
     }
   }
 

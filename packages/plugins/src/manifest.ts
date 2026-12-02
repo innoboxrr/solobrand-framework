@@ -39,6 +39,22 @@ export interface PluginManifest {
   /** SoloBrand services it may call (`ai.search`…). */
   readonly services: readonly string[];
   readonly events: { readonly emits: readonly string[]; readonly listens: readonly string[] };
+  /**
+   * Contracts it implements (contracts.ts): name → the contract's version it implements
+   * (`payments.gateway` → `1.0.0`). Another plugin, or the app, reaches it only through them.
+   */
+  readonly provides: Readonly<Record<string, string>>;
+  /**
+   * Contracts it uses: name → the range it accepts and whether it works without one. A required
+   * contract that no installed plugin (nor the app) provides fails the composition.
+   */
+  readonly consumes: Readonly<Record<string, ConsumedContract>>;
+}
+
+export interface ConsumedContract {
+  readonly range: string;
+  /** It works (with less) when nothing provides it: a store without a payment gateway yet. */
+  readonly optional: boolean;
 }
 
 export interface ThemeManifest {
@@ -74,9 +90,16 @@ const common = {
   framework: range,
 };
 
+/** `payments.gateway`: two or more lowercase dotted segments. */
+export const CONTRACT_NAME = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*)+$/;
+const contractName = z.string().max(80).regex(CONTRACT_NAME);
+const consumed = z.union([range.transform((r) => ({ range: r, optional: false })), z.object({ range, optional: z.boolean().default(false) }).strict()]);
+
 const pluginSchema = z
   .object({
     ...common,
+    provides: z.record(contractName, z.string().refine(isVersion, { message: 'version' })).default({}),
+    consumes: z.record(contractName, consumed).default({}),
     requires: z.record(z.string().max(120).regex(PLUGIN_ID), range).default({}),
     permissions: z.array(z.string().max(120)).default([]),
     settings: z.record(z.string().max(60).regex(SETTING_KEY), z.string().trim().min(1).max(500)).default({}),
@@ -135,6 +158,9 @@ export function parsePluginManifest(json: unknown): ManifestResult<PluginManifes
   unique(m.services, 'services', issues);
   unique(m.events.emits, 'events.emits', issues);
   unique(m.events.listens, 'events.listens', issues);
+  for (const name of Object.keys(m.consumes)) {
+    if (m.provides[name] !== undefined) issues.push({ path: `consumes.${name}`, key: 'plugins.manifest.consumes_own_contract', params: { contract: name } });
+  }
   for (const [key, rule] of Object.entries(m.settings)) {
     if (settingRule(rule).rules === '') issues.push({ path: `settings.${key}`, key: 'plugins.manifest.setting_without_rules', params: { setting: key } });
   }

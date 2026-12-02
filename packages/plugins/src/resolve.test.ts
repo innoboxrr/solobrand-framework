@@ -19,6 +19,8 @@ export function plugin(id: string, patch: Partial<PluginManifest> = {}): PluginM
     settings: {},
     services: [],
     events: { emits: [], listens: [] },
+    provides: {},
+    consumes: {},
     ...patch,
   };
 }

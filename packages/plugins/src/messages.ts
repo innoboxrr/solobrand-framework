@@ -1,6 +1,13 @@
 /** The messages @solobrand/plugins ships, in es and en. `pluginsProvider()` adds them. */
 export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<string, string>>>> = {
   en: {
+    'plugins.manifest.consumes_own_contract': 'A plugin cannot consume the contract "{contract}" it provides.',
+    'plugins.resolve.no_provider': '{id} needs the contract {contract} ({range}) and no installed plugin, nor the app, provides it.',
+    'plugins.resolve.contract_version': '{id} needs the contract {contract} {range}; provided: {offered}.',
+    'plugins.compose.undeclared_provision': '{id} provides {contract} in its code but not in its plugin.json.',
+    'plugins.compose.provision_version': '{id} declares {contract} {declared} but its code provides {given}.',
+    'plugins.compose.missing_provision': '{id} declares that it provides {contract} but its app entry does not.',
+    'plugins.errors.bad_contract': 'Invalid contract "{name}" {version}.',
     'plugins.manifest.invalid_field': 'Invalid manifest field "{path}": {detail}.',
     'plugins.manifest.duplicate': '"{value}" is listed twice.',
     'plugins.manifest.requires_itself': 'Plugin {id} cannot require itself.',
@@ -32,6 +39,13 @@ export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'plugins.errors.database_missing': 'Plugins need the app database (bind @solobrand/db first).',
   },
   es: {
+    'plugins.manifest.consumes_own_contract': 'Un plugin no puede consumir el contrato «{contract}» que él mismo provee.',
+    'plugins.resolve.no_provider': '{id} necesita el contrato {contract} ({range}) y ningún plugin instalado, ni la app, lo provee.',
+    'plugins.resolve.contract_version': '{id} necesita el contrato {contract} {range}; se provee: {offered}.',
+    'plugins.compose.undeclared_provision': '{id} provee {contract} en su código pero no en su plugin.json.',
+    'plugins.compose.provision_version': '{id} declara {contract} {declared} pero su código provee {given}.',
+    'plugins.compose.missing_provision': '{id} declara que provee {contract} pero su entrada de app no lo hace.',
+    'plugins.errors.bad_contract': 'Contrato no válido «{name}» {version}.',
     'plugins.manifest.invalid_field': 'Campo del manifiesto no válido «{path}»: {detail}.',
     'plugins.manifest.duplicate': '«{value}» aparece dos veces.',
     'plugins.manifest.requires_itself': 'El plugin {id} no puede requerirse a sí mismo.',

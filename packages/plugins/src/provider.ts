@@ -13,6 +13,7 @@ import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext, type Middleware } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
 import type { PluginSet } from './compose.js';
+import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
 import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type PluginRegistry } from './registry.js';
 import { createSecretBox, isStrongAppKey } from './secrets.js';
@@ -29,6 +30,12 @@ export interface PluginsProviderOptions {
   readonly prefix?: string;
   /** Secret binding for settings encryption (default `APP_KEY`). */
   readonly secretBinding?: string;
+  /**
+   * Contracts the app itself provides to its plugins (always on): the host's side of a plugin that
+   * must not reach into the app (who is staff, the site's frame…). Declare the same names and
+   * versions in the composition context (`provides`) so the generator checks them.
+   */
+  readonly provides?: readonly Provision[];
 }
 
 export function pluginGate(id: string): Middleware {
@@ -73,6 +80,12 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
             return box;
           },
         });
+      });
+
+      app.singleton(contractsToken, (c) => {
+        const registry = c.make(pluginsToken);
+        const own = (options.provides ?? []).map((provision) => ({ by: 'app', provision }));
+        return createContractRegistry([...own, ...set.provisions], (id) => registry.isActive(id));
       });
 
       const k = kernelRegistry(app);

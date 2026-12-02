@@ -28,3 +28,4 @@ export { createPluginRegistry, createPluginStatesTable, STATES_TABLE, type Plugi
 export { checkPluginMessages, definePlugins, defineAppPlugin, type AppPluginEntry, type CompositionInput, type PluginInput, type PluginMessages, type PluginSet, type ThemeInput } from './compose.js';
 export { pluginsProvider, pluginGate, pluginsToken, type PluginsProviderOptions } from './provider.js';
 export { pluginsMessages } from './messages.js';
+export { contractsToken, createContractRegistry, defineContract, provide, type Contract, type ContractRegistry, type Implementation, type Provision } from './contracts.js';

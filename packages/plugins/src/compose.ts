@@ -8,6 +8,7 @@ import { AppError, type Application, type Listener } from '@solobrand/core';
 import type { Migration } from '@solobrand/db';
 import type { Router } from '@solobrand/http';
 import { parsePluginManifest, parseThemeManifest, pluginModule, pluginTablePrefix, type ManifestIssue, type PluginManifest, type ThemeManifest } from './manifest.js';
+import type { Provision } from './contracts.js';
 import { createPluginStatesTable } from './registry.js';
 import { resolvePlugins, type ResolveContext } from './resolve.js';
 
@@ -19,6 +20,8 @@ export interface AppPluginEntry {
   readonly listeners?: Readonly<Record<string, Listener<never>>>;
   /** Bindings, always registered. They must not do work by themselves (an inactive plugin still registers). */
   readonly register?: (app: Application) => void;
+  /** The contracts it implements (`provide(contract, impl)`), exactly those its `plugin.json` `provides`. */
+  readonly provides?: readonly Provision[];
 }
 
 /** Identity helper for a plugin's `app/index.ts`: `export default defineAppPlugin({ routes })`. */
@@ -85,6 +88,8 @@ export interface PluginSet {
   readonly migrations: readonly Migration[];
   /** Every plugin's and theme's texts, merged (keys never collide: each lives under its module). */
   readonly messages: PluginMessages;
+  /** Every provision of every plugin, in plugin order. */
+  readonly provisions: readonly { readonly by: string; readonly provision: Provision }[];
 }
 
 const MIGRATION_NAME = /^\d{4}_\d{2}_\d{2}_\d{6}_([a-z0-9]+(?:_[a-z0-9]+)*)$/;
@@ -149,10 +154,25 @@ export function definePlugins(input: CompositionInput): PluginSet {
   if (issues.length > 0) fail(issues);
 
   const entries = new Map<string, AppPluginEntry>();
+  const provisions: { by: string; provision: Provision }[] = [];
   for (const id of resolution.order) {
-    const app = byId.get(id)?.input.app;
+    const p = byId.get(id);
+    const app = p?.input.app;
     if (app !== undefined) entries.set(id, app);
+    // What the entry hands over must be what the manifest says, version included.
+    const declared = p?.manifest.provides ?? {};
+    const given = app?.provides ?? [];
+    for (const provision of given) {
+      const version = declared[provision.contract];
+      if (version === undefined) issues.push({ path: `${id}.provides`, key: 'plugins.compose.undeclared_provision', params: { id, contract: provision.contract } });
+      else if (version !== provision.version) issues.push({ path: `${id}.provides.${provision.contract}`, key: 'plugins.compose.provision_version', params: { id, contract: provision.contract, declared: version, given: provision.version } });
+      else provisions.push({ by: id, provision });
+    }
+    for (const contract of Object.keys(declared)) {
+      if (!given.some((g) => g.contract === contract)) issues.push({ path: `${id}.provides.${contract}`, key: 'plugins.compose.missing_provision', params: { id, contract } });
+    }
   }
+  if (issues.length > 0) fail(issues);
   return {
     context: input.context,
     plugins: resolution.order.map((id) => byId.get(id)?.manifest).filter((m): m is PluginManifest => m !== undefined),
@@ -160,5 +180,6 @@ export function definePlugins(input: CompositionInput): PluginSet {
     entries,
     migrations,
     messages,
+    provisions,
   };
 }
