@@ -167,6 +167,13 @@ describe('sb upgrade', () => {
     expect(await makeUpgradeCommand({ runner: fakeRunner(), fetch: registry(['0.1.0', '0.2.0']), env }).run(makeCtx(cwd))).toBe(1);
   });
 
+  it('an app with no model yet (as sb new leaves it) upgrades without regenerating', async () => {
+    const cwd = app({ '@solobrand/core': '0.1.0' }, { 'app.json': JSON.stringify({ app: 'fresh', models: {} }) });
+    const ctx = makeCtx(cwd);
+    expect(await makeUpgradeCommand({ runner: fakeRunner(), fetch: registry(['0.1.0', '0.2.0']), env }).run(ctx)).toBe(0);
+    expect(ctx.out.collected['generated']).toBe(false);
+  });
+
   it('codemodsOf ignores junk and unknown starting versions', () => {
     const json = { solobrand: { codemods: [{ version: 'x', module: 'a' }, 3, { version: '1.0.0' }, { version: '1.0.0', module: 'b' }] } };
     expect(codemodsOf('p', '/d', json, '0.9.0', '1.0.0')).toEqual([{ package: 'p', version: '1.0.0', module: 'b', dir: '/d' }]);

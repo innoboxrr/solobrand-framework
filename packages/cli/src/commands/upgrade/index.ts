@@ -21,6 +21,8 @@ import { nodeRunner, tail, type Runner } from '../support/process.js';
 import { compareVersions, maxVersion, parseVersion } from '../support/semver.js';
 import { fetchPackage, registryBase, type FetchLike, type RegistryInfo } from './registry.js';
 import { CodemodFailed, runCodemods } from './codemods.js';
+import { readSpec } from '@solobrand/generator';
+import { nodeFileSystem, posixRoot } from '../support/fs.js';
 
 export interface UpgradeDeps {
   readonly runner?: Runner;
@@ -214,7 +216,11 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
       setData(ctx, { codemods: ran });
 
       let generated = false;
-      if (existsSync(join(ctx.cwd, 'app.json'))) {
+      const spec = existsSync(join(ctx.cwd, 'app.json')) ? await readSpec(nodeFileSystem(), posixRoot(ctx.cwd)) : null;
+      // A new app with no model yet has nothing to regenerate (sb generate would refuse it).
+      if (spec !== null && !spec.ok && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models')) {
+        ctx.out.info(t('cli.upgrade.nothing_to_generate'));
+      } else if (spec !== null) {
         ctx.out.info(t('cli.upgrade.regenerating'));
         const g = await runGenerate(ctx);
         if (g.code !== 0) return g.code;

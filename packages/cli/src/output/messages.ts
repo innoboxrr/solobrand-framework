@@ -122,6 +122,7 @@ export const cliMessages = {
     'cli.upgrade.install_failed': 'npm install falló (código {code}).',
     'cli.upgrade.codemod': 'Codemod {id}…',
     'cli.upgrade.codemod_failed': 'El codemod {id} falló: {detail}',
+    'cli.upgrade.nothing_to_generate': 'app.json aún no tiene modelos: no hay nada que regenerar.',
     'cli.upgrade.regenerating': 'Regenerando desde app.json…',
     'cli.upgrade.done': '{count} paquete(s) actualizados a {version}.',
 
@@ -265,6 +266,7 @@ export const cliMessages = {
     'cli.upgrade.install_failed': 'npm install failed (code {code}).',
     'cli.upgrade.codemod': 'Codemod {id}…',
     'cli.upgrade.codemod_failed': 'Codemod {id} failed: {detail}',
+    'cli.upgrade.nothing_to_generate': 'app.json has no model yet: nothing to regenerate.',
     'cli.upgrade.regenerating': 'Regenerating from app.json…',
     'cli.upgrade.done': '{count} package(s) upgraded to {version}.',
 
