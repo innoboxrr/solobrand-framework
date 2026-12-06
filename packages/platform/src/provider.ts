@@ -7,7 +7,7 @@ import type { EventOutbox } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
 import { RATES_MAX_AGE_MS, isStaleRate, readExchangeRates, refreshExchangeRates, type AppCurrency, type RefreshRatesResult } from './rates.js';
-import type { Rate } from '@solobrand/core';
+import { isCurrencyCode, type Rate } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
 
 export interface PlatformProviderOptions extends Omit<PlatformClientOptions, 'logger' | 'clock' | 'outbox'> {
@@ -176,14 +176,15 @@ export type ExchangeRatesJobResult = RefreshRatesResult | { readonly status: 'sk
 
 /**
  * The cron's exchange-rates job (P24-136): `refreshExchangeRates` for the app's base and the
- * currencies it shows: what `currencySourceToken` answers when the app (or a plugin) binds it,
- * else `fallback` (`app.json` → `currency`, read with `readAppCurrency`). Nothing to do
+ * currencies it shows, in this order: `source` (the host's `currency` part, which the composition
+ * exports as `hostCurrencies`), else what `currencySourceToken` answers when bound, else
+ * `fallback` (`app.json` → `currency`, read with `readAppCurrency`): app.json is only the default. Nothing to do
  * (no currency, nothing to show besides the base, no database, an app not linked to SoloBrand
  * yet) is `skipped`, never an error, so the cron never fails for an app that does not convert.
  * At most once a day it asks SoloBrand (`RATES_MAX_AGE_MS`); a failure keeps the last rates.
  */
-export async function refreshExchangeRatesOf(app: Application, db: Database | null, fallback: AppCurrency | null): Promise<ExchangeRatesJobResult> {
-  const currency = await appCurrencyOf(app, fallback);
+export async function refreshExchangeRatesOf(app: Application, db: Database | null, fallback: AppCurrency | null, source: CurrencySource | null = null): Promise<ExchangeRatesJobResult> {
+  const currency = await appCurrencyOf(app, fallback, source);
   if (currency === null) return { status: 'skipped', reason: 'no_currency' };
   if (currency.display.length === 0) return { status: 'skipped', reason: 'no_display' };
   if (db === null) return { status: 'skipped', reason: 'no_database' };
@@ -200,14 +201,19 @@ export async function refreshExchangeRatesOf(app: Application, db: Database | nu
  * (`app.instance(currencySourceToken, async (c) => ({ base, display }))`). It answers `null` when
  * there is nothing to convert. The cron and `currenciesView` ask it before app.json's `currency`.
  */
-export type CurrencySource = (container: Container) => Promise<AppCurrency | null>;
+export type CurrencySource = (container: Container) => Promise<{ readonly base: string; readonly display: readonly string[] } | null>;
 export const currencySourceToken: Token<CurrencySource> = token<CurrencySource>('platform.currency_source');
 
-/** The app's currencies: the bound source's answer, else `fallback`. A display list never holds the base nor repeats. */
-export async function appCurrencyOf(container: Container, fallback: AppCurrency | null): Promise<AppCurrency | null> {
-  const found = container.has(currencySourceToken) ? await container.make(currencySourceToken)(container) : fallback;
-  if (found === null) return null;
-  return { base: found.base, display: [...new Set(found.display.filter((c) => c !== found.base))] };
+/**
+ * The app's currencies, by precedence: `source` (the host's `currency` part), else the bound
+ * `currencySourceToken`, else `fallback` (app.json). Checked: an invalid base is null; the display
+ * list keeps valid ISO 4217 codes only, never the base nor repeats.
+ */
+export async function appCurrencyOf(container: Container, fallback: AppCurrency | null, source: CurrencySource | null = null): Promise<AppCurrency | null> {
+  const from = source ?? (container.has(currencySourceToken) ? container.make(currencySourceToken) : null);
+  const found = from !== null ? await from(container) : fallback;
+  if (found === null || !isCurrencyCode(found.base)) return null;
+  return { base: found.base, display: [...new Set(found.display.filter((c) => isCurrencyCode(c) && c !== found.base))] };
 }
 
 /** What a visitor's page needs to show prices in another currency: rates between the base and each display currency. */
@@ -228,8 +234,9 @@ export async function currenciesView(
   ctx: { readonly container: Container; readonly app: Application; readonly execution?: { waitUntil(promise: Promise<unknown>): void } },
   db: Database,
   fallback: AppCurrency | null,
+  source: CurrencySource | null = null,
 ): Promise<CurrenciesView | null> {
-  const currency = await appCurrencyOf(ctx.container, fallback);
+  const currency = await appCurrencyOf(ctx.container, fallback, source);
   if (currency === null) return null;
   const { base, display } = currency;
   const now = ctx.app.clock.now();

@@ -270,6 +270,7 @@ Lo que un plugin puede importar:
 | `api` | `@solobrand/host/api` | navegador | `api`, `useFailure`, `errorsOf`, `translate`, `Page`, `Errors` |
 | `plugins` | `@solobrand/host/plugins` | navegador | `WebPluginEntry`, `webModules` |
 | `media` | `@solobrand/host/media` | navegador | `uploadMedia`, `UploadError` |
+| `currency` | `@solobrand/host/currency` | Worker | `currencies(container)`: `{ base, display }` o `null`. **Opcional, host 1.1.** Si la app la tiene, manda sobre `currency` de `app.json` |
 | `site` | `@solobrand/host/site` | navegador | `SiteFrame`, `SectionFrame`, `reader`, `SectionProps`, `setPageMeta`, `useAgency`, `agencyName`, `useSiteEnv`, `useText`, `SiteField`, `SiteNotFound`, `COUNTRIES`, `toE164`, `CtaButton`, `SectionHead`, `cx` |
 | `site` | `@solobrand/host/site-shared` | ambos | `SiteModule`, `Localized`, `FactoryTemplate`, `DemoSource`, `validateLocalized`, `L`, `sec`, `page`, `cta`, `slot`, `demoImage` |
 

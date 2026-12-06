@@ -21,8 +21,9 @@ const base = {
 const declaration = (host: Record<string, unknown>, exports: Record<string, unknown>) => ({ name: '@solobrand/host', private: true, host, exports });
 
 describe('the host contract', () => {
-  it('is version 1, every part has modules, and each module belongs to one part', () => {
-    expect(HOST_VERSION).toBe('1.0.0');
+  it('is version 1.1 (the optional currency part), every part has modules, and each module belongs to one part', () => {
+    expect(HOST_VERSION).toBe('1.1.0');
+    expect(hostPartOfModule('currency')).toBe('currency');
     expect(hostPartOfModule('site-shared')).toBe('site');
     expect(hostPartOfModule('team')).toBe('team');
     expect(hostPartOfModule('nope')).toBeNull();

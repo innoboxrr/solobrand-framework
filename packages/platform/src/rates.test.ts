@@ -165,6 +165,15 @@ describe('currencies that change at runtime (currencySourceToken, currenciesView
     expect(c.calls).toHaveLength(1);
   });
 
+  it('precedence: the host part, then the bound token, then app.json; a bad base is null', async () => {
+    const c = client(() => ok(ECB));
+    const app = appWith(c, async () => ({ base: 'MXN', display: ['EUR'] }));
+    const host = async () => ({ base: 'MXN', display: ['USD', 'usd', 'MXN'] });
+    expect((await refreshExchangeRatesOf(app, sqlite(), { base: 'MXN', display: ['EUR'] }, host)).status).toBe('updated');
+    expect(c.calls[0]?.input).toEqual({ base: 'MXN', quotes: ['USD'] });
+    expect(await refreshExchangeRatesOf(app, sqlite(), null, async () => ({ base: 'peso', display: ['USD'] }))).toEqual({ status: 'skipped', reason: 'no_currency' });
+  });
+
   it('nothing to show is null; a failed refresh keeps the answer', async () => {
     const app = appWith(client(() => ok(ECB)), async () => null);
     expect(await currenciesView({ container: app, app }, sqlite(), null)).toBeNull();

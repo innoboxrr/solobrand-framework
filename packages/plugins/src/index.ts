@@ -42,6 +42,7 @@ export {
   missingHostExports,
   parseHostDeclaration,
   type HostApi,
+  type HostCurrency,
   type HostDeclaration,
   type HostHttp,
   type HostI18n,

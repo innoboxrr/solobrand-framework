@@ -319,6 +319,7 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
         const messages = langImports(APP_COMPOSITION, `theme_lang_${i}`, t.lang, imports);
         return `    { manifest: ${json(t.manifest, '    ')}${messages === null ? '' : `, messages: ${messages}`} },`;
       });
+      const currencyImport = d.host['currency'] !== undefined ? `import { currencies } from '${HOST_PACKAGE}/currency';\n` : '';
       const hostParts = Object.entries(d.host).map(([part, version]) => `${part}: '${version}'`);
       const host = hostParts.length > 0 ? `, host: { ${hostParts.join(', ')} }` : '';
       const context = `{ app: '${app.app}', appVersion: '${d.appVersion}', framework: '${GENERATOR_VERSION}'${host} }`;
@@ -327,9 +328,11 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
         kind: 'generated',
         generator: 'plugins',
         contents:
-          `${HEADER}import { definePlugins } from '@solobrand/plugins';\n${imports.length > 0 ? `${imports.join('\n')}\n` : ''}\n` +
+          `${HEADER}import { definePlugins, type HostCurrency } from '@solobrand/plugins';\n${currencyImport}${imports.length > 0 ? `${imports.join('\n')}\n` : ''}\n` +
           `export const plugins = definePlugins({\n  context: ${context},\n  plugins: [${items.length > 0 ? `\n${items.join('\n')}\n  ` : ''}],\n  themes: [${themes.length > 0 ? `\n${themes.join('\n')}\n  ` : ''}],\n});\n\n` +
-          `/** The plugin states table and every plugin's migrations: spread them into database/migrations/index.ts \`allMigrations\`. */\nexport const pluginMigrations = plugins.migrations;\n`,
+          `/** The plugin states table and every plugin's migrations: spread them into database/migrations/index.ts \`allMigrations\`. */\nexport const pluginMigrations = plugins.migrations;\n\n` +
+          `/** The host's \`currency\` part (host/package.json), or null: the cron asks it before app.json's \`currency\`. */\n` +
+          `export const hostCurrencies: HostCurrency['currencies'] | null = ${d.host['currency'] !== undefined ? 'currencies' : 'null'};\n`,
       };
       const ordered2: DiscoveredPlugins = { ...d, plugins: ordered };
       return [appFile, layerFile(WEB_COMPOSITION, 'webPlugins', 'web', ordered2), layerFile(SHARED_COMPOSITION, 'sharedPlugins', 'shared', ordered2)].filter((f): f is GeneratedFile => f !== null);

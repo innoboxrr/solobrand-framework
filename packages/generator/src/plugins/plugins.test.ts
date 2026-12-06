@@ -52,6 +52,17 @@ describe('the host contract in the generator (P24-141.3)', () => {
     const report = await generateWith(spec, fs, { root: 'r' }, []);
     expect(report.files).toEqual([APP_COMPOSITION, WEB_COMPOSITION]);
     expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain("host: { team: '1.0.0' } }");
+    expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain("export const hostCurrencies: HostCurrency['currencies'] | null = null;");
+  });
+
+  it('the host currency part is exported for the cron (hostCurrencies)', async () => {
+    const files = hostFiles({ currency: '1.1.0' });
+    delete files['r/host/team.ts'];
+    const fs = memoryFileSystem({ 'r/package.json': '{}', ...files, 'r/host/currency.ts': 'export async function currencies() { return null; }\n' });
+    await generateWith(spec, fs, { root: 'r' }, []);
+    const app = (await fs.read(`r/${APP_COMPOSITION}`)) ?? '';
+    expect(app).toContain("import { currencies } from '@solobrand/host/currency';");
+    expect(app).toContain("export const hostCurrencies: HostCurrency['currencies'] | null = currencies;");
   });
 
   it('a plugin that imports a host part it does not declare is refused', async () => {

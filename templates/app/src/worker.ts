@@ -8,6 +8,7 @@ import type { Kernel } from '@solobrand/http';
 import { flushPlatformOutboxOf, readAppCurrency, refreshExchangeRatesOf } from '@solobrand/platform';
 import spec from '../app.json';
 import { kernel } from '../app/kernel.js';
+import { hostCurrencies } from '../app/plugins.generated.js';
 import { createApp } from '../bootstrap/app.js';
 
 type Env = Readonly<Record<string, unknown>>;
@@ -30,13 +31,15 @@ export default {
   // The crons in wrangler.jsonc (`triggers.crons`). Every 5 minutes: CRM events that could
   // not be delivered at once leave the outbox. Once a day (PRUNE_CRON): expired sessions,
   // ended throttle windows and spent links leave the database, so it does not grow forever;
-  // and the exchange rates of app.json's `currency` are refreshed from SoloBrand (fx.rates).
+  // and the exchange rates of the app's currencies are refreshed from SoloBrand (fx.rates): the
+  // host's `currency` part when the app has one (the owner changes them in the panel), else
+  // app.json's `currency`, which is only the default.
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
     const app = createApp(env);
     const jobs: Promise<unknown>[] = [flushPlatformOutboxOf(app)];
     if (controller.cron === PRUNE_CRON) {
       jobs.push(pruneAuth(app));
-      jobs.push(refreshExchangeRatesOf(app, app.has(dbTokens.database) ? app.make(dbTokens.database) : null, readAppCurrency(spec)));
+      jobs.push(refreshExchangeRatesOf(app, app.has(dbTokens.database) ? app.make(dbTokens.database) : null, readAppCurrency(spec), hostCurrencies));
     }
     ctx.waitUntil(Promise.all(jobs).then(() => undefined));
   },

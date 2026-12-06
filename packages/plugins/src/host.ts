@@ -20,11 +20,13 @@
  * itself (`hostCheck<HostTeam>(team)`); the rich ones (`WebPluginEntry`, `SiteModule`…) are the
  * app's, fixed by name and version.
  */
+import type { Container } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
 import type { HttpContext } from '@solobrand/http';
 import type { ManifestIssue } from './manifest.js';
 
-export const HOST_VERSION = '1.0.0';
+/** 1.1.0: the optional `currency` part (P24-136). */
+export const HOST_VERSION = '1.1.0';
 
 /** Where a module may run: the Worker, the browser, or both. */
 export type HostSide = 'worker' | 'web' | 'shared';
@@ -53,6 +55,11 @@ export const HOST_PARTS = {
   plugins: { modules: { plugins: { side: 'web', exports: ['WebPluginEntry', 'webModules'] } } },
   /** Media library uploads. */
   media: { modules: { media: { side: 'web', exports: ['uploadMedia', 'UploadError'] } } },
+  /**
+   * The app's currencies when they change at runtime (a setting the owner edits): the base and those
+   * it also shows. Optional (host 1.1): without it, app.json's `currency` is the default.
+   */
+  currency: { modules: { currency: { side: 'worker', exports: ['currencies'] } } },
   /** The public site: its frame, sections and pieces (browser) and how sections and templates are described (shared). */
   site: {
     modules: {
@@ -117,6 +124,11 @@ export interface HostApi {
   readonly useFailure: () => (e: unknown) => string | null;
   readonly errorsOf: (e: unknown) => Readonly<Record<string, string>>;
   readonly translate: (message: string) => string;
+}
+
+export interface HostCurrency {
+  /** The base currency (ISO 4217) and the others prices are also shown in; null: nothing to convert. */
+  readonly currencies: (container: Container) => Promise<{ readonly base: string; readonly display: readonly string[] } | null>;
 }
 
 export interface HostPlugins {

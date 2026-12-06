@@ -311,3 +311,15 @@ Cambios aditivos (opcionales, sin romper lo congelado):
   Ahora el cron diario llama `refreshExchangeRatesOf(app, db, readAppCurrency(app.json))`.
 - **Compatibilidad**: opcional; una app sin `currency` no cambia (el job responde `skipped`).
 - **Quién lo necesita**: P24-136 (precios en otras monedas), A.1 / sb-app-9.
+
+## plugins: parte host `currency` (host 1.1, opcional) y precedencia de la moneda (P24-136) — APLICADO en 0.1.17
+
+- **Qué**: `HOST_PARTS.currency` (módulo `@solobrand/host/currency`, Worker): `currencies(container)` →
+  `{ base, display } | null`. `HOST_VERSION` pasa a `1.1.0` (aditivo: ninguna parte 1.0 cambia).
+  La composición exporta `hostCurrencies` (la función de la parte, o `null`) y el cron diario de
+  `src/worker.ts` la pasa a `refreshExchangeRatesOf(app, db, readAppCurrency(app.json), hostCurrencies)`.
+- **Precedencia (una sola fuente efectiva)**: 1) la parte host `currency`, si la app la provee (el
+  comerciante cambia la moneda en el panel, D1); 2) `currencySourceToken` enlazado (0.1.16, el mismo
+  mecanismo a mano); 3) `app.json` → `currency`, sólo como valor por defecto de una app sin esa parte.
+  `currenciesView` sigue el mismo orden.
+- **Quién lo necesita**: sb-app-9 (moneda del catálogo en ajustes), cualquier app con moneda editable.
