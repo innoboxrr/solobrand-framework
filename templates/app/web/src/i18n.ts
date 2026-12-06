@@ -21,10 +21,18 @@ export const LOCALES: readonly AppLocale[] = ['es', 'en'];
 export const FALLBACK_LOCALE: AppLocale = 'es';
 const KEY = 'sb-locale';
 
-const catalogs: Readonly<Record<AppLocale, Catalog>> = {
+const catalogs: Record<AppLocale, Catalog> = {
   es: { ...moduleMessages['es'], ...es },
   en: { ...moduleMessages['en'], ...en },
 };
+
+/**
+ * Texts the app does not ship itself (a plugin's lang/, via web/src/plugins.ts). The app wins:
+ * a key it already has is never overwritten, so it can reword a plugin in its own lang/.
+ */
+export function registerMessages(messages: { readonly es: Catalog; readonly en: Catalog }): void {
+  for (const l of LOCALES) catalogs[l] = { ...messages[l], ...catalogs[l] };
+}
 
 const isLocale = (value: unknown): value is AppLocale => value === 'es' || value === 'en';
 

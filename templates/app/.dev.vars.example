@@ -2,3 +2,5 @@
 # CHANGE_ME is refused on purpose: the key must be 32 random bytes in base64url, e.g.
 #   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 APP_KEY=CHANGE_ME
+# Who manages the app (activates and configures plugins): their e-mails, comma-separated.
+# APP_MANAGERS=owner@example.com

@@ -15,6 +15,8 @@ export interface ResolveContext {
   readonly framework: string;
   /** Contracts the app itself provides (contract → version): a host's own `team.staff`, say. */
   readonly provides?: Readonly<Record<string, string>>;
+  /** Parts of the host contract the app provides (its `host/package.json` → `host`): part → version. */
+  readonly host?: Readonly<Record<string, string>>;
 }
 
 export interface Resolution {
@@ -25,9 +27,9 @@ export interface Resolution {
 }
 
 function fits(m: PluginManifest | ThemeManifest, ctx: ResolveContext, issues: ManifestIssue[]): void {
-  const range = m.targets[ctx.app];
+  const range = m.targets[ctx.app] ?? m.targets['*'];
   if (range === undefined) issues.push({ path: `${m.id}.targets`, key: 'plugins.resolve.wrong_app', params: { id: m.id, app: ctx.app, targets: Object.keys(m.targets).join(', ') } });
-  else if (!satisfies(ctx.appVersion, range)) issues.push({ path: `${m.id}.targets.${ctx.app}`, key: 'plugins.resolve.app_version', params: { id: m.id, range, version: ctx.appVersion } });
+  else if (m.targets[ctx.app] !== undefined && !satisfies(ctx.appVersion, range)) issues.push({ path: `${m.id}.targets.${ctx.app}`, key: 'plugins.resolve.app_version', params: { id: m.id, range, version: ctx.appVersion } });
   if (!satisfies(ctx.framework, m.framework)) issues.push({ path: `${m.id}.framework`, key: 'plugins.resolve.framework_version', params: { id: m.id, range: m.framework, version: ctx.framework } });
 }
 
@@ -62,6 +64,17 @@ export function resolvePlugins(plugins: readonly PluginManifest[], themes: reado
       if (offered.some((o) => satisfies(o.version, want.range)) || want.optional) continue;
       if (offered.length === 0) issues.push({ path: `${p.id}.consumes.${contract}`, key: 'plugins.resolve.no_provider', params: { id: p.id, contract, range: want.range } });
       else issues.push({ path: `${p.id}.consumes.${contract}`, key: 'plugins.resolve.contract_version', params: { id: p.id, contract, range: want.range, offered: offered.map((o) => `${o.by} ${o.version}`).join(', ') } });
+    }
+  }
+
+  // The host: every part a plugin needs, the app provides in its range.
+  for (const p of plugins) {
+    for (const [part, want] of Object.entries(p.host ?? {})) {
+      const version = ctx.host?.[part];
+      if (version !== undefined && satisfies(version, want.range)) continue;
+      if (want.optional) continue;
+      if (version === undefined) issues.push({ path: `${p.id}.host.${part}`, key: 'plugins.resolve.host_missing', params: { id: p.id, part, range: want.range } });
+      else issues.push({ path: `${p.id}.host.${part}`, key: 'plugins.resolve.host_version', params: { id: p.id, part, range: want.range, version } });
     }
   }
 

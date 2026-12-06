@@ -41,6 +41,45 @@ function shop(extra: Record<string, string> = {}): Record<string, string> {
   };
 }
 
+const hostFiles = (parts: Record<string, string> = { team: '1.0.0' }): Record<string, string> => ({
+  'r/host/package.json': JSON.stringify({ name: '@solobrand/host', private: true, host: parts, exports: Object.fromEntries(Object.keys(parts).map((p) => [`./${p}`, `./${p}.ts`])) }),
+  'r/host/team.ts': 'export async function requireManager() {}\n',
+});
+
+describe('the host contract in the generator (P24-141.3)', () => {
+  it('an app with a host gets the composition, with the parts it provides in the context', async () => {
+    const fs = memoryFileSystem({ 'r/package.json': '{}', ...hostFiles() });
+    const report = await generateWith(spec, fs, { root: 'r' }, []);
+    expect(report.files).toEqual([APP_COMPOSITION, WEB_COMPOSITION]);
+    expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain("host: { team: '1.0.0' } }");
+  });
+
+  it('a plugin that imports a host part it does not declare is refused', async () => {
+    const fs = memoryFileSystem(shop({ ...hostFiles(), 'r/plugins/s.e.orders/shared/index.ts': "import { requireManager } from '@solobrand/host/team';\nexport default requireManager;\n" }));
+    await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/without declaring the host part team/);
+  });
+
+  it('an unknown host module is refused', async () => {
+    const fs = memoryFileSystem(shop({ ...hostFiles(), 'r/plugins/s.e.orders/shared/index.ts': "import x from '@solobrand/host/payroll';\nexport default x;\n" }));
+    await expect(generateWith(spec, fs, { root: 'r' }, [])).rejects.toThrow(/not a module of the host contract/);
+  });
+
+  it('a plugin that needs a part the app does not provide is refused; declared and provided, it composes', async () => {
+    const needs = { 'r/plugins/s.e.orders/plugin.json': manifest('s.e.orders', { host: { team: '^1' } }), 'r/plugins/s.e.orders/shared/index.ts': "import { requireManager } from '@solobrand/host/team';\nexport default requireManager;\n" };
+    await expect(generateWith(spec, memoryFileSystem(shop(needs)), { root: 'r' }, [])).rejects.toThrow(/needs the host part team/);
+    const fs = memoryFileSystem(shop({ ...needs, ...hostFiles() }));
+    expect((await generateWith(spec, fs, { root: 'r' }, [])).refused).toEqual([]);
+  });
+
+  it('a host facade that misses what its part promises, or points at no file, is refused', async () => {
+    const missing = memoryFileSystem({ 'r/package.json': '{}', ...hostFiles(), 'r/host/team.ts': 'export const other = 1;\n' });
+    await expect(generateWith(spec, missing, { root: 'r' }, [])).rejects.toThrow(/does not export requireManager/);
+    const files = hostFiles();
+    delete files['r/host/team.ts'];
+    await expect(generateWith(spec, memoryFileSystem({ 'r/package.json': '{}', ...files }), { root: 'r' }, [])).rejects.toThrow(/does not exist/);
+  });
+});
+
 describe('app plugins in the generator', () => {
   it('an app without plugins gets no composition', async () => {
     const fs = memoryFileSystem({ 'r/package.json': '{}' });
@@ -85,13 +124,14 @@ describe('app plugins in the generator', () => {
     expect(again.written).toEqual([]);
   });
 
-  it('keeps an empty app composition after the last plugin goes; the layer files become obsolete', async () => {
+  it('keeps an empty app and web composition after the last plugin goes; the shared one becomes obsolete', async () => {
     const fs = memoryFileSystem(shop());
     await generateWith(spec, fs, { root: 'r' }, []);
     for (const p of [...fs.files.keys()]) if (p.startsWith('r/plugins/') || p.startsWith('r/themes/')) fs.files.delete(p);
     const report = await generateWith(spec, fs, { root: 'r' }, []);
-    expect(report.files).toEqual([APP_COMPOSITION]);
-    expect(report.obsolete).toEqual([SHARED_COMPOSITION, WEB_COMPOSITION]);
+    expect(report.files).toEqual([APP_COMPOSITION, WEB_COMPOSITION]);
+    expect(report.obsolete).toEqual([SHARED_COMPOSITION]);
+    expect(await fs.read(`r/${WEB_COMPOSITION}`)).toContain('export const webPlugins: readonly {');
     expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain('plugins: [],\n  themes: [],');
   });
 
@@ -238,5 +278,12 @@ describe('sb generate --plugins (composeAppPlugins)', () => {
   it('needs an app generated once', async () => {
     const fs = memoryFileSystem(shop());
     await expect(composeAppPlugins(spec, fs, { root: 'r' })).rejects.toThrow(/run `sb generate` once first/);
+  });
+
+  it('a new app with no model yet (as `sb new` writes it) installs plugins too', async () => {
+    const fs = memoryFileSystem(shop({ [`r/${MANIFEST_PATH}`]: JSON.stringify({ version: 1, framework: GENERATOR_VERSION, spec: '', files: {} }) }));
+    const report = await composeAppPlugins({ app: 'ecommerce', models: {} }, fs, { root: 'r' });
+    expect(report.written).toContain(APP_COMPOSITION);
+    await expect(composeAppPlugins({ app: 'Bad Name', models: {} }, fs, { root: 'r' })).rejects.toThrow();
   });
 });

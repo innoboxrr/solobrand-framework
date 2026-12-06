@@ -161,12 +161,12 @@ async function keepOrphan(fs: FileSystem, root: string, writes: PendingWrite[], 
 
 /**
  * The pieces plus the app's plugin composition (plugins/*, themes/*). The composition is produced
- * once the app has any plugin or theme, and kept (empty) after the last one goes, so the app's
+ * once the app has any plugin or theme, or declares a host (`host/package.json`), and kept (empty) after the last one goes, so the app's
  * imports never break. generate, verify and guard all use this, so they agree on what is produced.
  */
 export async function withAppPlugins(fs: FileSystem, root: string, pieces: readonly PieceGenerator[], previous: { readonly files: Readonly<Record<string, unknown>> } | null): Promise<readonly PieceGenerator[]> {
   const found = await discoverAppPlugins(fs, root);
-  const usesPlugins = found.plugins.length > 0 || found.themes.length > 0 || previous?.files[APP_COMPOSITION] !== undefined;
+  const usesPlugins = found.plugins.length > 0 || found.themes.length > 0 || Object.keys(found.host).length > 0 || previous?.files[APP_COMPOSITION] !== undefined;
   return usesPlugins ? [...pieces, appPluginsPiece(found)] : pieces;
 }
 
@@ -266,7 +266,8 @@ export interface ComposeReport {
  */
 export async function composeAppPlugins(spec: AppSpec, fs: FileSystem, options: Pick<EngineOptions, 'root' | 'dryRun'>): Promise<ComposeReport> {
   const root = options.root;
-  const issues = validateSpec(spec);
+  // The composition only needs the app's name: a new app (no model yet) installs plugins too.
+  const issues = validateSpec(spec).filter((i) => i.key !== 'generator.spec.no_models');
   if (issues.length > 0) throw specError(issues);
   const previous = await readManifest(fs, root);
   if (previous === null) throw new Error('generator: no .solobrand/manifest.json; run `sb generate` once first');

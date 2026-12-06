@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { t } from '../i18n.js';
 import { modules } from '../modules/index.js';
+import { panelNav } from '../plugins.js';
 import { toggleTheme } from '../theme.js';
 
 const link = ({ isActive }: { isActive: boolean }): string =>
@@ -32,6 +33,11 @@ export function AppLayout() {
                 {t(m.label)}
               </NavLink>
             ))}
+          {panelNav().map((entry) => (
+            <NavLink key={entry.to} to={entry.to} className={link}>
+              {t(entry.labelKey)}
+            </NavLink>
+          ))}
         </nav>
       </aside>
       <div className="flex-1">

@@ -1,0 +1,20 @@
+{
+  "name": "@solobrand/host",
+  "private": true,
+  "type": "module",
+  "description": "This app's side of the host contract (@solobrand/plugins HOST_PARTS): the only part of the app a plugin imports, as @solobrand/host/<module>.",
+  "host": {
+    "team": "1.0.0",
+    "http": "1.0.0",
+    "i18n": "1.0.0",
+    "api": "1.0.0",
+    "plugins": "1.0.0"
+  },
+  "exports": {
+    "./team": "./team.ts",
+    "./http": "./http.ts",
+    "./i18n": "./i18n.ts",
+    "./api": "./api.ts",
+    "./plugins": "./plugins.ts"
+  }
+}

@@ -3,11 +3,13 @@
  * the generator (@solobrand/generator) on the app's real files.
  * Findings print as `path:line  message  [kind]`; any finding exits 1.
  */
-import { audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
+import { audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
 import { nodeFileSystem, OutsideRootError, posixRoot } from '../support/fs.js';
+import { countAppPlugins, pluginFindingText, verifyAppPlugins } from '../verify/plugins.js';
+import { cliVersion } from '../new/index.js';
 import { pruneObsolete, readPending, terminalConfirm, writePending } from './prune.js';
 
 function isGeneratorKey(key: string): key is GeneratorMessageKey {
@@ -49,7 +51,11 @@ export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFile
   const dryRun = ctx.flags['dry-run'] === true;
   const force = ctx.flags['force'] === true;
   const prune = ctx.flags['prune'] === true;
-  const spec = await readSpec(fs, root);
+  let spec = await readSpec(fs, root);
+  // `--plugins` needs only the app's name: a new app with no model yet installs plugins too.
+  if (!spec.ok && ctx.flags['plugins'] === true && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models')) {
+    spec = { ok: true, spec: JSON.parse((await fs.read(`${root}/app.json`)) ?? '{}') as AppSpec };
+  }
   if (!spec.ok) {
     printFindings(ctx, spec.findings);
     ctx.out.error(t('cli.generate.spec_invalid', { count: spec.findings.length }));
@@ -136,8 +142,9 @@ export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Chec
   return {
     name,
     description: `cli.${name}.description`,
-    usage: `sb ${name}`,
+    usage: name === 'verify' ? 'sb verify [--plugins]' : `sb ${name}`,
     async run(ctx) {
+      if (name === 'verify' && ctx.flags['plugins'] === true) return runVerifyPlugins(ctx);
       const findings = await check(fs ?? nodeFileSystem(), posixRoot(ctx.cwd));
       printFindings(ctx, findings);
       setData(ctx, { findings: json(findings) });
@@ -153,6 +160,23 @@ export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Chec
       return 0;
     },
   };
+}
+
+/**
+ * `sb verify --plugins`: every plugin and theme of the app against the rules that let it install in
+ * any app without copying code (manifest, lang, imports, host, contracts, events, tokens, texts).
+ */
+export function runVerifyPlugins(ctx: CommandContext, framework: string = cliVersion()): number {
+  const findings = verifyAppPlugins(ctx.cwd, framework);
+  const l = locale();
+  for (const f of findings) ctx.out.error(`${f.plugin} [${f.rule}] ${f.where}  ${pluginFindingText(f, l)}`);
+  setData(ctx, { findings: findings.map((f) => ({ plugin: f.plugin, rule: f.rule, where: f.where, key: f.key, params: f.params, message: pluginFindingText(f, 'en') })) });
+  if (findings.length > 0) {
+    ctx.out.error(t('cli.verify.plugins_findings', { count: findings.length }));
+    return 1;
+  }
+  ctx.out.success(t('cli.verify.plugins_clean', { count: countAppPlugins(ctx.cwd) }));
+  return 0;
 }
 
 export function makeFixCommand(fs?: FileSystem): Command {

@@ -4,6 +4,7 @@
  * (messages.ts) and the JSON path it is about.
  */
 import { z } from 'zod';
+import { isHostPart } from './host.js';
 import { isRange, isVersion } from './semver.js';
 
 export const PLUGIN_SCHEMA_URL = 'https://solobrand.ai/schemas/plugin@1.json';
@@ -26,7 +27,7 @@ export interface PluginManifest {
   readonly name: Localized;
   readonly description: Localized;
   readonly publisher: string;
-  /** App name → semver range of the app base it was built for. */
+  /** App name → semver range of the app base it was built for; `*` serves any app (an agnostic plugin). */
   readonly targets: Readonly<Record<string, string>>;
   /** Range of `@solobrand/*`. */
   readonly framework: string;
@@ -49,6 +50,11 @@ export interface PluginManifest {
    * contract that no installed plugin (nor the app) provides fails the composition.
    */
   readonly consumes: Readonly<Record<string, ConsumedContract>>;
+  /**
+   * Parts of the host contract it imports (host.ts): part → the range it accepts and whether it
+   * works without it. The app must provide every required one (its `host/package.json`).
+   */
+  readonly host?: Readonly<Record<string, ConsumedContract>>;
 }
 
 export interface ConsumedContract {
@@ -65,6 +71,8 @@ export interface ThemeManifest {
   readonly publisher: string;
   readonly targets: Readonly<Record<string, string>>;
   readonly framework: string;
+  /** Parts of the host contract it imports, as in a plugin. */
+  readonly host?: Readonly<Record<string, ConsumedContract>>;
 }
 
 export interface ManifestIssue {
@@ -86,7 +94,7 @@ const common = {
   name: localized,
   description: localized,
   publisher: z.string().max(60).regex(SLUG),
-  targets: z.record(z.string().max(60).regex(SLUG), range).refine((t) => Object.keys(t).length > 0, { message: 'targets_empty' }),
+  targets: z.record(z.union([z.literal('*'), z.string().max(60).regex(SLUG)]), range).refine((t) => Object.keys(t).length > 0, { message: 'targets_empty' }),
   framework: range,
 };
 
@@ -94,12 +102,14 @@ const common = {
 export const CONTRACT_NAME = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*)+$/;
 const contractName = z.string().max(80).regex(CONTRACT_NAME);
 const consumed = z.union([range.transform((r) => ({ range: r, optional: false })), z.object({ range, optional: z.boolean().default(false) }).strict()]);
+const hostField = z.record(z.string().max(40).refine(isHostPart, { message: 'host_part' }), consumed).default({});
 
 const pluginSchema = z
   .object({
     ...common,
     provides: z.record(contractName, z.string().refine(isVersion, { message: 'version' })).default({}),
     consumes: z.record(contractName, consumed).default({}),
+    host: hostField,
     requires: z.record(z.string().max(120).regex(PLUGIN_ID), range).default({}),
     permissions: z.array(z.string().max(120)).default([]),
     settings: z.record(z.string().max(60).regex(SETTING_KEY), z.string().trim().min(1).max(500)).default({}),
@@ -111,7 +121,7 @@ const pluginSchema = z
   })
   .strict();
 
-const themeSchema = z.object(common).strict();
+const themeSchema = z.object({ ...common, host: hostField }).strict();
 
 function zodIssues(error: z.ZodError): ManifestIssue[] {
   return error.issues.map((i) => ({ path: i.path.join('.'), key: 'plugins.manifest.invalid_field', params: { path: i.path.join('.') || '/', detail: i.message } }));

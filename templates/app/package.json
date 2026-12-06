@@ -13,15 +13,17 @@
     "deploy": "sb deploy",
     "generate": "sb generate",
     "migrate": "sb migrate",
-    "verify": "sb verify && sb guard",
+    "verify": "sb verify && sb verify --plugins && sb guard",
     "typecheck": "tsc --noEmit && tsc -p web --noEmit"
   },
   "dependencies": {
     "@solobrand/auth": "{{framework_version}}",
     "@solobrand/core": "{{framework_version}}",
     "@solobrand/db": "{{framework_version}}",
+    "@solobrand/host": "file:./host",
     "@solobrand/http": "{{framework_version}}",
     "@solobrand/platform": "{{framework_version}}",
+    "@solobrand/plugins": "{{framework_version}}",
     "@solobrand/react": "{{framework_version}}",
     "@solobrand/storage": "{{framework_version}}",
     "@solobrand/validation": "{{framework_version}}",

@@ -64,7 +64,8 @@ primera vez conecta las migraciones de los plugins en `database/index.ts`.
 | `id` | `<publicador>.<app>.<módulo>`, tres o más segmentos en minúsculas. Nunca cambia. La carpeta se llama igual. El **módulo** es el último segmento. |
 | `version` | Semver exacto (`1.2.3`). |
 | `name`, `description` | En `es` **y** `en`. |
-| `targets` | Nombre de app (`app.json` → `app`) → rango de la versión de esa app (su `package.json`). Un plugin para otra app no entra. |
+| `targets` | Nombre de app (`app.json` → `app`) → rango de la versión de esa app (su `package.json`). Un plugin para otra app no entra. `"*": "*"` sirve a cualquier app. |
+| `host` | Las partes del [contrato host](#el-contrato-host-solobrand-host-host-1-x) que usa, con su rango. |
 | `framework` | Rango de `@solobrand/*`. |
 | `requires` | Otros plugins con su rango. Se instalan juntos; se activan en orden. |
 | `permissions` | Cada una empieza con `<módulo>.`. Los roles de la app las reciben. |
@@ -75,8 +76,8 @@ primera vez conecta las migraciones de los plugins en `database/index.ts`.
 Rangos aceptados: `*`, `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3`, `>`, `<`, `<=`, parciales (`1`,
 `1.2`, `^0.2`) y varios separados por espacio (`>=1.0.0 <2.0.0`). `||` no.
 
-Un tema (`theme.json`) lleva sólo `id`, `version`, `name`, `description`, `publisher`, `targets` y
-`framework`.
+Un tema (`theme.json`) lleva sólo `id`, `version`, `name`, `description`, `publisher`, `targets`,
+`framework` y `host`.
 
 ## Las migraciones de un plugin
 
@@ -129,7 +130,8 @@ Tras copiar o quitar la carpeta de un plugin (el marketplace de SoloBrand lo hac
 No toca ningún otro archivo generado, ni siquiera uno editado fuera de sus huecos: eso lo sigue
 reportando `sb guard`, nunca lo «arregla» este comando. Hace las mismas comprobaciones que
 `sb generate` (manifiesto, textos, prefijos de migraciones, imports entre plugins) y, si algo falla,
-no escribe nada y termina con código 1. La app tiene que haberse generado una vez antes.
+no escribe nada y termina con código 1. La app tiene que haberse generado una vez antes (una app
+recién creada con `sb new` cuenta, aunque aún no tenga modelos).
 
 ## Conectarlo en la app
 
@@ -247,6 +249,85 @@ const gateways = await ctx.container.make(contractsToken).implementations(gatewa
   (`plugins.compose.undeclared_provision`, `provision_version`, `missing_provision`).
 - La app también puede proveer contratos a sus plugins (`pluginsProvider({ provides })`, siempre
   activos): su lado de lo que un plugin no debe tocar por dentro.
+
+## El contrato host (`@solobrand/host/*`, host 1.x)
+
+Un plugin es **agnóstico a la app**: no importa nada de ella salvo el **contrato host**, la parte
+de la app que toda app expone igual. Así se instala en cualquier app (también una recién creada
+con `sb new`) copiando sólo su carpeta.
+
+Lo que un plugin puede importar:
+
+- `@solobrand/*` (incluido `@solobrand/host/<módulo>`), `react`, `react-dom`, `react-router-dom`, `zod`;
+- sus propios archivos;
+- la entrada pública de un plugin que tenga en `requires` (`app/exports.ts`, `web/index`, `shared/index`).
+
+| Parte | Módulo | Lado | Qué exporta |
+|---|---|---|---|
+| `team` | `@solobrand/host/team` | Worker | `requireManager(ctx)`: 401 sin sesión, 403 si no administra la app |
+| `http` | `@solobrand/host/http` | Worker | `bodyOf`, `dbOf`, `nowIso`, `idParam`, `invalid`, `fieldError`, `parseJson` (los implementa `@solobrand/plugins`) |
+| `i18n` | `@solobrand/host/i18n` | navegador | `t`, `currentLocale`, `useLocale` |
+| `api` | `@solobrand/host/api` | navegador | `api`, `useFailure`, `errorsOf`, `translate`, `Page`, `Errors` |
+| `plugins` | `@solobrand/host/plugins` | navegador | `WebPluginEntry`, `webModules` |
+| `media` | `@solobrand/host/media` | navegador | `uploadMedia`, `UploadError` |
+| `site` | `@solobrand/host/site` | navegador | `SiteFrame`, `SectionFrame`, `reader`, `SectionProps`, `setPageMeta`, `useAgency`, `agencyName`, `useSiteEnv`, `useText`, `SiteField`, `SiteNotFound`, `COUNTRIES`, `toE164`, `CtaButton`, `SectionHead`, `cx` |
+| `site` | `@solobrand/host/site-shared` | ambos | `SiteModule`, `Localized`, `FactoryTemplate`, `DemoSource`, `validateLocalized`, `L`, `sec`, `page`, `cta`, `slot`, `demoImage` |
+
+`HOST_PARTS` y `HOST_VERSION` (`@solobrand/plugins`) son la lista oficial. Cambiar una firma es un
+cambio mayor del host.
+
+**El plugin declara** en su manifiesto las partes que usa, como `consumes`:
+
+```json
+"targets": { "*": "*" },
+"host": { "team": "^1", "http": "^1", "i18n": "^1", "site": { "range": "^1", "optional": true } }
+```
+
+`"targets": { "*": "*" }` dice que sirve a cualquier app. `sb generate` y el arranque rechazan un
+plugin que pide una parte que la app no provee o provee en otra versión mayor
+(`plugins.resolve.host_missing`, `host_version`), y un plugin que importa un módulo del host sin
+declarar su parte (`plugins.compose.undeclared_host`).
+
+**La app provee** el host en su carpeta `host/`, enlazada como paquete (`"@solobrand/host": "file:./host"`
+en su `package.json`; `npm install` la enlaza y TypeScript, Vite, esbuild y Vitest la resuelven sin
+configurar nada):
+
+```json
+// host/package.json
+{
+  "name": "@solobrand/host",
+  "private": true,
+  "type": "module",
+  "host": { "team": "1.0.0", "http": "1.0.0", "i18n": "1.0.0", "api": "1.0.0", "plugins": "1.0.0" },
+  "exports": { "./team": "./team.ts", "./http": "./http.ts", "./i18n": "./i18n.ts", "./api": "./api.ts", "./plugins": "./plugins.ts" }
+}
+```
+
+Cada `host/<módulo>.ts` es una fachada que reexporta lo de la app y se comprueba contra su firma
+(`hostCheck<HostTeam>({ requireManager })`). `sb generate` comprueba que cada parte declarada tiene
+sus archivos y exporta todo lo que promete.
+
+Una app de `sb new` trae `team`, `http`, `i18n`, `api` y `plugins`. `team` pregunta la habilidad
+`team.manage`, que `AuthServiceProvider` da a los correos de `APP_MANAGERS` (separados por comas):
+sin esa variable nadie administra la app. `media` y `site` los provee una app con biblioteca de
+medios y sitio público (la base de ecommerce).
+
+## Verificar los plugins: `sb verify --plugins`
+
+Revisa cada plugin y tema de la app con las reglas que le permiten instalarse en cualquier app:
+
+| Regla | Qué revisa |
+|---|---|
+| `manifest` | `plugin.json`/`theme.json` válidos, `id` = carpeta, que encaje con esta app (`targets`, `framework`, `requires`, contratos) |
+| `lang` | `es` y `en` con las mismas claves, ninguna vacía, todas bajo su módulo |
+| `imports` | sólo lo permitido (arriba); nada de la app por ruta relativa |
+| `host` | cada `@solobrand/host/*` importado tiene su parte en `host`; la app la provee; `host/package.json` y sus fachadas están completos |
+| `contracts` | cada `provide(x)` está en `provides` con la versión del contrato; cada `implementations(x)` ajeno, en `consumes`; cada `provides` tiene su `defineContract` |
+| `events` | lo que emite está en `events.emits`; lo que escucha, en `events.listens` |
+| `tokens` | su mitad web sólo usa los tokens del tema (nada de colores fijos ni `dark:`); una excepción se justifica con `token-exempt:` |
+| `texts` | cada `t('clave')` de su mitad web existe en `es` y `en` (suya o de la app) |
+
+Termina con código 1 si encuentra algo. `npm run verify` de una app nueva ya lo corre.
 
 ## Activar y desactivar
 

@@ -33,16 +33,21 @@ throws your work away.
 7. Runtime code runs on Cloudflare Workers: no `fs`, `path`, `Buffer`, `process`, no native
    packages. Use `fetch`, WebCrypto, `Request`/`Response`.
 8. TypeScript strict, no `any`.
+9. **Plugins** (`plugins/<id>/`) import nothing of the app but the host contract
+   (`@solobrand/host/<module>`, declared in their `plugin.json` `host`) and the public entry of a
+   plugin they `require`. `host/` is the app's side of that contract: change what it re-exports,
+   never its signatures. Install a plugin by copying its folder and running `npx sb generate --plugins`.
 
 ## Before you say you are done
 
 ```bash
 npx sb generate     # if app.json changed
 npx sb verify       # nothing missing or stale
+npx sb verify --plugins  # every plugin installs in any app (if the app has plugins/)
 npx sb guard        # nothing edited outside a hueco
 npx sb audit        # nothing hand-rolled without // @a-mano
 npm test
 ```
 
-All five must pass. If one fails, fix the cause; do not delete the test, the manifest or the
+All of them must pass. If one fails, fix the cause; do not delete the test, the manifest or the
 hueco markers.

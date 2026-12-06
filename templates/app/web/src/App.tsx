@@ -9,6 +9,7 @@ import { AppLayout } from './layouts/AppLayout.js';
 import { modules } from './modules/index.js';
 import { Dashboard } from './pages/Dashboard.js';
 import { NotFound } from './pages/NotFound.js';
+import { panelRoutes, publicRoutes } from './plugins.js';
 
 export function App() {
   // One locale for the kit's screens, the app's `t`, Accept-Language and <html lang> (src/i18n.ts).
@@ -38,7 +39,10 @@ export function App() {
               {modules.flatMap((m) =>
                 m.routes.map((r) => <Route key={`${m.name}/${r.path}`} path={r.path === '' ? m.name : `${m.name}/${r.path}`} element={<r.component />} />),
               )}
+              {/* The active plugins' panel pages (web/src/plugins.ts). */}
+              {panelRoutes()}
             </Route>
+            {publicRoutes()}
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

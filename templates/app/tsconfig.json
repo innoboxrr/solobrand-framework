@@ -16,5 +16,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "bootstrap", "config", "app", "database", "lang", "tests"]
+  "include": ["src", "bootstrap", "config", "app", "database", "lang", "tests", "shared", "plugins", "themes"],
+  "exclude": ["plugins/*/web", "themes/*/web"]
 }

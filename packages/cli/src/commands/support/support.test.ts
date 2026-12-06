@@ -88,7 +88,8 @@ describe('packages', () => {
     const root = tempDir();
     writeFiles(root, {
       'node_modules/@solobrand/core/package.json': JSON.stringify({ version: '1.2.0', solobrand: { install: './i.js' } }),
-      'app/package.json': JSON.stringify({ dependencies: { '@solobrand/core': '1.2.0', react: '^18' }, devDependencies: { '@solobrand/cli': '1.2.0' } }),
+      // The app's own host (`file:./host`) is not a framework package: never listed.
+      'app/package.json': JSON.stringify({ dependencies: { '@solobrand/core': '1.2.0', '@solobrand/host': 'file:./host', react: '^18' }, devDependencies: { '@solobrand/cli': '1.2.0' } }),
       'bad.json': '[1]',
     });
     const pkg = await readJson(join(root, 'app/package.json'));

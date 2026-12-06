@@ -9,6 +9,9 @@ import { authProvider } from '@solobrand/auth';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { databaseOutbox, platformProvider } from '@solobrand/platform';
+import { pluginsProvider } from '@solobrand/plugins';
+import { isManager } from '../app/providers/AuthServiceProvider.js';
+import { plugins } from '../app/plugins.generated.js';
 import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
 import { AuthServiceProvider } from '../app/providers/AuthServiceProvider.js';
 import { DatabaseServiceProvider } from '../app/providers/DatabaseServiceProvider.js';
@@ -28,6 +31,9 @@ export function providers(): ServiceProvider[] {
     // The SoloBrand platform (CRM events, services, mail). Without SOLOBRAND_* the app still
     // boots: events wait in the outbox (sb_platform_outbox) and the cron delivers them.
     platformProvider({ outbox: (a) => databaseOutbox(a.make(dbTokens.database)) }),
+    // Plugins (plugins/<id>, composed by `sb generate`): on and off at runtime; the managers
+    // (APP_MANAGERS, AuthServiceProvider) list, activate and configure them under /api/plugins.
+    pluginsProvider({ set: plugins, authorize: isManager, adminMiddleware: ['auth'] }),
     new AppServiceProvider(),
   ];
 }

@@ -11,13 +11,13 @@
  * layer that some plugin or theme has (`app/` always, once the app has any):
  *
  *   app/plugins.generated.ts        definePlugins({ context, plugins, themes }) + pluginMigrations
- *   web/src/plugins.generated.ts    webPlugins: [{ id, kind, entry }]
+ *   web/src/plugins.generated.ts    webPlugins: [{ id, kind, entry }]   (always: the panel imports it)
  *   shared/plugins.generated.ts     sharedPlugins: [{ id, kind, entry }]
  *
  * The files are `generated` (no huecos): `sb guard` refuses a hand edit; `sb generate` rewrites them.
  */
 import { AppError } from '@solobrand/core';
-import { checkPluginMessages, parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
+import { HOST_PACKAGE, HOST_PARTS, checkPluginMessages, hostPartOfModule, missingHostExports, parseHostDeclaration, parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
 import type { AppSpec, FileSystem, GeneratedFile, PieceGenerator } from '../contracts.js';
 import { joinPath, listFiles } from '../engine/fs.js';
 import { GENERATOR_VERSION } from '../manifest/version.js';
@@ -44,6 +44,8 @@ export interface DiscoveredPlugins {
   readonly themes: readonly Discovered<ThemeManifest>[];
   /** The app's package.json version (`0.0.0` without one). */
   readonly appVersion: string;
+  /** The host parts the app provides (`host/package.json` → `host`): part → version. Empty without `host/`. */
+  readonly host: Readonly<Record<string, string>>;
 }
 
 const LAYER_FILES: Readonly<Record<Layer, readonly string[]>> = {
@@ -162,6 +164,14 @@ async function checkCrossImports(fs: FileSystem, root: string, entries: readonly
       const fileDir = file.slice(0, file.lastIndexOf('/'));
       for (const m of text.matchAll(IMPORT)) {
         const spec = m[2] ?? '';
+        if (spec === HOST_PACKAGE || spec.startsWith(`${HOST_PACKAGE}/`)) {
+          const module = spec.slice(HOST_PACKAGE.length + 1);
+          const part = hostPartOfModule(module);
+          const declared = owner.manifest.host ?? {};
+          if (part === null) issues.push({ path: file, key: 'plugins.compose.unknown_host_module', params: { id: owner.manifest.id, module: spec } });
+          else if (!(part in declared)) issues.push({ path: file, key: 'plugins.compose.undeclared_host', params: { id: owner.manifest.id, part, module: spec } });
+          continue;
+        }
         if (!spec.startsWith('.')) continue;
         const target = resolveRelative(fileDir, spec);
         if (target === null) continue;
@@ -183,6 +193,7 @@ export async function discoverAppPlugins(fs: FileSystem, root: string): Promise<
   const plugins = await scan(fs, root, 'plugins', 'plugin.json', parsePluginManifest, issues);
   const themes = await scan(fs, root, 'themes', 'theme.json', parseThemeManifest, issues);
   if (issues.length === 0) issues.push(...(await checkCrossImports(fs, root, [...plugins, ...themes])));
+  const host = await readHost(fs, root, issues);
   if (issues.length > 0) throw pluginsError(issues);
   let appVersion = '0.0.0';
   const pkg = await fs.read(joinPath(root, 'package.json'));
@@ -194,7 +205,41 @@ export async function discoverAppPlugins(fs: FileSystem, root: string): Promise<
       // a broken package.json is `sb doctor`'s business; the composition uses 0.0.0
     }
   }
-  return { plugins, themes, appVersion };
+  return { plugins, themes, appVersion, host };
+}
+
+/**
+ * The host the app provides: `host/package.json` (none ⇒ no part). Every declared part must point
+ * at existing files that export what the part promises.
+ */
+async function readHost(fs: FileSystem, root: string, issues: ManifestIssue[]): Promise<Record<string, string>> {
+  const text = await fs.read(joinPath(root, 'host/package.json'));
+  if (text === null) return {};
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    issues.push({ path: 'host/package.json', key: 'plugins.manifest.unreadable' });
+    return {};
+  }
+  const r = parseHostDeclaration(json);
+  if (!r.ok) {
+    issues.push(...r.issues);
+    return {};
+  }
+  for (const part of Object.keys(r.declaration.parts) as (keyof typeof HOST_PARTS)[]) {
+    for (const module of Object.keys(HOST_PARTS[part].modules)) {
+      const file = `host/${(r.declaration.exports[module] ?? '').slice(2)}`;
+      const source = await fs.read(joinPath(root, file));
+      if (source === null) {
+        issues.push({ path: file, key: 'plugins.host.missing_file', params: { module, file } });
+        continue;
+      }
+      const missing = missingHostExports(module, source);
+      if (missing.length > 0) issues.push({ path: file, key: 'plugins.host.missing_names', params: { module, names: missing.join(', ') } });
+    }
+  }
+  return { ...r.declaration.parts };
 }
 
 /** `from` (a root-relative file) → `to` (a root-relative module), as an import specifier ending in `.js`. */
@@ -223,7 +268,8 @@ function langImports(path: string, prefix: string, lang: { es: string; en: strin
 
 function layerFile(path: string, exportName: string, layer: 'web' | 'shared', d: DiscoveredPlugins): GeneratedFile | null {
   const entries = [...d.plugins.map((p) => ({ kind: 'plugin', ...p })), ...d.themes.map((t) => ({ kind: 'theme', ...t }))].filter((e) => e.layers[layer] !== undefined);
-  if (entries.length === 0) return null;
+  // The web composition always exists (the app's panel imports it); the shared one only when used.
+  if (entries.length === 0 && layer === 'shared') return null;
   const imports: string[] = [];
   // The web layer carries each entry's texts too (shared code shows none).
   const items = entries.map((e, i) => {
@@ -231,7 +277,10 @@ function layerFile(path: string, exportName: string, layer: 'web' | 'shared', d:
     const messages = layer === 'web' ? langImports(path, `lang_${i}`, e.lang, imports) : null;
     return `  { id: '${e.manifest.id}', kind: '${e.kind}', entry: ${layer}_${i}${messages === null ? '' : `, messages: ${messages}`} },`;
   });
-  const contents = `${HEADER}${imports.join('\n')}\n\nexport const ${exportName} = [\n${items.join('\n')}\n] as const;\n`;
+  const contents =
+    entries.length === 0
+      ? `${HEADER}\n/** No plugin or theme has a ${layer} half yet. */\nexport const ${exportName}: readonly { readonly id: string; readonly kind: 'plugin' | 'theme'; readonly entry: unknown; readonly messages?: { readonly es: Readonly<Record<string, string>>; readonly en: Readonly<Record<string, string>> } }[] = [];\n`
+      : `${HEADER}${imports.join('\n')}\n\nexport const ${exportName} = [\n${items.join('\n')}\n] as const;\n`;
   return { path, contents, kind: 'generated', generator: 'plugins' };
 }
 
@@ -244,7 +293,7 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
       const resolution = resolvePlugins(
         d.plugins.map((p) => p.manifest),
         d.themes.map((t) => t.manifest),
-        { app: app.app, appVersion: d.appVersion, framework: GENERATOR_VERSION },
+        { app: app.app, appVersion: d.appVersion, framework: GENERATOR_VERSION, host: d.host },
       );
       if (!resolution.ok) throw pluginsError(resolution.issues);
       const byId = new Map(d.plugins.map((p) => [p.manifest.id, p]));
@@ -270,7 +319,9 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
         const messages = langImports(APP_COMPOSITION, `theme_lang_${i}`, t.lang, imports);
         return `    { manifest: ${json(t.manifest, '    ')}${messages === null ? '' : `, messages: ${messages}`} },`;
       });
-      const context = `{ app: '${app.app}', appVersion: '${d.appVersion}', framework: '${GENERATOR_VERSION}' }`;
+      const hostParts = Object.entries(d.host).map(([part, version]) => `${part}: '${version}'`);
+      const host = hostParts.length > 0 ? `, host: { ${hostParts.join(', ')} }` : '';
+      const context = `{ app: '${app.app}', appVersion: '${d.appVersion}', framework: '${GENERATOR_VERSION}'${host} }`;
       const appFile: GeneratedFile = {
         path: APP_COMPOSITION,
         kind: 'generated',

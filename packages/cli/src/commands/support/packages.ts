@@ -25,13 +25,17 @@ export interface Declared {
   readonly dev: boolean;
 }
 
-/** The @solobrand/* packages the app's package.json asks for. */
+/**
+ * The @solobrand/* packages the app's package.json asks for from the registry. A local link
+ * (`"@solobrand/host": "file:./host"`, the app's side of the host contract) is the app's own code,
+ * not a framework package: it is never checked, upgraded nor pinned.
+ */
 export function declaredPackages(pkg: Json): Declared[] {
   const out: Declared[] = [];
   for (const [field, dev] of [['dependencies', false], ['devDependencies', true]] as const) {
     const deps = pkg[field];
     if (!isRecord(deps)) continue;
-    for (const [name, range] of Object.entries(deps)) if (name.startsWith(SCOPE) && typeof range === 'string') out.push({ name, range, dev });
+    for (const [name, range] of Object.entries(deps)) if (name.startsWith(SCOPE) && typeof range === 'string' && !/^(file|link|workspace):/.test(range)) out.push({ name, range, dev });
   }
   return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }

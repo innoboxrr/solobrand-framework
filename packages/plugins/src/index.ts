@@ -17,6 +17,7 @@ export {
   THEME_SCHEMA_URL,
   type Localized,
   type ManifestIssue,
+  type ConsumedContract,
   type ManifestResult,
   type PluginManifest,
   type ThemeManifest,
@@ -29,3 +30,28 @@ export { checkPluginMessages, definePlugins, defineAppPlugin, type AppPluginEntr
 export { pluginsProvider, pluginGate, pluginsToken, type PluginsProviderOptions } from './provider.js';
 export { pluginsMessages } from './messages.js';
 export { contractsToken, createContractRegistry, defineContract, provide, type Contract, type ContractRegistry, type Implementation, type Provision } from './contracts.js';
+export {
+  HOST_PACKAGE,
+  HOST_PARTS,
+  HOST_PART_NAMES,
+  HOST_VERSION,
+  exportedNames,
+  hostCheck,
+  hostPartOfModule,
+  isHostPart,
+  missingHostExports,
+  parseHostDeclaration,
+  type HostApi,
+  type HostDeclaration,
+  type HostHttp,
+  type HostI18n,
+  type HostIssue,
+  type HostMedia,
+  type HostModule,
+  type HostPart,
+  type HostPartName,
+  type HostPlugins,
+  type HostSide,
+  type HostTeam,
+} from './host.js';
+export { bodyOf, dbOf, fieldError, hostHttp, idParam, invalid, nowIso, parseJson } from './host-http.js';

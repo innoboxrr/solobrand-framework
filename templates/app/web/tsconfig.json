@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "tailwind.config.ts"]
+  "include": ["src", "../shared", "../plugins/*/web", "../plugins/*/shared", "../themes/*/web", "vite.config.ts", "tailwind.config.ts"]
 }
