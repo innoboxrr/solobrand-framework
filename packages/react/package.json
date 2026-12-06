@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/react",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Frontend kit: API client with CSRF, account screens, protected routes, themed components.",
   "license": "MIT",
   "type": "module",
@@ -40,10 +40,10 @@
     "access": "public"
   },
   "devDependencies": {
-    "@solobrand/auth": "^0.1.17",
-    "@solobrand/db": "^0.1.17",
-    "@solobrand/http": "^0.1.17",
-    "@solobrand/testing": "^0.1.17",
+    "@solobrand/auth": "^0.1.18",
+    "@solobrand/db": "^0.1.18",
+    "@solobrand/http": "^0.1.18",
+    "@solobrand/testing": "^0.1.18",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.32",
@@ -54,6 +54,6 @@
     "react-router-dom": "^6.30.6"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.17"
+    "@solobrand/core": "0.1.18"
   }
 }

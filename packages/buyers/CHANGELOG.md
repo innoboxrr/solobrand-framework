@@ -1,5 +1,16 @@
 # @solobrand/buyers
 
+## 0.1.18
+
+### Patch Changes
+
+- Updated dependencies [2568d27]
+  - @solobrand/platform@0.1.18
+  - @solobrand/auth@0.1.18
+  - @solobrand/core@0.1.18
+  - @solobrand/db@0.1.18
+  - @solobrand/http@0.1.18
+
 ## 0.1.17
 
 ### Patch Changes
