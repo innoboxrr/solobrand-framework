@@ -143,7 +143,7 @@ export {
 } from './env.js';
 export { platformMailer } from './mailer.js';
 export { platformMessages } from './messages.js';
-export { flushPlatformOutboxOf, refreshExchangeRatesOf, platformExecutionToken, platformOutboxToken, platformProvider, type ExchangeRatesJobResult, type PlatformProviderOptions } from './provider.js';
+export { appCurrencyOf, currenciesView, currencySourceToken, flushPlatformOutboxOf, refreshExchangeRatesOf, platformExecutionToken, platformOutboxToken, platformProvider, type CurrenciesView, type CurrencySource, type ExchangeRatesJobResult, type PlatformProviderOptions } from './provider.js';
 export { saleEvents } from './sale.js';
 export {
   SIGNATURE_HEADER,

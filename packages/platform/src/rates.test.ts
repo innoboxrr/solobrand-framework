@@ -6,7 +6,7 @@ import type { PlatformClient } from './index.js';
 import { platformMigrations } from './outbox.js';
 import { createApplication } from '@solobrand/core';
 import { platformToken } from './index.js';
-import { refreshExchangeRatesOf } from './provider.js';
+import { currenciesView, currencySourceToken, refreshExchangeRatesOf } from './provider.js';
 import { RATES_MAX_AGE_MS, isStaleRate, readAppCurrency, readExchangeRates, readRatesAnswer, refreshExchangeRates } from './rates.js';
 
 function sqlite(): Database {
@@ -130,5 +130,45 @@ describe('app.json currency and the cron job (P24-136)', () => {
   it('a failure keeps the last rates and is logged, not thrown', async () => {
     const r = await refreshExchangeRatesOf(appWith(LINKED, client(() => err({ code: 'unavailable', messageKey: 'platform.unavailable' } as never))), sqlite(), { base: 'MXN', display: ['USD'] });
     expect(r.status).toBe('failed');
+  });
+});
+
+describe('currencies that change at runtime (currencySourceToken, currenciesView)', () => {
+  const LINKED = { SOLOBRAND_SERVICES_URL: 'https://api.solobrand.test/v1/services/', SOLOBRAND_APP_TOKEN: 'sbapp_live_SECRETTOKENVALUE' };
+  const appWith = (c: PlatformClient, source?: () => Promise<{ base: 'MXN'; display: ('USD' | 'EUR' | 'MXN')[] } | null>) => {
+    const app = createApplication({ env: LINKED, clock: { now: () => NOW } });
+    app.bind(platformToken, () => c);
+    if (source !== undefined) app.instance(currencySourceToken, source);
+    return app;
+  };
+
+  it('the cron asks the bound source before app.json, and the base never counts as shown', async () => {
+    const c = client(() => ok(ECB));
+    const app = appWith(c, async () => ({ base: 'MXN', display: ['EUR', 'MXN'] }));
+    expect((await refreshExchangeRatesOf(app, sqlite(), { base: 'MXN', display: ['USD'] })).status).toBe('updated');
+    expect(c.calls).toEqual([{ service: 'fx.rates', input: { base: 'MXN', quotes: ['EUR'] } }]);
+    const none = appWith(client(() => ok(ECB)), async () => null);
+    expect(await refreshExchangeRatesOf(none, sqlite(), { base: 'MXN', display: ['USD'] })).toEqual({ status: 'skipped', reason: 'no_currency' });
+  });
+
+  it('the public view answers the stored pairs and refreshes in the background when they are old', async () => {
+    const db = sqlite();
+    const c = client(() => ok(ECB));
+    const app = appWith(c, async () => ({ base: 'MXN', display: ['USD'] }));
+    const waited: Promise<unknown>[] = [];
+    const first = await currenciesView({ container: app, app, execution: { waitUntil: (p) => void waited.push(p) } }, db, null);
+    expect(first).toEqual({ base: 'MXN', display: ['USD'], rates: [] });
+    await Promise.all(waited);
+    expect(c.calls).toHaveLength(1);
+    const second = await currenciesView({ container: app, app }, db, null);
+    expect(second?.rates.map((r) => [r.base, r.quote, r.stale])).toEqual([['MXN', 'USD', false]]);
+    expect(c.calls).toHaveLength(1);
+  });
+
+  it('nothing to show is null; a failed refresh keeps the answer', async () => {
+    const app = appWith(client(() => ok(ECB)), async () => null);
+    expect(await currenciesView({ container: app, app }, sqlite(), null)).toBeNull();
+    const failing = appWith(client(() => err({ code: 'unavailable', messageKey: 'platform.unavailable' } as never)), async () => ({ base: 'MXN', display: ['USD'] }));
+    expect(await currenciesView({ container: failing, app: failing }, sqlite(), null)).toEqual({ base: 'MXN', display: ['USD'], rates: [] });
   });
 });

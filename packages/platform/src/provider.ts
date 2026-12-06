@@ -6,7 +6,8 @@ import { platformToken } from './index.js';
 import type { EventOutbox } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
-import { refreshExchangeRates, type AppCurrency, type RefreshRatesResult } from './rates.js';
+import { RATES_MAX_AGE_MS, isStaleRate, readExchangeRates, refreshExchangeRates, type AppCurrency, type RefreshRatesResult } from './rates.js';
+import type { Rate } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
 
 export interface PlatformProviderOptions extends Omit<PlatformClientOptions, 'logger' | 'clock' | 'outbox'> {
@@ -175,12 +176,14 @@ export type ExchangeRatesJobResult = RefreshRatesResult | { readonly status: 'sk
 
 /**
  * The cron's exchange-rates job (P24-136): `refreshExchangeRates` for the app's base and the
- * currencies it shows (`app.json` → `currency`, read with `readAppCurrency`). Nothing to do
+ * currencies it shows: what `currencySourceToken` answers when the app (or a plugin) binds it,
+ * else `fallback` (`app.json` → `currency`, read with `readAppCurrency`). Nothing to do
  * (no currency, nothing to show besides the base, no database, an app not linked to SoloBrand
  * yet) is `skipped`, never an error, so the cron never fails for an app that does not convert.
  * At most once a day it asks SoloBrand (`RATES_MAX_AGE_MS`); a failure keeps the last rates.
  */
-export async function refreshExchangeRatesOf(app: Application, db: Database | null, currency: AppCurrency | null): Promise<ExchangeRatesJobResult> {
+export async function refreshExchangeRatesOf(app: Application, db: Database | null, fallback: AppCurrency | null): Promise<ExchangeRatesJobResult> {
+  const currency = await appCurrencyOf(app, fallback);
   if (currency === null) return { status: 'skipped', reason: 'no_currency' };
   if (currency.display.length === 0) return { status: 'skipped', reason: 'no_display' };
   if (db === null) return { status: 'skipped', reason: 'no_database' };
@@ -189,4 +192,58 @@ export async function refreshExchangeRatesOf(app: Application, db: Database | nu
   const result = await refreshExchangeRates(app.make(platformToken), db, { base: currency.base, quotes: currency.display, now: app.clock.now() });
   if (result.status === 'failed') app.logger.warn('platform.rates_failed', { messageKey: result.messageKey ?? '' });
   return result;
+}
+
+/**
+ * Where the app's currencies come from when they change at runtime (a setting the owner edits in
+ * the panel, not app.json): the app or a plugin binds it in `register`
+ * (`app.instance(currencySourceToken, async (c) => ({ base, display }))`). It answers `null` when
+ * there is nothing to convert. The cron and `currenciesView` ask it before app.json's `currency`.
+ */
+export type CurrencySource = (container: Container) => Promise<AppCurrency | null>;
+export const currencySourceToken: Token<CurrencySource> = token<CurrencySource>('platform.currency_source');
+
+/** The app's currencies: the bound source's answer, else `fallback`. A display list never holds the base nor repeats. */
+export async function appCurrencyOf(container: Container, fallback: AppCurrency | null): Promise<AppCurrency | null> {
+  const found = container.has(currencySourceToken) ? await container.make(currencySourceToken)(container) : fallback;
+  if (found === null) return null;
+  return { base: found.base, display: [...new Set(found.display.filter((c) => c !== found.base))] };
+}
+
+/** What a visitor's page needs to show prices in another currency: rates between the base and each display currency. */
+export interface CurrenciesView {
+  readonly base: string;
+  readonly display: readonly string[];
+  readonly rates: readonly (Rate & { readonly stale: boolean })[];
+}
+
+/**
+ * The public answer about currencies (`GET /api/public/…/currencies`): the base, the currencies a
+ * visitor may choose, and the stored rates between them, each marked `stale` past three days.
+ * When a pair is missing or the rates are a day old it asks SoloBrand for new ones IN THE
+ * BACKGROUND (`execution.waitUntil`; awaited without one): this answer goes out with what is stored,
+ * and a failure keeps the last rates. Converted prices are for display only, never charged.
+ */
+export async function currenciesView(
+  ctx: { readonly container: Container; readonly app: Application; readonly execution?: { waitUntil(promise: Promise<unknown>): void } },
+  db: Database,
+  fallback: AppCurrency | null,
+): Promise<CurrenciesView | null> {
+  const currency = await appCurrencyOf(ctx.container, fallback);
+  if (currency === null) return null;
+  const { base, display } = currency;
+  const now = ctx.app.clock.now();
+  const all = display.length === 0 ? [] : await readExchangeRates(db);
+  const shown: readonly string[] = display;
+  const rates = all.filter((r) => (r.base === base && shown.includes(r.quote)) || (r.quote === base && shown.includes(r.base)));
+  const old = display.some((c) => !rates.some((r) => r.base === c || r.quote === c)) || rates.some((r) => now.getTime() - Date.parse(r.asOf) > RATES_MAX_AGE_MS);
+  const services = envPart(() => readServicesEnv(ctx.app.env));
+  if (display.length > 0 && old && ctx.container.has(platformToken) && services.ok) {
+    const refresh = refreshExchangeRates(ctx.container.make(platformToken), db, { base, quotes: display, now }).catch((error: unknown) => {
+      ctx.app.logger.warn('platform.rates_failed', { error: error instanceof Error ? error.message : 'unknown' });
+    });
+    if (ctx.execution !== undefined) ctx.execution.waitUntil(refresh);
+    else await refresh;
+  }
+  return { base, display, rates: rates.map((r) => ({ ...r, stale: isStaleRate(r, now) })) };
 }

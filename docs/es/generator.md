@@ -83,7 +83,7 @@ cualquier IA) valida y autocompleta `app.json` mientras escribes.
 | `app` | `string` | Nombre en kebab-case; se vuelve el nombre del paquete. |
 | `framework` | `string` | Opcional. Rango semver de `@solobrand/*` para el que se escribió. |
 | `locales` | `("es" \| "en")[]` | Idiomas de la app. El primero decide los plurales de las tablas. |
-| `currency` | `{ base, display? }` | Monedas ISO 4217: `base`, en la que guarda y cobra; `display`, las otras en que también muestra precios (sólo conversión para mostrar, sin la base ni repetidas). El cron diario de `src/worker.ts` mantiene sus tipos de cambio en `exchange_rates` con el servicio `fx.rates` de SoloBrand (sin costo); `readExchangeRates` y `convert` de `@solobrand/core` los usan. Sin `currency`, o sin la app enlazada a SoloBrand, el cron no hace nada. |
+| `currency` | `{ base, display? }` | Monedas ISO 4217: `base`, en la que guarda y cobra; `display`, las otras en que también muestra precios (sólo conversión para mostrar, sin la base ni repetidas). El cron diario de `src/worker.ts` mantiene sus tipos de cambio en `exchange_rates` con el servicio `fx.rates` de SoloBrand (sin costo); `readExchangeRates` y `convert` de `@solobrand/core` los usan. Sin `currency`, o sin la app enlazada a SoloBrand, el cron no hace nada. Si las monedas cambian en el panel (un ajuste en D1), la app o un plugin enlaza `currencySourceToken` de `@solobrand/platform` y el cron lo usa antes que `app.json`; `currenciesView` arma la respuesta pública (base, monedas a elegir, tasas con `stale`) y refresca en segundo plano. |
 | `auth` | objeto | Qué partes de la autenticación se encienden (abajo). |
 | `models` | objeto | Un modelo por clave, en PascalCase singular (`Booking`, `Customer`). |
 
