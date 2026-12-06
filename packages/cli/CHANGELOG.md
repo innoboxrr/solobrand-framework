@@ -1,5 +1,18 @@
 # @solobrand/cli
 
+## 0.1.19
+
+### Patch Changes
+
+- 18136f5: `sb upgrade` regenerates with the NEW `sb` once `@solobrand/cli` moved: the process running the
+  upgrade is the version installed before it, and its generator stamped the old framework version
+  on what it wrote (the plugin composition then read as stale in `sb verify`). From this version on,
+  upgrades no longer need a separate `sb generate`.
+  - @solobrand/core@0.1.19
+  - @solobrand/db@0.1.19
+  - @solobrand/generator@0.1.19
+  - @solobrand/plugins@0.1.19
+
 ## 0.1.18
 
 ### Patch Changes
