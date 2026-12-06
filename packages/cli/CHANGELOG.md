@@ -1,5 +1,24 @@
 # @solobrand/cli
 
+## 0.1.17
+
+### Patch Changes
+
+- 78a8d33: Host 1.1: the optional `currency` part (`@solobrand/host/currency` → `currencies(container)`), for
+  apps whose owner changes the currency in the panel. The composition exports `hostCurrencies` and
+  the daily cron uses it before app.json's `currency`, which is only the default
+  (`refreshExchangeRatesOf(app, db, fallback, source)`; `currenciesView(ctx, db, fallback, source)`).
+  Precedence: host part → `currencySourceToken` → app.json.
+
+  Existing apps: run `sb generate` (or `sb generate --plugins`) and pass `hostCurrencies` from
+  app/plugins.generated.ts as the 4th argument of `refreshExchangeRatesOf` in `src/worker.ts`.
+
+- Updated dependencies [78a8d33]
+  - @solobrand/plugins@0.1.17
+  - @solobrand/generator@0.1.17
+  - @solobrand/core@0.1.17
+  - @solobrand/db@0.1.17
+
 ## 0.1.16
 
 ### Patch Changes
