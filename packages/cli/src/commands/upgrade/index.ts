@@ -22,6 +22,7 @@ import { compareVersions, maxVersion, parseVersion } from '../support/semver.js'
 import { fetchPackage, registryBase, type FetchLike, type RegistryInfo } from './registry.js';
 import { CodemodFailed, runCodemods } from './codemods.js';
 import { readSpec } from '@solobrand/generator';
+import { cliVersion } from '../new/index.js';
 import { nodeFileSystem, posixRoot } from '../support/fs.js';
 
 export interface UpgradeDeps {
@@ -222,8 +223,21 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
         ctx.out.info(t('cli.upgrade.nothing_to_generate'));
       } else if (spec !== null) {
         ctx.out.info(t('cli.upgrade.regenerating'));
-        const g = await runGenerate(ctx);
-        if (g.code !== 0) return g.code;
+        // This process is the sb that was installed BEFORE the upgrade: its generator would stamp
+        // the old version on what it writes (the plugin composition then reads as stale). When the
+        // installed @solobrand/cli moved, the new one regenerates.
+        const installedCli = (await installedPackage(ctx.cwd, '@solobrand/cli'))?.json['version'];
+        if (installedCli === target && target !== cliVersion()) {
+          const g = await runner('npx', ['--no-install', 'sb', 'generate'], { cwd: ctx.cwd, capture });
+          if (g.code !== 0) {
+            ctx.out.error(t('cli.upgrade.generate_failed', { code: g.code }));
+            setData(ctx, { stderr: tail(g.stderr) });
+            return 1;
+          }
+        } else {
+          const g = await runGenerate(ctx);
+          if (g.code !== 0) return g.code;
+        }
         generated = true;
       }
       setData(ctx, { generated });

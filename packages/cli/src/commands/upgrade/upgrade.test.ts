@@ -167,6 +167,22 @@ describe('sb upgrade', () => {
     expect(await makeUpgradeCommand({ runner: fakeRunner(), fetch: registry(['0.1.0', '0.2.0']), env }).run(makeCtx(cwd))).toBe(1);
   });
 
+  it('when @solobrand/cli moved, the NEW sb regenerates (the running one would stamp the old version)', async () => {
+    const cwd = app({ '@solobrand/core': '0.1.0' }, { 'app.json': spec });
+    const runner = fakeRunner((call) => {
+      if (call.args.includes('@solobrand/cli@0.2.0')) writeFiles(cwd, { 'node_modules/@solobrand/cli/package.json': JSON.stringify({ name: '@solobrand/cli', version: '0.2.0' }) });
+      return {};
+    });
+    expect(await makeUpgradeCommand({ runner, fetch: registry(['0.1.0', '0.2.0']), env }).run(makeCtx(cwd))).toBe(0);
+    expect(runner.calls.at(-1)).toMatchObject({ cmd: 'npx', args: ['--no-install', 'sb', 'generate'] });
+    const failing = fakeRunner((call) => {
+      if (call.args.includes('@solobrand/cli@0.2.0')) writeFiles(cwd, { 'node_modules/@solobrand/cli/package.json': JSON.stringify({ name: '@solobrand/cli', version: '0.2.0' }) });
+      return call.cmd === 'npx' ? { code: 3 } : {};
+    });
+    writeFiles(cwd, { 'node_modules/@solobrand/core/package.json': JSON.stringify({ version: '0.1.0' }) });
+    expect(await makeUpgradeCommand({ runner: failing, fetch: registry(['0.1.0', '0.2.0']), env }).run(makeCtx(cwd))).toBe(1);
+  });
+
   it('an app with no model yet (as sb new leaves it) upgrades without regenerating', async () => {
     const cwd = app({ '@solobrand/core': '0.1.0' }, { 'app.json': JSON.stringify({ app: 'fresh', models: {} }) });
     const ctx = makeCtx(cwd);
