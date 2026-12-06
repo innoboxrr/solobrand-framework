@@ -1,5 +1,18 @@
 # @solobrand/platform
 
+## 0.1.16
+
+### Patch Changes
+
+- 80d1797: Currencies that change at runtime (P24-136): `currencySourceToken` lets the app or a plugin say its
+  base and display currencies (a setting the owner edits, not app.json); the cron's
+  `refreshExchangeRatesOf` asks it before app.json's `currency`. `currenciesView(ctx, db, fallback)`
+  builds the public answer (`{ base, display, rates[+stale] }`) and refreshes old rates in the
+  background (`waitUntil`), keeping the last ones on failure. `appCurrencyOf(container, fallback)`.
+  - @solobrand/auth@0.1.16
+  - @solobrand/core@0.1.16
+  - @solobrand/db@0.1.16
+
 ## 0.1.15
 
 ### Patch Changes
