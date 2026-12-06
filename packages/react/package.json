@@ -41,7 +41,6 @@
   },
   "devDependencies": {
     "@solobrand/auth": "^0.1.17",
-    "@solobrand/core": "^0.1.17",
     "@solobrand/db": "^0.1.17",
     "@solobrand/http": "^0.1.17",
     "@solobrand/testing": "^0.1.17",
@@ -53,5 +52,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.6"
+  },
+  "dependencies": {
+    "@solobrand/core": "0.1.17"
   }
 }

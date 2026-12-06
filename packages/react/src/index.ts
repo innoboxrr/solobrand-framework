@@ -48,3 +48,4 @@ export type { Locale, Translate, TranslateParams, Catalog, I18nProviderProps, Me
 
 // ── the component kit (other F6 sub-front) ─────────────────────────────
 export * from './kit/index.js';
+export { ChargedIn, Converted, loadCurrencies, resetCurrencies, useCurrencies, type CurrenciesView } from './currency/index.js';

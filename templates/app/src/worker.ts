@@ -39,7 +39,8 @@ export default {
     const jobs: Promise<unknown>[] = [flushPlatformOutboxOf(app)];
     if (controller.cron === PRUNE_CRON) {
       jobs.push(pruneAuth(app));
-      jobs.push(refreshExchangeRatesOf(app, app.has(dbTokens.database) ? app.make(dbTokens.database) : null, readAppCurrency(spec), hostCurrencies));
+      // The database is resolved after the app boots (refreshExchangeRatesOf boots it first).
+      jobs.push(refreshExchangeRatesOf(app, () => (app.has(dbTokens.database) ? app.make(dbTokens.database) : null), readAppCurrency(spec), hostCurrencies));
     }
     ctx.waitUntil(Promise.all(jobs).then(() => undefined));
   },

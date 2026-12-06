@@ -182,15 +182,25 @@ export type ExchangeRatesJobResult = RefreshRatesResult | { readonly status: 'sk
  * (no currency, nothing to show besides the base, no database, an app not linked to SoloBrand
  * yet) is `skipped`, never an error, so the cron never fails for an app that does not convert.
  * At most once a day it asks SoloBrand (`RATES_MAX_AGE_MS`); a failure keeps the last rates.
+ * It boots the app first; pass `db` as a function (`() => app.make(dbTokens.database)`) so the
+ * database is resolved after the boot, not before (where nothing is bound yet).
  */
-export async function refreshExchangeRatesOf(app: Application, db: Database | null, fallback: AppCurrency | null, source: CurrencySource | null = null): Promise<ExchangeRatesJobResult> {
+export async function refreshExchangeRatesOf(
+  app: Application,
+  db: Database | null | (() => Database | null),
+  fallback: AppCurrency | null,
+  source: CurrencySource | null = null,
+): Promise<ExchangeRatesJobResult> {
+  // The cron builds a fresh app: nothing (the database, the platform client) is bound before boot.
+  await app.boot();
   const currency = await appCurrencyOf(app, fallback, source);
   if (currency === null) return { status: 'skipped', reason: 'no_currency' };
   if (currency.display.length === 0) return { status: 'skipped', reason: 'no_display' };
-  if (db === null) return { status: 'skipped', reason: 'no_database' };
+  const database = typeof db === 'function' ? db() : db;
+  if (database === null) return { status: 'skipped', reason: 'no_database' };
   const services = envPart(() => readServicesEnv(app.env));
   if (!app.has(platformToken) || !services.ok) return { status: 'skipped', reason: 'not_linked' };
-  const result = await refreshExchangeRates(app.make(platformToken), db, { base: currency.base, quotes: currency.display, now: app.clock.now() });
+  const result = await refreshExchangeRates(app.make(platformToken), database, { base: currency.base, quotes: currency.display, now: app.clock.now() });
   if (result.status === 'failed') app.logger.warn('platform.rates_failed', { messageKey: result.messageKey ?? '' });
   return result;
 }

@@ -181,3 +181,19 @@ describe('currencies that change at runtime (currencySourceToken, currenciesView
     expect(await currenciesView({ container: failing, app: failing }, sqlite(), null)).toEqual({ base: 'MXN', display: ['USD'], rates: [] });
   });
 });
+
+describe('the cron job on a fresh app (bindings only exist after boot)', () => {
+  it('boots the app, then resolves the database and the client its providers bind', async () => {
+    const db = sqlite();
+    const c = client(() => ok(ECB));
+    const DB = { id: 'db' } as const;
+    const app = createApplication({
+      env: { SOLOBRAND_SERVICES_URL: 'https://api.solobrand.test/v1/services/', SOLOBRAND_APP_TOKEN: 'sbapp_live_SECRETTOKENVALUE' },
+      clock: { now: () => NOW },
+      providers: [{ name: 'test.bindings', register: (a) => { a.instance(platformToken, c); a.instance(DB as never, db); } }],
+    });
+    expect(app.has(platformToken)).toBe(false);
+    const r = await refreshExchangeRatesOf(app, () => (app.has(DB as never) ? (app.make(DB as never) as typeof db) : null), { base: 'MXN', display: ['USD'] });
+    expect(r).toEqual({ status: 'updated', asOf: '2026-11-30' });
+  });
+});
