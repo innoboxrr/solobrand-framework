@@ -82,12 +82,19 @@ const modelSchema = z
   })
   .strict();
 
+/** ISO 4217: three capital letters. */
+const CURRENCY = /^[A-Z]{3}$/;
+
 export const appSpecSchema = z
   .object({
     $schema: z.string().optional(),
     app: z.string(),
     framework: z.string().optional(),
     locales: z.array(z.enum(['es', 'en'])).optional(),
+    currency: z
+      .object({ base: z.string().regex(CURRENCY), display: z.array(z.string().regex(CURRENCY)).max(20).optional() })
+      .strict()
+      .optional(),
     auth: z
       .object({
         sessions: z.boolean().optional(),
@@ -157,6 +164,11 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
   const out: SpecIssue[] = [];
   if (!APP_NAME.test(spec.app)) out.push(issue(['app'], 'generator.spec.app_name'));
   if (spec.locales) duplicates(spec.locales, ['locales'], out);
+  if (spec.currency?.display) {
+    duplicates(spec.currency.display, ['currency', 'display'], out);
+    const at = spec.currency.display.indexOf(spec.currency.base);
+    if (at !== -1) out.push(issue(['currency', 'display', at], 'generator.spec.currency_display_base'));
+  }
 
   const tokens = spec.auth?.api_tokens;
   const scopes = tokens === undefined || tokens === false ? [] : tokens.scopes;

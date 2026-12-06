@@ -127,3 +127,25 @@ export function isStaleRate(rate: Rate, now: Date): boolean {
   const t = Date.parse(`${rate.asOf}T23:59:59Z`);
   return Number.isNaN(t) || now.getTime() - t > RATES_STALE_MS;
 }
+
+/** The app's currencies (`app.json` → `currency`): the one it stores and charges in, and those it also shows. */
+export interface AppCurrency {
+  readonly base: CurrencyCode;
+  /** Without the base, no repeats. */
+  readonly display: readonly CurrencyCode[];
+}
+
+/**
+ * `app.json`'s `currency` (`{ "base": "MXN", "display": ["USD", "EUR"] }`), checked; `null` when the
+ * app declares none or it is not valid (the generator refuses a bad one before it gets here).
+ */
+export function readAppCurrency(spec: unknown): AppCurrency | null {
+  if (spec === null || typeof spec !== 'object') return null;
+  const c = (spec as { currency?: unknown }).currency;
+  if (c === null || typeof c !== 'object' || Array.isArray(c)) return null;
+  const { base, display } = c as { base?: unknown; display?: unknown };
+  if (!isCurrencyCode(base)) return null;
+  const list = Array.isArray(display) ? display : [];
+  const quotes = [...new Set(list.filter((q): q is CurrencyCode => isCurrencyCode(q) && q !== base))];
+  return { base, display: quotes };
+}

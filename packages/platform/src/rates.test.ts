@@ -4,7 +4,10 @@ import { createSchema, type Database, type Primitive, type Row } from '@solobran
 import { describe, expect, it } from 'vitest';
 import type { PlatformClient } from './index.js';
 import { platformMigrations } from './outbox.js';
-import { RATES_MAX_AGE_MS, isStaleRate, readExchangeRates, readRatesAnswer, refreshExchangeRates } from './rates.js';
+import { createApplication } from '@solobrand/core';
+import { platformToken } from './index.js';
+import { refreshExchangeRatesOf } from './provider.js';
+import { RATES_MAX_AGE_MS, isStaleRate, readAppCurrency, readExchangeRates, readRatesAnswer, refreshExchangeRates } from './rates.js';
 
 function sqlite(): Database {
   const raw = new DatabaseSync(':memory:');
@@ -88,5 +91,44 @@ describe('exchange rates', () => {
     const rate = { base: 'MXN', quote: 'USD', rate_e8: 5_731_000, asOf: '2026-11-30', source: 'ecb' };
     expect(isStaleRate(rate, NOW)).toBe(false);
     expect(isStaleRate(rate, new Date('2026-12-04T12:00:00Z'))).toBe(true);
+  });
+});
+
+describe('app.json currency and the cron job (P24-136)', () => {
+  it('reads app.json currency: base, display without the base or repeats; anything else is null', () => {
+    expect(readAppCurrency({ currency: { base: 'MXN', display: ['USD', 'MXN', 'EUR', 'USD', 'usd', 3] } })).toEqual({ base: 'MXN', display: ['USD', 'EUR'] });
+    expect(readAppCurrency({ currency: { base: 'MXN' } })).toEqual({ base: 'MXN', display: [] });
+    for (const spec of [{}, null, { currency: 'MXN' }, { currency: { base: 'mxn' } }, { currency: [] }]) expect(readAppCurrency(spec)).toBeNull();
+  });
+
+  const LINKED = { SOLOBRAND_SERVICES_URL: 'https://api.solobrand.test/v1/services/', SOLOBRAND_APP_TOKEN: 'sbapp_live_SECRETTOKENVALUE' };
+  const appWith = (env: Record<string, unknown>, c: PlatformClient | null) => {
+    const app = createApplication({ env, clock: { now: () => NOW } });
+    if (c !== null) app.bind(platformToken, () => c);
+    return app;
+  };
+
+  it('refreshes the base against what the app shows, once linked', async () => {
+    const db = sqlite();
+    const c = client(() => ok(ECB));
+    const r = await refreshExchangeRatesOf(appWith(LINKED, c), db, { base: 'MXN', display: ['USD', 'EUR'] });
+    expect(r).toEqual({ status: 'updated', asOf: '2026-11-30' });
+    expect(c.calls).toEqual([{ service: 'fx.rates', input: { base: 'MXN', quotes: ['USD', 'EUR'] } }]);
+    expect((await readExchangeRates(db)).map((x) => x.quote)).toEqual(['EUR', 'USD']);
+  });
+
+  it('skips, never fails, when there is nothing to do or the app is not linked', async () => {
+    const c = client(() => ok(ECB));
+    expect(await refreshExchangeRatesOf(appWith(LINKED, c), sqlite(), null)).toEqual({ status: 'skipped', reason: 'no_currency' });
+    expect(await refreshExchangeRatesOf(appWith(LINKED, c), sqlite(), { base: 'MXN', display: [] })).toEqual({ status: 'skipped', reason: 'no_display' });
+    expect(await refreshExchangeRatesOf(appWith(LINKED, c), null, { base: 'MXN', display: ['USD'] })).toEqual({ status: 'skipped', reason: 'no_database' });
+    expect(await refreshExchangeRatesOf(appWith({}, c), sqlite(), { base: 'MXN', display: ['USD'] })).toEqual({ status: 'skipped', reason: 'not_linked' });
+    expect(await refreshExchangeRatesOf(appWith(LINKED, null), sqlite(), { base: 'MXN', display: ['USD'] })).toEqual({ status: 'skipped', reason: 'not_linked' });
+    expect(c.calls).toEqual([]);
+  });
+
+  it('a failure keeps the last rates and is logged, not thrown', async () => {
+    const r = await refreshExchangeRatesOf(appWith(LINKED, client(() => err({ code: 'unavailable', messageKey: 'platform.unavailable' } as never))), sqlite(), { base: 'MXN', display: ['USD'] });
+    expect(r.status).toBe('failed');
   });
 });

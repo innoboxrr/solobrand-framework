@@ -3,8 +3,10 @@
  * request to the HTTP kernel. Nothing to write here.
  */
 import { pruneAuth } from '@solobrand/auth';
+import { dbTokens } from '@solobrand/db';
 import type { Kernel } from '@solobrand/http';
-import { flushPlatformOutboxOf } from '@solobrand/platform';
+import { flushPlatformOutboxOf, readAppCurrency, refreshExchangeRatesOf } from '@solobrand/platform';
+import spec from '../app.json';
 import { kernel } from '../app/kernel.js';
 import { createApp } from '../bootstrap/app.js';
 
@@ -27,11 +29,15 @@ export default {
   },
   // The crons in wrangler.jsonc (`triggers.crons`). Every 5 minutes: CRM events that could
   // not be delivered at once leave the outbox. Once a day (PRUNE_CRON): expired sessions,
-  // ended throttle windows and spent links leave the database, so it does not grow forever.
+  // ended throttle windows and spent links leave the database, so it does not grow forever;
+  // and the exchange rates of app.json's `currency` are refreshed from SoloBrand (fx.rates).
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
     const app = createApp(env);
     const jobs: Promise<unknown>[] = [flushPlatformOutboxOf(app)];
-    if (controller.cron === PRUNE_CRON) jobs.push(pruneAuth(app));
+    if (controller.cron === PRUNE_CRON) {
+      jobs.push(pruneAuth(app));
+      jobs.push(refreshExchangeRatesOf(app, app.has(dbTokens.database) ? app.make(dbTokens.database) : null, readAppCurrency(spec)));
+    }
     ctx.waitUntil(Promise.all(jobs).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

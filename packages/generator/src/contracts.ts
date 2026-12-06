@@ -53,6 +53,11 @@ export interface AppSpec {
   readonly app: string;
   readonly framework?: string; // semver range of @solobrand/* the spec was written for
   readonly locales?: readonly ('es' | 'en')[];
+  /**
+   * The app's currencies (ISO 4217): `base`, what it stores and charges in; `display`, the others
+   * it also shows prices in (converted for display only). The daily cron keeps their rates.
+   */
+  readonly currency?: { readonly base: string; readonly display?: readonly string[] };
   readonly auth?: {
     readonly sessions?: boolean;
     readonly api_tokens?: false | { readonly scopes: readonly string[] };

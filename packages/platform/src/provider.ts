@@ -6,6 +6,8 @@ import { platformToken } from './index.js';
 import type { EventOutbox } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
+import { refreshExchangeRates, type AppCurrency, type RefreshRatesResult } from './rates.js';
+import type { Database } from '@solobrand/db';
 
 export interface PlatformProviderOptions extends Omit<PlatformClientOptions, 'logger' | 'clock' | 'outbox'> {
   /**
@@ -166,4 +168,25 @@ export async function flushPlatformOutboxOf(
     return none;
   }
   return flushPlatformOutbox(app.env, { logger: app.logger, clock: app.clock, ...options, outbox: app.make(platformOutboxToken) });
+}
+
+/** What the cron's rates job did: refreshed (or found fresh, or failed keeping the last), or nothing to do. */
+export type ExchangeRatesJobResult = RefreshRatesResult | { readonly status: 'skipped'; readonly reason: 'no_currency' | 'no_display' | 'no_database' | 'not_linked' };
+
+/**
+ * The cron's exchange-rates job (P24-136): `refreshExchangeRates` for the app's base and the
+ * currencies it shows (`app.json` → `currency`, read with `readAppCurrency`). Nothing to do
+ * (no currency, nothing to show besides the base, no database, an app not linked to SoloBrand
+ * yet) is `skipped`, never an error, so the cron never fails for an app that does not convert.
+ * At most once a day it asks SoloBrand (`RATES_MAX_AGE_MS`); a failure keeps the last rates.
+ */
+export async function refreshExchangeRatesOf(app: Application, db: Database | null, currency: AppCurrency | null): Promise<ExchangeRatesJobResult> {
+  if (currency === null) return { status: 'skipped', reason: 'no_currency' };
+  if (currency.display.length === 0) return { status: 'skipped', reason: 'no_display' };
+  if (db === null) return { status: 'skipped', reason: 'no_database' };
+  const services = envPart(() => readServicesEnv(app.env));
+  if (!app.has(platformToken) || !services.ok) return { status: 'skipped', reason: 'not_linked' };
+  const result = await refreshExchangeRates(app.make(platformToken), db, { base: currency.base, quotes: currency.display, now: app.clock.now() });
+  if (result.status === 'failed') app.logger.warn('platform.rates_failed', { messageKey: result.messageKey ?? '' });
+  return result;
 }

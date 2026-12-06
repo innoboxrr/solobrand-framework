@@ -42,6 +42,18 @@ describe('parseSpec', () => {
     expect(r.error instanceof Error && r.error.message).toContain('models.customer.fields.Name: Unknown field type "strng"');
   });
 
+  it('currency (P24-136): a base and the codes also shown, ISO 4217, no repeats, the base not among them', () => {
+    expect(paths(base({ currency: { base: 'MXN', display: ['USD', 'EUR'] } }))).toEqual([]);
+    expect(paths(base({ currency: { base: 'MXN' } }))).toEqual([]);
+    expect(paths(base({ currency: { base: 'mxn' } }))).toEqual(['currency.base']);
+    expect(paths(base({ currency: { display: ['USD'] } }))).toEqual(['currency.base']);
+    expect(paths(base({ currency: { base: 'MXN', show: ['USD'] } }))).toEqual(['currency.show']);
+    expect(validateSpec(base({ currency: { base: 'MXN', display: ['USD', 'USD', 'MXN'] } })).map((i) => [i.path, i.key])).toEqual([
+      ['currency.display[1]', 'generator.spec.duplicate'],
+      ['currency.display[2]', 'generator.spec.currency_display_base'],
+    ]);
+  });
+
   it('names the path of shape errors and unknown keys (typos never pass silently)', () => {
     expect(paths({ models: {} })).toEqual(['app']);
     expect(paths(base({ locales: ['fr'] }))).toEqual(['locales[0]']);
@@ -159,7 +171,7 @@ describe('app.schema.json', () => {
     $defs: { model: { properties: Record<string, unknown> }; fieldSpec: { pattern: string } };
   };
   it('lists the same keys as the parser', () => {
-    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'app', 'auth', 'framework', 'locales', 'models']);
+    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'app', 'auth', 'currency', 'framework', 'locales', 'models']);
     expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'contact', 'events', 'fields', 'has_many', 'on_delete', 'plural', 'policy', 'searchable', 'soft_deletes', 'ui']);
   });
   it('its field pattern accepts every field of the fixture and rejects an unknown type', () => {

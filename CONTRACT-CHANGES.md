@@ -299,3 +299,15 @@ Cambios aditivos (opcionales, sin romper lo congelado):
   con una migración posterior que crea la tabla inglesa y borra (o renombra) la española.
 - **Quién lo necesita**: toda app; quien consuma `Finding.kind` con un `switch` exhaustivo (CLI y MCP
   sólo lo imprimen).
+
+## generator: `AppSpec.currency` (`app.json` → `currency.base` / `currency.display`) (P24-136) — APLICADO en 0.1.15
+
+- **Qué**: campo opcional nuevo en `AppSpec` (`packages/generator/src/contracts.ts`) y en
+  `schema/app.schema.json`: `currency: { base: string; display?: string[] }`, códigos ISO 4217.
+  `display` sin repetidas y sin la base (`generator.spec.currency_display_base`).
+- **Por qué**: `@solobrand/platform` (rates.ts) ya documentaba `app.json currency.base/display` como
+  la fuente de `refreshExchangeRates`, pero ni el esquema lo aceptaba ni el cron del framework
+  (`src/worker.ts`) lo llamaba; cada app tenía que parchearlo (sb-app-9 en su ruta pública).
+  Ahora el cron diario llama `refreshExchangeRatesOf(app, db, readAppCurrency(app.json))`.
+- **Compatibilidad**: opcional; una app sin `currency` no cambia (el job responde `skipped`).
+- **Quién lo necesita**: P24-136 (precios en otras monedas), A.1 / sb-app-9.

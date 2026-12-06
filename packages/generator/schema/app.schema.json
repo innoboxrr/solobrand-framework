@@ -41,6 +41,31 @@
       },
       "description": "The first locale also drives table plurals."
     },
+    "currency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base"
+      ],
+      "description": "The app's currencies: the one it stores and charges in (base) and those it also shows prices in (display). The daily cron keeps their exchange rates (SoloBrand's fx.rates service).",
+      "properties": {
+        "base": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "description": "ISO 4217 code: MXN, USD…"
+        },
+        "display": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "description": "Other ISO 4217 codes prices are also shown in (converted for display only)."
+        }
+      }
+    },
     "auth": {
       "type": "object",
       "additionalProperties": false,
