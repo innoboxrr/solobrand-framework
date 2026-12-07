@@ -323,3 +323,19 @@ Cambios aditivos (opcionales, sin romper lo congelado):
   mecanismo a mano); 3) `app.json` → `currency`, sólo como valor por defecto de una app sin esa parte.
   `currenciesView` sigue el mismo orden.
 - **Quién lo necesita**: sb-app-9 (moneda del catálogo en ajustes), cualquier app con moneda editable.
+
+## auth: `AccountService.issuePasswordResetLink?` y `requestPasswordReset(email, origin?)` (owner-access `owners.access_link`) — APLICADO en 0.1.20
+
+- **Qué**: en `packages/auth/src/contracts.ts`, `AccountService` suma el método **opcional**
+  `issuePasswordResetLink?(userId, { origin? }) → Result<{ link, expires_at }>` (el enlace de «Olvidé mi
+  contraseña», devuelto en vez de enviado; mismo token, TTL y efecto) y `requestPasswordReset` un
+  segundo parámetro opcional `origin` (la URL de la petición). Con `APP_URL` local y una petición no
+  local no se emite enlace (`unavailable` `auth.app_url_missing`); `POST /auth/forgot-password`
+  responde 503 en ese caso. Nuevos exportados: `appUrlServes`, `appUrlMissing`.
+- **Por qué**: la operación `owners.access_link` de owner-access@1 (la consola de SoloBrand da a un
+  dueño un enlace para poner contraseña nueva), y las apps desplegadas sin `APP_URL` mandaban enlaces
+  a `http://localhost:8787` que no abrían. El enlace nunca se arma con el host de la petición
+  (envenenamiento del enlace de restablecimiento).
+- **Quién lo necesita**: las apps con owner-access; un `AccountService` propio sigue compilando (todo
+  es opcional).
+

@@ -10,6 +10,7 @@
   "auth.email_invalid": "Enter a valid e-mail address.",
   "auth.email_taken": "This e-mail address is already registered.",
   "auth.user_not_found": "The account was not found.",
+  "auth.app_url_missing": "This app has no public address configured (APP_URL), so it cannot send links that work. Tell whoever runs it.",
   "auth.password.required": "Enter a password.",
   "auth.password.same_as_email": "The password must not be your e-mail address.",
   "auth.password.current_invalid": "The current password is not correct.",

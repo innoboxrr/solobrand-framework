@@ -10,6 +10,7 @@
   "auth.email_invalid": "Escribe un correo electrónico válido.",
   "auth.email_taken": "Este correo electrónico ya está registrado.",
   "auth.user_not_found": "No se encontró la cuenta.",
+  "auth.app_url_missing": "Esta app no tiene su dirección pública configurada (APP_URL), así que no puede mandar enlaces que funcionen. Avisa a quien la administra.",
   "auth.password.required": "Escribe una contraseña.",
   "auth.password.same_as_email": "La contraseña no puede ser tu correo electrónico.",
   "auth.password.current_invalid": "La contraseña actual no es correcta.",

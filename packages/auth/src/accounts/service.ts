@@ -1,6 +1,7 @@
 import { AppError, ok, err, type AppErrorShape, type Clock, type EventBus, type Logger, type Result, type Translator } from '@solobrand/core';
 import type { Database, Primitive } from '@solobrand/db';
 import { formatMessageKey } from '@solobrand/validation';
+import { isLocalOrigin } from '@solobrand/http';
 import type { AccountService, AuthConfig, Mailer, PasswordHasher, User } from '../contracts.js';
 import { Throttle } from '../throttle/index.js';
 import { isEmail, normalizeEmail } from './email.js';
@@ -29,6 +30,7 @@ export const accountEvents = {
   verified: 'auth.verified',
   passwordReset: 'auth.password_reset',
   passwordChanged: 'auth.password_changed',
+  passwordResetLink: 'auth.password_reset_link',
 } as const;
 
 interface UserRow {
@@ -101,6 +103,25 @@ export async function limitAccountFlow(
   if ((await throttle.hit(key)) <= deps.config.throttle.maxAttempts * FLOW_BUDGET_FACTOR) return ok(undefined);
   const seconds = await throttle.availableIn(key);
   return failure('rate_limited', 'auth.throttled', { params: { seconds, retryAfter: seconds } });
+}
+
+/**
+ * Whether links built on `appUrl` open for whoever was served at `origin` (the
+ * request's URL). A local `appUrl` (the template's `http://localhost:8787`
+ * fallback when APP_URL never reached the deploy) is only good for a local
+ * request: from a deployed app it would mail a link nobody can open. No origin
+ * (a job, a test) trusts `appUrl`. The request's own host is never used to build
+ * the link instead: that would let a forged Host header choose where a reset
+ * token goes (reset-link poisoning).
+ */
+export function appUrlServes(appUrl: string, origin: string | null | undefined): boolean {
+  if (origin === null || origin === undefined || origin === '') return true;
+  return !isLocalOrigin(appUrl) || isLocalOrigin(origin);
+}
+
+/** The error of `appUrlServes(…) === false`: 503, the app is misconfigured (APP_URL), not the caller. */
+export function appUrlMissing(): AppError {
+  return new AppError('unavailable', 'auth.app_url_missing');
 }
 
 export function toUser(row: UserRow): User {
@@ -366,7 +387,16 @@ export class DatabaseAccountService implements AccountService {
 
   // ── password reset ───────────────────────────────────────────────────
 
-  async requestPasswordReset(email: string): Promise<void> {
+  /**
+   * `origin`: the URL of the request being served, when there is one. With a
+   * local `appUrl` and a non-local origin no link is minted (it would not open):
+   * logged as `auth.app_url_missing`; the route answers 503 before getting here.
+   */
+  async requestPasswordReset(email: string, origin?: string | null): Promise<void> {
+    if (!appUrlServes(this.deps.config.appUrl, origin)) {
+      this.deps.logger?.error('auth.app_url_missing', { appUrl: this.deps.config.appUrl, flow: 'reset' });
+      return;
+    }
     const normalized = normalizeEmail(String(email ?? ''));
     if (!isEmail(normalized)) return;
     // Hit-first (AUD-25): N concurrent requests send at most maxAttempts mails.
@@ -378,6 +408,29 @@ export class DatabaseAccountService implements AccountService {
     const minutes = this.deps.config.reset.ttlMinutes;
     const plain = await this.issueToken('password_resets', Number(row.id), minutes);
     await this.mail(row.email, 'reset', { url: this.link('/auth/reset-password', plain), minutes });
+  }
+
+  /**
+   * The same one-use link «forgot password» mails (same table, TTL and effect:
+   * older links spent, every session closed and API token revoked on use), handed
+   * to the caller instead of mailed. For server-to-server flows that deliver it
+   * themselves (owner-access@1 `owners.access_link`). Nothing is mailed and the
+   * throttle of the mail flow is not touched; the caller authorizes and audits.
+   * Errors: `not_found` (no such user), `unavailable` `auth.app_url_missing`
+   * (see `appUrlServes`).
+   */
+  async issuePasswordResetLink(userId: number, options: { origin?: string | null } = {}): Promise<Result<{ link: string; expires_at: string }>> {
+    if (!appUrlServes(this.deps.config.appUrl, options.origin)) {
+      this.deps.logger?.error('auth.app_url_missing', { appUrl: this.deps.config.appUrl, flow: 'reset-link' });
+      return err(appUrlMissing());
+    }
+    if (!Number.isSafeInteger(userId) || userId <= 0) return failure('not_found', 'auth.user_not_found');
+    const row = await this.findById(userId);
+    if (!row) return failure('not_found', 'auth.user_not_found');
+    const minutes = this.deps.config.reset.ttlMinutes;
+    const { plain, expires } = await this.issueTokenWithExpiry('password_resets', Number(row.id), minutes);
+    await this.emit(accountEvents.passwordResetLink, { userId: Number(row.id) });
+    return ok({ link: this.link('/auth/reset-password', plain), expires_at: expires });
   }
 
   async resetPassword(token: string, newPassword: string): Promise<Result<User>> {
@@ -460,6 +513,10 @@ export class DatabaseAccountService implements AccountService {
   }
 
   private async issueToken(table: 'email_verifications' | 'password_resets', userId: number, ttlMinutes: number): Promise<string> {
+    return (await this.issueTokenWithExpiry(table, userId, ttlMinutes)).plain;
+  }
+
+  private async issueTokenWithExpiry(table: 'email_verifications' | 'password_resets', userId: number, ttlMinutes: number): Promise<{ plain: string; expires: string }> {
     const plain = randomToken();
     const now = this.deps.clock.now();
     const expires = new Date(now.getTime() + ttlMinutes * 60_000).toISOString();
@@ -471,7 +528,7 @@ export class DatabaseAccountService implements AccountService {
         params: [await sha256Hex(plain), userId, expires, now.toISOString()],
       },
     ]);
-    return plain;
+    return { plain, expires };
   }
 
   /** A live (unused, unexpired) token row, or null. */

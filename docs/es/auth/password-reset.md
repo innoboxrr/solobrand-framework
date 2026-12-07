@@ -32,7 +32,7 @@ Content-Type: application/json
 |---|---|
 | `email` | `required\|string\|email\|max:255` |
 
-- Responde **siempre `202`** con `auth.forgot.sent`, exista o no la cuenta: mismo estado, mismos bytes.
+- Responde **siempre `202`** con `auth.forgot.sent`, exista o no la cuenta: mismo estado, mismos bytes. Excepción de configuración: si `APP_URL` es local (`http://localhost:8787`, el respaldo de la plantilla) y la petición no, responde `503` con `auth.app_url_missing`, igual para cualquier correo, y no envía nada (ver abajo).
 - El trabajo (buscar la cuenta, crear el token, enviar) ocurre **después** de responder, en `waitUntil`: el tiempo tampoco delata nada. Un error ahí se registra (`auth.deferred_failed`), nunca se muestra.
 - Por correo, los envíos se limitan con `throttle.maxAttempts` por `throttle.decaySeconds`.
 - Un enlace nuevo invalida los anteriores.
@@ -40,6 +40,24 @@ Content-Type: application/json
 ```ts
 await ctx.container.make(authTokens.accounts).requestPasswordReset(email); // nunca dice si existe
 ```
+
+Los enlaces se arman siempre sobre `APP_URL`, nunca sobre el host de la petición (una cabecera `Host`
+falsificada no debe elegir a dónde va un token). Una app desplegada a la que nunca le llegó `APP_URL`
+mandaría enlaces a localhost que no abren; por eso falla claro con `503`. El arreglo: poner `APP_URL`
+con el origen público de la app.
+
+## Emitir el enlace sin enviarlo
+
+```ts
+const r = await accounts.issuePasswordResetLink!(userId, { origin: ctx.request.url });
+// r.value: { link, expires_at } — o not_found / unavailable `auth.app_url_missing`
+```
+
+El mismo enlace, tabla, caducidad y efecto que el del correo (gasta los anteriores; al usarlo cierra
+todas las sesiones y revoca los tokens de API), devuelto a quien llama del lado del servidor para que
+lo entregue: [owner-access `owners.access_link`](../owner-access#owners-access-link). No envía correo y
+emite `auth.password_reset_link` con `{ userId }`. Quien llama autoriza y audita; nunca registres el
+enlace.
 
 ## Restablecer
 

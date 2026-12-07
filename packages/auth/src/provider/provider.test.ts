@@ -63,7 +63,7 @@ interface World {
   settle(): Promise<void>;
 }
 
-async function world(options: { verificationRequired?: boolean; registration?: 'open' | 'invite' | 'closed'; fromAppConfig?: Record<string, unknown> } = {}): Promise<World> {
+async function world(options: { verificationRequired?: boolean; registration?: 'open' | 'invite' | 'closed'; fromAppConfig?: Record<string, unknown>; appUrl?: string } = {}): Promise<World> {
   const db = sqlite();
   await createMigrator(db, authMigrations).migrate();
   const mailer = memoryMailer();
@@ -74,7 +74,7 @@ async function world(options: { verificationRequired?: boolean; registration?: '
     ...(options.registration ? { registration: options.registration } : {}),
   };
   const app = createApplication({
-    env: { APP_URL: APP },
+    env: { APP_URL: options.appUrl ?? APP },
     clock: fakeClock('2026-11-28T10:00:00.000Z'),
     providers: [authProvider(config)],
     ...(options.fromAppConfig ? { config: { auth: options.fromAppConfig } } : {}),
@@ -345,6 +345,65 @@ describe('authProvider through the kernel', () => {
     expect((await w.send('GET', '/auth/me', { bearer: token })).status).toBe(401);
     expect((await w.send('POST', '/auth/reset-password', { body: { ...body, password: 'x attacker pass 1', password_confirmation: 'x attacker pass 1' } })).status).toBe(422);
     expect((await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: 'brand new passphrase' } })).status).toBe(200);
+  });
+
+  it('APP_URL never reached the deploy (localhost fallback): forgot-password fails clearly, mints and mails nothing', async () => {
+    const w = await world({ appUrl: 'http://localhost:8787' });
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    await w.settle();
+    w.mailer.sent.length = 0;
+    const before = w.db.raw.prepare('SELECT COUNT(*) AS n FROM password_resets').get();
+    const known = await w.send('POST', '/auth/forgot-password', { body: { email: 'ana@example.com' } });
+    const unknown = await w.send('POST', '/auth/forgot-password', { body: { email: 'nobody@example.com' } });
+    await w.settle();
+    expect(known.status).toBe(503);
+    // Configuration, not the address: both answer the same (no enumeration).
+    expect(await known.text()).toBe(await unknown.text());
+    expect(w.mailer.sent).toEqual([]);
+    expect(w.db.raw.prepare('SELECT COUNT(*) AS n FROM password_resets').get()).toEqual(before);
+  });
+
+  it('a local APP_URL still mails reset links to a local request (sb dev)', async () => {
+    const w = await world({ appUrl: 'http://localhost:8787' });
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    await w.settle();
+    const accounts = w.app.make(authTokens.accounts);
+    await accounts.requestPasswordReset('ana@example.com', 'http://localhost:8787/auth/forgot-password');
+    expect(w.mailer.last('ana@example.com')?.text).toContain('http://localhost:8787/auth/reset-password?token=');
+  });
+
+  it('issuePasswordResetLink: the forgot-password link, returned not mailed; it works once and signs the owner out everywhere', async () => {
+    const w = await world();
+    const id = await signUpAndIn(w, 'ana@example.com', 'ana');
+    await w.settle();
+    w.mailer.sent.length = 0;
+    const accounts = w.app.make(authTokens.accounts);
+    const first = await accounts.issuePasswordResetLink!(id, { origin: APP + '/api/solobrand/owner-access' });
+    const r = await accounts.issuePasswordResetLink!(id, { origin: APP + '/api/solobrand/owner-access' });
+    if (!r.ok || !first.ok) throw new Error('expected a link');
+    expect(r.value.link.startsWith(`${APP}/auth/reset-password?token=`)).toBe(true);
+    expect(r.value.expires_at).toBe('2026-11-28T11:00:00.000Z');
+    expect(w.mailer.sent).toEqual([]);
+    const token = (l: string) => new URL(l).searchParams.get('token') as string;
+    const body = (t: string) => ({ token: t, password: 'brand new passphrase', password_confirmation: 'brand new passphrase' });
+    // The newer link spends the older one.
+    expect((await w.send('POST', '/auth/reset-password', { body: body(token(first.value.link)) })).status).toBe(422);
+    expect((await w.send('POST', '/auth/reset-password', { body: body(token(r.value.link)) })).status).toBe(200);
+    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
+    expect((await w.send('POST', '/auth/reset-password', { body: body(token(r.value.link)) })).status).toBe(422);
+    expect((await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: 'brand new passphrase' } })).status).toBe(200);
+  });
+
+  it('issuePasswordResetLink refuses a localhost APP_URL seen from a deployed origin, and an unknown user', async () => {
+    const w = await world({ appUrl: 'http://localhost:8787' });
+    const id = await signUpAndIn(w, 'ana@example.com', 'ana');
+    const accounts = w.app.make(authTokens.accounts);
+    const broken = await accounts.issuePasswordResetLink!(id, { origin: 'https://my-app.example.com/api/solobrand/owner-access' });
+    expect(broken.ok).toBe(false);
+    if (!broken.ok) expect(broken.error).toMatchObject({ code: 'unavailable', status: 503, messageKey: 'auth.app_url_missing' });
+    expect(w.db.raw.prepare('SELECT COUNT(*) AS n FROM password_resets').get()).toEqual({ n: 0 });
+    const missing = await accounts.issuePasswordResetLink!(9999);
+    expect(!missing.ok && missing.error.code).toBe('not_found');
   });
 
   it("attack: a signed-in user cannot use another user's verification link; 'verified' gates until then", async () => {

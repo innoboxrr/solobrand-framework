@@ -97,6 +97,7 @@ Error responses (body `{ "error": { "code": "…" } }`):
 | 409 | `owner_access.version` | `v` is not a version the app speaks |
 | 422 | `owner_access.invalid` | A field is missing or invalid (`errors` says which) |
 | 503 | `owner_access.not_configured` | The app declares the capability but has no key |
+| 503 | `owner_access.no_app_url` | The app has no public address to build a link with (`APP_URL` missing, or still `localhost` in a deployed app). Only operations that return a link |
 
 ## Operations
 
@@ -171,6 +172,60 @@ created it in the app.
 ```
 
 `revoked: false` when it was no longer pending (used, expired or revoked). Not an error.
+
+### `owners.access_link`
+
+Optional (added within version 1). An app that lacks it answers `404 owner_access.unknown_op`.
+
+```json
+{"v":1,"op":"owners.access_link","id":"…","owner":7}
+```
+
+```json
+{
+  "id": "…",
+  "link": "https://my-app.example.com/auth/reset-password?token=Yc1…",
+  "expires_at": "2026-12-07T10:30:00.000Z"
+}
+```
+
+Gives an owner who **already exists** a link to set a new password, for when they lost it or never
+set one they remember. It is exactly the link of «Forgot my password», returned instead of mailed:
+
+- `owner` is the `id` from `owners.list`. It must be a user with the **owner** role (active or not).
+  Missing, not an integer, an unknown user or another role: `422 owner_access.invalid` with
+  `errors.owner`.
+- One use; it expires after the app's `auth.reset.ttlMinutes` (60 minutes by default). Asking again
+  spends the previous links of that person, including any mailed by «Forgot my password».
+- Using it sets the password and **closes every session and revokes every API token** of that owner,
+  like any reset. Only issuing it changes nothing else: the current password keeps working until the
+  link is used.
+- `link` comes once; the app stores only the token's SHA-256. Lost: ask for another.
+- Audited like every SoloBrand operation (empty `actor`, the call's `id`, the owner's id), **never
+  with the link**.
+- Built on the app's `APP_URL`. When the app does not know its public address it answers
+  `503 owner_access.no_app_url` instead of a link that would not open (see below).
+
+In the app it is one call to `@solobrand/auth`:
+
+```ts
+const result = await ctx.container.make(authTokens.accounts).issuePasswordResetLink!(owner.id, { origin: ctx.request.url });
+if (!result.ok && result.error.messageKey === 'auth.app_url_missing') // → 503 owner_access.no_app_url
+// result.value: { link, expires_at }
+```
+
+The role check, the signature and the audit stay in the app's handler, like the other operations.
+
+### Links and `APP_URL`
+
+Every link the app hands out (`invitations.create`, `owners.access_link`, and the mails of
+«Forgot my password») is built on `APP_URL`, never on the host of the incoming request: a forged
+`Host` header must not decide where a reset token goes. The template falls back to
+`http://localhost:8787` for `sb dev`, so a deploy that never received `APP_URL` would hand out
+localhost links. From `@solobrand/auth` 0.1.20 the framework refuses instead: when `APP_URL` is local
+and the request is not, `owners.access_link` answers `503 owner_access.no_app_url` and
+`POST /auth/forgot-password` answers `503` (`auth.app_url_missing`), the same for every address, with
+nothing minted or mailed. The fix is on the deploy side: set `APP_URL` to the app's public origin.
 
 ## Owners and invitations inside the app
 

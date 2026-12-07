@@ -98,6 +98,7 @@ Respuestas de error (cuerpo `{ "error": { "code": "…" } }`):
 | 409 | `owner_access.version` | `v` no es una versión que la app hable |
 | 422 | `owner_access.invalid` | Un campo falta o es inválido (`errors` dice cuál) |
 | 503 | `owner_access.not_configured` | La app declara la capacidad pero no tiene la llave |
+| 503 | `owner_access.no_app_url` | La app no tiene dirección pública para armar un enlace (falta `APP_URL`, o sigue en `localhost` en una app desplegada). Sólo en operaciones que devuelven un enlace |
 
 ## Operaciones
 
@@ -173,6 +174,64 @@ creó desde la app.
 ```
 
 `revoked: false` si ya no estaba pendiente (usada, caducada o revocada). No es un error.
+
+### `owners.access_link`
+
+Opcional (agregada dentro de la versión 1). Una app que no la tiene responde
+`404 owner_access.unknown_op`.
+
+```json
+{"v":1,"op":"owners.access_link","id":"…","owner":7}
+```
+
+```json
+{
+  "id": "…",
+  "link": "https://mi-app.example.com/auth/reset-password?token=Yc1…",
+  "expires_at": "2026-12-07T10:30:00.000Z"
+}
+```
+
+Da a un dueño **ya dado de alta** un enlace para poner contraseña nueva, para cuando la perdió o no
+recuerda la que puso. Es exactamente el enlace de «Olvidé mi contraseña», devuelto en vez de enviado
+por correo:
+
+- `owner` es el `id` de `owners.list`. Tiene que ser un usuario con rol **owner** (activo o no).
+  Si falta, no es entero, el usuario no existe o tiene otro rol: `422 owner_access.invalid` con
+  `errors.owner`.
+- Un solo uso; caduca según `auth.reset.ttlMinutes` de la app (60 minutos por defecto). Pedir otro
+  gasta los enlaces anteriores de esa persona, incluidos los que mandó «Olvidé mi contraseña».
+- Al usarlo se pone la contraseña y **se cierran todas las sesiones y se revocan todos los tokens de
+  API** de ese dueño, como en cualquier restablecimiento. Emitirlo no cambia nada más: la contraseña
+  actual sigue sirviendo hasta que se use el enlace.
+- `link` llega una vez; la app sólo guarda el SHA-256 del token. Si se pierde, se pide otro.
+- Se audita como toda operación de SoloBrand (`actor` vacío, el `id` de la llamada, el id del dueño),
+  **nunca con el enlace**.
+- Se arma sobre el `APP_URL` de la app. Si la app no conoce su dirección pública responde
+  `503 owner_access.no_app_url` en vez de un enlace que no abriría (ver abajo).
+
+En la app es una llamada a `@solobrand/auth`:
+
+```ts
+const result = await ctx.container.make(authTokens.accounts).issuePasswordResetLink!(owner.id, { origin: ctx.request.url });
+if (!result.ok && result.error.messageKey === 'auth.app_url_missing') // → 503 owner_access.no_app_url
+// result.value: { link, expires_at }
+```
+
+La revisión del rol, la firma y la auditoría se quedan en el manejador de la app, como en las demás
+operaciones.
+
+### Enlaces y `APP_URL`
+
+Todo enlace que la app entrega (`invitations.create`, `owners.access_link` y los correos de «Olvidé
+mi contraseña») se arma sobre `APP_URL`, nunca sobre el host de la petición: una cabecera `Host`
+falsificada no debe decidir a dónde va un token de restablecimiento. La plantilla cae en
+`http://localhost:8787` para `sb dev`, así que un despliegue al que nunca le llegó `APP_URL`
+entregaría enlaces a localhost. Desde `@solobrand/auth` 0.1.20 el framework se niega: si `APP_URL`
+es local y la petición no, `owners.access_link` responde `503 owner_access.no_app_url` y
+`POST /auth/forgot-password` responde `503` (`auth.app_url_missing`), igual para cualquier correo y
+sin emitir ni enviar nada. El arreglo es del lado del despliegue: poner `APP_URL` con el origen
+público de la app.
 
 ## Dueños e invitaciones dentro de la app
 

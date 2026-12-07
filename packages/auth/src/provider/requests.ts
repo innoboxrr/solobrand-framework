@@ -13,7 +13,7 @@ import { AppError, type AppErrorShape, type Translator } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { FormRequest, respond, type HttpContext } from '@solobrand/http';
 import type { RuleSet } from '@solobrand/validation';
-import { DEVICE_TTL_DAYS, DatabaseAccountService, limitAccountFlow, toUser, type AccountFlow } from '../accounts/service.js';
+import { DEVICE_TTL_DAYS, DatabaseAccountService, appUrlMissing, appUrlServes, limitAccountFlow, toUser, type AccountFlow } from '../accounts/service.js';
 import { isEmail, normalizeEmail } from '../accounts/email.js';
 import { passwordProblems } from '../accounts/policy.js';
 import { formatMessageKey } from '@solobrand/validation';
@@ -169,7 +169,14 @@ export class ForgotPasswordRequest extends FormRequest {
   }
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
     await limitFlow(ctx, 'forgot-password');
-    later(ctx, ctx.container.make(authTokens.accounts).requestPasswordReset(str(input.email)));
+    // A deployed app whose APP_URL never arrived would mail a localhost link: fail clearly instead.
+    // Depends only on configuration, never on the address, so it says nothing about who has an account.
+    const appUrl = ctx.container.make(authTokens.config).appUrl;
+    if (!appUrlServes(appUrl, ctx.request.url)) {
+      ctx.app.logger.error('auth.app_url_missing', { appUrl, flow: 'forgot-password' });
+      throw appUrlMissing();
+    }
+    later(ctx, ctx.container.make(authTokens.accounts).requestPasswordReset(str(input.email), ctx.request.url));
     return respond(null, 202, { message: message(ctx, 'auth.forgot.sent') });
   }
 }

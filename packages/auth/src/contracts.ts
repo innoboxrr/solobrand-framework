@@ -92,7 +92,14 @@ export interface AccountService {
   attempt(email: string, password: string, ip: string | null): Promise<Result<User>>;
   sendVerification(userId: number): Promise<void>;
   verifyEmail(token: string): Promise<Result<User>>;
-  requestPasswordReset(email: string): Promise<void>;
+  /** `origin`: the served request's URL; a local appUrl seen from a non-local origin mints nothing (it would not open). */
+  requestPasswordReset(email: string, origin?: string | null): Promise<void>;
+  /**
+   * The «forgot password» link (one use, reset TTL, older links spent; on use every
+   * session closes), returned instead of mailed. The caller authorizes and delivers it.
+   * Errors: not_found, unavailable `auth.app_url_missing`. Optional: a custom service may lack it.
+   */
+  issuePasswordResetLink?(userId: number, options?: { origin?: string | null }): Promise<Result<{ link: string; expires_at: string }>>;
   /** Consumes the token, sets the password, and logs out every session and token. */
   resetPassword(token: string, newPassword: string): Promise<Result<User>>;
   changePassword(userId: number, current: string, next: string): Promise<Result<void>>;

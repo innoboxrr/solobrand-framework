@@ -30,6 +30,24 @@ It always answers `202` with `{ data: null, message }` (`auth.forgot.sent`): sam
 await ctx.container.make(authTokens.accounts).requestPasswordReset(email);
 ```
 
+If `APP_URL` is local (`http://localhost:8787`, the template's fallback) and the request is not, it
+answers `503` with `auth.app_url_missing` instead, for every address, and mails nothing: a deployed
+app whose `APP_URL` never arrived would otherwise mail links that do not open. Links are always built
+on `APP_URL`, never on the request's host (a forged `Host` must not pick where a token goes).
+
+## Issuing a link without mailing it
+
+```ts
+const r = await accounts.issuePasswordResetLink!(userId, { origin: ctx.request.url });
+// r.value: { link, expires_at } — or not_found / unavailable `auth.app_url_missing`
+```
+
+The same link, table, TTL and effect as the mailed one (older links spent; on use every session
+closes and every API token is revoked), returned to a trusted server-side caller that delivers it
+itself: [owner-access `owners.access_link`](../owner-access#owners-access-link). It mails nothing
+and emits `auth.password_reset_link` with `{ userId }`. The caller authorizes and audits; never log
+the link.
+
 ## Resetting
 
 ```http
