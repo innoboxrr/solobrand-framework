@@ -185,16 +185,19 @@ Optional (added within version 1). An app that lacks it answers `404 owner_acces
 {
   "id": "…",
   "link": "https://my-app.example.com/auth/reset-password?token=Yc1…",
-  "expires_at": "2026-12-07T10:30:00.000Z"
+  "expires_at": "2026-12-07T10:30:00.000Z",
+  "owner": { "id": 7, "email": "hilde@example.com", "name": "Hilde" }
 }
 ```
 
 Gives an owner who **already exists** a link to set a new password, for when they lost it or never
 set one they remember. It is exactly the link of «Forgot my password», returned instead of mailed:
 
-- `owner` is the `id` from `owners.list`. It must be a user with the **owner** role (active or not).
-  Missing, not an integer, an unknown user or another role: `422 owner_access.invalid` with
-  `errors.owner`.
+- `owner` is the `id` from `owners.list`. It must be an **active** user with the **owner** role.
+  Missing, not an integer, an unknown or inactive user, or another role: `422 owner_access.invalid`
+  with `errors.owner`. Never 404: SoloBrand reads 404 as `unknown_op` («update the app»).
+- The response echoes the owner (`id`, `email`, `name` or `null`) so the console can say who the
+  link is for. `link` is always absolute `https://` (SoloBrand treats anything else as a bad response).
 - One use; it expires after the app's `auth.reset.ttlMinutes` (60 minutes by default). Asking again
   spends the previous links of that person, including any mailed by «Forgot my password».
 - Using it sets the password and **closes every session and revokes every API token** of that owner,

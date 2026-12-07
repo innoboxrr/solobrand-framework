@@ -188,7 +188,8 @@ Opcional (agregada dentro de la versión 1). Una app que no la tiene responde
 {
   "id": "…",
   "link": "https://mi-app.example.com/auth/reset-password?token=Yc1…",
-  "expires_at": "2026-12-07T10:30:00.000Z"
+  "expires_at": "2026-12-07T10:30:00.000Z",
+  "owner": { "id": 7, "email": "hilde@example.com", "name": "Hilde" }
 }
 ```
 
@@ -196,9 +197,12 @@ Da a un dueño **ya dado de alta** un enlace para poner contraseña nueva, para 
 recuerda la que puso. Es exactamente el enlace de «Olvidé mi contraseña», devuelto en vez de enviado
 por correo:
 
-- `owner` es el `id` de `owners.list`. Tiene que ser un usuario con rol **owner** (activo o no).
-  Si falta, no es entero, el usuario no existe o tiene otro rol: `422 owner_access.invalid` con
-  `errors.owner`.
+- `owner` es el `id` de `owners.list`. Tiene que ser un usuario **activo** con rol **owner**.
+  Si falta, no es entero, el usuario no existe, está inactivo o tiene otro rol:
+  `422 owner_access.invalid` con `errors.owner`. Nunca 404: SoloBrand lee 404 como `unknown_op`
+  («actualiza la app»).
+- La respuesta repite al dueño (`id`, `email`, `name` o `null`) para que la consola diga para quién es
+  el enlace. `link` siempre es absoluto `https://` (SoloBrand trata otra cosa como respuesta inválida).
 - Un solo uso; caduca según `auth.reset.ttlMinutes` de la app (60 minutos por defecto). Pedir otro
   gasta los enlaces anteriores de esa persona, incluidos los que mandó «Olvidé mi contraseña».
 - Al usarlo se pone la contraseña y **se cierran todas las sesiones y se revocan todos los tokens de
