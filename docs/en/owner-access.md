@@ -38,6 +38,7 @@ GET /.well-known/solobrand.json
 
 ```json
 {
+  "app_url": "https://my-app.example.com",
   "capabilities": {
     "owner-access": {
       "version": 1,
@@ -48,6 +49,10 @@ GET /.well-known/solobrand.json
 }
 ```
 
+- `app_url` (optional, added within version 1): the origin the app builds its links on (the
+  resolved `APP_URL`, `config('auth').appUrl`), or `null` when `APP_URL` is unset. Not a secret: it
+  is the app's public address. SoloBrand uses it to check, without sending any mail, that links will
+  open: a `null` or `localhost` value means `owners.access_link` and «Forgot my password» answer 503.
 - `version`: the major contract version the app speaks. Only `1` exists today.
 - `endpoint`: the operations path (always relative to the app's domain).
 - `configured`: `true` when the app has the key `SOLOBRAND_OWNER_ACCESS_KEY`; `false` when it
