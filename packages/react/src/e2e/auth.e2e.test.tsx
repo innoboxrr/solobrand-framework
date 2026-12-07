@@ -21,11 +21,14 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient, isApiError, type SoloApiClient } from '../api/client.js';
 import { AuthProvider, useAuth, type AuthContextValue } from '../auth/AuthProvider.js';
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from '../auth/pages.js';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage, forgetAuthPageTokens } from '../auth/pages.js';
 import { I18nProvider } from '../i18n/index.js';
 import { GuestOnly, RequireAuth } from '../routing/index.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetAuthPageTokens();
+});
 
 const ORIGIN = 'https://app.test';
 const PASSWORD = 'correct horse battery staple';

@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { StrictMode, type ReactNode } from 'react';
+import { Fragment, StrictMode, useState, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { I18nProvider } from '../i18n/index.js';
 import { GuestOnly, RequireAuth } from '../routing/index.js';
 import { AuthProvider, useAuth, type AuthContextValue } from './AuthProvider.js';
 import { alice, failure, fakeServer, json, type FakeServer } from './fake-server.test-helper.js';
-import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages.js';
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage, forgetAuthPageTokens } from './pages.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetAuthPageTokens();
+});
 
 function Where(): JSX.Element {
   const l = useLocation();
@@ -385,6 +388,7 @@ describe('RegisterPage — never reveals whether the e-mail exists', () => {
       expect(screen.queryByText(/already registered/)).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       cleanup();
+      forgetAuthPageTokens();
     }
   });
 
@@ -491,6 +495,73 @@ describe('ResetPasswordPage', () => {
     type('Confirm password', 'a');
     submit(/save password/i);
     await screen.findByText('This link is invalid or has expired. Ask for a new one.');
+  });
+});
+
+describe('the e-mail pages survive a remount (the token already left the address bar)', () => {
+  /** The pages under a key that changes, like the template's `<BrowserRouter key={locale}>`; the location stays. */
+  let remount: () => void = () => undefined;
+  function Rekeyed({ children }: { readonly children: ReactNode }): JSX.Element {
+    const [k, setK] = useState(0);
+    remount = () => setK((n) => n + 1);
+    return <Fragment key={k}>{children}</Fragment>;
+  }
+  function mount(server: FakeServer, initial: string): void {
+    render(
+      <I18nProvider locale="en">
+        <AuthProvider client={server.client}>
+          <MemoryRouter initialEntries={[initial]}>
+            <Where />
+            <Rekeyed>
+              <Routes>
+                <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
+              </Routes>
+            </Rekeyed>
+          </MemoryRouter>
+        </AuthProvider>
+      </I18nProvider>,
+    );
+  }
+
+  it('reset: after a remount the form is still there and posts the token from the link', async () => {
+    const server = fakeServer(null, { 'POST /auth/password/reset': () => json({ data: null }) });
+    mount(server, '/auth/reset-password?token=tok-9');
+    await waitFor(() => expect(where()).toBe('/auth/reset-password'));
+    act(() => remount());
+    await screen.findByRole('heading', { name: 'Choose a new password' });
+    expect(screen.queryByText('This link is invalid or has expired. Ask for a new one.')).toBeNull();
+    type('Password', 'new-password-1');
+    type('Confirm password', 'new-password-1');
+    submit(/save password/i);
+    await screen.findByText('Your password was reset. Sign in with the new one.');
+    expect(server.posts('/auth/password/reset')[0]?.body).toMatchObject({ token: 'tok-9' });
+  });
+
+  it('verify: a remount neither loses the token nor posts it twice (it is single-use)', async () => {
+    const unverified = { ...alice, email_verified_at: null };
+    const answers: Array<() => void> = [];
+    const server = fakeServer(unverified, {
+      // Held until after the remount, as when the locale resolves while the POST is in flight.
+      'POST /auth/email/verify': (_c, s) =>
+        new Promise<Response>((resolve) =>
+          answers.push(() => {
+            if (s.user) s.user = { ...s.user, email_verified_at: '2026-11-28T10:00:00Z' };
+            resolve(json({ data: { user: s.user } }));
+          }),
+        ),
+    });
+    mount(server, '/auth/verify-email?token=v-9');
+    await waitFor(() => expect(where()).toBe('/auth/verify-email'));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    act(() => remount());
+    // Still verifying the link from the mail — not «check your inbox», as if there were no token.
+    expect(screen.queryByText('We sent you a link to verify your e-mail. Open it to continue.')).toBeNull();
+    expect(screen.getByText('Verifying your e-mail…')).toBeTruthy();
+    await act(async () => answers.splice(0).forEach((a) => a()));
+    await screen.findByText('Your e-mail address is verified.');
+    expect(screen.queryByText(/invalid or has expired/i)).toBeNull();
+    expect(server.posts('/auth/email/verify')).toHaveLength(1);
   });
 });
 

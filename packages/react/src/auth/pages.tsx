@@ -278,9 +278,33 @@ export function ForgotPasswordPage({ paths: p }: { readonly paths?: AuthPaths })
 // ── Reset password ─────────────────────────────────────────────────────
 
 /** Reads `?token=` once, then takes it out of the address bar and history. */
+/**
+ * The token each e-mail page took from its URL, by path, for this page load (memory only). The
+ * page removes `?token=` from the address bar on mount, so a remount (the template's router is
+ * keyed by locale, which resolves after the first render) would find no token and call a good link
+ * invalid. The token is a one-time secret: kept in memory, never in storage.
+ */
+const tokensByPath = new Map<string, string>();
+/** One verification per token, shared by every mount of the page (tokens are single-use). */
+const verifications = new Map<string, Promise<void>>();
+
+/** Test hook: forget every remembered token (each test is a new «page load»). */
+export function forgetAuthPageTokens(): void {
+  tokensByPath.clear();
+  verifications.clear();
+}
+
 function useTokenFromUrl(): string {
   const [params, setParams] = useSearchParams();
-  const [token] = useState(() => params.get('token') ?? '');
+  const { pathname } = useLocation();
+  const [token] = useState(() => {
+    const fromUrl = params.get('token');
+    if (fromUrl !== null && fromUrl !== '') {
+      tokensByPath.set(pathname, fromUrl);
+      return fromUrl;
+    }
+    return tokensByPath.get(pathname) ?? '';
+  });
   useEffect(() => {
     if (params.has('token')) {
       const next = new URLSearchParams(params);
@@ -402,10 +426,17 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
   const attempt = useCallback((): void => {
     setState('verifying');
     setFailed(null);
-    verifyEmail(token).then(
+    let pending = verifications.get(token);
+    if (pending === undefined) {
+      pending = verifyEmail(token);
+      verifications.set(token, pending);
+    }
+    pending.then(
       () => setState('ok'),
       (err: unknown) => {
         if (isTransientFailure(err)) {
+          // Retryable: the next attempt posts again.
+          verifications.delete(token);
           setFailed(describeFailure(err, t, []).form ?? t('errors.internal'));
           setState('failed');
         } else setState('invalid');
