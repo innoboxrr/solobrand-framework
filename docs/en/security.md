@@ -48,6 +48,8 @@ GET /auth/csrf
 { "data": { "csrfToken": "…" } }
 ```
 
+A guest (no session) gets `204` with no token and no body: there is nothing to protect yet, and public forms (forgot password, register) ask before their first POST, so it is never a `401`. Before 0.1.21 it was a `401`, which left a red error in the console of every visitor.
+
 The React API client sends it for you. For a classic HTML form, add a hidden field:
 
 ```html

@@ -105,11 +105,11 @@ export const allMigrations = [...authMigrations, ...migrations];
 | `POST /auth/login` | `guest` | [Registration and login](./registration) |
 | `POST /auth/logout` | `auth:session` | [Sessions](./sessions) |
 | `POST /auth/logout-all` | `auth` | [Sessions](./sessions) |
-| `POST /auth/forgot-password` · `POST /auth/reset-password` | — | [Password reset](./password-reset) |
+| `POST /auth/forgot-password` · `POST /auth/password/reset` | — | [Password reset](./password-reset) |
 | `POST /auth/password` | `auth:session` | [Registration and login](./registration) |
 | `POST /auth/email/verify` · `POST /auth/email/resend` | — · `auth:session` (a browser session; an API token gets 401) | [Email verification](./verification) |
 | `GET /auth/me` | `auth` | below |
-| `GET /auth/csrf` | — | [Security](../security) |
+| `GET /auth/csrf` | — (a guest gets `204`, no token) | [Security](../security) |
 | `GET /auth/tokens` · `POST /auth/tokens` · `DELETE /auth/tokens/:id` | `auth:session` | [API tokens and scopes](./tokens) |
 
 Every route is a FormRequest named `auth.*` (`auth.login`, `auth.tokens.store`, …). To mount them under another prefix, call `authRoutes(router, { prefix: '/account' })` in your routes; the provider then skips its own mount. To wire everything by hand, pass `authProvider(config, { kernel: false })` and use `authRoutes` plus `authMiddlewareTable(config)`.

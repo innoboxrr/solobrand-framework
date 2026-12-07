@@ -81,6 +81,19 @@ const NO_DEVICE = '-'.repeat(43);
 export const FLOW_BUDGET_FACTOR = 4;
 
 /** The per-source request flows that are rate limited before any hashing or mailing (AUD-24). */
+/**
+ * The frontend pages the account e-mails link to (the template's `web/src/App.tsx`). They are
+ * SPA routes served from the static assets, never Worker routes: a GET on `/auth/login` reaches
+ * the Worker (`run_worker_first` sends `/auth/*` there) and answers 404. `/auth/reset-password`
+ * and `/auth/verify-email` are the two `run_worker_first` exclusions; no API route may share them.
+ */
+export const AUTH_PAGES = {
+  login: '/login',
+  forgotPassword: '/forgot-password',
+  resetPassword: '/auth/reset-password',
+  verifyEmail: '/auth/verify-email',
+} as const;
+
 export type AccountFlow = 'register' | 'forgot-password' | 'reset-password' | 'verification-resend';
 
 const USER_COLUMNS = 'id, email, name, password_hash, email_verified_at, created_at, auth_version';
@@ -198,7 +211,7 @@ export class DatabaseAccountService implements AccountService {
       // Mail-bomb guard, hit-first (AUD-25): the owner hears about it at most once per window.
       const send = (await this.throttle.hit(await Throttle.key('exists-mail', Number(existing.id)))) <= 1;
       await run(async () => {
-        if (send) await this.mail(existing.email, 'exists', { url: this.link('/auth/login', null) });
+        if (send) await this.mail(existing.email, 'exists', { url: this.link(AUTH_PAGES.login, null) });
       });
       return failure('conflict', 'auth.email_taken');
     }
@@ -360,7 +373,7 @@ export class DatabaseAccountService implements AccountService {
 
     const minutes = this.deps.config.verification.ttlMinutes;
     const plain = await this.issueToken('email_verifications', Number(row.id), minutes);
-    await this.mail(row.email, 'verify', { url: this.link('/auth/verify-email', plain), minutes });
+    await this.mail(row.email, 'verify', { url: this.link(AUTH_PAGES.verifyEmail, plain), minutes });
   }
 
   verifyEmail(token: string): Promise<Result<User>> {
@@ -407,7 +420,7 @@ export class DatabaseAccountService implements AccountService {
     if (!row) return;
     const minutes = this.deps.config.reset.ttlMinutes;
     const plain = await this.issueToken('password_resets', Number(row.id), minutes);
-    await this.mail(row.email, 'reset', { url: this.link('/auth/reset-password', plain), minutes });
+    await this.mail(row.email, 'reset', { url: this.link(AUTH_PAGES.resetPassword, plain), minutes });
   }
 
   /**
@@ -430,7 +443,7 @@ export class DatabaseAccountService implements AccountService {
     const minutes = this.deps.config.reset.ttlMinutes;
     const { plain, expires } = await this.issueTokenWithExpiry('password_resets', Number(row.id), minutes);
     await this.emit(accountEvents.passwordResetLink, { userId: Number(row.id) });
-    return ok({ link: this.link('/auth/reset-password', plain), expires_at: expires });
+    return ok({ link: this.link(AUTH_PAGES.resetPassword, plain), expires_at: expires });
   }
 
   async resetPassword(token: string, newPassword: string): Promise<Result<User>> {
@@ -448,7 +461,7 @@ export class DatabaseAccountService implements AccountService {
     // The owner proved control of the inbox: an attacker's account-wide lockout ends here.
     await this.throttle.clear(await Throttle.key('login-account', user.email));
     await this.emit(accountEvents.passwordReset, { userId: Number(user.id) });
-    await this.mail(user.email, 'changed', { url: this.link('/auth/forgot-password', null) });
+    await this.mail(user.email, 'changed', { url: this.link(AUTH_PAGES.forgotPassword, null) });
     const fresh = await this.findById(Number(user.id));
     return ok(toUser(fresh ?? user));
   }
@@ -475,7 +488,7 @@ export class DatabaseAccountService implements AccountService {
       return fieldError('current_password', ['auth.password.current_invalid']);
     }
     await this.emit(accountEvents.passwordChanged, { userId });
-    await this.mail(user.email, 'changed', { url: this.link('/auth/forgot-password', null) });
+    await this.mail(user.email, 'changed', { url: this.link(AUTH_PAGES.forgotPassword, null) });
     return ok(undefined);
   }
 

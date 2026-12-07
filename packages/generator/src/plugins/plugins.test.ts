@@ -291,6 +291,26 @@ describe('sb generate --plugins (composeAppPlugins)', () => {
     await expect(composeAppPlugins(spec, fs, { root: 'r' })).rejects.toThrow(/run `sb generate` once first/);
   });
 
+  it('a new app with no model yet: an older composition and manifest move to this generator (sb upgrade)', async () => {
+    const fs = memoryFileSystem(shop({ [`r/${MANIFEST_PATH}`]: JSON.stringify({ version: 1, framework: '0.0.1', spec: '', files: {} }) }));
+    const fresh = { app: 'ecommerce', models: {} };
+    await composeAppPlugins(fresh, fs, { root: 'r' });
+    await fs.write(`r/${APP_COMPOSITION}`, ((await fs.read(`r/${APP_COMPOSITION}`)) ?? '').replace(`framework: '${GENERATOR_VERSION}'`, "framework: '0.0.1'"));
+    await fs.write(`r/${MANIFEST_PATH}`, ((await fs.read(`r/${MANIFEST_PATH}`)) ?? '').replace(`"framework": "${GENERATOR_VERSION}"`, '"framework": "0.0.1"'));
+    const report = await composeAppPlugins(fresh, fs, { root: 'r' });
+    expect(report.written).toEqual(expect.arrayContaining([APP_COMPOSITION, MANIFEST_PATH]));
+    expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain(`framework: '${GENERATOR_VERSION}'`);
+    expect(parseManifest(await fs.read(`r/${MANIFEST_PATH}`))?.framework).toBe(GENERATOR_VERSION);
+  });
+
+  it('with models, the manifest framework stays the full generate\'s (compose wrote only the composition)', async () => {
+    const fs = memoryFileSystem({ ...shop(), 'r/app.json': JSON.stringify(spec) });
+    await generateWith(spec, fs, { root: 'r' }, []);
+    await fs.write(`r/${MANIFEST_PATH}`, ((await fs.read(`r/${MANIFEST_PATH}`)) ?? '').replace(`"framework": "${GENERATOR_VERSION}"`, '"framework": "0.0.1"'));
+    await composeAppPlugins(spec, fs, { root: 'r' });
+    expect(parseManifest(await fs.read(`r/${MANIFEST_PATH}`))?.framework).toBe('0.0.1');
+  });
+
   it('a new app with no model yet (as `sb new` writes it) installs plugins too', async () => {
     const fs = memoryFileSystem(shop({ [`r/${MANIFEST_PATH}`]: JSON.stringify({ version: 1, framework: GENERATOR_VERSION, spec: '', files: {} }) }));
     const report = await composeAppPlugins({ app: 'ecommerce', models: {} }, fs, { root: 'r' });

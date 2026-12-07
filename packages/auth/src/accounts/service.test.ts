@@ -177,6 +177,9 @@ describe('attack: account enumeration', () => {
     expect(hasher.hashes - before).toBe(1);
     expect(h.mailer.sent).toHaveLength(1);
     expect(h.mailer.sent[0]?.subject).toBe('Your account already exists');
+    // The SPA's login page (AUTH_PAGES), never `/auth/login`: a GET there reaches the Worker and is a 404.
+    expect(h.mailer.sent[0]?.text).toContain('https://app.example.com/login');
+    expect(h.mailer.sent[0]?.text).not.toContain('/auth/login');
     // Mail-bomb guard: a second try in the window does not mail again.
     await h.accounts.register({ email: 'ana@example.com', password: 'another good passphrase' });
     expect(h.mailer.sent).toHaveLength(1);
@@ -346,6 +349,8 @@ describe('password reset', () => {
     expect((await h.accounts.attempt('ana@example.com', 'brand new passphrase', null)).ok).toBe(true);
     expect((await h.accounts.attempt('ana@example.com', GOOD_PASSWORD, null)).ok).toBe(false);
     expect(h.mailer.last('ana@example.com')?.subject).toBe('Your password was changed');
+    expect(h.mailer.last('ana@example.com')?.text).toContain('https://app.example.com/forgot-password');
+    expect(h.mailer.last('ana@example.com')?.text).not.toContain('/auth/forgot-password');
   });
 
   it('attack: a reset token cannot be reused', async () => {

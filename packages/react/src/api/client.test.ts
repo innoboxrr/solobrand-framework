@@ -57,7 +57,16 @@ describe('createApiClient', () => {
     expect(calls[1]?.headers.has('x-csrf-token')).toBe(false);
   });
 
-  it('a guest (csrf 401) sends no token, and does not ask again for every request', async () => {
+  it('a guest (csrf 204, no token) sends no token, and does not ask again for every request', async () => {
+    const { fetch, calls } = fakeFetch((c) => (c.url === '/auth/csrf' ? new Response(null, { status: 204 }) : json({ data: null })));
+    const api = createApiClient('', { fetch });
+    await api.post('/auth/forgot-password', { email: 'a@b.co' });
+    await api.post('/auth/forgot-password', { email: 'a@b.co' });
+    expect(calls.filter((c) => c.url === '/auth/csrf')).toHaveLength(1);
+    expect(calls.some((c) => c.headers.has('x-csrf-token'))).toBe(false);
+  });
+
+  it('a server before 0.1.21 (csrf 401 for guests) is still a guest with no token', async () => {
     const { fetch, calls } = fakeFetch((c) => (c.url === '/auth/csrf' ? failure(401, 'nope') : json({ data: null })));
     const api = createApiClient('', { fetch });
     await api.post('/auth/forgot-password', { email: 'a@b.co' });

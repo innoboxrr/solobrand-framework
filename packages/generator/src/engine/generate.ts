@@ -287,9 +287,12 @@ export async function composeAppPlugins(spec: AppSpec, fs: FileSystem, options: 
     writes.push({ path: p.file.path, contents: p.contents });
   }
 
-  // The manifest keeps every other entry (and its spec hash and framework) as it was.
+  // The manifest keeps every other entry (and its spec hash) as it was. Its framework is the
+  // generator that wrote the generated files: this one, once the composition is all there is
+  // (no model yet: `sb upgrade` of a new app); otherwise the full generate that wrote the rest.
   const own = await buildManifest(spec, files);
-  const manifest = { ...previous, files: { ...previous.files, ...own.files } };
+  const onlyComposition = Object.keys(spec.models ?? {}).length === 0;
+  const manifest = { ...previous, ...(onlyComposition ? { framework: own.framework } : {}), files: { ...previous.files, ...own.files } };
   const text = serializeManifest(manifest);
   const manifestPath = joinPath(root, MANIFEST_PATH);
   if ((await fs.read(manifestPath)) !== text) {

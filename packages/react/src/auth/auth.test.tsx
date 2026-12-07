@@ -440,7 +440,7 @@ describe('ForgotPasswordPage — never reveals whether the e-mail exists', () =>
 
 describe('ResetPasswordPage', () => {
   it('reads ?token= once, removes it from the URL, and posts it with the confirmation', async () => {
-    const server = fakeServer(null, { 'POST /auth/reset-password': () => json({ data: null }) });
+    const server = fakeServer(null, { 'POST /auth/password/reset': () => json({ data: null }) });
     app(server, '/reset-password?token=tok-123&x=1');
     await screen.findByRole('heading', { name: 'Choose a new password' });
     await waitFor(() => expect(where()).toBe('/reset-password?x=1'));
@@ -448,7 +448,7 @@ describe('ResetPasswordPage', () => {
     type('Confirm password', 'new-password-1');
     submit(/save password/i);
     await screen.findByText('Your password was reset. Sign in with the new one.');
-    expect(server.posts('/auth/reset-password')[0]?.body).toEqual({ token: 'tok-123', password: 'new-password-1', password_confirmation: 'new-password-1' });
+    expect(server.posts('/auth/password/reset')[0]?.body).toEqual({ token: 'tok-123', password: 'new-password-1', password_confirmation: 'new-password-1' });
   });
 
   it('no token: the invalid-link screen, nothing sent', async () => {
@@ -459,7 +459,7 @@ describe('ResetPasswordPage', () => {
   });
 
   it('a rejected token goes to the invalid-link screen; other errors stay on the form', async () => {
-    const server = fakeServer(null, { 'POST /auth/reset-password': () => failure(422, 'Invalid.', { password: ['Too common.'] }) });
+    const server = fakeServer(null, { 'POST /auth/password/reset': () => failure(422, 'Invalid.', { password: ['Too common.'] }) });
     app(server, '/reset-password?token=t');
     await screen.findByRole('heading', { name: 'Choose a new password' });
     submit(/save password/i);
@@ -471,7 +471,7 @@ describe('ResetPasswordPage', () => {
     type('Confirm password', 'a');
     submit(/save password/i);
     await screen.findByText('Too common.');
-    server.routes['POST /auth/reset-password'] = () => failure(422, 'Invalid.', { token: ['This link is invalid or has expired.'] });
+    server.routes['POST /auth/password/reset'] = () => failure(422, 'Invalid.', { token: ['This link is invalid or has expired.'] });
     type('Password', 'a');
     type('Confirm password', 'a');
     submit(/save password/i);
@@ -599,7 +599,7 @@ describe('focus after the form swaps for a result, and on errors (AUD-20)', () =
 
   it('reset password: the result (done or rejected link) takes focus', async () => {
     for (const answer of [() => json({ data: null }), () => failure(422, 'Invalid.', { token: ['bad'] })]) {
-      const server = fakeServer(null, { 'POST /auth/reset-password': answer });
+      const server = fakeServer(null, { 'POST /auth/password/reset': answer });
       app(server, '/reset-password?token=t-1');
       await screen.findByRole('heading', { name: 'Choose a new password' });
       type('Password', 'new-password-1');

@@ -8,6 +8,7 @@ export {
   appUrlServes,
   appUrlMissing,
   DEVICE_TTL_DAYS,
+  AUTH_PAGES,
   FLOW_BUDGET_FACTOR,
   type AccountFlow,
   type AccountServiceDeps,

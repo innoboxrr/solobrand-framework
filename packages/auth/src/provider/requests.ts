@@ -276,7 +276,15 @@ export class CsrfRequest extends FormRequest {
     return true;
   }
   async handle(ctx: HttpContext): Promise<Response> {
-    const csrfToken = await ctx.container.make(authTokens.sessions).csrfToken(ctx);
+    let csrfToken: string;
+    try {
+      csrfToken = await ctx.container.make(authTokens.sessions).csrfToken(ctx);
+    } catch (e) {
+      // A guest has no session, so no token: 204 and no header, never a 401 (public forms ask
+      // before their first POST; a red 401 in every visitor's console is noise, and it is no error).
+      if (e instanceof AppError && e.code === 'unauthenticated') return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+      throw e;
+    }
     const res = respond({ csrfToken });
     res.headers.set(CSRF_HEADER, csrfToken);
     res.headers.set('Cache-Control', 'no-store');

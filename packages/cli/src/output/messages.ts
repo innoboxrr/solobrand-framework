@@ -125,6 +125,7 @@ export const cliMessages = {
     'cli.upgrade.nothing_to_generate': 'app.json aún no tiene modelos: no hay nada que regenerar.',
     'cli.upgrade.generate_failed': '`sb generate` (la versión nueva) terminó con código {code}: corrígelo y córrelo de nuevo.',
     'cli.upgrade.regenerating': 'Regenerando desde app.json…',
+    'cli.upgrade.regenerating_plugins': 'app.json aún no tiene modelos: regenerando sólo la composición de plugins…',
     'cli.upgrade.done': '{count} paquete(s) actualizados a {version}.',
 
     'cli.doctor.description': 'Revisa Node, wrangler, versiones, el manifiesto y los secretos.',
@@ -270,6 +271,7 @@ export const cliMessages = {
     'cli.upgrade.nothing_to_generate': 'app.json has no model yet: nothing to regenerate.',
     'cli.upgrade.generate_failed': '`sb generate` (the new version) exited with code {code}: fix it and run it again.',
     'cli.upgrade.regenerating': 'Regenerating from app.json…',
+    'cli.upgrade.regenerating_plugins': 'app.json has no model yet: regenerating only the plugin composition…',
     'cli.upgrade.done': '{count} package(s) upgraded to {version}.',
 
     'cli.doctor.description': 'Checks Node, wrangler, versions, the manifest and secrets.',

@@ -124,7 +124,7 @@ export function AuthProvider({ client: given, prefix = '/auth', children }: Auth
         await client.post<unknown>(`${prefix}/forgot-password`, { email });
       },
       async resetPassword(token, password) {
-        await client.post<unknown>(`${prefix}/reset-password`, { token, password, password_confirmation: password });
+        await client.post<unknown>(`${prefix}/password/reset`, { token, password, password_confirmation: password });
       },
       async verifyEmail(token) {
         await client.post<unknown>(`${prefix}/email/verify`, { token });

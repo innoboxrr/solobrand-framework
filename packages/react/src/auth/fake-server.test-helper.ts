@@ -35,7 +35,7 @@ export function fakeServer(initial: FakeUser | null = null, routes: Record<strin
   const { fetch, calls } = fakeFetch((call) => {
     const own = server.routes[`${call.method} ${call.url}`];
     if (own) return own(call, server);
-    if (call.url === '/auth/csrf') return server.user ? json({ data: { csrfToken: 'csrf-1' } }, 200, { 'X-CSRF-Token': 'csrf-1' }) : failure(401, 'You need to sign in.');
+    if (call.url === '/auth/csrf') return server.user ? json({ data: { csrfToken: 'csrf-1' } }, 200, { 'X-CSRF-Token': 'csrf-1' }) : new Response(null, { status: 204 });
     if (call.url === '/auth/me') return server.user ? json({ data: { user: server.user, via: 'session', scopes: [] } }) : failure(401, 'You need to sign in.');
     return json({ data: null });
   });

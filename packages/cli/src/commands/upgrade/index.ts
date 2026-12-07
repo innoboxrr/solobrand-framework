@@ -29,6 +29,8 @@ export interface UpgradeDeps {
   readonly runner?: Runner;
   readonly fetch?: FetchLike;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The version of the sb running this upgrade (default: its package.json, read before the install). */
+  readonly cliVersion?: () => string;
 }
 
 export interface Row {
@@ -133,6 +135,9 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
     description: 'cli.upgrade.description',
     usage: 'sb upgrade [--to x.y.z] [--dry-run] [--force]',
     async run(ctx) {
+      // Read NOW: when this sb is the app's own (node_modules/@solobrand/cli), the install below
+      // replaces its package.json on disk while the old code stays loaded in this process.
+      const running = (deps.cliVersion ?? cliVersion)();
       const rows = await collectRows(ctx, deps);
       if (rows === null) {
         ctx.out.error(t('cli.app.no_package_json'));
@@ -218,24 +223,28 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
 
       let generated = false;
       const spec = existsSync(join(ctx.cwd, 'app.json')) ? await readSpec(nodeFileSystem(), posixRoot(ctx.cwd)) : null;
-      // A new app with no model yet has nothing to regenerate (sb generate would refuse it).
-      if (spec !== null && !spec.ok && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models')) {
+      // A new app with no model yet (as sb new leaves it) still has a plugin composition stamped
+      // with the framework version: only that is regenerated (`sb generate --plugins`).
+      const modelless = spec !== null && !spec.ok && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models');
+      const composable = modelless && existsSync(join(ctx.cwd, '.solobrand', 'manifest.json'));
+      if (modelless && !composable) {
         ctx.out.info(t('cli.upgrade.nothing_to_generate'));
       } else if (spec !== null) {
-        ctx.out.info(t('cli.upgrade.regenerating'));
-        // This process is the sb that was installed BEFORE the upgrade: its generator would stamp
-        // the old version on what it writes (the plugin composition then reads as stale). When the
-        // installed @solobrand/cli moved, the new one regenerates.
+        ctx.out.info(t(modelless ? 'cli.upgrade.regenerating_plugins' : 'cli.upgrade.regenerating'));
+        const args = modelless ? ['generate', '--plugins'] : ['generate'];
+        // This process runs the sb loaded BEFORE the upgrade: its generator would stamp the old
+        // version on what it writes (the composition and the manifest then read as stale). When
+        // the installed @solobrand/cli moved to another version than this one, the new one regenerates.
         const installedCli = (await installedPackage(ctx.cwd, '@solobrand/cli'))?.json['version'];
-        if (installedCli === target && target !== cliVersion()) {
-          const g = await runner('npx', ['--no-install', 'sb', 'generate'], { cwd: ctx.cwd, capture });
+        if (installedCli === target && target !== running) {
+          const g = await runner('npx', ['--no-install', 'sb', ...args], { cwd: ctx.cwd, capture });
           if (g.code !== 0) {
             ctx.out.error(t('cli.upgrade.generate_failed', { code: g.code }));
             setData(ctx, { stderr: tail(g.stderr) });
             return 1;
           }
         } else {
-          const g = await runGenerate(ctx);
+          const g = await runGenerate(modelless ? { ...ctx, flags: { ...ctx.flags, plugins: true } } : ctx);
           if (g.code !== 0) return g.code;
         }
         generated = true;

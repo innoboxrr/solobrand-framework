@@ -6,7 +6,7 @@
  *   another origin. Paths must be app-relative (`/api/...`); an absolute or
  *   protocol-relative URL is refused before any request leaves.
  * - CSRF: the token is read ONLY from the `X-CSRF-Token` response header
- *   (`GET /auth/csrf`, and the login response, which rotates it). It is
+ *   (`GET /auth/csrf`, 204 without one for a guest, and the login response, which rotates it). It is
  *   fetched once, lazily, before the first unsafe request, and sent back in
  *   `X-CSRF-Token` on POST/PUT/PATCH/DELETE. A 419 refreshes it and retries
  *   the request once.

@@ -64,6 +64,12 @@ npm outdated
 npx sb upgrade
 ```
 
+Tras los codemods regenera con el `sb` **recién instalado** (el que empezó la actualización sigue
+siendo el código viejo en memoria y sellaría la versión vieja en la composición de plugins y en el
+manifiesto). Una app sin modelos todavía, como la deja `sb new`, regenera sólo su composición de
+plugins y `.solobrand/manifest.json` (`sb generate --plugins`); antes de 0.1.21 no regeneraba nada y
+hacía falta un `sb generate` a mano.
+
 Instala la nueva versión de todos los `@solobrand/*` y corre los codemods que los paquetes
 declaran para cada versión intermedia. El comando todavía no está en la CLI (el
 ejecutor de codemods sí está hecho y probado). Mientras tanto, el camino manual es:

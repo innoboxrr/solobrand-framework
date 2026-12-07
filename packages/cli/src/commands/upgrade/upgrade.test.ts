@@ -183,6 +183,47 @@ describe('sb upgrade', () => {
     expect(await makeUpgradeCommand({ runner: failing, fetch: registry(['0.1.0', '0.2.0']), env }).run(makeCtx(cwd))).toBe(1);
   });
 
+  it('the running sb is the one in node_modules: its version is read BEFORE the install replaces it', async () => {
+    const cwd = app({ '@solobrand/core': '0.1.0' }, { 'app.json': spec });
+    const pkg = join(cwd, 'node_modules/@solobrand/cli/package.json');
+    const runner = fakeRunner((call) => {
+      if (call.args.includes('@solobrand/cli@0.2.0')) writeFiles(cwd, { 'node_modules/@solobrand/cli/package.json': JSON.stringify({ name: '@solobrand/cli', version: '0.2.0' }) });
+      return {};
+    });
+    // Its package.json on disk, read lazily (what cliVersion() does): after the install it says 0.2.0.
+    const running = () => (JSON.parse(readFileSync(pkg, 'utf8')) as { version: string }).version;
+    expect(await makeUpgradeCommand({ runner, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: running }).run(makeCtx(cwd))).toBe(0);
+    expect(runner.calls.at(-1)).toMatchObject({ cmd: 'npx', args: ['--no-install', 'sb', 'generate'] });
+  });
+
+  it('an app with no model yet regenerates its plugin composition and manifest (sb generate --plugins)', async () => {
+    const host = (f: string) => readFileSync(join(import.meta.dirname, '../../../../../templates/app/host', f), 'utf8');
+    const files = {
+      'app.json': JSON.stringify({ app: 'fresh', models: {} }),
+      '.solobrand/manifest.json': JSON.stringify({ version: 1, framework: '0.1.0', spec: '', files: {} }),
+      'app/plugins.generated.ts': "// old\nexport const plugins = { framework: '0.1.0' };\n",
+      ...Object.fromEntries(['package.json', 'api.ts', 'http.ts', 'i18n.ts', 'plugins.ts', 'team.ts'].map((f) => [`host/${f}`, host(f)])),
+    };
+    // The new sb is another version than this one: it regenerates (npx), with --plugins.
+    const moved = app({ '@solobrand/core': '0.1.0' }, files);
+    const runner = fakeRunner((call) => {
+      if (call.args.includes('@solobrand/cli@0.2.0')) writeFiles(moved, { 'node_modules/@solobrand/cli/package.json': JSON.stringify({ name: '@solobrand/cli', version: '0.2.0' }) });
+      return {};
+    });
+    const ctx = makeCtx(moved);
+    expect(await makeUpgradeCommand({ runner, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.1.0' }).run(ctx)).toBe(0);
+    expect(runner.calls.at(-1)).toMatchObject({ cmd: 'npx', args: ['--no-install', 'sb', 'generate', '--plugins'] });
+    expect(ctx.out.collected['generated']).toBe(true);
+    // This sb is the new one: it composes in process.
+    const here = app({ '@solobrand/core': '0.1.0' }, files);
+    const local = makeCtx(here);
+    expect(await makeUpgradeCommand({ runner: fakeRunner(), fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.2.0' }).run(local)).toBe(0);
+    expect(readFileSync(join(here, 'app/plugins.generated.ts'), 'utf8')).toContain('definePlugins');
+    expect(readFileSync(join(here, 'app/plugins.generated.ts'), 'utf8')).not.toContain('// old');
+    expect((JSON.parse(readFileSync(join(here, '.solobrand/manifest.json'), 'utf8')) as { files: Record<string, unknown> }).files['app/plugins.generated.ts']).toBeDefined();
+    expect(local.out.collected['generated']).toBe(true);
+  });
+
   it('an app with no model yet (as sb new leaves it) upgrades without regenerating', async () => {
     const cwd = app({ '@solobrand/core': '0.1.0' }, { 'app.json': JSON.stringify({ app: 'fresh', models: {} }) });
     const ctx = makeCtx(cwd);

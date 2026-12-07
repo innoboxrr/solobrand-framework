@@ -47,7 +47,7 @@ await fetch('/api/orders', {
 });
 ```
 
-Tras recargar la página, recupera el token con `GET /auth/csrf` (devuelve `{ data: { csrfToken } }` y la misma cabecera, con `Cache-Control: no-store`). Sin sesión, `GET /auth/csrf` responde `401`. El kit de React (`@solobrand/react`) hace todo esto por ti.
+Tras recargar la página, recupera el token con `GET /auth/csrf` (devuelve `{ data: { csrfToken } }` y la misma cabecera, con `Cache-Control: no-store`). Sin sesión, `GET /auth/csrf` responde `204` sin token ni cuerpo (antes de 0.1.21 era un `401`, que dejaba un error rojo en la consola de cada visitante de un formulario público). El kit de React (`@solobrand/react`) hace todo esto por ti.
 
 ## Cookies
 

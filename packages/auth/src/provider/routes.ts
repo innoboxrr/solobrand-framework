@@ -1,3 +1,4 @@
+import { AppError } from '@solobrand/core';
 import type { Router } from '@solobrand/http';
 import {
   ChangePasswordRequest,
@@ -47,7 +48,14 @@ export function authRoutes(router: Router, options: AuthRoutesOptions = {}): voi
     r.post('/logout', LogoutRequest).name('logout').middleware('auth:session');
     r.post('/logout-all', LogoutAllRequest).name('logout-all').middleware('auth:session');
     r.post('/forgot-password', ForgotPasswordRequest).name('forgot-password');
-    r.post('/reset-password', ResetPasswordRequest).name('reset-password');
+    // Not `/reset-password`: that path is the SPA page the reset e-mail links to (AUTH_PAGES), which
+    // `run_worker_first` keeps out of the Worker, so a POST there never reached it once deployed (405).
+    // An app that already mounted this path itself (the workaround before 0.1.21) keeps its own.
+    try {
+      r.post('/password/reset', ResetPasswordRequest).name('reset-password');
+    } catch (e) {
+      if (!(e instanceof AppError && e.messageKey === 'errors.route_duplicate')) throw e;
+    }
     r.post('/password', ChangePasswordRequest).name('password').middleware('auth:session');
     r.post('/email/verify', VerifyEmailRequest).name('verification.verify');
     // Session-only, like logout-all (P24-72, AUD-28): a token cannot make the account mail itself.

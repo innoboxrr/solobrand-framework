@@ -145,12 +145,12 @@ Todas son FormRequests y responden con el sobre `{ data, message? }`.
 | `POST /auth/logout` | `auth.logout` | `auth:session` | Cierra esta sesión. |
 | `POST /auth/logout-all` | `auth.logout-all` | `auth` | Cierra todas las sesiones del usuario. |
 | `POST /auth/forgot-password` | `auth.forgot-password` | — | Pide el enlace de recuperación. Siempre `202`. |
-| `POST /auth/reset-password` | `auth.reset-password` | — | Pone la contraseña nueva con el token. |
+| `POST /auth/password/reset` | `auth.reset-password` | — | Pone la contraseña nueva con el token (no `/auth/reset-password`: ésa es la página del correo). |
 | `POST /auth/password` | `auth.password` | `auth:session` | Cambia la contraseña conociendo la actual. |
 | `POST /auth/email/verify` | `auth.verification.verify` | — | Consume el token de verificación. |
 | `POST /auth/email/resend` | `auth.verification.resend` | `auth:session` | Reenvía el enlace. Siempre `202`. Sólo con sesión del navegador: un token de API recibe 401. |
 | `GET /auth/me` | `auth.me` | `auth` | `{ user, via, scopes }`. |
-| `GET /auth/csrf` | `auth.csrf` | — | El token CSRF de la sesión actual. |
+| `GET /auth/csrf` | `auth.csrf` | — | El token CSRF de la sesión actual; sin sesión, `204` sin token. |
 | `GET /auth/tokens` | `auth.tokens.index` | `auth:session` | Lista tus tokens de API. |
 | `POST /auth/tokens` | `auth.tokens.store` | `auth:session` | Emite un token (`201`). |
 | `DELETE /auth/tokens/:id` | `auth.tokens.destroy` | `auth:session` | Revoca un token. |

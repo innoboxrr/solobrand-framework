@@ -10,10 +10,14 @@ Users who forget their password get a single-use link by e-mail. The flow never 
 
 1. The user submits their e-mail to `POST /auth/forgot-password`.
 2. If the address has an account, a reset link is mailed: `<appUrl>/auth/reset-password?token=<token>`.
-3. The frontend page at that URL posts the token and the new password to `POST /auth/reset-password`.
+3. The frontend page at that URL posts the token and the new password to `POST /auth/password/reset`.
 4. The password is replaced, and every session and API token of the user is closed.
 
-`/auth/reset-password` is a frontend page served by the SPA (the template excludes it from `run_worker_first`). The React kit ships `ForgotPasswordPage` and `ResetPasswordPage`.
+`/auth/reset-password` is a frontend page served by the SPA (the template excludes it from `run_worker_first`); the API that page calls lives on another path, `/auth/password/reset`, so the POST reaches the Worker. The React kit ships `ForgotPasswordPage` and `ResetPasswordPage`.
+
+::: tip Before 0.1.21
+The API was `POST /auth/reset-password`, the same path as the page: once deployed the POST went to the static assets and answered `405`, so no reset ever finished on Cloudflare. From 0.1.21 the route is `POST /auth/password/reset` (same name, `auth.reset-password`, same body) and `@solobrand/react` calls it. An app that already mounted `POST /auth/password/reset` itself as a workaround keeps its own route (the framework skips its one); you can delete yours after upgrading.
+:::
 
 ## Requesting a reset
 
@@ -51,7 +55,7 @@ the link.
 ## Resetting
 
 ```http
-POST /auth/reset-password
+POST /auth/password/reset
 Content-Type: application/json
 
 { "token": "…", "password": "…", "password_confirmation": "…" }

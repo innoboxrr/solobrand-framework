@@ -11,9 +11,15 @@ outline: deep
 
 1. La persona escribe su correo y el frontend hace `POST /auth/forgot-password`.
 2. Si la cuenta existe, recibe un enlace a **tu frontend**: `{appUrl}/auth/reset-password?token=<token>`.
-3. Esa página pide la contraseña nueva y hace `POST /auth/reset-password` con el token.
+3. Esa página pide la contraseña nueva y hace `POST /auth/password/reset` con el token.
 4. El servidor consume el token, guarda el hash nuevo, cierra sesiones, revoca tokens, emite `auth.password_reset` y manda el aviso «tu contraseña cambió».
 5. La persona inicia sesión con la contraseña nueva.
+
+`/auth/reset-password` es una página del frontend que sirve la SPA (la plantilla la excluye de `run_worker_first`); la API a la que llama vive en otra ruta, `/auth/password/reset`, para que el POST llegue al Worker.
+
+::: tip Antes de 0.1.21
+La API era `POST /auth/reset-password`, la misma ruta que la página: ya desplegada, el POST caía en los assets estáticos y respondía `405`, así que ningún «Olvidé mi contraseña» terminaba en Cloudflare. Desde 0.1.21 la ruta es `POST /auth/password/reset` (mismo nombre, `auth.reset-password`, mismo cuerpo) y `@solobrand/react` la usa. Una app que ya montó `POST /auth/password/reset` por su cuenta como parche conserva su ruta (el framework omite la suya); puedes borrar la tuya tras actualizar.
+:::
 
 | Ajuste | Por defecto |
 |---|---|
@@ -62,7 +68,7 @@ enlace.
 ## Restablecer
 
 ```http
-POST /auth/reset-password
+POST /auth/password/reset
 Content-Type: application/json
 
 { "token": "…", "password": "otra frase larga", "password_confirmation": "otra frase larga" }

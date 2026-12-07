@@ -104,7 +104,7 @@ export {
   type IdentityServices,
   type VerifiedIdentity,
 } from './identity/index.js';
-export { addAuthVersionColumns, limitAccountFlow, appUrlServes, appUrlMissing, FLOW_BUDGET_FACTOR, type AccountFlow } from './accounts/index.js';
+export { addAuthVersionColumns, limitAccountFlow, appUrlServes, appUrlMissing, FLOW_BUDGET_FACTOR, AUTH_PAGES, type AccountFlow } from './accounts/index.js';
 
 // ── gate + policies (sub-front) ────────────────────────────────────────
 export {

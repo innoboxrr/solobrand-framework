@@ -150,7 +150,10 @@ export function App() {
 ::: warning No muevas las dos rutas de los correos
 Los correos de `@solobrand/auth` enlazan a `/auth/reset-password` y `/auth/verify-email`. Si
 las cambias de sitio, los enlaces de los correos dejan de funcionar. Por eso el proxy de
-desarrollo de Vite manda todo `/auth/*` al Worker **excepto** esas dos.
+desarrollo de Vite manda todo `/auth/*` al Worker **excepto** esas dos, y el despliegue
+(`run_worker_first`) igual. Son sólo páginas: ninguna ruta de la API puede vivir en ellas (un POST
+ahí cae en los assets y responde `405`; por eso la API de recuperación es `POST /auth/password/reset`).
+Los demás correos enlazan a `/login` y `/forgot-password`, fuera de `/auth/*`.
 :::
 
 ### Los módulos generados

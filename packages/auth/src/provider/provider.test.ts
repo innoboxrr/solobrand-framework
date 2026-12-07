@@ -340,10 +340,10 @@ describe('authProvider through the kernel', () => {
     await w.settle();
     const reset = mailToken(w.mailer, 'ana@example.com');
     const body = { token: reset, password: 'brand new passphrase', password_confirmation: 'brand new passphrase' };
-    expect((await w.send('POST', '/auth/reset-password', { body })).status).toBe(200);
+    expect((await w.send('POST', '/auth/password/reset', { body })).status).toBe(200);
     expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
     expect((await w.send('GET', '/auth/me', { bearer: token })).status).toBe(401);
-    expect((await w.send('POST', '/auth/reset-password', { body: { ...body, password: 'x attacker pass 1', password_confirmation: 'x attacker pass 1' } })).status).toBe(422);
+    expect((await w.send('POST', '/auth/password/reset', { body: { ...body, password: 'x attacker pass 1', password_confirmation: 'x attacker pass 1' } })).status).toBe(422);
     expect((await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: 'brand new passphrase' } })).status).toBe(200);
   });
 
@@ -387,10 +387,10 @@ describe('authProvider through the kernel', () => {
     const token = (l: string) => new URL(l).searchParams.get('token') as string;
     const body = (t: string) => ({ token: t, password: 'brand new passphrase', password_confirmation: 'brand new passphrase' });
     // The newer link spends the older one.
-    expect((await w.send('POST', '/auth/reset-password', { body: body(token(first.value.link)) })).status).toBe(422);
-    expect((await w.send('POST', '/auth/reset-password', { body: body(token(r.value.link)) })).status).toBe(200);
+    expect((await w.send('POST', '/auth/password/reset', { body: body(token(first.value.link)) })).status).toBe(422);
+    expect((await w.send('POST', '/auth/password/reset', { body: body(token(r.value.link)) })).status).toBe(200);
     expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(401);
-    expect((await w.send('POST', '/auth/reset-password', { body: body(token(r.value.link)) })).status).toBe(422);
+    expect((await w.send('POST', '/auth/password/reset', { body: body(token(r.value.link)) })).status).toBe(422);
     expect((await w.send('POST', '/auth/login', { body: { email: 'ana@example.com', password: 'brand new passphrase' } })).status).toBe(200);
   });
 
@@ -457,13 +457,16 @@ describe('authProvider through the kernel', () => {
     expect((await w.send('POST', '/publish')).status).toBe(401);
   });
 
-  it('GET /auth/csrf hands the token in the header; 401 for guests', async () => {
+  it('GET /auth/csrf hands the token in the header; a guest gets 204 with no token (never a 401)', async () => {
     const w = await world();
     await signUpAndIn(w, 'ana@example.com', 'ana');
     const res = await w.send('GET', '/auth/csrf', { as: 'ana' });
     expect(res.status).toBe(200);
     expect(res.headers.get('X-CSRF-Token')).toBe(((await w.json(res)).data as { csrfToken: string }).csrfToken);
-    expect((await w.send('GET', '/auth/csrf')).status).toBe(401);
+    const guest = await w.send('GET', '/auth/csrf');
+    expect(guest.status).toBe(204);
+    expect(guest.headers.get('X-CSRF-Token')).toBeNull();
+    expect(guest.headers.get('Cache-Control')).toBe('no-store');
   });
 
   it('answers in Spanish with Accept-Language: es', async () => {
@@ -609,6 +612,20 @@ describe('KernelRegistry wiring', () => {
     const w = await boot({}, { routes: (r) => authRoutes(r, { prefix: '/api/auth' }) });
     expect((await w.post('/api/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
     expect((await w.post('/auth/register', { email: 'bob@example.com', password: PASSWORD })).status).toBe(404);
+  });
+
+  it('an app that mounted POST /auth/password/reset itself (the pre-0.1.21 workaround) still boots, and keeps its own', async () => {
+    const w = await boot({}, { routes: (r) => void r.post('/auth/password/reset', () => respond({ own: true })) });
+    const res = await w.post('/auth/password/reset', { token: 'x', password: PASSWORD, password_confirmation: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { own: boolean } }).data.own).toBe(true);
+    expect((await w.post('/auth/register', { email: 'ana@example.com', password: PASSWORD })).status).toBe(202);
+  });
+
+  it('the reset API is not the reset page: POST /auth/reset-password is no route (that path is the SPA page)', async () => {
+    const w = await boot();
+    expect((await w.post('/auth/reset-password', { token: 'x', password: PASSWORD, password_confirmation: PASSWORD })).status).toBe(404);
+    expect((await w.post('/auth/password/reset', { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD })).status).toBe(422);
   });
 
   it('kernel: false contributes nothing; authMiddlewareTable wires it by hand', async () => {
@@ -791,9 +808,9 @@ describe('audit 2026-11-28 over HTTP', () => {
     expect(w.mailer.sent).toHaveLength(0);
 
     for (let i = 0; i < 20; i++) {
-      await w.send('POST', '/auth/reset-password', { body: { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD }, headers: from('203.0.113.72') });
+      await w.send('POST', '/auth/password/reset', { body: { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD }, headers: from('203.0.113.72') });
     }
-    expect((await w.send('POST', '/auth/reset-password', { body: { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD }, headers: from('203.0.113.72') })).status).toBe(429);
+    expect((await w.send('POST', '/auth/password/reset', { body: { token: 'A'.repeat(43), password: PASSWORD, password_confirmation: PASSWORD }, headers: from('203.0.113.72') })).status).toBe(429);
 
     const login = await w.send('POST', '/auth/login', { as: 'ana', body: { email: 'ana@example.com', password: PASSWORD } });
     expect(login.status).toBe(200);

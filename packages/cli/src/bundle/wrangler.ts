@@ -6,6 +6,21 @@ import { BundleError } from './messages.js';
 /** The routes the Worker must always see first; an app may add to them, never drop one. */
 export const REQUIRED_RUN_WORKER_FIRST = ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] as const;
 
+/**
+ * Whether Cloudflare hands a request for `pathname` to the Worker before the static assets, under
+ * a `run_worker_first` list: it matches some route, and no `!` route (exclusions win). `*` matches
+ * any run of characters, `/` included. Anything else goes to the assets, where a POST is a 405:
+ * an API route on a path this answers false for never reaches the Worker once deployed.
+ */
+export function reachesWorker(pathname: string, rules: readonly string[]): boolean {
+  const matches = (pattern: string): boolean => {
+    const source = pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+    return new RegExp(`^${source}$`).test(pathname);
+  };
+  const excluded = rules.some((r) => r.startsWith('!') && matches(r.slice(1)));
+  return !excluded && rules.some((r) => !r.startsWith('!') && matches(r));
+}
+
 /** JSONC to JSON: drops line and block comments outside strings, then trailing commas. */
 export function parseJsonc(text: string): unknown {
   let out = '';
