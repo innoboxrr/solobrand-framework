@@ -108,6 +108,14 @@ describe('password policy', () => {
     expect(isCommonPassword('vivid-orange-kettle-42')).toBe(false);
   });
 
+  it('rejectCommon: false (the app\'s choice) skips the common list, never the length rules', () => {
+    expect(checkPassword('qwertyuiop123', { minLength: 12, rejectCommon: false })).toEqual([]);
+    expect(checkPassword('password', { minLength: 8, rejectCommon: false })).toEqual([]);
+    expect(checkPassword('qwertyuiop123', { minLength: 12, rejectCommon: true })).toEqual(['auth.password.too_common']);
+    expect(checkPassword('1234567', { minLength: 8, rejectCommon: false })).toEqual(['auth.password.too_short']);
+    expect(checkPassword('a1b2'.repeat(300), { minLength: 12, rejectCommon: false })).toEqual(['auth.password.too_long']);
+  });
+
   it('refuses absurdly long passwords', () => {
     expect(checkPassword('a1b2'.repeat(300), { minLength: 12 })).toContain('auth.password.too_long');
   });

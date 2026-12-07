@@ -30,8 +30,12 @@ const schema = z.object({
     scopes: z.array(z.string().regex(/^[a-z][a-z0-9_.-]*:[a-z][a-z0-9_.-]*$/)),
     defaultTtlDays: z.number().int().positive().nullable(),
   }),
+  /** The app's password policy: every path that sets a password (register, owner setup, reset, change) uses it. */
   passwords: z.object({
+    /** Minimum length in characters (code points). Never below 8. */
     minLength: z.number().int().min(8),
+    /** Refuse passwords from the common-password list ("password", "12345678", …). false = any password of minLength. */
+    rejectCommon: z.boolean(),
   }),
   verification: z.object({
     /** app.json `auth.verify_email`. */
@@ -53,7 +57,7 @@ export const authConfig = defineConfig('auth', schema, (env) => ({
   appUrl: typeof env['APP_URL'] === 'string' ? env['APP_URL'] : 'http://localhost:8787',
   session: { idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' as const },
   tokens: { scopes: declaredScopes, defaultTtlDays: 90 },
-  passwords: { minLength: 12 },
+  passwords: { minLength: 12, rejectCommon: true },
   verification: { required: declared.verify_email === true, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },

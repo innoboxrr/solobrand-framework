@@ -339,3 +339,17 @@ Cambios aditivos (opcionales, sin romper lo congelado):
 - **Quién lo necesita**: las apps con owner-access; un `AccountService` propio sigue compilando (todo
   es opcional).
 
+
+## auth: `AuthConfig.passwords.rejectCommon?` — la política de contraseñas es de cada app — APLICADO en 0.1.21
+
+- **Qué**: en `packages/auth/src/contracts.ts`, `AuthConfig.passwords` suma el campo **opcional**
+  `rejectCommon?: boolean` (por defecto `true` en `resolveAuthConfig`; un valor no booleano falla el
+  arranque con `auth.config_invalid` `passwords.rejectCommon`). `PasswordPolicy` (`checkPassword`)
+  suma el mismo campo opcional. Con `false` la lista de comunes no aplica; el piso de `minLength` (8),
+  el tope de 1024 y «no igual al correo» aplican siempre. Registro, recuperación (y por ella los
+  enlaces de alta del dueño), cambio y `passwordProblems` lo leen de la config.
+- **Por qué**: orden del dueño: «cada app debe poder definir su propia política de contraseña»; hay
+  apps que quieren mínimo 8 y que pueda ser cualquiera.
+- **Compatibilidad**: opcional, por defecto igual que antes. La plantilla de `sb new` lo declara en
+  `config/auth.ts`; el codemod 0.1.21 de `@solobrand/cli` lo agrega en apps existentes.
+- **Quién lo necesita**: las apps con política de contraseña propia.

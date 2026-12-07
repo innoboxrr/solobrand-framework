@@ -706,6 +706,8 @@ describe('resolveAuthConfig', () => {
     const c = resolveAuthConfig([{ throttle: { maxAttempts: 3 } }], { APP_URL: 'https://x.example/path' });
     expect(c.throttle).toEqual({ maxAttempts: 3, decaySeconds: 900 });
     expect(c.passwords.iterations).toBe(100_000);
+    expect(c.passwords.rejectCommon).toBe(true);
+    expect(resolveAuthConfig([{ appUrl: 'https://a.example', passwords: { minLength: 8, rejectCommon: false } }]).passwords).toMatchObject({ minLength: 8, rejectCommon: false });
     expect(c.appUrl).toBe('https://x.example');
     expect(Object.isFrozen(c.tokens.scopes)).toBe(true);
   });
@@ -715,6 +717,8 @@ describe('resolveAuthConfig', () => {
     [{ appUrl: 'not a url' }, 'appUrl'],
     [{ throttle: { maxAttempts: 0 } }, 'throttle.maxAttempts'],
     [{ passwords: { minLength: 4 } }, 'passwords.minLength'],
+    [{ passwords: { minLength: 7 } }, 'passwords.minLength'],
+    [{ passwords: { rejectCommon: 'no' } }, 'passwords.rejectCommon'],
     [{ tokens: { scopes: ['ok', 'bad scope'] } }, 'tokens.scopes'],
     [{ session: { sameSite: 'None' } }, 'session.sameSite'],
     [{ typo: true }, 'typo'],
@@ -729,6 +733,23 @@ describe('resolveAuthConfig', () => {
 
   it('accepts http only for localhost', () => {
     expect(resolveAuthConfig([{ appUrl: 'http://localhost:8787' }]).appUrl).toBe('http://localhost:8787');
+  });
+});
+
+describe('the app\'s password policy from config/auth.ts, over HTTP', () => {
+  it('passwords.rejectCommon: false and minLength 8 let POST /auth/register take a common 8-character password', async () => {
+    const w = await world({ fromAppConfig: { passwords: { minLength: 8, rejectCommon: false } } });
+    expect((await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'password' } })).status).toBe(202);
+    const short = await w.send('POST', '/auth/register', { body: { email: 'bob@example.com', password: 'passwor' } });
+    expect(short.status).toBe(422);
+    expect((await w.json(short)).errors?.password).toEqual(['The password must be at least 8 characters.']);
+  });
+
+  it('by default the common list still applies', async () => {
+    const w = await world({ fromAppConfig: { passwords: { minLength: 8 } } });
+    const res = await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'password' } });
+    expect(res.status).toBe(422);
+    expect((await w.json(res)).errors?.password).toEqual(['That password is too common. Choose another one.']);
   });
 });
 

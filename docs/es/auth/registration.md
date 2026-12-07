@@ -142,17 +142,26 @@ El envío de correos de verificación y de recuperación también está limitado
 
 ### Política
 
-Una contraseña nueva (registro, recuperación, cambio) se rechaza con estas claves de traducción:
+Cada app define su propia política en `config/auth.ts` → `passwords`, y la usan todos los caminos que ponen una contraseña: registro, enlaces de alta e invitación del dueño (son enlaces de recuperación), recuperación y cambio. Una contraseña nueva se rechaza con estas claves de traducción:
 
 | Clave | Cuándo |
 |---|---|
 | `auth.password.required` | Vacía o no es texto |
-| `auth.password.too_short` | Menos de `passwords.minLength` (**12**) caracteres, contados en puntos de código; parámetro `min` |
+| `auth.password.too_short` | Menos de `passwords.minLength` (**12** por defecto, nunca menos de 8) caracteres, contados en puntos de código; parámetro `min` |
 | `auth.password.too_long` | Más de 1024 caracteres |
-| `auth.password.too_common` | Está en la lista de ~500 contraseñas comunes (en y es) o es un patrón repetido |
+| `auth.password.too_common` | Está en la lista de ~500 contraseñas comunes (en y es) o es un patrón repetido; sólo con `passwords.rejectCommon: true` (por defecto) |
 | `auth.password.same_as_email` | Es igual al correo |
 
-No hay reglas de «una mayúscula y un símbolo»: la longitud y la lista de comunes protegen más y molestan menos (NIST SP 800-63B). Puedes usarla tú con `passwordProblems(password, config, email)` o `checkPassword(plain, { minLength })`.
+No hay reglas de «una mayúscula y un símbolo»: la longitud y la lista de comunes protegen más y molestan menos (NIST SP 800-63B). Puedes usarla tú con `passwordProblems(password, config, email)` o `checkPassword(plain, { minLength, rejectCommon })`.
+
+Una app que quiere «mínimo 8 y que pueda ser lo que sea»:
+
+```ts
+// config/auth.ts
+passwords: { minLength: 8, rejectCommon: false },
+```
+
+El piso de longitud, el tope de 1024 y «no igual al correo» aplican siempre. Las apps creadas antes de 0.1.21 reciben `rejectCommon` en el esquema de su `config/auth.ts` con `sb upgrade` (el esquema descarta las claves que no declara).
 
 ### Hash
 

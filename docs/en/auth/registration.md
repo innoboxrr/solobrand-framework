@@ -125,19 +125,28 @@ The account-wide counter is checked for every source before the password, so an 
 
 Passwords are hashed with **PBKDF2-HMAC-SHA256** (WebCrypto), 16-byte salt, 32-byte key, stored as `pbkdf2_sha256$<iterations>$<salt>$<hash>`. The default and maximum is 100 000 iterations: that is the cap Cloudflare Workers allows, and the hasher refuses a higher setting at boot. Verification is constant-time.
 
-The policy (`checkPassword`) refuses, with translation keys:
+Each app sets its own policy in `config/auth.ts` → `passwords`, and every path that sets a password uses it: register, the owner's setup and invitation links (they are reset links), reset and change. A new password is refused, with translation keys:
 
-- fewer than `passwords.minLength` code points (default 12): `auth.password.too_short`;
+- fewer than `passwords.minLength` code points (default 12, never below 8): `auth.password.too_short`;
 - absurdly long input: `auth.password.too_long`;
-- one of ~500 common passwords (English and Spanish) or a repeated pattern: `auth.password.too_common`;
-- the user's own e-mail address.
+- one of ~500 common passwords (English and Spanish) or a repeated pattern, while `passwords.rejectCommon` is `true` (the default): `auth.password.too_common`;
+- the user's own e-mail address: `auth.password.same_as_email`.
+
+An app that wants "at least 8, anything goes":
+
+```ts
+// config/auth.ts
+passwords: { minLength: 8, rejectCommon: false },
+```
+
+The length floor, the 1024 ceiling and "not your e-mail" always apply. Apps created before 0.1.21 get `rejectCommon` in their `config/auth.ts` schema from `sb upgrade` (the schema drops keys it does not declare).
 
 You can use the hasher and the policy directly:
 
 ```ts
 import { authTokens, checkPassword } from '@solobrand/auth';
 
-const problems = checkPassword(plain, { minLength: 12 }); // [] when acceptable
+const problems = checkPassword(plain, { minLength: 12, rejectCommon: true }); // [] when acceptable
 const hasher = app.make(authTokens.hasher);
 const hash = await hasher.hash(plain);
 await hasher.verify(plain, hash);  // constant time

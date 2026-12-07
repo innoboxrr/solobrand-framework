@@ -150,6 +150,10 @@ Lista todos los dueños, activos e inactivos; el titular va primero.
 - La persona abre el enlace, pone su nombre y su contraseña en la app, y entra con el rol de la
   invitación. Si la app todavía no tenía dueños, ese primer dueño queda como titular y recibe los
   registros que se guardaron sin dueño.
+- La contraseña sigue la política propia de la app (`config/auth.ts` → `passwords`: `minLength`,
+  `rejectCommon`), igual que registro, recuperación y cambio. La pantalla de aceptación de una app
+  la revisa con `passwordProblems(password, config, email)` (o crea la cuenta con
+  `accounts.register`), nunca con reglas propias. Ver [Contraseñas](./auth/registration#contrasenas).
 
 ### `invitations.list`
 

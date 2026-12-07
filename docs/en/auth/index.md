@@ -74,7 +74,8 @@ authProvider({ throttle: { maxAttempts: 3 } }); // decaySeconds keeps its defaul
 | `tokens.scopes` | `[]` | Scopes an API token may carry |
 | `tokens.defaultTtlDays` | `90` | Token lifetime; `null` = no expiry (discouraged) |
 | `tokens.prefix` | `'sb_'` | Tokens look like `sb_<id>_<secret>` |
-| `passwords.minLength` | `12` | Minimum length, in code points |
+| `passwords.minLength` | `12` | Minimum length, in code points. Never below 8 |
+| `passwords.rejectCommon` | `true` | Refuse the common-password list; `false` = any password of `minLength` ([policy](./registration#passwords)) |
 | `passwords.iterations` | `100000` | PBKDF2-SHA256 iterations (the Cloudflare Workers maximum) |
 | `verification.required` | `false` | `app.json` → `auth.verify_email` |
 | `verification.ttlMinutes` | `1440` | Lifetime of a verification link |

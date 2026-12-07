@@ -147,6 +147,10 @@ Every owner, active and inactive; the titular first.
 - The person opens the link, sets their name and password in the app, and gets the invitation's
   role. If the app had no owners yet, that first owner becomes the titular and receives the records
   that were stored without an owner.
+- The password follows the app's own policy (`config/auth.ts` → `passwords`: `minLength`,
+  `rejectCommon`), like register, reset and change. An app's acceptance screen checks it with
+  `passwordProblems(password, config, email)` (or creates the account with `accounts.register`),
+  never with rules of its own. See [Passwords](./auth/registration#passwords).
 
 ### `invitations.list`
 

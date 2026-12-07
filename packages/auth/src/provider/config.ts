@@ -7,7 +7,7 @@ import { DEFAULT_SESSION_CONFIG } from '../sessions/index.js';
 export const DEFAULT_AUTH_CONFIG: Omit<AuthConfig, 'appUrl'> = {
   session: DEFAULT_SESSION_CONFIG,
   tokens: { scopes: [], defaultTtlDays: 90, prefix: 'sb_' },
-  passwords: { minLength: 12, iterations: DEFAULT_PBKDF2_ITERATIONS },
+  passwords: { minLength: 12, rejectCommon: true, iterations: DEFAULT_PBKDF2_ITERATIONS },
   verification: { required: false, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },
@@ -73,6 +73,7 @@ function validate(c: Record<string, unknown>): AuthConfig {
   const passwords = c.passwords as Record<string, unknown>;
   positiveInt(passwords.minLength, 'passwords.minLength', 256);
   if ((passwords.minLength as number) < 8) invalid('passwords.minLength');
+  if (typeof passwords.rejectCommon !== 'boolean') invalid('passwords.rejectCommon');
   positiveInt(passwords.iterations, 'passwords.iterations');
 
   const verification = c.verification as Record<string, unknown>;
