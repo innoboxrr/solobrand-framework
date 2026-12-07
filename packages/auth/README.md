@@ -25,7 +25,7 @@ them in `global` to place them yourself). Mount `/auth` elsewhere with `authRout
 `{}`, so old `{ ...authMiddlewareMap(config) }` spreads keep working.
 
 Routes (all FormRequests, named `auth.*`): `POST /auth/register · login · logout · logout-all ·
-forgot-password · password/reset · password · email/verify · email/resend`, `GET /auth/me · csrf`,
+forgot-password · password/reset · password · email/verify · email/resend`, `GET /auth/me · session · csrf`,
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`. Middleware names: `auth`, `auth:session`,
 `auth:token`, `verified`, `guest`, `scope:<s>`, `auth.cookies`, `auth.csrf`.
 

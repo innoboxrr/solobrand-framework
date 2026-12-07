@@ -150,6 +150,7 @@ Todas son FormRequests y responden con el sobre `{ data, message? }`.
 | `POST /auth/email/verify` | `auth.verification.verify` | — | Consume el token de verificación. |
 | `POST /auth/email/resend` | `auth.verification.resend` | `auth:session` | Reenvía el enlace. Siempre `202`. Sólo con sesión del navegador: un token de API recibe 401. |
 | `GET /auth/me` | `auth.me` | `auth` | `{ user, via, scopes }`. |
+| `GET /auth/session` | `auth.session` | — | Igual que `/auth/me`, pero un invitado recibe `200 { user: null, via: null, scopes: [] }`. |
 | `GET /auth/csrf` | `auth.csrf` | — | El token CSRF de la sesión actual; sin sesión, `204` sin token. |
 | `GET /auth/tokens` | `auth.tokens.index` | `auth:session` | Lista tus tokens de API. |
 | `POST /auth/tokens` | `auth.tokens.store` | `auth:session` | Emite un token (`201`). |
@@ -223,7 +224,7 @@ export class WhoAmIRequest extends FormRequest {
 }
 ```
 
-Desde el frontend, `GET /auth/me` devuelve `{ data: { user, via, scopes } }` (nunca `password_hash`) o `401`.
+Desde el frontend, `GET /auth/me` devuelve `{ data: { user, via, scopes } }` (nunca `password_hash`) o `401`. `GET /auth/session` devuelve lo mismo con sesión y, para un invitado, `200 { data: { user: null, via: null, scopes: [] } }` (un token Bearer que no autentica sigue siendo `401`): es lo que carga el kit de React en cada página, así una página pública no deja un `401` en la consola (desde 0.1.22; antes el kit cargaba `/auth/me`).
 
 Si necesitas el usuario fuera del middleware (por ejemplo en una ruta pública que cambia si hay sesión), `resolvePrincipal(ctx)` aplica las mismas reglas que `auth` sin rechazar:
 

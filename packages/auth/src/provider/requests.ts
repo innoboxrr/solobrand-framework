@@ -11,7 +11,7 @@
  */
 import { AppError, type AppErrorShape, type Translator } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
-import { FormRequest, respond, type HttpContext } from '@solobrand/http';
+import { FormRequest, hasBearerToken, respond, type HttpContext } from '@solobrand/http';
 import type { RuleSet } from '@solobrand/validation';
 import { DEVICE_TTL_DAYS, DatabaseAccountService, appUrlMissing, appUrlServes, limitAccountFlow, toUser, type AccountFlow } from '../accounts/service.js';
 import { isEmail, normalizeEmail } from '../accounts/email.js';
@@ -267,6 +267,28 @@ export class MeRequest extends FormRequest {
   }
   async handle(ctx: HttpContext) {
     const principal = ctx.user as NonNullable<HttpContext['user']>;
+    return { user: await loadUser(ctx, principal.id), via: principal.via, scopes: principal.scopes };
+  }
+}
+
+/**
+ * `GET /auth/session`: who is signed in, for a page that may be public. Like `/auth/me`, but a
+ * guest is an answer, not an error: `200 { user: null, via: null, scopes: [] }` (the React kit
+ * loads it on every page; a 401 there left a red error in every visitor's console). A Bearer
+ * token that does not authenticate is still a 401: a credential was presented and it is wrong.
+ * `/auth/me` keeps its 401 for guests (apps and their tests rely on it).
+ */
+export class SessionStateRequest extends FormRequest {
+  override authorize(): boolean {
+    return true;
+  }
+  async handle(ctx: HttpContext) {
+    const principal = await resolvePrincipal(ctx);
+    if (!principal) {
+      if (hasBearerToken(ctx.request)) throw new AppError('unauthenticated', 'auth.unauthenticated');
+      return { user: null, via: null, scopes: [] };
+    }
+    ctx.user = principal;
     return { user: await loadUser(ctx, principal.id), via: principal.via, scopes: principal.scopes };
   }
 }

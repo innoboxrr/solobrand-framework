@@ -14,6 +14,7 @@ import {
   ResendVerificationRequest,
   ResetPasswordRequest,
   RevokeTokenRequest,
+  SessionStateRequest,
   VerifyEmailRequest,
 } from './requests.js';
 
@@ -61,6 +62,7 @@ export function authRoutes(router: Router, options: AuthRoutesOptions = {}): voi
     // Session-only, like logout-all (P24-72, AUD-28): a token cannot make the account mail itself.
     r.post('/email/resend', ResendVerificationRequest).name('verification.resend').middleware('auth:session');
     r.get('/me', MeRequest).name('me').middleware('auth');
+    r.get('/session', SessionStateRequest).name('session');
     r.get('/csrf', CsrfRequest).name('csrf');
     r.get('/tokens', ListTokensRequest).name('tokens.index').middleware(...tokenMiddleware);
     r.post('/tokens', CreateTokenRequest).name('tokens.store').middleware(...tokenMiddleware);

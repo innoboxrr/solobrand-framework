@@ -469,6 +469,28 @@ describe('authProvider through the kernel', () => {
     expect(guest.headers.get('Cache-Control')).toBe('no-store');
   });
 
+  it('GET /auth/session: a guest is 200 { user: null } (no 401 on public pages); signed in, the same as /me; a bad bearer is 401', async () => {
+    const w = await world();
+    const guest = await w.send('GET', '/auth/session');
+    expect(guest.status).toBe(200);
+    expect((await w.json(guest)).data).toEqual({ user: null, via: null, scopes: [] });
+    // /auth/me keeps its 401 for a guest (apps and their tests rely on it).
+    expect((await w.send('GET', '/auth/me')).status).toBe(401);
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    const me = await w.json(await w.send('GET', '/auth/me', { as: 'ana' }));
+    const session = await w.send('GET', '/auth/session', { as: 'ana' });
+    expect(session.status).toBe(200);
+    const body = (await w.json(session)).data as { user: { email: string } };
+    expect(body).toEqual(me.data);
+    expect(body.user.email).toBe('ana@example.com');
+    expect((await w.send('GET', '/auth/session', { bearer: 'sb_1_forged' })).status).toBe(401);
+    // Signed out: a guest again, never a 401.
+    await w.send('POST', '/auth/logout', { as: 'ana' });
+    const after = await w.send('GET', '/auth/session', { as: 'ana' });
+    expect(after.status).toBe(200);
+    expect(((await w.json(after)).data as { user: unknown }).user).toBeNull();
+  });
+
   it('answers in Spanish with Accept-Language: es', async () => {
     const w = await world();
     const res = await w.send('POST', '/auth/forgot-password', { body: { email: 'a@b.co' }, headers: { 'Accept-Language': 'es' } });

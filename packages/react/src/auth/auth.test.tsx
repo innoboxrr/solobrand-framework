@@ -72,15 +72,30 @@ describe('AuthProvider', () => {
     expect(auth?.loading).toBe(false);
   });
 
-  it('a guest (401) is user null; a 500 from /me is also nobody', async () => {
-    const server = fakeServer(null, { 'GET /auth/me': () => failure(500, 'boom') });
+  it('a guest ({ user: null }, never a 401) is user null; a 500 from /session is also nobody', async () => {
+    const guest = fakeServer(null);
+    app(guest, '/login');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(auth?.user).toBeNull();
+    // No call answered 401: nothing red in a visitor's console.
+    expect(guest.calls.map((c) => c.url)).toContain('/auth/session');
+    expect(guest.calls.map((c) => c.url)).not.toContain('/auth/me');
+    cleanup();
+    const server = fakeServer(null, { 'GET /auth/session': () => failure(500, 'boom') });
     app(server, '/login');
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(auth?.user).toBeNull();
   });
 
-  it('ignores a malformed /me body', async () => {
-    const server = fakeServer(null, { 'GET /auth/me': () => json({ data: { user: { id: 'x' } } }) });
+  it('a server before 0.1.22 (no /auth/session: 404) falls back to /auth/me', async () => {
+    const server = fakeServer(alice, { 'GET /auth/session': () => failure(404, 'Not found.') });
+    app(server, '/login');
+    await waitFor(() => expect(auth?.user).toEqual(alice));
+    expect(server.calls.map((c) => c.url)).toContain('/auth/me');
+  });
+
+  it('ignores a malformed /session body', async () => {
+    const server = fakeServer(null, { 'GET /auth/session': () => json({ data: { user: { id: 'x' } } }) });
     app(server, '/login');
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(auth?.user).toBeNull();
@@ -146,13 +161,13 @@ describe('AuthProvider', () => {
     expect(auth?.user).toBeNull();
   });
 
-  it('a late /auth/me reply never overwrites a fresh login (AUD-13)', async () => {
+  it('a late /auth/session reply never overwrites a fresh login (AUD-13)', async () => {
     const pendingMe: Array<() => void> = [];
     const server = fakeServer(null, {
-      'GET /auth/me': () =>
+      'GET /auth/session': () =>
         new Promise<Response>((resolve) => {
           // Answers "guest" — but only after the login below has landed.
-          pendingMe.push(() => resolve(failure(401, 'guest')));
+          pendingMe.push(() => resolve(json({ data: { user: null, via: null, scopes: [] } })));
         }),
       'POST /auth/login': () => json({ data: { user: alice } }),
     });
@@ -187,7 +202,7 @@ describe('AuthProvider', () => {
     } finally {
       globalThis.fetch = original;
     }
-    expect(urls[0]).toBe('/auth/me es');
+    expect(urls[0]).toBe('/auth/session es');
   });
 
   it('register sends name only when given; login falls back to /me when the body has no user', async () => {

@@ -109,6 +109,7 @@ export const allMigrations = [...authMigrations, ...migrations];
 | `POST /auth/password` | `auth:session` | [Registration and login](./registration) |
 | `POST /auth/email/verify` · `POST /auth/email/resend` | — · `auth:session` (a browser session; an API token gets 401) | [Email verification](./verification) |
 | `GET /auth/me` | `auth` | below |
+| `GET /auth/session` | — | below |
 | `GET /auth/csrf` | — (a guest gets `204`, no token) | [Security](../security) |
 | `GET /auth/tokens` · `POST /auth/tokens` · `DELETE /auth/tokens/:id` | `auth:session` | [API tokens and scopes](./tokens) |
 
@@ -158,4 +159,4 @@ class StorePostRequest extends FormRequest {
 }
 ```
 
-From the browser, `GET /auth/me` answers `{ data: { user, via, scopes } }` for any signed-in principal, and `401` for a guest. The `user` never contains `password_hash`. In React, `useAuth()` from `@solobrand/react` gives you the same user (see [Frontend](../frontend)).
+From the browser, `GET /auth/me` answers `{ data: { user, via, scopes } }` for any signed-in principal, and `401` for a guest. `GET /auth/session` answers the same for a signed-in principal and `200 { data: { user: null, via: null, scopes: [] } }` for a guest (a Bearer token that does not authenticate is still `401`): it is what the React kit loads on every page, so a public page leaves no `401` in the console (from 0.1.22; before, the kit loaded `/auth/me`). The `user` never contains `password_hash`. In React, `useAuth()` from `@solobrand/react` gives you the same user (see [Frontend](../frontend)).

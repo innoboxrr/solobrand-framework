@@ -1,5 +1,5 @@
 /**
- * Session state for the app: loads `/auth/me` once, and exposes the
+ * Session state for the app: loads `/auth/session` once (`/auth/me` on a server without it), and exposes the
  * `AuthState` contract (login, register, logout, password reset) plus a few
  * extras the screens use (verifyEmail, resendVerification, refresh, client).
  */
@@ -11,7 +11,7 @@ import { useI18n } from '../i18n/index.js';
 export type AuthUser = NonNullable<AuthState['user']>;
 
 export interface AuthContextValue extends AuthState {
-  /** Re-reads `/auth/me`. */
+  /** Re-reads `/auth/session`. */
   refresh(): Promise<void>;
   /** Confirms an e-mail with the token from the link; updates `user`. */
   verifyEmail(token: string): Promise<void>;
@@ -66,7 +66,15 @@ export function AuthProvider({ client: given, prefix = '/auth', children }: Auth
     const mine = ++epoch.current;
     const current = (): boolean => alive.current && mine === epoch.current;
     try {
-      const me = await client.get<unknown>(`${prefix}/me`);
+      // `/session` answers a guest with `{ user: null }` (200), so a public page leaves no red 401
+      // in the console; a server before 0.1.22 has no such route (404): then `/me`, as before.
+      let me: unknown;
+      try {
+        me = await client.get<unknown>(`${prefix}/session`);
+      } catch (e) {
+        if (!isApiError(e) || e.code !== 'not_found') throw e;
+        me = await client.get<unknown>(`${prefix}/me`);
+      }
       if (current()) setUser(readUser(me));
     } catch (e) {
       // 401 is "a guest"; any other failure also leaves nobody signed in.
