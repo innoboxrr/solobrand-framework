@@ -1,5 +1,31 @@
 # @solobrand/cli
 
+## 0.1.21
+
+### Patch Changes
+
+- 22913f0: «Forgot password» works on Cloudflare. The reset API moves to `POST /auth/password/reset` (same
+  name `auth.reset-password`, same body): it shared its path with the page the e-mail links to,
+  `/auth/reset-password`, which `run_worker_first` keeps out of the Worker, so the POST hit the static
+  assets and answered 405 once deployed (and in `sb dev`). `@solobrand/react`'s `resetPassword` calls
+  the new path; the e-mail link is still `/auth/reset-password`. An app that mounted
+  `POST /auth/password/reset` itself as a workaround keeps its route (the framework skips its own).
+  The "account exists" and "password changed" e-mails now link to the SPA pages `/login` and
+  `/forgot-password` (they pointed to `/auth/login` and `/auth/forgot-password`, which reach the Worker
+  and answer 404). `AUTH_PAGES` (auth) lists the linked pages; `reachesWorker` (cli) answers whether a
+  path reaches the Worker under a `run_worker_first` list, and a test composes both with every auth route.
+- 22913f0: `sb upgrade` leaves no stale `app/plugins.generated.ts` or `.solobrand/manifest.json`. It reads the
+  version of the `sb` running it before the install (the app's own `sb` had its package.json replaced
+  on disk while the old code stayed loaded, so it regenerated in process with the old generator and
+  stamped the old version). An app with no model yet, as `sb new` leaves it, now regenerates its
+  plugin composition and manifest (`sb generate --plugins`) instead of nothing; `composeAppPlugins`
+  stamps the manifest with its version when the composition is all the app generates.
+- Updated dependencies [22913f0]
+  - @solobrand/generator@0.1.21
+  - @solobrand/plugins@0.1.21
+  - @solobrand/core@0.1.21
+  - @solobrand/db@0.1.21
+
 ## 0.1.20
 
 ### Patch Changes
