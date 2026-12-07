@@ -1,4 +1,4 @@
-/** The 0.1.21 codemod of @solobrand/cli: config/auth.ts gets passwords.rejectCommon (the app's password policy). */
+/** The 0.1.20 codemod of @solobrand/cli: config/auth.ts gets passwords.rejectCommon (the app's password policy). */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,21 +7,21 @@ import { tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { runCodemods, type CodemodStep } from './codemods.js';
 
 const CLI = fileURLToPath(new URL('../../../', import.meta.url));
-const MODULE = './codemods/0.1.21-auth-password-policy.mjs';
-const OLD = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/config-auth-0.1.20.ts.txt'), 'utf8');
+const MODULE = './codemods/0.1.20-auth-password-policy.mjs';
+const OLD = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/config-auth-0.1.19.ts.txt'), 'utf8');
 const TEMPLATE = readFileSync(join(CLI, '../../templates/app/config/auth.ts'), 'utf8');
 
-const step: CodemodStep = { package: '@solobrand/cli', version: '0.1.21', module: MODULE, dir: CLI };
+const step: CodemodStep = { package: '@solobrand/cli', version: '0.1.20', module: MODULE, dir: CLI };
 
 async function upgrade(files: Record<string, string>): Promise<{ cwd: string; changed: readonly string[] }> {
   const cwd = tempDir('sb-auth-config-');
   writeFiles(cwd, files);
-  const r = await runCodemods({ cwd, steps: [step], from: () => '0.1.20', to: '0.1.21' });
+  const r = await runCodemods({ cwd, steps: [step], from: () => '0.1.19', to: '0.1.20' });
   return { cwd, changed: r.changed };
 }
 
-describe('codemod 0.1.21: config/auth.ts declares passwords.rejectCommon', () => {
-  it('the 0.1.20 template becomes exactly the one sb new writes now', async () => {
+describe('codemod 0.1.20: config/auth.ts declares passwords.rejectCommon', () => {
+  it('the 0.1.19 template becomes exactly the one sb new writes now', async () => {
     const r = await upgrade({ 'config/auth.ts': OLD });
     expect(r.changed).toEqual(['config/auth.ts']);
     expect(readFileSync(join(r.cwd, 'config/auth.ts'), 'utf8')).toBe(TEMPLATE);
@@ -41,17 +41,17 @@ describe('codemod 0.1.21: config/auth.ts declares passwords.rejectCommon', () =>
     expect(r.changed).toEqual([]);
   });
 
-  it('a config it cannot patch is left alone, with UPGRADE-0.1.21.md saying what to add', async () => {
+  it('a config it cannot patch is left alone, with UPGRADE-0.1.20.md saying what to add', async () => {
     const odd = OLD.replace('passwords: { minLength: 12 },', 'passwords: { minLength: MIN },');
     const r = await upgrade({ 'config/auth.ts': odd });
-    expect(r.changed).toEqual(['UPGRADE-0.1.21.md']);
+    expect(r.changed).toEqual(['UPGRADE-0.1.20.md']);
     expect(readFileSync(join(r.cwd, 'config/auth.ts'), 'utf8')).toBe(odd);
-    expect(readFileSync(join(r.cwd, 'UPGRADE-0.1.21.md'), 'utf8')).toContain('rejectCommon: z.boolean(),');
+    expect(readFileSync(join(r.cwd, 'UPGRADE-0.1.20.md'), 'utf8')).toContain('rejectCommon: z.boolean(),');
   });
 
   it('an app without config/auth.ts is left alone', async () => {
     const r = await upgrade({ 'app.json': '{}' });
     expect(r.changed).toEqual([]);
-    expect(existsSync(join(r.cwd, 'UPGRADE-0.1.21.md'))).toBe(false);
+    expect(existsSync(join(r.cwd, 'UPGRADE-0.1.20.md'))).toBe(false);
   });
 });

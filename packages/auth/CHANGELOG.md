@@ -1,5 +1,25 @@
 # @solobrand/auth
 
+## 0.1.20
+
+### Patch Changes
+
+- df2d27f: Each app sets its own password policy in `config/auth.ts` → `passwords`: `minLength` (never below 8)
+  and the new `rejectCommon` (default `true`, so nothing changes unless you say so). With
+  `passwords: { minLength: 8, rejectCommon: false }` any password of 8 or more characters is accepted
+  (still not the e-mail itself). Register, reset, change and owner setup links all follow it.
+  `sb upgrade` adds `rejectCommon` to your `config/auth.ts` schema (its zod schema drops keys it does
+  not declare); if it cannot, it writes `UPGRADE-0.1.20.md` with the two lines to add.
+- 04c77fd: `accounts.issuePasswordResetLink(userId, { origin })` returns the «forgot password» link (one use,
+  reset TTL, older links spent, every session closed on use) instead of mailing it, for owner-access
+  `owners.access_link`. Links are never built from a localhost `APP_URL` for a deployed request:
+  `POST /auth/forgot-password` answers 503 `auth.app_url_missing` and mails nothing until `APP_URL` is
+  set to the app's public origin. Nothing to change in apps that already have `APP_URL`.
+  - @solobrand/core@0.1.20
+  - @solobrand/db@0.1.20
+  - @solobrand/http@0.1.20
+  - @solobrand/validation@0.1.20
+
 ## 0.1.19
 
 ### Patch Changes

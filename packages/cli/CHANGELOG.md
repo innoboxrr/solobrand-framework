@@ -1,5 +1,20 @@
 # @solobrand/cli
 
+## 0.1.20
+
+### Patch Changes
+
+- df2d27f: Each app sets its own password policy in `config/auth.ts` → `passwords`: `minLength` (never below 8)
+  and the new `rejectCommon` (default `true`, so nothing changes unless you say so). With
+  `passwords: { minLength: 8, rejectCommon: false }` any password of 8 or more characters is accepted
+  (still not the e-mail itself). Register, reset, change and owner setup links all follow it.
+  `sb upgrade` adds `rejectCommon` to your `config/auth.ts` schema (its zod schema drops keys it does
+  not declare); if it cannot, it writes `UPGRADE-0.1.20.md` with the two lines to add.
+  - @solobrand/plugins@0.1.20
+  - @solobrand/core@0.1.20
+  - @solobrand/db@0.1.20
+  - @solobrand/generator@0.1.20
+
 ## 0.1.19
 
 ### Patch Changes

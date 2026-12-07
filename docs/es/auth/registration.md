@@ -161,7 +161,7 @@ Una app que quiere «mínimo 8 y que pueda ser lo que sea»:
 passwords: { minLength: 8, rejectCommon: false },
 ```
 
-El piso de longitud, el tope de 1024 y «no igual al correo» aplican siempre. Las apps creadas antes de 0.1.21 reciben `rejectCommon` en el esquema de su `config/auth.ts` con `sb upgrade` (el esquema descarta las claves que no declara).
+El piso de longitud, el tope de 1024 y «no igual al correo» aplican siempre. Las apps creadas antes de 0.1.20 reciben `rejectCommon` en el esquema de su `config/auth.ts` con `sb upgrade` (el esquema descarta las claves que no declara).
 
 ### Hash
 

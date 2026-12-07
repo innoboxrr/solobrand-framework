@@ -139,7 +139,7 @@ An app that wants "at least 8, anything goes":
 passwords: { minLength: 8, rejectCommon: false },
 ```
 
-The length floor, the 1024 ceiling and "not your e-mail" always apply. Apps created before 0.1.21 get `rejectCommon` in their `config/auth.ts` schema from `sb upgrade` (the schema drops keys it does not declare).
+The length floor, the 1024 ceiling and "not your e-mail" always apply. Apps created before 0.1.20 get `rejectCommon` in their `config/auth.ts` schema from `sb upgrade` (the schema drops keys it does not declare).
 
 You can use the hasher and the policy directly:
 

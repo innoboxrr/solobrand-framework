@@ -1,5 +1,14 @@
 # @solobrand/plugins
 
+## 0.1.20
+
+### Patch Changes
+
+- @solobrand/core@0.1.20
+- @solobrand/db@0.1.20
+- @solobrand/http@0.1.20
+- @solobrand/validation@0.1.20
+
 ## 0.1.19
 
 ### Patch Changes
