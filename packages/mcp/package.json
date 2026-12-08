@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/mcp",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "Development MCP server: recipes, pitfalls, the app.json contract, generate, verify.",
   "license": "MIT",
   "type": "module",
@@ -31,8 +31,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@solobrand/core": "0.1.30",
-    "@solobrand/generator": "0.1.30",
+    "@solobrand/core": "0.1.31",
+    "@solobrand/generator": "0.1.31",
     "zod": "^3.25.76"
   },
   "repository": {
