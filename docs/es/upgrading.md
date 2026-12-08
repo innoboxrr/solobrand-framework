@@ -74,7 +74,8 @@ desde 0.1.24, `sb upgrade` en una app que ya está en la versión destino pero c
 anterior la regenera con el `sb` nuevo (tras una actualización que empezó en 0.1.20 o antes, corre
 `npx sb upgrade` una vez más; su codemod lo avisa).
 
-Desde 0.1.27, `sb upgrade` también sube `"framework"` de `app.json` cuando su rango se quedó atrás
+Desde 0.1.27 (para subidas desde 0.1.27 o anteriores, con el codemod 0.1.31: el `sb` que corre una
+subida es el que ya estaba instalado), `sb upgrade` también sube `"framework"` de `app.json` cuando su rango se quedó atrás
 (`"^0.1.3"` en una app que ya necesita 0.1.25 pasa a `"^<versión destino>"`), y regenera por ello:
 la consola de SoloBrand y los plugins leen ahí qué versión pide la app. Un rango igual o más nuevo,
 o uno que no sea `^x.y.z`, `~x.y.z`, `>=x.y.z` o `x.y.z`, se queda como está.

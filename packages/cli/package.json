@@ -62,7 +62,8 @@
       "0.1.24": "./codemods/0.1.24-auth-password-defaults.mjs",
       "0.1.26": "./codemods/0.1.26-support-failure.mjs",
       "0.1.27": "./codemods/0.1.27-tailwind-plugins.mjs",
-      "0.1.29": "./codemods/0.1.29.mjs"
+      "0.1.29": "./codemods/0.1.29.mjs",
+      "0.1.31": "./codemods/0.1.31-app-json-framework.mjs"
     }
   }
 }
