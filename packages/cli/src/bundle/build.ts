@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { DeployBundle } from '../index.js';
 import { sourceFingerprint } from './fingerprint.js';
 import { LIMITS, type Limits } from './limits.js';
@@ -92,14 +94,42 @@ export async function appName(cwd: string): Promise<string> {
   throw new BundleError('cli.build.no_app_name');
 }
 
-/** The installed @solobrand/core version of the app (the framework the bundle was built with). */
+/** The `version` of `dir/package.json` when that file is `@solobrand/core`'s, else null. */
+function coreVersionAt(dir: string): string | null {
+  try {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;
+    return pkg['name'] === '@solobrand/core' ? str(pkg['version']) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `node_modules/@solobrand/core` as Node would find it from `start`, read from disk (exports don't matter). */
+function coreVersionFrom(start: string): string | null {
+  for (let dir = resolve(start); ; ) {
+    const found = coreVersionAt(join(dir, 'node_modules', '@solobrand', 'core'));
+    if (found) return found;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/**
+ * The installed @solobrand/core version of the app (the framework the bundle was built with).
+ * Read from disk first: a core whose `exports` lacks "./package.json" (0.1.24 and older)
+ * cannot be `require`d for it, and the bundle would claim 0.0.0.
+ */
 export function frameworkVersion(cwd: string): string {
+  const own = dirname(fileURLToPath(import.meta.url));
+  const fromDisk = coreVersionFrom(cwd) ?? coreVersionFrom(own);
+  if (fromDisk) return `@solobrand/core@${fromDisk}`;
   for (const base of [join(cwd, 'package.json'), import.meta.url]) {
     try {
       const pkg = createRequire(base)('@solobrand/core/package.json') as { version?: unknown };
       if (typeof pkg.version === 'string') return `@solobrand/core@${pkg.version}`;
     } catch {
-      /* exports may hide package.json; fall through */
+      /* not installed there; fall through */
     }
   }
   return '@solobrand/core@0.0.0';

@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/generator",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "description": "app.json to code: manifest with hashes, huecos, verify/guard/audit/fix.",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./schema/app.schema.json": "./schema/app.schema.json"
+    "./schema/app.schema.json": "./schema/app.schema.json",
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -25,9 +26,9 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.24",
+    "@solobrand/core": "0.1.25",
     "zod": "^3.24.1",
-    "@solobrand/plugins": "0.1.24"
+    "@solobrand/plugins": "0.1.25"
   },
   "repository": {
     "type": "git",

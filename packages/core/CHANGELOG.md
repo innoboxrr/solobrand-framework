@@ -1,5 +1,11 @@
 # @solobrand/core
 
+## 0.1.25
+
+### Patch Changes
+
+- sb build reads the app's @solobrand/core version from disk (node_modules walk), so a core whose exports lacks "./package.json" no longer yields `framework: @solobrand/core@0.0.0` in bundle.json (the console rejected plugins for it). Every @solobrand/\* package now exports "./package.json".
+
 ## 0.1.24
 
 ## 0.1.23

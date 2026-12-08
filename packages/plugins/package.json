@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/plugins",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "description": "Plugins and themes inside an app: plugin@1/theme@1 manifests, dependencies, activation without a rebuild, settings with encrypted secrets.",
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -23,10 +24,10 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.24",
-    "@solobrand/db": "0.1.24",
-    "@solobrand/http": "0.1.24",
-    "@solobrand/validation": "0.1.24",
+    "@solobrand/core": "0.1.25",
+    "@solobrand/db": "0.1.25",
+    "@solobrand/http": "0.1.25",
+    "@solobrand/validation": "0.1.25",
     "zod": "^3.24.1"
   },
   "repository": {
@@ -38,6 +39,6 @@
     "access": "public"
   },
   "devDependencies": {
-    "@solobrand/testing": "0.1.24"
+    "@solobrand/testing": "0.1.25"
   }
 }

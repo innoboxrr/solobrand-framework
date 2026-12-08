@@ -1,5 +1,12 @@
 # @solobrand/react
 
+## 0.1.25
+
+### Patch Changes
+
+- Updated dependencies
+  - @solobrand/core@0.1.25
+
 ## 0.1.24
 
 ### Patch Changes
