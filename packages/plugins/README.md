@@ -16,7 +16,7 @@ pluginsProvider({ set: plugins, authorize: (ctx) => isAdministrator(ctx.user), a
 
 ## Status
 
-- **Implemented**: `plugin@1` / `theme@1` manifests (zod, translated issues), semver ranges,
+- **Implemented**: scheduled tasks (`AppPluginEntry.scheduled`, `runPluginTasks` from the app's cron, only while active; P24-127, `src/tasks.test.ts`); `plugin@1` / `theme@1` manifests (zod, translated issues), semver ranges,
   resolution (target app and version, framework, dependencies, cycles, order), `definePlugins`
   (re-checked at boot, migration names carry the module prefix), the registry over
   `_plugin_states` (activate/deactivate both ways, settings validated, secrets AES-GCM-256 with

@@ -201,6 +201,30 @@ const max = await registry.setting('acme.shop.coupons', 'max_per_order');
 const key = await registry.secret('acme.shop.coupons', 'api_key'); // server only
 ```
 
+### Scheduled tasks
+
+A plugin adds no crons to `wrangler.jsonc`: it declares tasks in `scheduled` and they ride the app's
+two crons (every 5 minutes and the daily one). The cron in `src/worker.ts` calls
+`runPluginTasks(app, plugins, controller, { dailyCron: PRUNE_CRON })` on every tick, and a task runs
+only when it is due **and** its plugin is active (P24-127, since 0.1.29; `sb upgrade` adds it with
+codemod 0.1.29):
+
+```ts
+export default defineAppPlugin({
+  scheduled: [
+    { name: 'abandoned-carts', every: 'hourly', run: (app, at) => remindAbandonedCarts(app, at) },
+    { name: 'low-stock', every: 'daily', run: (app) => alertLowStock(app) },
+  ],
+});
+```
+
+- `every`: `every_5_minutes` (each 5-minute tick), `hourly` (the first tick of each hour, UTC) or
+  `daily` (the daily cron).
+- `name` is kebab-case and unique within the plugin; the composition refuses a bad task.
+- They run one after another, in dependency order, with the app booted. One that throws is logged as
+  `plugins.task_failed` (`<id>:<name>`) and stops neither the others nor the rest of the cron.
+- A task must be safe to repeat (a tick may be retried): mark what it already did.
+
 ## A plugin using another
 
 A plugin talks to another through events or through what the other **exports**: its

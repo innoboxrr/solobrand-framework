@@ -202,6 +202,30 @@ const max = await registry.setting('acme.store.coupons', 'max_per_order');
 const key = await registry.secret('acme.store.coupons', 'api_key'); // sólo en el servidor
 ```
 
+### Tareas programadas
+
+Un plugin no agrega crons a `wrangler.jsonc`: declara tareas en `scheduled` y viajan en los dos crons
+de la app (cada 5 minutos y el diario). El cron de `src/worker.ts` llama a
+`runPluginTasks(app, plugins, controller, { dailyCron: PRUNE_CRON })` en cada tick, y una tarea corre
+sólo si le toca **y** su plugin está activo (P24-127, desde 0.1.29; `sb upgrade` lo agrega con el
+codemod 0.1.29):
+
+```ts
+export default defineAppPlugin({
+  scheduled: [
+    { name: 'abandoned-carts', every: 'hourly', run: (app, at) => remindAbandonedCarts(app, at) },
+    { name: 'low-stock', every: 'daily', run: (app) => alertLowStock(app) },
+  ],
+});
+```
+
+- `every`: `every_5_minutes` (cada tick de 5 minutos), `hourly` (el primer tick de cada hora, UTC) o
+  `daily` (el cron diario).
+- `name` en kebab-case, único en el plugin; la composición rechaza una tarea mal declarada.
+- Corren una tras otra, en orden de dependencias, con la app ya arrancada. Una que falla se registra
+  como `plugins.task_failed` (`<id>:<name>`) y no detiene a las demás ni al resto del cron.
+- Una tarea debe poder repetirse sin daño (un tick puede reintentarse): marca lo que ya hizo.
+
 ## Un plugin usa otro
 
 Un plugin habla con otro por eventos o por lo que el otro **exporta**: su `app/exports.ts` (lo del

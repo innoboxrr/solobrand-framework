@@ -9,6 +9,7 @@ import type { Migration } from '@solobrand/db';
 import type { Router } from '@solobrand/http';
 import { parsePluginManifest, parseThemeManifest, pluginModule, pluginTablePrefix, type ManifestIssue, type PluginManifest, type ThemeManifest } from './manifest.js';
 import type { Provision } from './contracts.js';
+import { checkScheduled, type PluginTask } from './scheduled.js';
 import { createPluginStatesTable } from './registry.js';
 import { resolvePlugins, type ResolveContext } from './resolve.js';
 
@@ -22,6 +23,11 @@ export interface AppPluginEntry {
   readonly register?: (app: Application) => void;
   /** The contracts it implements (`provide(contract, impl)`), exactly those its `plugin.json` `provides`. */
   readonly provides?: readonly Provision[];
+  /**
+   * Its scheduled tasks (P24-127): run by the app's cron (`runPluginTasks`) when due, and only
+   * while the plugin is active.
+   */
+  readonly scheduled?: readonly PluginTask[];
 }
 
 /** Identity helper for a plugin's `app/index.ts`: `export default defineAppPlugin({ routes })`. */
@@ -159,6 +165,7 @@ export function definePlugins(input: CompositionInput): PluginSet {
     const p = byId.get(id);
     const app = p?.input.app;
     if (app !== undefined) entries.set(id, app);
+    issues.push(...checkScheduled(id, app?.scheduled));
     // What the entry hands over must be what the manifest says, version included.
     const declared = p?.manifest.provides ?? {};
     const given = app?.provides ?? [];

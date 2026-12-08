@@ -9,7 +9,8 @@ import { runCodemods, type CodemodStep } from './codemods.js';
 const CLI = fileURLToPath(new URL('../../../', import.meta.url));
 const MODULE = './codemods/0.1.18-worker-exchange-rates.mjs';
 const fixture = (name: string): string => readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__', name), 'utf8');
-const TEMPLATE = readFileSync(join(CLI, '../../templates/app/src/worker.ts'), 'utf8');
+// The template as 0.1.18 left it (unchanged until 0.1.29 added the plugins' tasks, codemod 0.1.29).
+const TEMPLATE = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/worker-0.1.28.ts.txt'), 'utf8');
 const COMPOSITION = "export const hostCurrencies = null;\n";
 
 const step: CodemodStep = { package: '@solobrand/cli', version: '0.1.18', module: MODULE, dir: CLI };

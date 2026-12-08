@@ -6,9 +6,10 @@ import { pruneAuth } from '@solobrand/auth';
 import { dbTokens } from '@solobrand/db';
 import type { Kernel } from '@solobrand/http';
 import { flushPlatformOutboxOf, readAppCurrency, refreshExchangeRatesOf } from '@solobrand/platform';
+import { runPluginTasks } from '@solobrand/plugins';
 import spec from '../app.json';
 import { kernel } from '../app/kernel.js';
-import { hostCurrencies } from '../app/plugins.generated.js';
+import { hostCurrencies, plugins } from '../app/plugins.generated.js';
 import { createApp } from '../bootstrap/app.js';
 
 type Env = Readonly<Record<string, unknown>>;
@@ -42,6 +43,8 @@ export default {
       // The database is resolved after the app boots (refreshExchangeRatesOf boots it first).
       jobs.push(refreshExchangeRatesOf(app, () => (app.has(dbTokens.database) ? app.make(dbTokens.database) : null), readAppCurrency(spec), hostCurrencies));
     }
+    // On every tick, the due scheduled tasks of the active plugins (P24-127): plugins add no crons.
+    jobs.push(runPluginTasks(app, plugins, controller, { dailyCron: PRUNE_CRON }));
     ctx.waitUntil(Promise.all(jobs).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

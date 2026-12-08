@@ -1,0 +1,123 @@
+/** P24-127: a plugin's scheduled tasks, run by the app's cron only when due and only while active. */
+import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
+import { createDatabase, dbTokens } from '@solobrand/db';
+import { createKernel } from '@solobrand/http';
+import { createTestApp } from '@solobrand/testing';
+import { describe, expect, it } from 'vitest';
+import { defineAppPlugin, definePlugins, type PluginSet } from './compose.js';
+import { pluginsProvider, pluginsToken } from './provider.js';
+import { plugin } from './resolve.test.js';
+import { checkScheduled, isDue, type PluginTask } from './scheduled.js';
+import { runPluginTasks } from './tasks.js';
+
+const databaseProvider: ServiceProvider = {
+  name: 'test.database',
+  register(app) {
+    app.singleton(dbTokens.database, () => createDatabase(app.env['DB'] as D1Database));
+  },
+};
+
+const at = (iso: string): number => Date.parse(iso);
+const FIVE = '*/5 * * * *';
+const DAILY = '17 3 * * *';
+
+describe('isDue', () => {
+  it('every_5_minutes on every 5-minute tick, hourly on the first of the hour, daily only on the daily cron', () => {
+    expect(isDue('every_5_minutes', { cron: FIVE, scheduledTime: at('2026-12-08T10:35:00Z') })).toBe(true);
+    expect(isDue('hourly', { cron: FIVE, scheduledTime: at('2026-12-08T10:35:00Z') })).toBe(false);
+    expect(isDue('hourly', { cron: FIVE, scheduledTime: at('2026-12-08T10:00:00Z') })).toBe(true);
+    expect(isDue('hourly', { cron: FIVE, scheduledTime: at('2026-12-08T10:04:59Z') })).toBe(true);
+    expect(isDue('daily', { cron: FIVE, scheduledTime: at('2026-12-08T03:15:00Z') })).toBe(false);
+    expect(isDue('daily', { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).toBe(true);
+    // The daily cron is its own invocation: the others already ran on the 5-minute one.
+    expect(isDue('every_5_minutes', { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).toBe(false);
+    expect(isDue('daily', { cron: '0 4 * * *', scheduledTime: 0 }, '0 4 * * *')).toBe(true);
+  });
+});
+
+describe('checkScheduled (the composition refuses a bad task)', () => {
+  const run = (): void => {};
+  it('kebab-case names, a known frequency, a function, no duplicates', () => {
+    expect(checkScheduled('a.b.c', undefined)).toEqual([]);
+    expect(checkScheduled('a.b.c', [{ name: 'abandoned-carts', every: 'hourly', run }])).toEqual([]);
+    expect(checkScheduled('a.b.c', 'nope').map((i) => i.key)).toEqual(['plugins.compose.scheduled_invalid']);
+    expect(checkScheduled('a.b.c', [{ name: 'Bad Name', every: 'hourly', run }, { name: 'x', every: 'weekly', run }, { name: 'y', every: 'daily' }]).map((i) => i.path)).toEqual(['a.b.c.scheduled.0', 'a.b.c.scheduled.1', 'a.b.c.scheduled.2']);
+    expect(checkScheduled('a.b.c', [{ name: 'x', every: 'daily', run }, { name: 'x', every: 'hourly', run }]).map((i) => i.key)).toEqual(['plugins.compose.scheduled_duplicate']);
+  });
+  it('definePlugins fails on a bad task', () => {
+    expect(() =>
+      definePlugins({
+        context: { app: 'ecommerce', appVersion: '1.0.0', framework: '0.1.4' },
+        plugins: [{ manifest: JSON.parse(JSON.stringify(plugin('s.e.cart'))) as unknown, app: defineAppPlugin({ scheduled: [{ name: 'x', every: 'weekly' as never, run: () => {} }] }) }],
+      }),
+    ).toThrow();
+  });
+});
+
+describe('runPluginTasks', () => {
+  const calls: string[] = [];
+  const task = (name: string, every: PluginTask['every'], fail = false): PluginTask => ({
+    name,
+    every,
+    run: async (app: Application, when: Date) => {
+      calls.push(`${name}@${when.toISOString()}:${app.booted}`);
+      if (fail) throw new Error('boom');
+    },
+  });
+  function makeSet(): PluginSet {
+    return definePlugins({
+      context: { app: 'ecommerce', appVersion: '1.0.0', framework: '0.1.4' },
+      plugins: [
+        { manifest: JSON.parse(JSON.stringify(plugin('s.e.cart'))) as unknown, app: defineAppPlugin({ scheduled: [task('abandoned-carts', 'hourly'), task('flaky', 'every_5_minutes', true), task('tick', 'every_5_minutes')] }) },
+        { manifest: JSON.parse(JSON.stringify(plugin('s.e.stock'))) as unknown, app: defineAppPlugin({ scheduled: [task('low-stock', 'daily')] }) },
+      ],
+    });
+  }
+  async function boot() {
+    const set = makeSet();
+    const logged: unknown[] = [];
+    const t = await createTestApp({
+      kernel: (env) => {
+        const app = createApplication({ env, providers: [databaseProvider, pluginsProvider({ set })] });
+        const error = app.logger.error.bind(app.logger);
+        app.logger.error = (msg: string, ctx?: Record<string, unknown>) => {
+          logged.push([msg, ctx]);
+          error(msg, ctx);
+        };
+        return { kernel: createKernel({ app, routes: () => {} }), app };
+      },
+      migrations: set.migrations,
+      env: { APP_URL: 'https://app.test', APP_KEY: 'k'.repeat(48) },
+    });
+    return { t, set, logged };
+  }
+
+  it('runs only the due tasks of active plugins, in order; a throw is logged and the rest go on', async () => {
+    const { t, set, logged } = await boot();
+    await t.app.make(pluginsToken).activate('s.e.cart');
+    calls.length = 0;
+    const r = await runPluginTasks(t.app, set, { cron: FIVE, scheduledTime: at('2026-12-08T10:00:00Z') });
+    expect(r).toEqual({ ran: ['s.e.cart:abandoned-carts', 's.e.cart:tick'], inactive: [], failed: ['s.e.cart:flaky'] });
+    expect(calls).toEqual(['abandoned-carts@2026-12-08T10:00:00.000Z:true', 'flaky@2026-12-08T10:00:00.000Z:true', 'tick@2026-12-08T10:00:00.000Z:true']);
+    expect(logged).toContainEqual(['plugins.task_failed', { task: 's.e.cart:flaky', error: 'boom' }]);
+
+    // The daily cron: only the daily task, and its plugin is inactive.
+    calls.length = 0;
+    const daily = await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') });
+    expect(daily).toEqual({ ran: [], inactive: ['s.e.stock:low-stock'], failed: [] });
+    expect(calls).toEqual([]);
+    await t.app.make(pluginsToken).activate('s.e.stock');
+    expect((await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).ran).toEqual(['s.e.stock:low-stock']);
+  });
+
+  it('nothing due: does not even boot; no plugin registry: every due task counts as failed, never thrown', async () => {
+    const set = makeSet();
+    const app = createApplication({ env: {}, providers: [] });
+    // With another daily cron, 03:17 is a 5-minute tick past the hour: only the 5-minute tasks would be due.
+    const stockOnly = { ...set, entries: new Map([...set.entries].filter(([id]) => id === 's.e.stock')) };
+    expect(await runPluginTasks(app, stockOnly, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') }, { dailyCron: '0 0 * * *' })).toEqual({ ran: [], inactive: [], failed: [] });
+    expect(app.booted).toBe(false);
+    const r = await runPluginTasks(app, set, { cron: FIVE, scheduledTime: at('2026-12-08T10:10:00Z') });
+    expect(r.failed).toEqual(['s.e.cart:flaky', 's.e.cart:tick']);
+  });
+});
