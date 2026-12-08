@@ -15,6 +15,10 @@ const CRUD: Readonly<Record<string, Readonly<Record<Locale, string>>>> = {
   choose: { es: 'Elige…', en: 'Choose…' },
   confirm_delete: { es: 'Esta acción no se puede deshacer.', en: 'This cannot be undone.' },
   confirm_delete_title: { es: '¿Eliminar este registro?', en: 'Delete this record?' },
+  conflict: {
+    es: 'No se pudo guardar: choca con otro registro o con un cambio reciente. Recarga e inténtalo de nuevo.',
+    en: 'This could not be saved: it conflicts with another record or a recent change. Reload and try again.',
+  },
   create: { es: 'Crear', en: 'Create' },
   create_title: { es: 'Crear: {model}', en: 'Create: {model}' },
   delete: { es: 'Eliminar', en: 'Delete' },
@@ -24,6 +28,7 @@ const CRUD: Readonly<Record<string, Readonly<Record<Locale, string>>>> = {
   empty_search: { es: 'Nada coincide con «{q}».', en: 'Nothing matches “{q}”.' },
   empty_title: { es: 'Todavía no hay nada aquí', en: 'Nothing here yet' },
   error: { es: 'No se pudo completar. Inténtalo de nuevo.', en: 'Something went wrong. Please try again.' },
+  forbidden: { es: 'No tienes permiso para hacer esto.', en: 'You do not have permission to do this.' },
   invalid_choice: { es: 'Elige una de las opciones.', en: 'Choose one of the options.' },
   invalid_date: { es: 'Escribe una fecha válida.', en: 'Enter a valid date.' },
   invalid_json: { es: 'Escribe JSON válido.', en: 'Enter valid JSON.' },

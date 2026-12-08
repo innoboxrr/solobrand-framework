@@ -122,7 +122,7 @@ With `cors.origins` empty the app is same-origin: the `cors` middleware is not e
 
 ### Reset and verification links in production
 
-`wrangler.jsonc` sends `/auth/reset-password` and `/auth/verify-email` to the SPA, because the account e-mails link to those frontend pages, and `sb build` deploys that same `run_worker_first` list. Keep both exclusions if you edit it: `sb build` refuses a list that drops them. Those two paths are pages only: no API route may live on them (a POST there goes to the assets and answers `405`; that is why the reset API is `POST /auth/password/reset`). The other mails link to `/login` and `/forgot-password`, outside `/auth/*`.
+`wrangler.jsonc` sends `/auth/reset-password` and `/auth/verify-email` to the SPA, because the account e-mails link to those frontend pages, and `sb build` deploys that same `run_worker_first` list. Keep both exclusions if you edit it: `sb build` refuses a list that drops them. `"/*"` alone already covers `/api/*` and `/auth/*`: do not list them next to it (wrangler 4.169+ rejects the redundant entries; `sb build` drops them from the bundle). Those two paths are pages only: no API route may live on them (a POST there goes to the assets and answers `405`; that is why the reset API is `POST /auth/password/reset`). The other mails link to `/login` and `/forgot-password`, outside `/auth/*`.
 
 ## Messages are keys, not sentences
 

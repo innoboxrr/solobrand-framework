@@ -5,6 +5,7 @@
   "web.crud.choose": "Elige…",
   "web.crud.confirm_delete": "Esta acción no se puede deshacer.",
   "web.crud.confirm_delete_title": "¿Eliminar este registro?",
+  "web.crud.conflict": "No se pudo guardar: choca con otro registro o con un cambio reciente. Recarga e inténtalo de nuevo.",
   "web.crud.create": "Crear",
   "web.crud.create_title": "Crear: {model}",
   "web.crud.delete": "Eliminar",
@@ -14,6 +15,7 @@
   "web.crud.empty_search": "Nada coincide con «{q}».",
   "web.crud.empty_title": "Todavía no hay nada aquí",
   "web.crud.error": "No se pudo completar. Inténtalo de nuevo.",
+  "web.crud.forbidden": "No tienes permiso para hacer esto.",
   "web.crud.invalid_choice": "Elige una de las opciones.",
   "web.crud.invalid_date": "Escribe una fecha válida.",
   "web.crud.invalid_json": "Escribe JSON válido.",
@@ -31,6 +33,7 @@
   "web.crud.save": "Guardar",
   "web.crud.saving": "Guardando…",
   "web.crud.search": "Buscar",
+  "web.crud.search_options": "Buscar en {field}",
   "web.crud.total": "{total} en total",
   "web.crud.yes": "Sí"
 }

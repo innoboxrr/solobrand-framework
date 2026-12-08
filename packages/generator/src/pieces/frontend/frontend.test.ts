@@ -85,6 +85,13 @@ describe('output', () => {
     expect(file({ app: 'only-api', models: { DiningTable: { fields: { n: 'integer' }, ui: false } } }, 'web/src/modules/index.ts')).toBe(template);
   });
 
+  it('with no UI models, support.ts and the module catalogs are byte-identical to the template\'s', () => {
+    const tpl = (path: string): string => readFileSync(join(repo, 'templates/app', path), 'utf8');
+    for (const path of ['web/src/modules/support.ts', 'web/src/modules/i18n.es.json', 'web/src/modules/i18n.en.json']) {
+      expect(file({ app: 'empty', models: {}, locales: ['es', 'en'] } as AppSpec, path), path).toBe(tpl(path));
+    }
+  });
+
   it('modules/index.ts lists every UI module in spec order', () => {
     expect(file(fixture(), 'web/src/modules/index.ts')).toContain('export const modules: readonly AppModule[] = [customersModule, bookingsModule];');
   });
@@ -432,5 +439,61 @@ describe('format.ts (generated) converts exactly', async () => {
       i: 'web.crud.required',
     });
     for (const k of Object.values({ ...p, ...q })) expect(CRUD_KEYS).toContain(k);
+  });
+});
+
+describe('useFailure: what a failed request reads (P24-157)', () => {
+  /** The generated support.ts as CommonJS, with stub imports: `failureText` and the catalog it reads. */
+  function load(locale: 'es' | 'en'): (e: unknown) => string {
+    const source = file(fixture(), 'web/src/modules/support.ts');
+    const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const catalogs = {
+      es: JSON.parse(file(fixture(), 'web/src/modules/i18n.es.json')) as Record<string, string>,
+      en: JSON.parse(file(fixture(), 'web/src/modules/i18n.en.json')) as Record<string, string>,
+    };
+    const stubs: Record<string, unknown> = {
+      '@solobrand/react': { createApiClient: () => ({}) },
+      react: { useCallback: (f: unknown) => f, useEffect: () => undefined, useState: (v: unknown) => [v, () => undefined] },
+      'react-router-dom': { useLocation: () => ({}), useNavigate: () => () => undefined },
+      '../i18n.js': { currentLocale: () => locale, t: (key: string) => key },
+      './messages.js': { messages: catalogs },
+    };
+    const mod = { exports: {} as Record<string, unknown> };
+    new Function('require', 'module', 'exports', js)((name: string) => stubs[name], mod, mod.exports);
+    return mod.exports['failureText'] as (e: unknown) => string;
+  }
+  const err = (status: number, message: string, errors?: Record<string, string[]>) => ({ status, code: 'x', message, ...(errors ? { errors } : {}) });
+
+  it('403 and 409 read clearly in es and en, not as «No se pudo completar»', () => {
+    const es = load('es');
+    const en = load('en');
+    expect(es(err(403, 'errors.forbidden'))).toBe('No tienes permiso para hacer esto.');
+    expect(en(err(403, 'errors.forbidden'))).toBe('You do not have permission to do this.');
+    expect(es(err(409, 'errors.conflict'))).toMatch(/^No se pudo guardar: choca con otro registro/);
+    expect(en(err(409, 'errors.conflict'))).toMatch(/^This could not be saved: it conflicts/);
+  });
+
+  it('shows what the server said: its first field error, else its message', () => {
+    const es = load('es');
+    expect(es(err(403, 'Sólo el dueño de la marca puede publicar.'))).toBe('Sólo el dueño de la marca puede publicar.');
+    expect(es(err(409, 'Conflicto', { slug: ['Ese slug ya existe.'] }))).toBe('Ese slug ya existe.');
+    expect(es(err(409, 'Conflicto', { slug: ['web.crud.required'] }))).toBe('Este campo es obligatorio.');
+  });
+
+  it('404 reads as not found; a 5xx, a network failure or anything else as a retry', () => {
+    const es = load('es');
+    expect(es(err(404, 'Not found'))).toBe('No existe o no tienes acceso.');
+    expect(es(err(500, 'SQLITE_ERROR: no such table'))).toBe('No se pudo completar. Inténtalo de nuevo.');
+    expect(es(err(0, 'errors.network'))).toBe('No se pudo completar. Inténtalo de nuevo.');
+    expect(es(new Error('boom'))).toBe('No se pudo completar. Inténtalo de nuevo.');
+  });
+
+  it('every web.crud key the generated code uses is in both catalogs', () => {
+    const used = new Set<string>();
+    for (const f of generateFrontend(fixture())) for (const m of f.contents.matchAll(/'(web\.crud\.[a-z_]+)'/g)) used.add(m[1] ?? '');
+    for (const l of ['es', 'en']) {
+      const catalog = JSON.parse(file(fixture(), `web/src/modules/i18n.${l}.json`)) as Record<string, string>;
+      expect([...used].filter((k) => catalog[k] === undefined), l).toEqual([]);
+    }
   });
 });

@@ -47,8 +47,10 @@ npm run build      # sb build
 
 `assetsConfig.run_worker_first` sale de `assets.run_worker_first` del `wrangler.jsonc` de la app
 (lo mismo que sirve `sb dev`). Puede agregar rutas (`/sitemap.xml`, `/robots.txt`) a
-`['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']`, pero no quitar ninguna:
-el build se detiene y dice cuál falta. Sin esa clave, el paquete lleva esa lista.
+`['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` o ampliarlas (`/*` cubre
+`/api/*` y `/auth/*`), pero no dejar ninguna sin cubrir ni quitar las dos exclusiones: el build se
+detiene y dice cuál falta. Una ruta que otra ya cubre se quita del paquete, porque wrangler 4.169+
+rechaza las redundantes (`["/*", "/api/*"]`). Sin esa clave, el paquete lleva esa lista.
 
 `sb build` borra `.solobrand/build/` antes de empezar, así que un build fallido nunca deja un
 paquete desplegable. También aplica los límites de Cloudflare antes de escribir nada: como

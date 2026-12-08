@@ -69,9 +69,35 @@ export function errorsOf(e: unknown): Errors {
   return out;
 }
 
+/** What the server said, when this app can show it: its first field error, else its message. */
+function serverText(e: ApiError): string | null {
+  const first = Object.values(e.errors ?? {}).find((m) => m.length > 0)?.[0];
+  for (const said of [first, e.message]) {
+    if (said === undefined || said === '') continue;
+    const text = translate(said);
+    if (!KEY.test(text)) return text; // a key no catalog knows (e.g. errors.forbidden) says nothing
+  }
+  return null;
+}
+
+/**
+ * A failed request as text. A 404 (missing, or someone else's) reads as not found; a 5xx or a
+ * network failure as a retry. Otherwise what the server said, or a clear text by status:
+ * 403 no permission, 409 a conflict with the current state.
+ */
+export function failureText(e: unknown): string {
+  if (!isApiError(e) || e.status === 0 || e.status >= 500) return t('web.crud.error');
+  if (e.status === 404) return t('web.crud.not_found');
+  const said = serverText(e);
+  if (said !== null) return said;
+  if (e.status === 403) return t('web.crud.forbidden');
+  if (e.status === 409) return t('web.crud.conflict');
+  return t('web.crud.error');
+}
+
 /**
  * How a failed request reads. A 401 (the session ended) goes to the login, which brings the
- * user back here, and returns null; a 404 (missing, or someone else's) reads as not found.
+ * user back here, and returns null; anything else is `failureText`.
  */
 export function useFailure(): (e: unknown) => string | null {
   const navigate = useNavigate();
@@ -82,7 +108,7 @@ export function useFailure(): (e: unknown) => string | null {
         navigate('/login', { replace: true, state: { from: { pathname, search, hash } } });
         return null;
       }
-      return isApiError(e) && e.status === 404 ? t('web.crud.not_found') : t('web.crud.error');
+      return failureText(e);
     },
     [navigate, pathname, search, hash],
   );

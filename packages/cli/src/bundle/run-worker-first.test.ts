@@ -73,3 +73,32 @@ describe('sb build takes run_worker_first from wrangler.jsonc (FRAMEWORK-ISSUES 
     expect(() => runWorkerFirst({ assets: { run_worker_first: ['/api/*', 3] } })).toThrow(expect.objectContaining({ key: 'cli.build.run_worker_first_invalid' }));
   });
 });
+
+describe('a run_worker_first with "/*" (P24-162: wrangler 4.169 rejects "/api/*" next to "/*" as redundant)', () => {
+  const wide = ['/*', '!/auth/reset-password', '!/auth/verify-email'];
+
+  it('"/*" covers "/api/*" and "/auth/*": the build accepts it as is', () => {
+    expect(runWorkerFirst({ assets: { run_worker_first: wide } })).toEqual(wide);
+    expect(runWorkerFirst({ assets: { run_worker_first: ['/a*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] } })).toEqual([
+      '/a*',
+      '!/auth/reset-password',
+      '!/auth/verify-email',
+    ]);
+  });
+
+  it('drops the entries another one already covers, so wrangler and the deploy never see a redundant list', () => {
+    expect(runWorkerFirst({ assets: { run_worker_first: ['/*', '/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email', '/sitemap.xml'] } })).toEqual(wide);
+  });
+
+  it('a pattern that only partly covers a required route is not enough, and the exclusions stay required', () => {
+    expect(() => runWorkerFirst({ assets: { run_worker_first: ['/api/v1/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] } })).toThrow(
+      expect.objectContaining({ key: 'cli.build.run_worker_first_missing' }),
+    );
+    expect(() => runWorkerFirst({ assets: { run_worker_first: ['/*'] } })).toThrow(expect.objectContaining({ key: 'cli.build.run_worker_first_missing' }));
+  });
+
+  it('the template has no entry another one covers', () => {
+    const list = (parseJsonc(readFileSync(template, 'utf8')) as { assets: { run_worker_first: string[] } }).assets.run_worker_first;
+    expect(runWorkerFirst({ assets: { run_worker_first: list } })).toEqual(list);
+  });
+});

@@ -21,6 +21,16 @@ export function reachesWorker(pathname: string, rules: readonly string[]): boole
   return !excluded && rules.some((r) => !r.startsWith('!') && matches(r));
 }
 
+/**
+ * Whether the route pattern `wide` matches every path `narrow` matches (`/*` covers `/api/*`).
+ * `narrow` is read literally: its `*` can only be matched by a `*` of `wide`, and a `*` of `wide`
+ * that takes it in matches whatever it stands for, so a match is a proof of coverage.
+ */
+export function covers(wide: string, narrow: string): boolean {
+  const source = wide.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  return new RegExp(`^${source}$`).test(narrow);
+}
+
 /** JSONC to JSON: drops line and block comments outside strings, then trailing commas. */
 export function parseJsonc(text: string): unknown {
   let out = '';
@@ -75,7 +85,8 @@ function assets(config: Record<string, unknown> | null): Record<string, unknown>
 
 /**
  * `assets.run_worker_first` for the deploy bundle. Absent: the framework's list. Present: a list
- * of route patterns that keeps every required entry (it may only add routes, e.g. `/sitemap.xml`);
+ * of route patterns that covers every required entry (it may add routes, e.g. `/sitemap.xml`, or
+ * widen one, e.g. `/*`; routes another one covers are dropped, as wrangler rejects them);
  * anything else stops the build instead of deploying something else than `sb dev` serves.
  */
 export function runWorkerFirst(config: Record<string, unknown> | null): readonly string[] {
@@ -85,9 +96,15 @@ export function runWorkerFirst(config: Record<string, unknown> | null): readonly
   if (!Array.isArray(list) || !list.every((x): x is string => typeof x === 'string' && x !== '' && x.length <= 256)) {
     throw new BundleError('cli.build.run_worker_first_invalid', { detail: JSON.stringify(list) });
   }
-  const missing = REQUIRED_RUN_WORKER_FIRST.filter((r) => !list.includes(r));
+  const unique = [...new Set(list)];
+  const routes = unique.filter((r) => !r.startsWith('!'));
+  // A required route counts when some route covers it ("/*" covers "/api/*"); exclusions must be there as they are.
+  const missing = REQUIRED_RUN_WORKER_FIRST.filter((r) => (r.startsWith('!') ? !unique.includes(r) : !routes.some((x) => covers(x, r))));
   if (missing.length > 0) throw new BundleError('cli.build.run_worker_first_missing', { missing: missing.join(', ') });
-  return [...new Set(list)];
+  // Wrangler 4.169+ rejects a route another one already covers (P24-162): keep only the widest.
+  // Of two routes that cover each other ("/a*" and "/a**"), the first stays.
+  const redundant = (r: string, i: number): boolean => routes.some((x, j) => j !== i && covers(x, r) && (j < i || !covers(r, x)));
+  return unique.filter((r) => r.startsWith('!') || !redundant(r, routes.indexOf(r)));
 }
 
 /** Where `wrangler dev` serves the frontend from (`assets.directory`), absolute; null without assets. */
