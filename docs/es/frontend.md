@@ -276,6 +276,29 @@ La API pone sus propias cabeceras desde el Worker. Los archivos estáticos lleva
 `connect-src 'self'`, `frame-ancestors 'none'`). Si cargas un script o una fuente de otro
 dominio, tendrás que ampliarla ahí, a propósito.
 
+## Errores del navegador
+
+Lo que se rompe en el navegador del visitante llega a los logs de la app (P24-139, desde 0.1.29):
+`installErrorReporting()` de `@solobrand/react` (en `web/src/main.tsx`) escucha `error` y
+`unhandledrejection` y los manda a `POST /api/client-errors`; `clientErrorsProvider()` de
+`@solobrand/http` (en `bootstrap/app.ts`) los escribe en el logger del Worker como `client.error`,
+los mismos Logs y excepciones que SoloBrand ya muestra por app. `sb upgrade` agrega los dos a una app
+anterior (codemod 0.1.29).
+
+```ts
+installErrorReporting({ release: import.meta.env.VITE_RELEASE, filter: (r) => !r.source?.includes('extension') });
+reportError(error, 'react'); // desde un error boundary o un catch propio
+```
+
+- Nunca manda cookies (el endpoint es público y no pide CSRF) ni el query o el fragmento de la página:
+  ahí viajan los tokens de restablecimiento e invitación. El servidor los quita otra vez, también de
+  las URLs de la pila.
+- Cada error distinto una vez y, como mucho, 10 por carga de página (`maxReports`). El servidor admite
+  20 por dirección y 300 en total por minuto en cada isolate, y siempre responde 204.
+- **Sentry (opcional):** con el secreto `SENTRY_DSN` de la app (el DSN del Sentry de la agencia; nunca
+  en el repo ni en `wrangler.jsonc`), cada reporte también se manda a Sentry, desde el Worker y dentro
+  de `waitUntil`. Sin él, sólo los logs.
+
 ## Traducciones
 
 El frontend lee **los mismos archivos** que la API: `lang/es.json` y `lang/en.json` en la raíz

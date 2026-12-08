@@ -141,6 +141,7 @@ En SoloBrand, ambos se configuran en los ajustes de la app; **nunca** van en el 
 | `SOLOBRAND_EVENTS_KEY` | Secreto | Si usas `platformProvider()`: la clave que firma los eventos del CRM (16 o más caracteres) |
 | `SOLOBRAND_EVENTS_URL` | Variable | Si usas `platformProvider()`: a dónde se envían los eventos (https) ([Eventos y el CRM](./events-crm)) |
 | `SOLOBRAND_SERVICES_URL` | Variable | Si usas `platformProvider()`: la base de la capa de servicios (https) |
+| `SENTRY_DSN` | Secreto | Opcional: el DSN del Sentry de la agencia. Con él, los errores del navegador (`client.error`) también llegan a Sentry ([Errores del navegador](./frontend#errores-del-navegador)) |
 
 `SOLOBRAND_DEPLOY_TOKEN` y `SOLOBRAND_API_URL` **no** son secretos de la app: los usa `sb deploy`
 en tu máquina o en CI.

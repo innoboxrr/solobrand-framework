@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { installErrorReporting } from '@solobrand/react';
 import { App } from './App.js';
 import { fetchActivePlugins, registerWebPlugins } from './plugins.js';
 import { applyTheme } from './theme.js';
@@ -7,6 +8,8 @@ import { applyTheme } from './theme.js';
 import './index.css';
 
 applyTheme();
+// What breaks in the browser reaches the app's logs (POST /api/client-errors).
+installErrorReporting();
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('#root is missing from index.html');

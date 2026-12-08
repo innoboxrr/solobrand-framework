@@ -114,6 +114,7 @@ On deploy, SoloBrand creates the app's own D1 database and R2 bucket and binds t
 | `CORS_ORIGINS` | Optional, comma-separated exact origins allowed to call the API. Empty by default. |
 | `SOLOBRAND_APP_TOKEN`, `SOLOBRAND_SERVICES_URL` | SoloBrand's services (AI, mail…). See [SoloBrand services](./services). Not needed for CRM events. |
 | `SOLOBRAND_EVENTS_URL`, `SOLOBRAND_EVENTS_KEY` | CRM events: all they need. See [Events and the SoloBrand CRM](./events-crm). |
+| `SENTRY_DSN` | Optional: the agency's Sentry DSN. With it, browser errors (`client.error`) also reach Sentry ([Browser errors](./frontend#browser-errors)). |
 
 Configuration is validated once, at boot: a bad value stops the app naming its path (`app.url`), never halfway through a request. See [Configuration](./configuration).
 

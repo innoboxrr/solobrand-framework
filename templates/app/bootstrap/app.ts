@@ -8,6 +8,7 @@
 import { authProvider } from '@solobrand/auth';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
+import { clientErrorsProvider } from '@solobrand/http';
 import { databaseOutbox, platformProvider } from '@solobrand/platform';
 import { pluginsProvider } from '@solobrand/plugins';
 import { isManager } from '../app/providers/AuthServiceProvider.js';
@@ -34,6 +35,9 @@ export function providers(): ServiceProvider[] {
     // Plugins (plugins/<id>, composed by `sb generate`): on and off at runtime; the managers
     // (APP_MANAGERS, AuthServiceProvider) list, activate and configure them under /api/plugins.
     pluginsProvider({ set: plugins, authorize: isManager, adminMiddleware: ['auth'] }),
+    // What breaks in the visitor's browser (installErrorReporting in web/src/main.tsx) lands in
+    // the app's logs as client.error, and in the agency's Sentry when SENTRY_DSN is set.
+    clientErrorsProvider(),
     new AppServiceProvider(),
   ];
 }

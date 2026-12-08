@@ -168,6 +168,28 @@ export interface ApiError {
 
 Cookie-authenticated writes must carry the session's CSRF token in the `X-CSRF-Token` header, or the server answers `419`. The token arrives only in the `X-CSRF-Token` **response header** — of the login response and of `GET /auth/csrf`. The client keeps it and sends it back on every `POST`, `PUT`, `PATCH` and `DELETE`; your components never handle it. See [Sessions](./auth/sessions).
 
+## Browser errors
+
+What breaks in the visitor's browser reaches the app's logs (P24-139, since 0.1.29):
+`installErrorReporting()` from `@solobrand/react` (in `web/src/main.tsx`) listens to `error` and
+`unhandledrejection` and posts them to `POST /api/client-errors`; `clientErrorsProvider()` from
+`@solobrand/http` (in `bootstrap/app.ts`) writes them to the Worker's logger as `client.error`, the
+same Logs and exceptions SoloBrand already shows per app. `sb upgrade` adds both to an older app
+(codemod 0.1.29).
+
+```ts
+installErrorReporting({ release: import.meta.env.VITE_RELEASE, filter: (r) => !r.source?.includes('extension') });
+reportError(error, 'react'); // from an error boundary or your own catch
+```
+
+- It never sends cookies (the endpoint is public and needs no CSRF) nor the page's query or fragment:
+  reset and invitation tokens travel there. The server strips them again, from stack URLs too.
+- Each distinct error once and at most 10 per page load (`maxReports`). The server admits 20 per
+  address and 300 in total per minute in each isolate, and always answers 204.
+- **Sentry (optional):** with the app's `SENTRY_DSN` secret (the agency's Sentry DSN; never in the
+  repo or `wrangler.jsonc`), each report is also sent to Sentry, from the Worker inside `waitUntil`.
+  Without it, logs only.
+
 ## Translations
 
 The frontend reads the same `lang/es.json` and `lang/en.json` as the API, so a key is translated once for both. The template's `web/src/i18n.ts` picks the locale from the browser (`en*` → English, anything else → Spanish) and falls back to Spanish, then to the key itself:

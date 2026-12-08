@@ -9,6 +9,7 @@ export { throttle } from './kernel/throttle.js';
 export { createKernelRegistry, kernelRegistry, kernelRegistryToken, type KernelRegistry, type MiddlewareFactory } from './kernel/registry.js';
 export { validatorToken, validationLookupToken, databaseLookup, type ValidationLookup, type LookupDatabase } from './kernel/form-request.js';
 export { httpMessages, registerHttpMessages } from './kernel/messages.js';
+export { clientErrorsProvider, parseClientError, parseSentryDsn, sentryEnvelope, withoutQuery, CLIENT_ERRORS_PATH, SENTRY_DSN_BINDING, type ClientErrorReport, type ClientErrorsOptions } from './kernel/client-errors.js';
 export { createRouter } from './router/router.js';
 export { createContext, DEFAULT_MAX_BODY, MAX_ROUTE_BODY, type CreateContextOptions } from './context/context.js';
 export {

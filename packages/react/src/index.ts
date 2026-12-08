@@ -36,6 +36,7 @@ export interface AuthState {
 
 // ── F6 implementation (client + auth screens) ──────────────────────────
 export { createApiClient, ApiClientError, isApiError, codeForStatus, CSRF_HEADER, unwrap } from './api/client.js';
+export { installErrorReporting, reportError, CLIENT_ERRORS_PATH, type ClientErrorKind, type ClientErrorPayload, type ErrorReportingOptions } from './errors/reporting.js';
 export type { ApiClientOptions, ApiErrorCode, SoloApiClient } from './api/client.js';
 export { AuthProvider, useAuth } from './auth/AuthProvider.js';
 export type { AuthContextValue, AuthProviderProps, AuthUser } from './auth/AuthProvider.js';
