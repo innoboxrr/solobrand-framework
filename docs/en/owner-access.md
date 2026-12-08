@@ -10,9 +10,9 @@ without anyone copying a secret code. SoloBrand asks the app for an owner invita
 key only the two of them know. The app creates it with its own invitation system and returns the
 link once, and SoloBrand delivers it to the person.
 
-The capability is implemented by **the app**, not by a framework package; this page is the
-contract, and SoloBrand consumes it as written. The reference app (`sb-app-1`, real estate)
-implements all of it.
+This page is the contract, and SoloBrand consumes it as written. Since 0.1.27 the framework ships
+the handler (`@solobrand/platform/owner-access`, see [In the app](#in-the-app-solobrand-platform-owner-access)):
+the app only brings its team, its invitations and its audit.
 
 ## What it is
 
@@ -238,6 +238,35 @@ localhost links. From `@solobrand/auth` 0.1.20 the framework refuses instead: wh
 and the request is not, `owners.access_link` answers `503 owner_access.no_app_url` and
 `POST /auth/forgot-password` answers `503` (`auth.app_url_missing`), the same for every address, with
 nothing minted or mailed. The fix is on the deploy side: set `APP_URL` to the app's public origin.
+
+## In the app: `@solobrand/platform/owner-access`
+
+Since 0.1.27 the framework ships the handler (P24-167): the key, the signature on the raw body, the
+8 KB limit, `v`, `id`, the op dispatch, the error codes and shape, «titular first», dropping expired
+invitations, and all of `owners.access_link` (through `@solobrand/auth`, with the `https://` check
+and the 503 `no_app_url`). The app gives only what is its own:
+
+```ts
+import { ownerAccess, OWNER_ACCESS_ENDPOINT } from '@solobrand/platform/owner-access';
+
+export const oa = ownerAccess<HttpContext>({
+  // Every owner (role owner), active or not: { id, email, name, active, titular, since }.
+  listOwners: async (ctx) => (await listMembers(dbFrom(ctx))).filter((m) => m.role === 'owner').map(toOwner),
+  // Validates email, name and role (already 'owner' when absent) with the app's rules; returns
+  // { invalid: { field: code } } or { invitation, link }, and audits with via 'solobrand' and call.
+  createInvitation: async (ctx, { email, name, role }, call) => { /* … */ },
+  listInvitations: async (ctx) => (await pendingInvitations(dbFrom(ctx))).map(toInvitation),
+  revokeInvitation: async (ctx, invitation, call) => { /* delete the pending one and audit; false if none */ },
+  auditAccessLink: (ctx, owner, call, expiresAt) => recordAudit(ctx, { /* never the link */ }),
+});
+
+router.get('/.well-known/solobrand.json', (ctx) => oa.manifest(ctx));
+router.post(OWNER_ACCESS_ENDPOINT, (ctx) => oa.handle(ctx));
+```
+
+An app with its own copy of the handler (those before 0.1.27) keeps working: the contract did not
+change. Moving to the export means deleting the copy and keeping those five functions; the answers
+are the same (`packages/platform/src/owner-access.test.ts` pins every code).
 
 ## Owners and invitations inside the app
 

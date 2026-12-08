@@ -8,6 +8,7 @@
  * `sb generate` re-renders the app from app.json (huecos kept).
  */
 import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command, CommandContext } from '../../index.js';
 import { columns, setData } from '../../output/index.js';
@@ -136,6 +137,38 @@ export async function manifestFramework(cwd: string): Promise<string | null> {
 }
 
 /**
+ * app.json's `framework` follows the upgrade (P24-167, anexo C H-12): a range whose floor is older
+ * than `target` (`"^0.1.3"` in an app on 0.1.25) becomes `"^<target>"`, so the console and the
+ * plugins' checks read the version the app really needs. Only that string is replaced in the text
+ * (the rest of app.json keeps its formatting); a newer floor, a missing key or an unreadable
+ * range is left alone. Returns the old range when it changed.
+ */
+export async function bumpAppJsonFramework(cwd: string, target: string): Promise<string | null> {
+  const file = join(cwd, 'app.json');
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch {
+    return null;
+  }
+  let spec: unknown;
+  try {
+    spec = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const range = isRecord(spec) ? spec['framework'] : undefined;
+  if (typeof range !== 'string') return null;
+  const floor = /^\s*(?:\^|~|>=)?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*$/.exec(range)?.[1];
+  if (floor === undefined || parseVersion(floor) === null || compareVersions(floor, target) >= 0) return null;
+  const quoted = JSON.stringify(range);
+  const at = new RegExp(`("framework"\\s*:\\s*)${quoted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  if (!at.test(text)) return null;
+  await writeFile(file, text.replace(at, (_, key: string) => `${key}"^${target}"`));
+  return range;
+}
+
+/**
  * `sb generate` after an upgrade (or with --plugins for an app with no model yet), by the sb of the
  * target version: the generator stamps its own version on the composition and the manifest.
  */
@@ -217,13 +250,17 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
         // are already there: only the regeneration is left, by the sb of this version.
         const stamped = await manifestFramework(ctx.cwd);
         const stale = stamped !== null && parseVersion(stamped) !== null && compareVersions(stamped, target) < 0;
-        if (!stale || ctx.flags['dry-run'] === true) {
+        // app.json's framework range is part of the spec the manifest hashes: bumping it means
+        // regenerating, like a stale stamp.
+        const declared = ctx.flags['dry-run'] === true ? null : await bumpAppJsonFramework(ctx.cwd, target);
+        if (declared !== null) ctx.out.info(t('cli.upgrade.app_json_framework', { from: declared, version: target }));
+        if ((!stale && declared === null) || ctx.flags['dry-run'] === true) {
           if (stale) ctx.out.info(t('cli.upgrade.stale_generated', { from: stamped, version: target }));
           ctx.out.success(t('cli.upgrade.already', { version: target }));
           setData(ctx, { generated: false, stale });
           return 0;
         }
-        ctx.out.info(t('cli.upgrade.stale_generated', { from: stamped, version: target }));
+        if (stale) ctx.out.info(t('cli.upgrade.stale_generated', { from: stamped, version: target }));
         const g = await regenerate(ctx, deps.runner ?? nodeRunner, running, target, ctx.flags['json'] === true);
         if (g.code !== 0) return g.code;
         setData(ctx, { generated: g.generated, stale });
@@ -276,6 +313,8 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
         return 1;
       }
       setData(ctx, { codemods: ran });
+      const declared = await bumpAppJsonFramework(ctx.cwd, target);
+      if (declared !== null) ctx.out.info(t('cli.upgrade.app_json_framework', { from: declared, version: target }));
 
       const g = await regenerate(ctx, runner, running, target, capture);
       if (g.code !== 0) return g.code;

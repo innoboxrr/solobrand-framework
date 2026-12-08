@@ -155,6 +155,15 @@ optional peer dependency).
 
 Messages: `platformMessages` (es, en), added by `platformProvider()`.
 
+### `@solobrand/platform/owner-access`
+
+`ownerAccess(team)` is the app's side of owner-access@1 (`docs/es/owner-access.md`, P24-167):
+`manifest(ctx)` for `GET /.well-known/solobrand.json` and `handle(ctx)` for
+`POST /api/solobrand/owner-access` — key, signature on the raw body, body limit, `v`, `id`, op
+dispatch, error codes and `owners.access_link` (through `@solobrand/auth`'s
+`issuePasswordResetLink`). The app gives `listOwners`, `createInvitation`, `listInvitations`,
+`revokeInvitation` and `auditAccessLink`. A subpath because it imports `@solobrand/auth` at runtime.
+
 ## Status
 
 **TERMINADO** — F8 platform, 2026-11-28.
@@ -164,7 +173,8 @@ Messages: `platformMessages` (es, en), added by `platformProvider()`.
   mapping incl. `platform.no_credits`; mail), `events.sale.paid/refunded/failed` on the
   `PlatformClient` contract (accepted change, 2nd round), `platformMailer`, `platformProvider()`
   (binds `platformToken`, adds messages, checks env at boot), `readPlatformEnv`, signature helpers
-  (`signEvent` / `verifyEventSignature`), `ulid`. Deprecated aliases: `saleEvents()`,
+  (`signEvent` / `verifyEventSignature`), `ulid`; `ownerAccess` (subpath `./owner-access`, P24-167,
+  `src/owner-access.test.ts`: every op and error code of owner-access@1). Deprecated aliases: `saleEvents()`,
   `SoloBrandPlatformClient` (still referenced by `docs/es`).
 - **Tested** (`src/platform.test.ts`, fetch mock, 57 tests, ~99 % lines): signature verifiable and
   checked against an independent HMAC vector; tampered/stale/wrong-key rejected; retries and

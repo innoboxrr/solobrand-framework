@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./owner-access": {
+      "types": "./dist/owner-access.d.ts",
+      "import": "./dist/owner-access.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

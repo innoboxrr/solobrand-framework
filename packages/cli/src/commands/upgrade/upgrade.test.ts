@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fakeRunner, makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
-import { codemodsOf, makeOutdatedCommand, makeUpgradeCommand } from './index.js';
+import { bumpAppJsonFramework, codemodsOf, makeOutdatedCommand, makeUpgradeCommand } from './index.js';
 import { fetchPackage, registryBase, type FetchLike } from './registry.js';
 
 const spec = readFileSync(join(import.meta.dirname, '../../../../../golden/bookings.app.json'), 'utf8');
@@ -253,6 +253,44 @@ describe('sb upgrade', () => {
     expect(await makeUpgradeCommand({ runner: none, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.2.0' }).run(fctx)).toBe(0);
     expect(none.calls).toEqual([]);
     expect(fctx.out.collected['generated']).toBe(false);
+  });
+
+  it('P24-167/H-12: app.json\'s framework follows the upgrade; formatting kept, newer or odd ranges left alone', async () => {
+    const write = (text: string): string => {
+      const cwd = tempDir();
+      writeFiles(cwd, { 'app.json': text });
+      return cwd;
+    };
+    const old = '{\n  "app": "shop",\n  "framework": "^0.1.3",\n  "plugins": { "x": { "framework": "^0.1.3" } }\n}\n';
+    const cwd = write(old);
+    expect(await bumpAppJsonFramework(cwd, '0.1.27')).toBe('^0.1.3');
+    expect(readFileSync(join(cwd, 'app.json'), 'utf8')).toBe(old.replace('"framework": "^0.1.3",', '"framework": "^0.1.27",'));
+    expect(await bumpAppJsonFramework(cwd, '0.1.27')).toBeNull();
+    for (const range of ['^0.2.0', '*', '>=0.1 <0.2', '0.1.x']) {
+      const c = write(JSON.stringify({ app: 'a', framework: range }));
+      expect(await bumpAppJsonFramework(c, '0.1.27')).toBeNull();
+    }
+    expect(await bumpAppJsonFramework(write('{ "app": "a" }'), '0.1.27')).toBeNull();
+    expect(await bumpAppJsonFramework(write('{ nope'), '0.1.27')).toBeNull();
+    expect(await bumpAppJsonFramework(tempDir(), '0.1.27')).toBeNull();
+    expect(await bumpAppJsonFramework(write('{ "framework": "~0.1.3" }'), '0.1.27')).toBe('~0.1.3');
+  });
+
+  it('P24-167/H-12: an app already on the target with an old app.json framework gets it bumped and regenerated', async () => {
+    const files = { 'app.json': spec.replace(/\{/, '{\n  "framework": "^0.0.1",'), '.solobrand/manifest.json': JSON.stringify({ version: 1, framework: '0.2.0', spec: '', files: {} }) };
+    const cwd = app({ '@solobrand/core': '0.2.0' }, files);
+    const runner = fakeRunner();
+    const ctx = makeCtx(cwd);
+    expect(await makeUpgradeCommand({ runner, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.2.0' }).run(ctx)).toBe(0);
+    expect(JSON.parse(readFileSync(join(cwd, 'app.json'), 'utf8')).framework).toBe('^0.2.0');
+    // The running sb is the target's: it regenerates in process (nothing to spawn), stamping 0.2.0's spec.
+    expect(runner.calls).toEqual([]);
+    expect(ctx.out.collected['generated']).toBe(true);
+    expect(ctx.text()).toContain('^0.0.1');
+    // --dry-run writes nothing.
+    const dcwd = app({ '@solobrand/core': '0.2.0' }, files);
+    expect(await makeUpgradeCommand({ runner: fakeRunner(), fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.2.0' }).run(makeCtx(dcwd, [], { 'dry-run': true }))).toBe(0);
+    expect(JSON.parse(readFileSync(join(dcwd, 'app.json'), 'utf8')).framework).toBe('^0.0.1');
   });
 
   it('codemodsOf ignores junk and unknown starting versions', () => {
