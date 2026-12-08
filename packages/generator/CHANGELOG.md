@@ -1,5 +1,13 @@
 # @solobrand/generator
 
+## 0.1.27
+
+### Patch Changes
+
+- c64b2c5: The generator's `GENERATOR_VERSION` follows its package again (P24-66): 0.1.26 stamped manifests with 0.1.25 because that release ran `changeset version` by hand. `npm run build` now rewrites the constant from `package.json`, and the pre-publish gate refuses a generator whose built constant differs. Nothing to do in an app: `sb upgrade` to the next version stamps the right framework version.
+  - @solobrand/core@0.1.27
+  - @solobrand/plugins@0.1.27
+
 ## 0.1.26
 
 ### Patch Changes

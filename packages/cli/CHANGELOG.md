@@ -1,5 +1,17 @@
 # @solobrand/cli
 
+## 0.1.27
+
+### Patch Changes
+
+- a3934c0: P24-167: owner-access@1 lives in the framework. `@solobrand/platform/owner-access` exports `ownerAccess(team)`: `manifest(ctx)` for `GET /.well-known/solobrand.json` and `handle(ctx)` for `POST /api/solobrand/owner-access` — key, signature on the raw body, body limit, `v`, `id`, op dispatch, every error code, and `owners.access_link` through `@solobrand/auth` (https check, 503 `no_app_url`, 404 `unknown_op` without the method). The app gives only `listOwners`, `createInvitation`, `listInvitations`, `revokeInvitation` and `auditAccessLink`. Apps with their own copy keep working (same contract); moving to the export is deleting the copy (docs/es/owner-access.md, «En la app»). `sb upgrade` also raises `app.json`'s `"framework"` to `^<target>` when its range fell behind (and regenerates for it).
+- cfdd8f8: P24-131: `sb make:plugin` / `sb make:theme` create `web/index.tsx` (ready for JSX). The template's `web/tailwind.config.ts` scans `plugins/*/web` and `themes/*/web`, so a class used only by a plugin's screen is no longer dropped from the CSS; codemod 0.1.27 adds both globs to an app's config when it lists `'./src/**/*.{ts,tsx}'` and scans neither (any other config is left alone, with a log line). The kit's `Input`, `Textarea` and `Select` take `hideLabel` (the label stays for screen readers); a `Select` with no label, `aria-label` or `aria-labelledby` is named by its placeholder instead of nothing.
+- Updated dependencies [c64b2c5]
+  - @solobrand/generator@0.1.27
+  - @solobrand/core@0.1.27
+  - @solobrand/db@0.1.27
+  - @solobrand/plugins@0.1.27
+
 ## 0.1.26
 
 ### Patch Changes

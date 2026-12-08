@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/generator",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "app.json to code: manifest with hashes, huecos, verify/guard/audit/fix.",
   "license": "MIT",
   "type": "module",
@@ -26,9 +26,9 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.26",
+    "@solobrand/core": "0.1.27",
     "zod": "^3.24.1",
-    "@solobrand/plugins": "0.1.26"
+    "@solobrand/plugins": "0.1.27"
   },
   "repository": {
     "type": "git",
