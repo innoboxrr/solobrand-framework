@@ -58,6 +58,16 @@ export interface SpecIssue {
 const action = z.enum(ACTIONS);
 const actionMap = <T extends z.ZodTypeAny>(value: T) => z.object({ index: value, show: value, store: value, update: value, destroy: value }).partial().strict();
 
+const label = z.string().min(1).max(120);
+const labelsSchema = z
+  .object({
+    title: label.optional(),
+    singular: label.optional(),
+    fields: z.record(label).optional(),
+    enum: z.record(z.record(label)).optional(),
+  })
+  .strict();
+
 const modelSchema = z
   .object({
     fields: z.record(z.string()),
@@ -79,6 +89,7 @@ const modelSchema = z
     plural: z.string().optional(),
     on_delete: z.record(z.enum(['cascade', 'restrict'])).optional(),
     contact: z.object({ name: z.string().optional(), email: z.string().optional(), phone: z.string().optional() }).strict().optional(),
+    labels: z.object({ es: labelsSchema.optional(), en: labelsSchema.optional() }).strict().optional(),
   })
   .strict();
 
@@ -91,6 +102,7 @@ export const appSpecSchema = z
     app: z.string(),
     framework: z.string().optional(),
     locales: z.array(z.enum(['es', 'en'])).optional(),
+    naming: z.enum(['en', 'locale']).optional(),
     currency: z
       .object({ base: z.string().regex(CURRENCY), display: z.array(z.string().regex(CURRENCY)).max(20).optional() })
       .strict()
@@ -253,6 +265,23 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
     for (const [field, fs] of Object.entries(model.fields)) {
       const parsed = parseFieldSpec(field, fs);
       if (parsed.ok) parsedFields.set(field, parsed.field);
+    }
+    for (const [l, labels] of Object.entries(model.labels ?? {})) {
+      const lat = [...at, 'labels', l];
+      const known = [...fieldNames, ...foreignKeys.keys()];
+      for (const field of Object.keys(labels?.fields ?? {})) {
+        if (!known.includes(field)) out.push(issue([...lat, 'fields', field], 'generator.spec.unknown_field', { field, model: name }));
+      }
+      for (const [field, values] of Object.entries(labels?.enum ?? {})) {
+        const parsed = parsedFields.get(field);
+        if (parsed === undefined || parsed.type !== 'enum') {
+          out.push(issue([...lat, 'enum', field], 'generator.spec.unknown_field', { field, model: name }));
+          continue;
+        }
+        for (const v of Object.keys(values)) {
+          if (!parsed.values.includes(v)) out.push(issue([...lat, 'enum', field, v], 'generator.spec.label_enum_value', { field, value: v }));
+        }
+      }
     }
     for (const [part, field] of Object.entries(model.contact ?? {}) as [string, string][]) {
       if (!fieldNames.includes(field)) out.push(issue([...at, 'contact', part], 'generator.spec.unknown_field', { field, model: name }));

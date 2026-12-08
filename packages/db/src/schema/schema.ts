@@ -58,8 +58,9 @@ class SqliteSchema implements Schema {
     if (this.state.get(table)) throw new AppError('invalid_state', 'db.schema.table_exists', { params: { table } });
     const bp = new TableBlueprint(table);
     build(bp);
-    const { columns, indexes, drops } = bp.finish();
+    const { columns, indexes, drops, renames } = bp.finish();
     if (drops.length > 0) throw new AppError('invalid_state', 'db.schema.drop_in_create', { params: { table } });
+    if (renames.length > 0) throw new AppError('invalid_state', 'db.schema.rename_in_create', { params: { table } });
     assertUniqueColumns(table, columns);
     for (const i of indexes) this.assertColumnsExist(table, columns, i.columns);
     this.statements.push(createTableSql(table, columns), ...indexes.map((i) => indexSql(table, i)));
@@ -69,8 +70,10 @@ class SqliteSchema implements Schema {
   table(table: string, build: (t: Blueprint) => void): void {
     const bp = new TableBlueprint(table);
     build(bp);
-    const { columns: added, indexes: addedIdx, drops } = bp.finish();
-    const known = this.state.get(table);
+    const { columns: added, indexes: addedIdx, drops, renames } = bp.finish();
+    // Renames first, each its own ALTER (SQLite rewrites indexes and children's REFERENCES).
+    for (const r of renames) this.statements.push(`ALTER TABLE ${ident(table)} RENAME COLUMN ${ident(r.from)} TO ${ident(r.to)}`);
+    const known = this.renameInState(table, renames);
 
     if (!known) {
       // Not created by a migration we know of: do what ALTER can, refuse what needs a rebuild.
@@ -170,6 +173,33 @@ class SqliteSchema implements Schema {
       `DROP TABLE ${ident(scratch)}`,
       ...after.indexes.map((i: IndexSpec) => indexSql(table, i)),
     ];
+  }
+
+  /** The table's state after `renames` (and its children's references), or undefined when unknown. */
+  private renameInState(table: string, renames: readonly { from: string; to: string }[]): TableState | undefined {
+    let current = this.state.get(table);
+    if (!current || renames.length === 0) return current;
+    for (const { from, to } of renames) {
+      const s: TableState = current as TableState;
+      if (!s.columns.some((c) => c.name === from)) throw new AppError('invalid_state', 'db.schema.unknown_column', { params: { table, column: from } });
+      if (s.columns.some((c) => c.name === to)) throw new AppError('invalid_state', 'db.schema.duplicate_column', { params: { table, column: to } });
+      current = {
+        columns: s.columns.map((c) => (c.name === from ? { ...c, name: to } : c)),
+        indexes: s.indexes.map((i) => (i.columns.includes(from) ? { ...i, columns: i.columns.map((c) => (c === from ? to : c)) } : i)),
+      };
+      for (const name of this.state.names()) {
+        const child = name === table ? current : this.state.get(name);
+        if (!child || !child.columns.some((c) => c.references?.table === table && c.references.column === from)) continue;
+        const next: TableState = {
+          ...child,
+          columns: child.columns.map((c) => (c.references?.table === table && c.references.column === from ? { ...c, references: { ...c.references, column: to } } : c)),
+        };
+        if (name === table) current = next;
+        else this.state.set(name, next);
+      }
+    }
+    this.state.set(table, current as TableState);
+    return current;
   }
 
   drop(table: string): void {

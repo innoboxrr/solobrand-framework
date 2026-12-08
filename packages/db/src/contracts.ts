@@ -151,6 +151,12 @@ export interface Blueprint {
   unique(columns: readonly string[], name?: string): void;
   index(columns: readonly string[], name?: string): void;
   dropColumn(name: string): void;
+  /**
+   * `ALTER TABLE … RENAME COLUMN` (P24-135): the schema state follows it — the column keeps its
+   * type, nullability, default and references; indexes and other tables' REFERENCES point at the
+   * new name, as SQLite rewrites them. Only in `Schema.table()`; applied before adds and drops.
+   */
+  renameColumn(from: string, to: string): void;
 }
 
 export interface MigrationStatus {

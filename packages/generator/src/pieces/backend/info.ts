@@ -61,6 +61,7 @@ export interface ModelInfo {
 }
 
 export function localeOf(app: AppSpec): NamingLocale {
+  if (app.naming === 'en') return 'en';
   return app.locales?.[0] === 'es' ? 'es' : 'en';
 }
 

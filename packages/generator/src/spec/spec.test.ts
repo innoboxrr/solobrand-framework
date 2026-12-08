@@ -171,8 +171,8 @@ describe('app.schema.json', () => {
     $defs: { model: { properties: Record<string, unknown> }; fieldSpec: { pattern: string } };
   };
   it('lists the same keys as the parser', () => {
-    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'app', 'auth', 'currency', 'framework', 'locales', 'models']);
-    expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'contact', 'events', 'fields', 'has_many', 'on_delete', 'plural', 'policy', 'searchable', 'soft_deletes', 'ui']);
+    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'app', 'auth', 'currency', 'framework', 'locales', 'models', 'naming']);
+    expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'contact', 'events', 'fields', 'has_many', 'labels', 'on_delete', 'plural', 'policy', 'searchable', 'soft_deletes', 'ui']);
   });
   it('its field pattern accepts every field of the fixture and rejects an unknown type', () => {
     const re = new RegExp(schema.$defs.fieldSpec.pattern);

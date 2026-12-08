@@ -72,6 +72,7 @@ export class TableBlueprint implements Blueprint {
   private readonly cols: MutableColumn[] = [];
   private readonly idx: { columns: string[]; name?: string; unique: boolean }[] = [];
   private readonly drops: string[] = [];
+  private readonly renames: { from: string; to: string }[] = [];
 
   constructor(readonly table: string) {
     ident(table);
@@ -120,9 +121,14 @@ export class TableBlueprint implements Blueprint {
     ident(name);
     this.drops.push(name);
   }
+  renameColumn(from: string, to: string): void {
+    ident(from);
+    ident(to);
+    this.renames.push({ from, to });
+  }
 
   /** The frozen result of the callback. */
-  finish(): { columns: ColumnSpec[]; indexes: IndexSpec[]; drops: string[] } {
+  finish(): { columns: ColumnSpec[]; indexes: IndexSpec[]; drops: string[]; renames: { from: string; to: string }[] } {
     const columns: ColumnSpec[] = [];
     const indexes: IndexSpec[] = [];
     for (const c of this.cols) {
@@ -154,7 +160,7 @@ export class TableBlueprint implements Blueprint {
       ident(name);
       indexes.push({ name, columns: i.columns, unique: i.unique });
     }
-    return { columns, indexes, drops: [...this.drops] };
+    return { columns, indexes, drops: [...this.drops], renames: this.renames.map((r) => ({ ...r })) };
   }
 }
 

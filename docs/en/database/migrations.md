@@ -137,6 +137,8 @@ Every column is `NOT NULL` unless you call `.nullable()`. SQLite has few types, 
 | `foreignId(name)` | `INTEGER` with the integer check |
 | `timestamps()` | nullable `created_at`, `updated_at` |
 | `softDeletes()` | nullable `deleted_at` |
+| `dropColumn(name)` | `ALTER TABLE … DROP COLUMN`, or a rebuild |
+| `renameColumn(from, to)` | `ALTER TABLE … RENAME COLUMN`. Only in `table()`, before what is added or dropped. The schema state follows it (type, nullability, default, indexes and other tables' `REFERENCES` move to the new name), so a later migration sees the column by its new name (P24-135) |
 
 ### Modifiers
 

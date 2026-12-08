@@ -45,6 +45,24 @@ export interface ModelSpec {
   readonly on_delete?: Readonly<Record<string, 'cascade' | 'restrict'>>;
   /** Fields that hold the CRM contact sent with this model's events: `{ "name": "name", "phone": "phone" }`. */
   readonly contact?: { readonly name?: string; readonly email?: string; readonly phone?: string };
+  /**
+   * What a person reads, per locale (P24-135): identifiers stay in English and the interface
+   * speaks each language. Anything missing falls back to the humanized identifier.
+   *   "labels": { "es": { "title": "Contactos", "singular": "Contacto",
+   *                       "fields": { "name": "Nombre" }, "enum": { "status": { "active": "Activo" } } } }
+   */
+  readonly labels?: Partial<Record<'es' | 'en', ModelLabels>>;
+}
+
+export interface ModelLabels {
+  /** The module's title (plural): «Contactos». */
+  readonly title?: string;
+  /** One record: «Contacto». */
+  readonly singular?: string;
+  /** Per field (belongs_to keys too: `"customer_id"`). */
+  readonly fields?: Readonly<Record<string, string>>;
+  /** Per enum field, per value. */
+  readonly enum?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 export interface AppSpec {
@@ -53,6 +71,13 @@ export interface AppSpec {
   readonly app: string;
   readonly framework?: string; // semver range of @solobrand/* the spec was written for
   readonly locales?: readonly ('es' | 'en')[];
+  /**
+   * Which rule pluralizes model names into tables and resources (P24-135). `"en"`: English, as
+   * identifiers are (`Contact` → `contacts`), whatever the locales. Absent or `"locale"`: the first
+   * locale's rule, as before (`Contact` → `contactes` in an `es` app) — kept so that existing apps'
+   * tables never move; `sb new` writes `"en"`. A model's `plural` still wins.
+   */
+  readonly naming?: 'en' | 'locale';
   /**
    * The app's currencies (ISO 4217): `base`, what it stores and charges in; `display`, the others
    * it also shows prices in (converted for display only). The daily cron keeps their rates.

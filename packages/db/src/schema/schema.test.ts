@@ -384,3 +384,56 @@ describe('Schema.raw', () => {
     expect(schema.state.names()).toEqual([]);
   });
 });
+
+describe('renameColumn (P24-135): ALTER … RENAME COLUMN, and the state follows', () => {
+  it('renames in place: rows, index and children REFERENCES follow; later migrations see the new name', async () => {
+    const db = sqliteDatabase();
+    const first = users();
+    first.create('posts', (t) => {
+      t.id();
+      t.foreignId('user_id').constrained();
+      t.string('titulo', 10).index();
+    });
+    await run(db, first.toSql());
+    db.raw.exec(`INSERT INTO users (email, name) VALUES ('a@x', 'A'); INSERT INTO posts (user_id, titulo) VALUES (1, 'hi')`);
+
+    const s = createSchema(first.state);
+    s.table('posts', (t) => t.renameColumn('titulo', 'title'));
+    s.table('users', (t) => t.renameColumn('id', 'user_key'));
+    expect(s.toSql()).toEqual(['ALTER TABLE "posts" RENAME COLUMN "titulo" TO "title"', 'ALTER TABLE "users" RENAME COLUMN "id" TO "user_key"']);
+    await run(db, s.toSql());
+    expect(db.columns('posts')).toEqual(['id', 'user_id', 'title']);
+    expect(db.raw.prepare('SELECT title FROM posts').all()).toEqual([{ title: 'hi' }]);
+    expect(() => db.raw.exec(`INSERT INTO posts (user_id, title) VALUES (1, 'way too long title')`)).toThrow(/CHECK/);
+
+    const posts = s.state.get('posts');
+    expect(posts?.columns.map((c) => c.name)).toEqual(['id', 'user_id', 'title']);
+    expect(posts?.columns.find((c) => c.name === 'title')).toMatchObject({ kind: 'string', length: 10 });
+    expect(posts?.indexes).toEqual([{ name: 'posts_titulo_index', columns: ['title'], unique: false }]);
+    expect(posts?.columns.find((c) => c.name === 'user_id')?.references).toMatchObject({ table: 'users', column: 'user_key' });
+
+    // A later rebuild of posts (drop the FK column) works from the followed state, keeping rows.
+    const later = createSchema(s.state);
+    later.table('posts', (t) => t.dropColumn('user_id'));
+    await run(db, later.toSql());
+    expect(db.raw.prepare('SELECT * FROM posts').all()).toEqual([{ id: 1, title: 'hi' }]);
+    expect(db.indexes('posts')).toEqual(['posts_titulo_index']);
+  });
+
+  it('rename then drop the old name in the same table() is an unknown column; target taken; inside create()', () => {
+    const s = users();
+    expect(errorKey(() => s.table('users', (t) => t.renameColumn('nope', 'x')))).toBe('db.schema.unknown_column');
+    expect(errorKey(() => createSchema(users().state).table('users', (t) => t.renameColumn('name', 'email')))).toBe('db.schema.duplicate_column');
+    expect(errorKey(() => createSchema(users().state).table('users', (t) => { t.renameColumn('name', 'full_name'); t.dropColumn('name'); }))).toBe('db.schema.unknown_column');
+    expect(errorKey(() => createSchema().create('t', (t) => { t.id(); t.renameColumn('a', 'b'); }))).toBe('db.schema.rename_in_create');
+    expect(errorKey(() => createSchema(users().state).table('users', (t) => t.renameColumn('name', 'a b')))).toBe('db.schema.invalid_identifier');
+    expect(schemaMessages.es['db.schema.rename_in_create']).toBeTruthy();
+    expect(schemaMessages.en['db.schema.rename_in_create']).toBeTruthy();
+  });
+
+  it('a table no migration created: only the ALTER, nothing to follow', () => {
+    const s = createSchema();
+    s.table('legacy', (t) => t.renameColumn('nombre', 'name'));
+    expect(s.toSql()).toEqual(['ALTER TABLE "legacy" RENAME COLUMN "nombre" TO "name"']);
+  });
+});

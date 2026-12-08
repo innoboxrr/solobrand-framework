@@ -82,7 +82,8 @@ cualquier IA) valida y autocompleta `app.json` mientras escribes.
 | `$schema` | `string` | Opcional. Ruta al JSON Schema. |
 | `app` | `string` | Nombre en kebab-case; se vuelve el nombre del paquete. |
 | `framework` | `string` | Opcional. Rango semver de `@solobrand/*` para el que se escribió. |
-| `locales` | `("es" \| "en")[]` | Idiomas de la app. El primero decide los plurales de las tablas. |
+| `locales` | `("es" \| "en")[]` | Idiomas de la app. El primero decide los plurales de las tablas, salvo con `naming: "en"`. |
+| `naming` | `"en" \| "locale"` | Opcional (P24-135). `"en"`: los modelos se pluralizan en inglés, como todo identificador (`Contact` → `contacts`), sea cual sea el idioma. Sin la clave (o `"locale"`): la regla del primer idioma, como antes (`Contact` → `contactes` en una app `es`), para que las tablas de las apps que ya existen no se muevan. `sb new` escribe `"en"`. El `plural` de un modelo sigue mandando. |
 | `currency` | `{ base, display? }` | Monedas ISO 4217: `base`, en la que guarda y cobra; `display`, las otras en que también muestra precios (sólo conversión para mostrar, sin la base ni repetidas). El cron diario de `src/worker.ts` mantiene sus tipos de cambio en `exchange_rates` con el servicio `fx.rates` de SoloBrand (sin costo); `readExchangeRates` y `convert` de `@solobrand/core` los usan. Sin `currency`, o sin la app enlazada a SoloBrand, el cron no hace nada. Si las monedas cambian en el panel (un ajuste en D1), la app provee la parte host `currency` (host 1.1) y el cron la usa antes que `app.json`, que queda como valor por defecto (precedencia: parte host → `currencySourceToken` → `app.json`); `currenciesView` arma la respuesta pública (base, monedas a elegir, tasas con `stale`) y refresca en segundo plano. En el navegador, `useCurrencies(url)`, `<Converted>` y `<ChargedIn>` de `@solobrand/react` muestran el precio convertido («≈», con la fecha de su tasa) y en qué moneda se cobra. Una app anterior recibe el cron con `sb upgrade` (codemod 0.1.18 de `src/worker.ts`). |
 | `auth` | objeto | Qué partes de la autenticación se encienden (abajo). |
 | `models` | objeto | Un modelo por clave, en PascalCase singular (`Booking`, `Customer`). |
@@ -115,6 +116,7 @@ Más en [Autenticación](./auth/) y [Tokens de API y alcances](./auth/tokens).
 | `soft_deletes` | `boolean` | Borrado suave (`deleted_at`): las filas borradas no existen para la API. |
 | `searchable` | `string[]` | Campos para `?q=` en el `index` (hoy se busca en el primero). |
 | `ui` | `boolean` | Por defecto `true`: genera también el módulo de React. |
+| `labels` | objeto | Opcional (P24-135). Lo que lee una persona, por idioma: `{ "es": { "title": "Contactos", "singular": "Contacto", "fields": { "name": "Nombre" }, "enum": { "status": { "active": "Activo" } } } }`. Los identificadores siguen en inglés y cada catálogo generado (`web/src/modules/<módulo>/i18n.<idioma>.json`) dice su palabra; lo que no diga queda con el identificador humanizado («Name»). Un campo, un enum o un valor que el modelo no tiene es un error. |
 
 ::: warning Cerrado por defecto
 Lo que `policy` no concede, se niega. No hay forma de «abrir todo»: cada acción pública,
@@ -232,7 +234,8 @@ de cada modelo, `ui: true`) todavía no están en `main`; el generador las salta
   `GET /api/bookings/:id`, `POST`, `PATCH /api/bookings/:id`, `DELETE` (responde `204`).
 - `index` responde `{ data, meta }` y acepta `?page`, `?per_page` (≤ 100) y `?q`.
 - Las tablas son el plural en snake_case según el primer idioma: `es` → `Cliente` →
-  `clientes`, `Profesional` → `profesionales`; `en` → `Category` → `categories`.
+  `clientes`, `Profesional` → `profesionales`; `en` → `Category` → `categories`. Con
+  `naming: "en"` siempre en inglés (`Contact` → `contacts`).
 - Las migraciones tienen fecha fija y van padres primero, así la salida es idéntica byte a
   byte. Se ordenan después de las de auth (que crean `users`).
 

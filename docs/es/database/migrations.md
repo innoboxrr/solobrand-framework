@@ -130,6 +130,7 @@ Todas las columnas son `NOT NULL` salvo que llames `.nullable()`.
 | `softDeletes()` | `deleted_at` nullable | |
 | `unique(cols, name?)`, `index(cols, name?)` | `CREATE [UNIQUE] INDEX` | |
 | `dropColumn(name)` | `ALTER TABLE … DROP COLUMN` o reconstrucción | |
+| `renameColumn(from, to)` | `ALTER TABLE … RENAME COLUMN` | Sólo en `table()`, antes de lo que se agregue o quite. El estado del esquema la sigue (tipo, nulos, default, índices y las `REFERENCES` de otras tablas pasan al nombre nuevo), así que una migración posterior ve la columna con su nombre nuevo (P24-135). |
 
 Modificadores de columna: `.nullable()`, `.default(value)`, `.unique()`, `.index()`.
 

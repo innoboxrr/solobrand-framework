@@ -60,15 +60,20 @@ export function crudMessages(locale: Locale): Catalog {
   return out;
 }
 
-/** The module's own keys: title, singular, a label per field, a label per enum value. */
-export function moduleMessages(m: UiModel, _locale: Locale): Catalog {
+/**
+ * The module's own keys: title, singular, a label per field, a label per enum value. The words
+ * come from the model's `labels` for that locale (P24-135); what it does not say is the humanized
+ * identifier, as before.
+ */
+export function moduleMessages(m: UiModel, locale: Locale): Catalog {
+  const labels = m.info.spec.labels?.[locale];
   const out: Record<string, string> = {
-    [key(m, 'title')]: humanize(m.module.replace(/-/g, '_')),
-    [key(m, 'singular')]: humanize(m.name),
+    [key(m, 'title')]: labels?.title ?? humanize(m.module.replace(/-/g, '_')),
+    [key(m, 'singular')]: labels?.singular ?? humanize(m.name),
   };
   for (const f of m.all) {
-    out[fieldKey(m, f.name)] = humanize(f.name);
-    for (const v of f.values) out[key(m, `enum.${f.name}.${v}`)] = humanize(v.replace(/[\s.-]+/g, '_'));
+    out[fieldKey(m, f.name)] = labels?.fields?.[f.name] ?? humanize(f.name);
+    for (const v of f.values) out[key(m, `enum.${f.name}.${v}`)] = labels?.enum?.[f.name]?.[v] ?? humanize(v.replace(/[\s.-]+/g, '_'));
   }
   return out;
 }

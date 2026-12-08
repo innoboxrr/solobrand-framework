@@ -39,7 +39,14 @@
           "en"
         ]
       },
-      "description": "The first locale also drives table plurals."
+      "description": "The first locale drives table plurals unless naming is \"en\"."
+    },
+    "naming": {
+      "enum": [
+        "en",
+        "locale"
+      ],
+      "description": "Which rule pluralizes model names into tables and resources: \"en\" (English, like every identifier) or \"locale\" (the first locale; the default, so existing tables never move). sb new writes \"en\". A model plural still wins."
     },
     "currency": {
       "type": "object",
@@ -420,6 +427,91 @@
             },
             "phone": {
               "type": "string"
+            }
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What a person reads, per locale: identifiers stay in English, the interface speaks each language. Missing words fall back to the humanized identifier.",
+          "properties": {
+            "es": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "Module title (plural)."
+                },
+                "singular": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "One record."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "description": "Field (or belongs_to key) → label."
+                },
+                "enum": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "description": "Enum field → value → label."
+                }
+              }
+            },
+            "en": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "Module title (plural)."
+                },
+                "singular": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "One record."
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "description": "Field (or belongs_to key) → label."
+                },
+                "enum": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "description": "Enum field → value → label."
+                }
+              }
             }
           }
         }

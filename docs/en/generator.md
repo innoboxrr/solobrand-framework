@@ -70,7 +70,8 @@ The JSON Schema lives in the generator package (`schema/app.schema.json`); point
 | `$schema` | string | Optional. The JSON Schema, for editors. |
 | `app` | string | **Required.** kebab-case; becomes the package name. |
 | `framework` | string | Optional. The semver range of `@solobrand/*` the spec was written for. |
-| `locales` | `("es" \| "en")[]` | The app's languages. The first one also decides how table names are pluralized. |
+| `locales` | `("es" \| "en")[]` | The app's languages. The first one also decides how table names are pluralized, unless `naming` is `"en"`. |
+| `naming` | `"en" \| "locale"` | Optional (P24-135). `"en"`: model names are pluralized in English, like every identifier (`Contact` → `contacts`), whatever the locales. Absent (or `"locale"`): the first locale's rule, as before (`Contact` → `contactes` in an `es` app), so existing apps' tables never move. `sb new` writes `"en"`. A model's `plural` still wins. |
 | `currency` | `{ base, display? }` | ISO 4217 currencies: `base`, the one it stores and charges in; `display`, the others it also shows prices in (converted for display only; not the base, no repeats). The daily cron of `src/worker.ts` keeps their exchange rates in `exchange_rates` through SoloBrand's `fx.rates` service (no charge); `readExchangeRates` and `@solobrand/core`'s `convert` use them. Without `currency`, or with the app not linked to SoloBrand, the cron does nothing. When the currencies change in the panel (a setting in D1), the app provides the host's `currency` part (host 1.1) and the cron uses it before app.json, which is only the default (precedence: host part → `currencySourceToken` → app.json); `currenciesView` builds the public answer (base, currencies to choose, rates with `stale`) and refreshes in the background. In the browser, `@solobrand/react`'s `useCurrencies(url)`, `<Converted>` and `<ChargedIn>` show the converted price («≈», with its rate's date) and the currency it is charged in. An older app gets the cron through `sb upgrade` (the 0.1.18 codemod of `src/worker.ts`). |
 | `auth` | object | `sessions` (boolean), `api_tokens` (`false` or `{ "scopes": [...] }`), `verify_email` (boolean), `registration` (`"open"`, `"invite"` or `"closed"`). |
 | `models` | object | **Required.** PascalCase singular names → model specs. |
@@ -90,6 +91,7 @@ The JSON Schema lives in the generator package (`schema/app.schema.json`); point
 | `soft_deletes` | `destroy` sets `deleted_at` instead of deleting the row. |
 | `searchable` | Fields `?q=` searches on `index`. |
 | `ui` | Generate the React module (default `true`). |
+| `labels` | Optional (P24-135). What a person reads, per locale: `{ "es": { "title": "Contactos", "singular": "Contacto", "fields": { "name": "Nombre" }, "enum": { "status": { "active": "Activo" } } } }`. Identifiers stay English and each generated catalog (`web/src/modules/<module>/i18n.<locale>.json`) says its word; anything left out is the humanized identifier ("Name"). A field, enum or value the model lacks is an error. |
 
 Anything not granted by `policy` is **denied**. A model with no `policy` exposes nothing.
 
@@ -183,7 +185,7 @@ Conventions:
 
 - Resources live under `/api/<kebab plural>`: `GET /api/bookings` (index), `POST` (store, 201), `GET /api/bookings/:id` (show), `PATCH` (update), `DELETE` (destroy, 204).
 - `index` answers `{ data, meta }` and reads `?page`, `?per_page` (at most 100, default 15) and `?q`.
-- Table names are the snake-case plural of the model in the app's first locale (`es`: `Cliente` → `clientes`, `Profesional` → `profesionales`; `en`: `Category` → `categories`).
+- Table names are the snake-case plural of the model in the app's first locale (`es`: `Cliente` → `clientes`, `Profesional` → `profesionales`; `en`: `Category` → `categories`). With `naming: "en"` always English (`Contact` → `contacts`).
 - Gate subjects are the model names and abilities are the action names; `app/policies/index.ts` registers `gate.policy('Booking', BookingPolicy)`.
 
 ### A generated FormRequest
