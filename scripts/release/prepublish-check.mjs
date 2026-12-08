@@ -92,6 +92,17 @@ export async function checkPackage(pkg, ctx) {
       }
     }
   }
+  // The generator stamps GENERATOR_VERSION into every app's manifest: a build whose constant is
+  // not this package's version would publish a generator that says it is another (0.1.26 went
+  // out saying 0.1.25 because the release skipped version.mjs; P24-66).
+  if (m.name === '@solobrand/generator' && files.length > 0) {
+    const built = join(dist, 'manifest', 'version.js');
+    const src = (await exists(built)) ? await readFile(built, 'utf8') : '';
+    const found = /GENERATOR_VERSION\s*=\s*['"]([^'"]*)['"]/.exec(src)?.[1];
+    if (found !== m.version) {
+      problems.push(`${where}: dist says GENERATOR_VERSION ${found ?? '(none)'}, package.json says ${m.version} (run node scripts/release/sync-generator-version.mjs, then build)`);
+    }
+  }
   if (ctx.version) {
     for (const field of ['dependencies', 'peerDependencies']) {
       for (const [dep, range] of Object.entries(m[field] ?? {})) {

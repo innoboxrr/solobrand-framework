@@ -10,13 +10,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "node scripts/release/sync-generator-version.mjs && tsc -b",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run --testTimeout=30000",
     "coverage": "vitest run --coverage --testTimeout=30000",
     "golden": "node golden/run.mjs",
     "changeset": "changeset",
-    "release": "npm run build && changeset publish"
+    "release": "npm run build && changeset publish",
+    "version-packages": "node scripts/release/version.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.11",

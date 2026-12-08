@@ -80,6 +80,26 @@ describe('checkRepo (the publish gate)', () => {
     assert.match(r.packages[0].problems.join('\n'), /notImplemented\(/);
   });
 
+  it('REFUSES a generator whose built GENERATOR_VERSION is not its package version (P24-66)', async () => {
+    const root = await fixture([{ dir: 'generator', name: '@solobrand/generator', version: '0.1.26' }]);
+    const built = join(root, 'packages/generator/dist/manifest');
+    await mkdir(built, { recursive: true });
+    await writeFile(join(built, 'version.js'), "export const GENERATOR_VERSION = '0.1.25';\n");
+    let r = await checkRepo(root);
+    assert.equal(r.ok, false);
+    assert.match(r.packages[0].problems.join('\n'), /GENERATOR_VERSION 0\.1\.25.*0\.1\.26/);
+    await writeFile(join(built, 'version.js'), "export const GENERATOR_VERSION = '0.1.26';\n");
+    r = await checkRepo(root);
+    assert.equal(r.ok, true, JSON.stringify(r));
+  });
+
+  it('REFUSES a generator build with no GENERATOR_VERSION (P24-66)', async () => {
+    const root = await fixture([{ dir: 'generator', name: '@solobrand/generator' }]);
+    const r = await checkRepo(root);
+    assert.equal(r.ok, false);
+    assert.match(r.packages[0].problems.join('\n'), /GENERATOR_VERSION \(none\)/);
+  });
+
   it('REFUSES a README without a Status section', async () => {
     const root = await fixture([{ dir: 'db', name: '@solobrand/db', readme: '# @solobrand/db\n\n## Usage\nx\n' }]);
     const r = await checkRepo(root);

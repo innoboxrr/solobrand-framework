@@ -158,7 +158,14 @@ reference runner (`codemods/runner.mjs`) was removed with that change.
   / left);
 - `main`, `types` or `bin` point at files the build did not produce, `files` lacks `dist`,
   or `license` / `repository` (needed for provenance) is missing;
-- the packages are not all on one version, or an internal dependency is not on it.
+- the packages are not all on one version, or an internal dependency is not on it;
+- `@solobrand/generator`'s built `GENERATOR_VERSION` is not its `package.json` version (P24-66:
+  0.1.26 went out saying 0.1.25 because its version commit ran `changeset version` directly).
+
+**Versioning by hand** (when the bot cannot open the version PR): run `npm run version-packages`
+(= `scripts/release/version.mjs`), never a bare `npx changeset version`. `npm run build` also
+rewrites `GENERATOR_VERSION` from `package.json` before compiling, so a stale constant shows up
+as a diff to commit, and the gate refuses it if it reaches a tarball.
 
 `--only @solobrand/core` checks one package; `--json` for machines.
 
