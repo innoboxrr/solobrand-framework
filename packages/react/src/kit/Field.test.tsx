@@ -258,3 +258,39 @@ describe('label / error shorthand (the generator props)', () => {
     expect(screen.getByRole('combobox', { name: 'Plan' })).toBeTruthy();
   });
 });
+
+describe('Select is named by its label, not its placeholder (P24-131)', () => {
+  const options = [{ value: 'a', label: 'Active' }];
+  it('the label names it, the placeholder is only the empty option', () => {
+    render(<Select label="Status" placeholder="Pick one" options={options} />);
+    const select = screen.getByRole('combobox', { name: 'Status' });
+    expect(select.hasAttribute('aria-label')).toBe(false);
+  });
+  it('hideLabel keeps the label for screen readers (Input, Textarea and Select)', () => {
+    render(
+      <>
+        <Select label="Status" hideLabel placeholder="Pick one" options={options} />
+        <Input label="Search" hideLabel />
+        <Textarea label="Notes" hideLabel />
+      </>,
+    );
+    expect(screen.getByRole('combobox', { name: 'Status' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Search' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toBeTruthy();
+    expect(Array.from(document.querySelectorAll('.sb-field__label')).every((l) => l.classList.contains('sb-sr-only'))).toBe(true);
+  });
+  it('with no name at all, the placeholder names it; an own aria-label or a Field wins', () => {
+    render(
+      <>
+        <Select placeholder="Status" options={options} />
+        <Select placeholder="Pick one" aria-label="Country" options={options} />
+        <Field label="City">
+          <Select placeholder="Pick one" options={options} />
+        </Field>
+      </>,
+    );
+    expect(screen.getByRole('combobox', { name: 'Status' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Country' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'City' }).hasAttribute('aria-label')).toBe(false);
+  });
+});

@@ -46,6 +46,11 @@ Lo que exporta el paquete:
 | `LoginPage`, `RegisterPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `VerifyEmailPage` | Las pantallas de la cuenta |
 | `Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState`, `Badge` | El kit de componentes, claro/oscuro con variables CSS |
 
+`Input`, `Textarea` y `Select` aceptan `label` (los envuelve en un `Field`) y `hideLabel`, que oculta
+el label a la vista y lo deja para el lector de pantalla. Un `Select` se nombra por su label, nunca
+por la opción que enseña: si no tiene label, ni `aria-label`, ni `aria-labelledby`, su `placeholder`
+pasa a ser su nombre (P24-131); lo correcto es `label` con `hideLabel`.
+
 ### `useAuth()`
 
 ```ts

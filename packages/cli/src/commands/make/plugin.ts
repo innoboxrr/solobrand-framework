@@ -52,7 +52,7 @@ export function pluginFiles(kind: 'plugin' | 'theme', id: string, app: string, a
   if (kind === 'theme') {
     return {
       [`${dir}/theme.json`]: `${JSON.stringify(manifest, null, 2)}\n`,
-      [`${dir}/web/index.ts`]: `/** What this theme adds to the site (its templates, sections, tokens). The app decides the shape. */\nexport default {};\n`,
+      [`${dir}/web/index.tsx`]: `/** What this theme adds to the site (its templates, sections, tokens). The app decides the shape. */\nexport default {};\n`,
     };
   }
   Object.assign(manifest, { requires: {}, permissions: [`${module}.view`, `${module}.manage`], settings: {}, services: [], events: { emits: [], listens: [] } });
@@ -65,7 +65,7 @@ export function pluginFiles(kind: 'plugin' | 'theme', id: string, app: string, a
     [`${dir}/migrations/index.ts`]:
       `import type { Migration } from '@solobrand/db';\n\n` +
       `/** Its own tables only, named ${prefix}_… (migration names: <date>_${prefix}_…). */\nexport const migrations: readonly Migration[] = [];\n`,
-    [`${dir}/web/index.ts`]: `/** What this plugin adds to the panel and the site (routes, menu, sections). The app decides the shape. */\nexport default {};\n`,
+    [`${dir}/web/index.tsx`]: `/** What this plugin adds to the panel and the site (routes, menu, sections). The app decides the shape. */\nexport default {};\n`,
     [`${dir}/lang/es.json`]: '{}\n',
     [`${dir}/lang/en.json`]: '{}\n',
   };

@@ -79,7 +79,7 @@ describe('sb make:plugin / make:theme', () => {
       'plugins/a.b.c/lang/es.json',
       'plugins/a.b.c/migrations/index.ts',
       'plugins/a.b.c/plugin.json',
-      'plugins/a.b.c/web/index.ts',
+      'plugins/a.b.c/web/index.tsx',
     ]);
   });
 });

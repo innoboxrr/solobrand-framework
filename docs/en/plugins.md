@@ -36,7 +36,10 @@ plugins/acme.shop.coupons/
 ```
 
 `sb make:plugin acme.shop.coupons` creates it with a manifest targeting **this** app, and the first
-time wires the plugin migrations into `database/index.ts`. `sb make:theme acme.shop.aurora` creates
+time wires the plugin migrations into `database/index.ts`. Its web entry is `web/index.tsx` (ready
+for JSX), and `sb new`'s `tailwind.config.ts` scans `plugins/*/web` and `themes/*/web`, so the
+classes of a plugin's screens reach the CSS (since 0.1.27; `sb upgrade`'s codemod adds it to an
+older app). `sb make:theme acme.shop.aurora` creates
 a theme.
 
 ## The manifest (`plugin.json`)

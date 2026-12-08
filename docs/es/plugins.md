@@ -36,7 +36,10 @@ plugins/acme.store.coupons/
 ```
 
 `sb make:plugin acme.store.coupons` la crea con un manifiesto que apunta a **esta** app, y la
-primera vez conecta las migraciones de los plugins en `database/index.ts`.
+primera vez conecta las migraciones de los plugins en `database/index.ts`. Su entrada web es
+`web/index.tsx` (lista para JSX), y el `tailwind.config.ts` de `sb new` escanea `plugins/*/web` y
+`themes/*/web`, así que las clases de las pantallas de un plugin entran al CSS (desde 0.1.27; el
+codemod de `sb upgrade` lo agrega a una app anterior).
 `sb make:theme acme.store.aurora` crea un tema.
 
 ## El manifiesto (`plugin.json`)
