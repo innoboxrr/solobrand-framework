@@ -4,4 +4,4 @@
  * node:fs in the build). The release's version step rewrites it (scripts/release/version.mjs,
  * `syncGeneratorVersion`, P24-66): never bump it by hand.
  */
-export const GENERATOR_VERSION = '0.1.29';
+export const GENERATOR_VERSION = '0.1.30';
