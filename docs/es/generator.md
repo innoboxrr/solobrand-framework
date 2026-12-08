@@ -410,6 +410,23 @@ La lista de palabras está en `packages/generator/src/checks/spanish-words.ts` (
 // sb-allow-identifier: monterrey
 ```
 
+## Huecos como datos: `sb huecos`, `sb edit` y quién lee cada contrato
+
+Para que el chat de SoloBrand, el estudio de la app y el Claude del cliente editen el repositorio de
+una app sin tocar el esqueleto (P24-121/122, desde 0.1.30):
+
+| Contrato | Qué es | Quién lo produce | Quién lo lee |
+|---|---|---|---|
+| `huecos@1` (`sb huecos --json`) | Cada archivo del manifiesto con su dueño (`generated`: sólo sus huecos son de la app; `once`: entero de la app), sus huecos (nombre, líneas de apertura y cierre, número de líneas, sha256 del cuerpo), marcadores rotos, huecos desconocidos o faltantes y si el esqueleto fue editado. Todo archivo fuera del manifiesto es de la app | el generador | SoloBrand (estudio y chat, para saber qué puede editar) y la Action de compilación |
+| `sb edit --from edits.json` | Ediciones `{file, hueco, body}` (cuerpo de un hueco de un archivo generado) o `{file, contents}` (un archivo entero de la app), aplicadas **todas o ninguna**; luego `guard` sobre el resultado. Rechazos con código estable: `invalid_edit`, `path_not_allowed` (rutas absolutas, `..`, `.solobrand/`, `.git/`, `node_modules/`, `app.json`), `skeleton_is_generated`, `file_missing`, `not_generated`, `broken_markers`, `unknown_hueco`, `duplicate_edit`. Salida 0 aplicado, 1 rechazado, 2 entrada inválida | la CLI | la Action: el chat empuja una rama, la Action corre `sb edit` (si trae `edits.json`), `sb guard`, `sb build` y sólo entonces se fusiona y despliega. No es un servicio de SoloBrand |
+| `sb guard --json` | Hallazgos `{kind, path, line, messageKey, params, message}` con salida 0/1 | la CLI | la Action (paso propio en `solobrand-deploy.yml`, antes del build) |
+| `conformance/huecos.json` (`@solobrand/generator/conformance/huecos.json`) | Vectores: un texto → sus huecos (nombre, línea, cuerpo, sha256), problemas de marcadores y el esqueleto que hashea el manifiesto | el generador (una prueba lo fija a `scanHuecos`) | la prueba PHP de SoloBrand (`Support/Framework/Huecos.php`), que sólo sirve para la vista previa rápida del editor y debe leer exactamente igual |
+
+La **autoridad es la Action**: la vista previa del editor puede equivocarse, el `guard` de la
+compilación no. Un marcador de hueco es una línea entera que **empieza** con un comentario (`//`,
+`/*`, `{/*`, `#`, `<!--`) seguido de `@hueco <nombre>` o `@fin-hueco`; un `@hueco` después de código o
+sin comentario no es marcador.
+
 ## Regenerar sin miedo
 
 El flujo de trabajo de todos los días:

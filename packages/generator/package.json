@@ -12,11 +12,13 @@
       "import": "./dist/index.js"
     },
     "./schema/app.schema.json": "./schema/app.schema.json",
+    "./conformance/huecos.json": "./conformance/huecos.json",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "schema",
+    "conformance",
     "README.md"
   ],
   "sideEffects": false,

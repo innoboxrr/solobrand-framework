@@ -1,0 +1,321 @@
+{
+  "contract": "huecos@1",
+  "about": "Conformance vectors of the hueco markers of @solobrand/generator. For each text: the well-formed huecos (name, 1-based line of the opening marker, body = lines between the markers joined with \\n, CRLF read as LF; sha256 hex of the body), the marker problems, and the skeleton (every hueco body removed, markers kept) the manifest hashes. A reader of huecos must give exactly these.",
+  "vectors": [
+    {
+      "name": "empty file",
+      "text": "",
+      "huecos": [],
+      "problems": [],
+      "skeleton": ""
+    },
+    {
+      "name": "no huecos",
+      "text": "export const x = 1;\n",
+      "huecos": [],
+      "problems": [],
+      "skeleton": "export const x = 1;\n"
+    },
+    {
+      "name": "line comment, empty body",
+      "text": "a\n  // @hueco store.handle\n  // @fin-hueco\nb\n",
+      "huecos": [
+        {
+          "name": "store.handle",
+          "line": 2,
+          "body": "",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "problems": [],
+      "skeleton": "a\n  // @hueco store.handle\n  // @fin-hueco\nb\n"
+    },
+    {
+      "name": "line comment, body",
+      "text": "f() {\n    // @hueco store.handle\n    const x = 1;\n\n    return x;\n    // @fin-hueco\n}\n",
+      "huecos": [
+        {
+          "name": "store.handle",
+          "line": 2,
+          "body": "    const x = 1;\n\n    return x;",
+          "sha256": "2364b263e767e1c1edafc5376b9a4350de94e276732bba5f4cb3f571040cb348"
+        }
+      ],
+      "problems": [],
+      "skeleton": "f() {\n    // @hueco store.handle\n    // @fin-hueco\n}\n"
+    },
+    {
+      "name": "block comment",
+      "text": "/* @hueco a */\nbody\n/* @fin-hueco */\n",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "body",
+          "sha256": "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"
+        }
+      ],
+      "problems": [],
+      "skeleton": "/* @hueco a */\n/* @fin-hueco */\n"
+    },
+    {
+      "name": "jsx comment",
+      "text": "<div>\n  {/* @hueco page.body */}\n  <p>hi</p>\n  {/* @fin-hueco */}\n</div>\n",
+      "huecos": [
+        {
+          "name": "page.body",
+          "line": 2,
+          "body": "  <p>hi</p>",
+          "sha256": "b6292a47e23e3a93b59ee7e799ca3438185005f4be1a9e69256a54d532ffa046"
+        }
+      ],
+      "problems": [],
+      "skeleton": "<div>\n  {/* @hueco page.body */}\n  {/* @fin-hueco */}\n</div>\n"
+    },
+    {
+      "name": "hash comment",
+      "text": "# @hueco env\nKEY=1\n# @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "env",
+          "line": 1,
+          "body": "KEY=1",
+          "sha256": "ff7accc0f2ab87bb171e59eff4738352966ee35dbad6b9a775d3de464e6192fc"
+        }
+      ],
+      "problems": [],
+      "skeleton": "# @hueco env\n# @fin-hueco\n"
+    },
+    {
+      "name": "html comment",
+      "text": "<!-- @hueco head -->\n<meta>\n<!-- @fin-hueco -->\n",
+      "huecos": [
+        {
+          "name": "head",
+          "line": 1,
+          "body": "<meta>",
+          "sha256": "b70d88d6fc9bbd55f904a388f03bcc424417dd70a9ed2aa0dfc4147a78d0c941"
+        }
+      ],
+      "problems": [],
+      "skeleton": "<!-- @hueco head -->\n<!-- @fin-hueco -->\n"
+    },
+    {
+      "name": "crlf line endings",
+      "text": "// @hueco a\r\nx\r\n// @fin-hueco\r\n",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "x",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        }
+      ],
+      "problems": [],
+      "skeleton": "// @hueco a\n// @fin-hueco\n"
+    },
+    {
+      "name": "tabs before the marker",
+      "text": "\t\t// @hueco a\n\t\tx\n\t\t// @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "\t\tx",
+          "sha256": "17f64e929449814685a81f98dff051cf6a37ac516bd2eaa4c992f1a62e52a3b9"
+        }
+      ],
+      "problems": [],
+      "skeleton": "\t\t// @hueco a\n\t\t// @fin-hueco\n"
+    },
+    {
+      "name": "name characters",
+      "text": "// @hueco a.b_c:d-E9\n// @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "a.b_c:d-E9",
+          "line": 1,
+          "body": "",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "problems": [],
+      "skeleton": "// @hueco a.b_c:d-E9\n// @fin-hueco\n"
+    },
+    {
+      "name": "name stops at the first other character",
+      "text": "// @hueco a/b more words\nx\n// @fin-hueco trailing text\n",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "x",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        }
+      ],
+      "problems": [],
+      "skeleton": "// @hueco a/b more words\n// @fin-hueco trailing text\n"
+    },
+    {
+      "name": "two huecos",
+      "text": "// @hueco one\n1\n// @fin-hueco\nmid\n// @hueco two\n2\n// @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "one",
+          "line": 1,
+          "body": "1",
+          "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+        },
+        {
+          "name": "two",
+          "line": 5,
+          "body": "2",
+          "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+        }
+      ],
+      "problems": [],
+      "skeleton": "// @hueco one\n// @fin-hueco\nmid\n// @hueco two\n// @fin-hueco\n"
+    },
+    {
+      "name": "not a marker: code before the comment",
+      "text": "const s = '// @hueco a';\nconst t = '// @fin-hueco';\n",
+      "huecos": [],
+      "problems": [],
+      "skeleton": "const s = '// @hueco a';\nconst t = '// @fin-hueco';\n"
+    },
+    {
+      "name": "not a marker: no comment",
+      "text": "@hueco a\nx\n@fin-hueco\n",
+      "huecos": [],
+      "problems": [],
+      "skeleton": "@hueco a\nx\n@fin-hueco\n"
+    },
+    {
+      "name": "not a marker: inside a string after code",
+      "text": "x(); // @hueco a\ny\n// @fin-hueco\n",
+      "huecos": [],
+      "problems": [
+        {
+          "line": 3,
+          "kind": "unopened"
+        }
+      ],
+      "skeleton": "x(); // @hueco a\ny\n// @fin-hueco\n"
+    },
+    {
+      "name": "marker with no name is not an opening",
+      "text": "// @hueco\nx\n// @fin-hueco\n",
+      "huecos": [],
+      "problems": [
+        {
+          "line": 3,
+          "kind": "unopened"
+        }
+      ],
+      "skeleton": "// @hueco\nx\n// @fin-hueco\n"
+    },
+    {
+      "name": "unclosed",
+      "text": "// @hueco a\nx\n",
+      "huecos": [],
+      "problems": [
+        {
+          "line": 1,
+          "kind": "unclosed",
+          "name": "a"
+        }
+      ],
+      "skeleton": "// @hueco a\nx\n"
+    },
+    {
+      "name": "unopened",
+      "text": "x\n// @fin-hueco\n",
+      "huecos": [],
+      "problems": [
+        {
+          "line": 2,
+          "kind": "unopened"
+        }
+      ],
+      "skeleton": "x\n// @fin-hueco\n"
+    },
+    {
+      "name": "nested",
+      "text": "// @hueco a\n// @hueco b\nx\n// @fin-hueco\n// @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "b",
+          "line": 2,
+          "body": "x",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        }
+      ],
+      "problems": [
+        {
+          "line": 2,
+          "kind": "nested",
+          "name": "b"
+        },
+        {
+          "line": 5,
+          "kind": "unopened"
+        }
+      ],
+      "skeleton": "// @hueco a\n// @hueco b\n// @fin-hueco\n// @fin-hueco\n"
+    },
+    {
+      "name": "duplicate name",
+      "text": "// @hueco a\n1\n// @fin-hueco\n// @hueco a\n2\n// @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "1",
+          "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+        },
+        {
+          "name": "a",
+          "line": 4,
+          "body": "2",
+          "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+        }
+      ],
+      "problems": [
+        {
+          "line": 4,
+          "kind": "duplicate",
+          "name": "a"
+        }
+      ],
+      "skeleton": "// @hueco a\n// @fin-hueco\n// @hueco a\n// @fin-hueco\n"
+    },
+    {
+      "name": "fin-hueco needs a word boundary",
+      "text": "// @hueco a\n// @fin-huecos\nx\n// @fin-hueco\n",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "// @fin-huecos\nx",
+          "sha256": "129bb9b18a0431009523f6b496da750eb12a3bd48192f2876ff31c2d1383798a"
+        }
+      ],
+      "problems": [],
+      "skeleton": "// @hueco a\n// @fin-hueco\n"
+    },
+    {
+      "name": "a marker in the last line without newline",
+      "text": "// @hueco a\nx\n// @fin-hueco",
+      "huecos": [
+        {
+          "name": "a",
+          "line": 1,
+          "body": "x",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        }
+      ],
+      "problems": [],
+      "skeleton": "// @hueco a\n// @fin-hueco"
+    }
+  ]
+}

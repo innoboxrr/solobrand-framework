@@ -10,6 +10,7 @@ import { locale, t } from '../../output/messages.js';
 import { nodeFileSystem, OutsideRootError, posixRoot } from '../support/fs.js';
 import { countAppPlugins, pluginFindingText, verifyAppPlugins } from '../verify/plugins.js';
 import { cliVersion } from '../new/index.js';
+import { makeEditCommand, makeHuecosCommand } from './huecos.js';
 import { pruneObsolete, readPending, terminalConfirm, writePending } from './prune.js';
 
 function isGeneratorKey(key: string): key is GeneratorMessageKey {
@@ -207,4 +208,6 @@ export const generatorCommands: readonly Command[] = [
   makeCheckCommand('guard', guard),
   makeCheckCommand('audit', audit),
   makeFixCommand(),
+  makeHuecosCommand(),
+  makeEditCommand(),
 ];

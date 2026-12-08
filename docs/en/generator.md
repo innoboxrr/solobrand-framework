@@ -390,6 +390,22 @@ export function apiRoutes(router: Router): void {
 
 The point of `audit` is that a reviewer — person or AI — can trust that every unmarked route, request and policy came from `app.json` and carries its guarantees.
 
+## Huecos as data: `sb huecos`, `sb edit` and who reads each contract
+
+So that SoloBrand's chat, the app studio and the client's Claude can edit an app's repository without
+touching the skeleton (P24-121/122, since 0.1.30):
+
+| Contract | What it is | Produced by | Read by |
+|---|---|---|---|
+| `huecos@1` (`sb huecos --json`) | Every manifest file with its owner (`generated`: only its huecos are the app's; `once`: wholly the app's), its huecos (name, opening and closing lines, line count, sha256 of the body), broken markers, unknown or missing huecos, and whether the skeleton was edited. Any file outside the manifest is the app's | the generator | SoloBrand (studio and chat, to know what it may edit) and the build Action |
+| `sb edit --from edits.json` | Edits `{file, hueco, body}` (the body of a generated file's hueco) or `{file, contents}` (a whole file of the app), applied **all or nothing**, then `guard` on the result. Refusals with stable codes: `invalid_edit`, `path_not_allowed` (absolute paths, `..`, `.solobrand/`, `.git/`, `node_modules/`, `app.json`), `skeleton_is_generated`, `file_missing`, `not_generated`, `broken_markers`, `unknown_hueco`, `duplicate_edit`. Exit 0 applied, 1 refused, 2 bad input | the CLI | the Action: the chat pushes a branch, the Action runs `sb edit` (when it carries `edits.json`), `sb guard`, `sb build`, and only then merges and deploys. Not a SoloBrand service |
+| `sb guard --json` | Findings `{kind, path, line, messageKey, params, message}`, exit 0/1 | the CLI | the Action (its own step in `solobrand-deploy.yml`, before the build) |
+| `conformance/huecos.json` (`@solobrand/generator/conformance/huecos.json`) | Vectors: a text → its huecos (name, line, body, sha256), marker problems and the skeleton the manifest hashes | the generator (a test pins it to `scanHuecos`) | SoloBrand's PHP test (`Support/Framework/Huecos.php`), which only serves the editor's quick preview and must read exactly the same |
+
+The **Action is the authority**: the editor's preview may be wrong, the build's `guard` is not. A
+hueco marker is a whole line that **starts** with a comment (`//`, `/*`, `{/*`, `#`, `<!--`) followed by
+`@hueco <name>` or `@fin-hueco`; an `@hueco` after code or without a comment is not a marker.
+
 ## Regenerating safely
 
 The loop is always the same: edit `app.json`, regenerate, check, test.

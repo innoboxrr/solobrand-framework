@@ -47,8 +47,13 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts
 
-      - name: Verify (generated code untouched outside huecos)
+      - name: Verify (manifest, app.json, English schema)
         run: npx sb verify
+
+      # The authority on huecos (P24-122): nothing edited outside them reaches a build, whoever
+      # pushed it (SoloBrand's chat, github.dev, a collaborator).
+      - name: Guard (generated code untouched outside huecos)
+        run: npx sb guard
 
       - name: Test
         run: npx sb test
