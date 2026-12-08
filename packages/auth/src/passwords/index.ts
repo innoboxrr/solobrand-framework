@@ -108,7 +108,7 @@ export class Pbkdf2PasswordHasher implements PasswordHasher {
 
 export interface PasswordPolicy {
   readonly minLength: number;
-  /** Refuse passwords from the common-password list. Default true. */
+  /** Refuse passwords from the common-password list. Default false (only when true). */
   readonly rejectCommon?: boolean;
 }
 
@@ -117,7 +117,7 @@ export type PasswordProblem = 'auth.password.too_short' | 'auth.password.too_lon
 
 /**
  * Checks a new password against the app's policy. Length counts Unicode code
- * points; the common-password list applies unless `rejectCommon` is false.
+ * points; the common-password list applies only when `rejectCommon` is true.
  * Returns the translation keys of every problem (empty = acceptable).
  */
 export function checkPassword(plain: string, policy: PasswordPolicy): PasswordProblem[] {
@@ -125,7 +125,7 @@ export function checkPassword(plain: string, policy: PasswordPolicy): PasswordPr
   const length = [...plain].length;
   if (length < policy.minLength) problems.push('auth.password.too_short');
   if (plain.length > MAX_PASSWORD_LENGTH) problems.push('auth.password.too_long');
-  if (policy.rejectCommon !== false && isCommonPassword(plain)) problems.push('auth.password.too_common');
+  if (policy.rejectCommon === true && isCommonPassword(plain)) problems.push('auth.password.too_common');
   return problems;
 }
 

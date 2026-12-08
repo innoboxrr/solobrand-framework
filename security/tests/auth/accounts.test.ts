@@ -24,7 +24,7 @@ class CountingHasher implements PasswordHasher {
 const config: AuthConfig = {
   session: { cookie: '__Host-sb_session', idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' },
   tokens: { scopes: [], defaultTtlDays: 30, prefix: 'sb_' },
-  passwords: { minLength: 12, iterations: 100_000 },
+  passwords: { minLength: 12, rejectCommon: true, iterations: 100_000 },
   verification: { required: true, ttlMinutes: 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 60 },

@@ -18,6 +18,12 @@ describe('config', () => {
     expect(createApp({ APP_URL: 'http://localhost:8787' }).config.section(authConfig).registration).toBe(declared);
   });
 
+  it('the password policy comes from config/auth.ts (never below 8)', () => {
+    const passwords = createApp({ APP_URL: 'http://localhost:8787' }).config.section(authConfig).passwords;
+    expect(passwords.minLength).toBeGreaterThanOrEqual(8);
+    expect(typeof passwords.rejectCommon).toBe('boolean');
+  });
+
   it('refuses a plain-http public URL', () => {
     expect(() => createApp({ APP_URL: 'http://example.com' })).toThrow();
   });

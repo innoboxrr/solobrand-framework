@@ -231,6 +231,30 @@ describe('sb upgrade', () => {
     expect(ctx.out.collected['generated']).toBe(false);
   });
 
+  it('P24-144: already at the target but the generated files say an older version (an sb ≤0.1.20 regenerated with its old generator): the new sb regenerates, nothing is installed', async () => {
+    const files = { 'app.json': spec, '.solobrand/manifest.json': JSON.stringify({ version: 1, framework: '0.1.0', spec: '', files: {} }) };
+    const cwd = app({ '@solobrand/core': '0.2.0' }, files);
+    const runner = fakeRunner();
+    const ctx = makeCtx(cwd);
+    expect(await makeUpgradeCommand({ runner, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.1.0' }).run(ctx)).toBe(0);
+    expect(runner.calls.map((c) => [c.cmd, ...c.args])).toEqual([['npx', '--no-install', 'sb', 'generate']]);
+    expect(ctx.out.collected['generated']).toBe(true);
+    expect(ctx.text()).toContain('0.1.0');
+    // --dry-run only says so.
+    const dry = fakeRunner();
+    const dctx = makeCtx(cwd, [], { 'dry-run': true });
+    expect(await makeUpgradeCommand({ runner: dry, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.1.0' }).run(dctx)).toBe(0);
+    expect(dry.calls).toEqual([]);
+    expect(dctx.out.collected['stale']).toBe(true);
+    // Up to date: nothing runs.
+    const fresh = app({ '@solobrand/core': '0.2.0' }, { ...files, '.solobrand/manifest.json': JSON.stringify({ version: 1, framework: '0.2.0', spec: '', files: {} }) });
+    const none = fakeRunner();
+    const fctx = makeCtx(fresh);
+    expect(await makeUpgradeCommand({ runner: none, fetch: registry(['0.1.0', '0.2.0']), env, cliVersion: () => '0.2.0' }).run(fctx)).toBe(0);
+    expect(none.calls).toEqual([]);
+    expect(fctx.out.collected['generated']).toBe(false);
+  });
+
   it('codemodsOf ignores junk and unknown starting versions', () => {
     const json = { solobrand: { codemods: [{ version: 'x', module: 'a' }, 3, { version: '1.0.0' }, { version: '1.0.0', module: 'b' }] } };
     expect(codemodsOf('p', '/d', json, '0.9.0', '1.0.0')).toEqual([{ package: 'p', version: '1.0.0', module: 'b', dir: '/d' }]);

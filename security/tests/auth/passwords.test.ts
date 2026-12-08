@@ -64,6 +64,6 @@ describe('enumeration by timing (T-AU-2)', () => {
   });
 
   it('common passwords are refused regardless of case', () => {
-    expect(checkPassword('PASSWORD', { minLength: 1 })).toContain('auth.password.too_common');
+    expect(checkPassword('PASSWORD', { minLength: 1, rejectCommon: true })).toContain('auth.password.too_common');
   });
 });

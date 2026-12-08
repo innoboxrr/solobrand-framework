@@ -22,8 +22,8 @@ export interface AuthConfig {
     readonly prefix: string; // 'sb_' → tokens look like sb_<id>_<secret>
   };
   readonly passwords: {
-    readonly minLength: number; // default 12, never below 8
-    /** Refuse passwords from the common-password list (`auth.password.too_common`). Default true. */
+    readonly minLength: number; // default 8, never below 8 (an app raises it in config/auth.ts)
+    /** Refuse passwords from the common-password list (`auth.password.too_common`). Default false. */
     readonly rejectCommon?: boolean;
     readonly iterations: number; // PBKDF2-SHA256, default 100_000 (the Cloudflare Workers cap)
   };

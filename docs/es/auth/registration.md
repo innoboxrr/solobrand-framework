@@ -147,21 +147,21 @@ Cada app define su propia política en `config/auth.ts` → `passwords`, y la us
 | Clave | Cuándo |
 |---|---|
 | `auth.password.required` | Vacía o no es texto |
-| `auth.password.too_short` | Menos de `passwords.minLength` (**12** por defecto, nunca menos de 8) caracteres, contados en puntos de código; parámetro `min` |
+| `auth.password.too_short` | Menos de `passwords.minLength` (**8** por defecto, nunca menos de 8) caracteres, contados en puntos de código; parámetro `min` |
 | `auth.password.too_long` | Más de 1024 caracteres |
-| `auth.password.too_common` | Está en la lista de ~500 contraseñas comunes (en y es) o es un patrón repetido; sólo con `passwords.rejectCommon: true` (por defecto) |
+| `auth.password.too_common` | Está en la lista de ~500 contraseñas comunes (en y es) o es un patrón repetido; sólo con `passwords.rejectCommon: true` (por defecto es `false`) |
 | `auth.password.same_as_email` | Es igual al correo |
 
 No hay reglas de «una mayúscula y un símbolo»: la longitud y la lista de comunes protegen más y molestan menos (NIST SP 800-63B). Puedes usarla tú con `passwordProblems(password, config, email)` o `checkPassword(plain, { minLength, rejectCommon })`.
 
-Una app que quiere «mínimo 8 y que pueda ser lo que sea»:
+El valor por defecto del framework, el que escribe `sb new`, es «mínimo 8 y que pueda ser lo que sea». Una app que quiere más lo sube:
 
 ```ts
 // config/auth.ts
-passwords: { minLength: 8, rejectCommon: false },
+passwords: { minLength: 12, rejectCommon: true },
 ```
 
-El piso de longitud, el tope de 1024 y «no igual al correo» aplican siempre. Las apps creadas antes de 0.1.20 reciben `rejectCommon` en el esquema de su `config/auth.ts` con `sb upgrade` (el esquema descarta las claves que no declara).
+El piso de longitud, el tope de 1024 y «no igual al correo» aplican siempre. Las páginas que trae la app (alta del dueño, invitación, registro, recuperación, cambio de contraseña) muestran el mensaje del servidor, con el `minLength` de la app: ninguna tiene un largo propio. Las apps creadas antes de 0.1.20 reciben `rejectCommon` en el esquema de su `config/auth.ts` con `sb upgrade` (el esquema descarta las claves que no declara). Desde 0.1.24 el valor por defecto es 8 / cualquiera: `sb upgrade` cambia a `minLength: 8, rejectCommon: false` un `config/auth.ts` que aún tiene exactamente los valores viejos (`minLength: 12, rejectCommon: true`, como los escribían `sb new` y el codemod de 0.1.20); cualquier otro valor es elección de la app y no se toca.
 
 ### Hash
 

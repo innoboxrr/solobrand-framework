@@ -74,8 +74,14 @@ describe('the app\'s password policy (auth.passwords)', () => {
     });
   });
 
-  it('rejects common passwords on every path by default', async () => {
+  it('without rejectCommon (the default) a common password is taken on every path', async () => {
     const h = harness({ config: { passwords: { minLength: 8, iterations: 10_000 } } });
+    const user = await registered(h, 'ana@example.com', 'password');
+    expect((await h.accounts.changePassword(user.id, 'password', '12345678')).ok).toBe(true);
+  });
+
+  it('rejectCommon: true refuses common passwords on every path', async () => {
+    const h = harness({ config: { passwords: { minLength: 8, rejectCommon: true, iterations: 10_000 } } });
     expect(errorOf(await h.accounts.register({ email: 'bob@example.com', password: 'password' })).errors).toEqual({ password: ['auth.password.too_common'] });
     const user = await registered(h);
     await h.accounts.requestPasswordReset('ana@example.com');
@@ -87,6 +93,7 @@ describe('the app\'s password policy (auth.passwords)', () => {
     expect(passwordProblems('password1234', testConfig)).toEqual([{ key: 'auth.password.too_common' }]);
     expect(passwordProblems('password1234', { passwords: { ...testConfig.passwords, rejectCommon: true } })).toEqual([{ key: 'auth.password.too_common' }]);
     expect(passwordProblems('password1234', { passwords: { ...testConfig.passwords, rejectCommon: false } })).toEqual([]);
+    expect(passwordProblems('password1234', { passwords: { minLength: 8, iterations: 10_000 } })).toEqual([]);
   });
 });
 

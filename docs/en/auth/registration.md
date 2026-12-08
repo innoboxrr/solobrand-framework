@@ -127,19 +127,19 @@ Passwords are hashed with **PBKDF2-HMAC-SHA256** (WebCrypto), 16-byte salt, 32-b
 
 Each app sets its own policy in `config/auth.ts` → `passwords`, and every path that sets a password uses it: register, the owner's setup and invitation links (they are reset links), reset and change. A new password is refused, with translation keys:
 
-- fewer than `passwords.minLength` code points (default 12, never below 8): `auth.password.too_short`;
+- fewer than `passwords.minLength` code points (default 8, never below 8): `auth.password.too_short`;
 - absurdly long input: `auth.password.too_long`;
-- one of ~500 common passwords (English and Spanish) or a repeated pattern, while `passwords.rejectCommon` is `true` (the default): `auth.password.too_common`;
+- one of ~500 common passwords (English and Spanish) or a repeated pattern, only while `passwords.rejectCommon` is `true` (the default is `false`): `auth.password.too_common`;
 - the user's own e-mail address: `auth.password.same_as_email`.
 
-An app that wants "at least 8, anything goes":
+The framework's default, which `sb new` writes, is "at least 8, anything goes". An app that wants more raises it:
 
 ```ts
 // config/auth.ts
-passwords: { minLength: 8, rejectCommon: false },
+passwords: { minLength: 12, rejectCommon: true },
 ```
 
-The length floor, the 1024 ceiling and "not your e-mail" always apply. Apps created before 0.1.20 get `rejectCommon` in their `config/auth.ts` schema from `sb upgrade` (the schema drops keys it does not declare).
+The length floor, the 1024 ceiling and "not your e-mail" always apply. The pages the app ships (owner setup, invitation, register, reset, change password) show the server's own message, with the app's `minLength`: no page has a length of its own. Apps created before 0.1.20 get `rejectCommon` in their `config/auth.ts` schema from `sb upgrade` (the schema drops keys it does not declare). From 0.1.24 the default is 8 / any password: `sb upgrade` turns a `config/auth.ts` that still has exactly the old defaults (`minLength: 12, rejectCommon: true`, as `sb new` and the 0.1.20 codemod wrote them) into `minLength: 8, rejectCommon: false`; any other value is the app's own choice and is left as it is.
 
 You can use the hasher and the policy directly:
 

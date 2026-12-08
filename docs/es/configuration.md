@@ -75,7 +75,7 @@ export const authConfig = defineConfig('auth', schema, (env) => ({
   appUrl: typeof env['APP_URL'] === 'string' ? env['APP_URL'] : 'http://localhost:8787',
   session: { idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' as const },
   tokens: { scopes: [], defaultTtlDays: 90 },
-  passwords: { minLength: 12, rejectCommon: true },
+  passwords: { minLength: 8, rejectCommon: false },
   verification: { required: false, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },

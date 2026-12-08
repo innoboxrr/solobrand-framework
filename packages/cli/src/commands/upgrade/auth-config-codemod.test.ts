@@ -10,6 +10,8 @@ const CLI = fileURLToPath(new URL('../../../', import.meta.url));
 const MODULE = './codemods/0.1.20-auth-password-policy.mjs';
 const OLD = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/config-auth-0.1.19.ts.txt'), 'utf8');
 const TEMPLATE = readFileSync(join(CLI, '../../templates/app/config/auth.ts'), 'utf8');
+/** What sb new wrote from 0.1.20 to 0.1.23 (0.1.24 moved the defaults to 8 / any password). */
+const TEMPLATE_0_1_23 = TEMPLATE.replace(/  \/\/ The framework's default: .*\n  passwords: \{ minLength: 8, rejectCommon: false \},/, '  passwords: { minLength: 12, rejectCommon: true },');
 
 const step: CodemodStep = { package: '@solobrand/cli', version: '0.1.20', module: MODULE, dir: CLI };
 
@@ -21,10 +23,11 @@ async function upgrade(files: Record<string, string>): Promise<{ cwd: string; ch
 }
 
 describe('codemod 0.1.20: config/auth.ts declares passwords.rejectCommon', () => {
-  it('the 0.1.19 template becomes exactly the one sb new writes now', async () => {
+  it('the 0.1.19 template becomes exactly the one sb new wrote in 0.1.20', async () => {
+    expect(TEMPLATE_0_1_23).not.toBe(TEMPLATE);
     const r = await upgrade({ 'config/auth.ts': OLD });
     expect(r.changed).toEqual(['config/auth.ts']);
-    expect(readFileSync(join(r.cwd, 'config/auth.ts'), 'utf8')).toBe(TEMPLATE);
+    expect(readFileSync(join(r.cwd, 'config/auth.ts'), 'utf8')).toBe(TEMPLATE_0_1_23);
   });
 
   it("keeps the app's own minLength and its other changes", async () => {
@@ -37,7 +40,7 @@ describe('codemod 0.1.20: config/auth.ts declares passwords.rejectCommon', () =>
   });
 
   it('is idempotent', async () => {
-    const r = await upgrade({ 'config/auth.ts': TEMPLATE });
+    const r = await upgrade({ 'config/auth.ts': TEMPLATE_0_1_23 });
     expect(r.changed).toEqual([]);
   });
 

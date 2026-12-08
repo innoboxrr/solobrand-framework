@@ -7,7 +7,7 @@ import { DEFAULT_SESSION_CONFIG } from '../sessions/index.js';
 export const DEFAULT_AUTH_CONFIG: Omit<AuthConfig, 'appUrl'> = {
   session: DEFAULT_SESSION_CONFIG,
   tokens: { scopes: [], defaultTtlDays: 90, prefix: 'sb_' },
-  passwords: { minLength: 12, rejectCommon: true, iterations: DEFAULT_PBKDF2_ITERATIONS },
+  passwords: { minLength: 8, rejectCommon: false, iterations: DEFAULT_PBKDF2_ITERATIONS },
   verification: { required: false, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
   throttle: { maxAttempts: 5, decaySeconds: 15 * 60 },

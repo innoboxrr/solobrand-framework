@@ -104,7 +104,8 @@ describe('password policy', () => {
     for (const p of ['password1234', 'PASSWORD1234', '  Qwerty123  ', 'iloveyou', '123456789012', 'contraseña123', 'aaaaaaaaaaaa', 'passwordpassword', 'abcabcabcabc', 'monkeymonkey']) {
       expect(isCommonPassword(p), p).toBe(true);
     }
-    expect(checkPassword('qwertyuiop123', { minLength: 12 })).toEqual(['auth.password.too_common']);
+    expect(checkPassword('qwertyuiop123', { minLength: 12, rejectCommon: true })).toEqual(['auth.password.too_common']);
+    expect(checkPassword('qwertyuiop123', { minLength: 12 })).toEqual([]);
     expect(isCommonPassword('vivid-orange-kettle-42')).toBe(false);
   });
 

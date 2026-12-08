@@ -129,6 +129,47 @@ export function codemodsOf(name: string, dir: string, json: Json, from: string |
     .map((c) => ({ package: name, version: c.version, module: c.module, dir }));
 }
 
+/** The framework version `.solobrand/manifest.json` was generated with (null: none, or unreadable). */
+export async function manifestFramework(cwd: string): Promise<string | null> {
+  const m = await readJson(join(cwd, '.solobrand', 'manifest.json'));
+  return m !== null && isRecord(m) && typeof m['framework'] === 'string' ? m['framework'] : null;
+}
+
+/**
+ * `sb generate` after an upgrade (or with --plugins for an app with no model yet), by the sb of the
+ * target version: the generator stamps its own version on the composition and the manifest.
+ */
+async function regenerate(ctx: CommandContext, runner: Runner, running: string, target: string, capture: boolean): Promise<{ code: number; generated: boolean }> {
+  const spec = existsSync(join(ctx.cwd, 'app.json')) ? await readSpec(nodeFileSystem(), posixRoot(ctx.cwd)) : null;
+  // A new app with no model yet (as sb new leaves it) still has a plugin composition stamped
+  // with the framework version: only that is regenerated (`sb generate --plugins`).
+  const modelless = spec !== null && !spec.ok && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models');
+  const composable = modelless && existsSync(join(ctx.cwd, '.solobrand', 'manifest.json'));
+  if (modelless && !composable) {
+    ctx.out.info(t('cli.upgrade.nothing_to_generate'));
+  } else if (spec !== null) {
+    ctx.out.info(t(modelless ? 'cli.upgrade.regenerating_plugins' : 'cli.upgrade.regenerating'));
+    const args = modelless ? ['generate', '--plugins'] : ['generate'];
+    // This process runs the sb loaded BEFORE the upgrade: its generator would stamp the old
+    // version on what it writes (the composition and the manifest then read as stale). When
+    // the installed @solobrand/cli moved to another version than this one, the new one regenerates.
+    const installedCli = (await installedPackage(ctx.cwd, '@solobrand/cli'))?.json['version'];
+    if (installedCli === target && target !== running) {
+      const g = await runner('npx', ['--no-install', 'sb', ...args], { cwd: ctx.cwd, capture });
+      if (g.code !== 0) {
+        ctx.out.error(t('cli.upgrade.generate_failed', { code: g.code }));
+        setData(ctx, { stderr: tail(g.stderr) });
+        return { code: 1, generated: false };
+      }
+    } else {
+      const g = await runGenerate(modelless ? { ...ctx, flags: { ...ctx.flags, plugins: true } } : ctx);
+      if (g.code !== 0) return { code: g.code, generated: false };
+    }
+    return { code: 0, generated: true };
+  }
+  return { code: 0, generated: false };
+}
+
 export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
   return {
     name: 'upgrade',
@@ -171,6 +212,21 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
       const plan = moving.map((r) => ({ name: r.name, from: r.installed, to: target }));
       setData(ctx, { target, plan });
       if (moving.length === 0) {
+        // P24-144: an sb of 0.1.20 or older regenerated with its own (old) generator after the
+        // install, so the plugin composition and the manifest kept the old version. The packages
+        // are already there: only the regeneration is left, by the sb of this version.
+        const stamped = await manifestFramework(ctx.cwd);
+        const stale = stamped !== null && parseVersion(stamped) !== null && compareVersions(stamped, target) < 0;
+        if (!stale || ctx.flags['dry-run'] === true) {
+          if (stale) ctx.out.info(t('cli.upgrade.stale_generated', { from: stamped, version: target }));
+          ctx.out.success(t('cli.upgrade.already', { version: target }));
+          setData(ctx, { generated: false, stale });
+          return 0;
+        }
+        ctx.out.info(t('cli.upgrade.stale_generated', { from: stamped, version: target }));
+        const g = await regenerate(ctx, deps.runner ?? nodeRunner, running, target, ctx.flags['json'] === true);
+        if (g.code !== 0) return g.code;
+        setData(ctx, { generated: g.generated, stale });
         ctx.out.success(t('cli.upgrade.already', { version: target }));
         return 0;
       }
@@ -221,34 +277,9 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
       }
       setData(ctx, { codemods: ran });
 
-      let generated = false;
-      const spec = existsSync(join(ctx.cwd, 'app.json')) ? await readSpec(nodeFileSystem(), posixRoot(ctx.cwd)) : null;
-      // A new app with no model yet (as sb new leaves it) still has a plugin composition stamped
-      // with the framework version: only that is regenerated (`sb generate --plugins`).
-      const modelless = spec !== null && !spec.ok && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models');
-      const composable = modelless && existsSync(join(ctx.cwd, '.solobrand', 'manifest.json'));
-      if (modelless && !composable) {
-        ctx.out.info(t('cli.upgrade.nothing_to_generate'));
-      } else if (spec !== null) {
-        ctx.out.info(t(modelless ? 'cli.upgrade.regenerating_plugins' : 'cli.upgrade.regenerating'));
-        const args = modelless ? ['generate', '--plugins'] : ['generate'];
-        // This process runs the sb loaded BEFORE the upgrade: its generator would stamp the old
-        // version on what it writes (the composition and the manifest then read as stale). When
-        // the installed @solobrand/cli moved to another version than this one, the new one regenerates.
-        const installedCli = (await installedPackage(ctx.cwd, '@solobrand/cli'))?.json['version'];
-        if (installedCli === target && target !== running) {
-          const g = await runner('npx', ['--no-install', 'sb', ...args], { cwd: ctx.cwd, capture });
-          if (g.code !== 0) {
-            ctx.out.error(t('cli.upgrade.generate_failed', { code: g.code }));
-            setData(ctx, { stderr: tail(g.stderr) });
-            return 1;
-          }
-        } else {
-          const g = await runGenerate(modelless ? { ...ctx, flags: { ...ctx.flags, plugins: true } } : ctx);
-          if (g.code !== 0) return g.code;
-        }
-        generated = true;
-      }
+      const g = await regenerate(ctx, runner, running, target, capture);
+      if (g.code !== 0) return g.code;
+      const generated = g.generated;
       setData(ctx, { generated });
       ctx.out.success(t('cli.upgrade.done', { version: target, count: moving.length }));
       return 0;

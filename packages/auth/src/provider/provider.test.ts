@@ -499,9 +499,9 @@ describe('authProvider through the kernel', () => {
 
   it('a weak password is refused at once, with the policy message', async () => {
     const w = await world();
-    const res = await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'password1234' } });
+    const res = await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'pass123' } });
     expect(res.status).toBe(422);
-    expect((await w.json(res)).errors?.password?.[0]).toBe('That password is too common. Choose another one.');
+    expect((await w.json(res)).errors?.password?.[0]).toBe('The password must be at least 8 characters.');
   });
 
   it('verification.required: minting tokens needs a verified e-mail', async () => {
@@ -745,7 +745,10 @@ describe('resolveAuthConfig', () => {
     const c = resolveAuthConfig([{ throttle: { maxAttempts: 3 } }], { APP_URL: 'https://x.example/path' });
     expect(c.throttle).toEqual({ maxAttempts: 3, decaySeconds: 900 });
     expect(c.passwords.iterations).toBe(100_000);
-    expect(c.passwords.rejectCommon).toBe(true);
+    // The owner's default (2026-12-08): 8 characters, any password; each app raises it in config/auth.ts.
+    expect(c.passwords.minLength).toBe(8);
+    expect(c.passwords.rejectCommon).toBe(false);
+    expect(resolveAuthConfig([{ appUrl: 'https://a.example', passwords: { minLength: 12, rejectCommon: true } }]).passwords).toMatchObject({ minLength: 12, rejectCommon: true });
     expect(resolveAuthConfig([{ appUrl: 'https://a.example', passwords: { minLength: 8, rejectCommon: false } }]).passwords).toMatchObject({ minLength: 8, rejectCommon: false });
     expect(c.appUrl).toBe('https://x.example');
     expect(Object.isFrozen(c.tokens.scopes)).toBe(true);
@@ -784,11 +787,21 @@ describe('the app\'s password policy from config/auth.ts, over HTTP', () => {
     expect((await w.json(short)).errors?.password).toEqual(['The password must be at least 8 characters.']);
   });
 
-  it('by default the common list still applies', async () => {
-    const w = await world({ fromAppConfig: { passwords: { minLength: 8 } } });
-    const res = await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'password' } });
-    expect(res.status).toBe(422);
-    expect((await w.json(res)).errors?.password).toEqual(['That password is too common. Choose another one.']);
+  it('by default any password of 8 characters is taken (no common list)', async () => {
+    const w = await world({ fromAppConfig: {} });
+    expect((await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'password' } })).status).toBe(202);
+    const short = await w.send('POST', '/auth/register', { body: { email: 'bob@example.com', password: 'passwor' } });
+    expect(short.status).toBe(422);
+    expect((await w.json(short)).errors?.password).toEqual(['The password must be at least 8 characters.']);
+  });
+
+  it('an app that raises it in config/auth.ts gets its own minLength and the common list', async () => {
+    const w = await world({ fromAppConfig: { passwords: { minLength: 12, rejectCommon: true } } });
+    const common = await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: 'password1234' } });
+    expect(common.status).toBe(422);
+    expect((await w.json(common)).errors?.password).toEqual(['That password is too common. Choose another one.']);
+    const short = await w.send('POST', '/auth/register', { body: { email: 'bob@example.com', password: 'vivid-kettl' } });
+    expect((await w.json(short)).errors?.password).toEqual(['The password must be at least 12 characters.']);
   });
 });
 

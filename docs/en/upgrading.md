@@ -53,7 +53,7 @@ The command is not implemented yet; the codemod runner it will call is. `sb upgr
 npx sb upgrade
 ```
 
-After the codemods it regenerates with the **newly installed** `sb` (the one that started the upgrade is still the old code in memory, and would stamp the old version on the plugin composition and the manifest). An app with no model yet, as `sb new` leaves it, regenerates only its plugin composition and `.solobrand/manifest.json` (`sb generate --plugins`); before 0.1.21 it regenerated nothing and needed a manual `sb generate`.
+After the codemods it regenerates with the **newly installed** `sb` (the one that started the upgrade is still the old code in memory, and would stamp the old version on the plugin composition and the manifest). An app with no model yet, as `sb new` leaves it, regenerates only its plugin composition and `.solobrand/manifest.json` (`sb generate --plugins`); before 0.1.21 it regenerated nothing and needed a manual `sb generate`. An `sb` of 0.1.20 or older regenerated an app with models with its own old generator, leaving `app/plugins.generated.ts` and the manifest at the old version: from 0.1.24, `sb upgrade` on an app already at the target whose manifest says an older version regenerates it with the new `sb` (so after an upgrade started from 0.1.20 or older, run `npx sb upgrade` once more; its codemod says so).
 
 Until it lands, upgrade by hand in three steps:
 

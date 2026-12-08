@@ -5,6 +5,8 @@
  */
 import { assertStatus } from '@solobrand/testing';
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../bootstrap/app.js';
+import { authConfig } from '../config/auth.js';
 import { PASSWORD, makeApp, registerAndLogin } from './support.js';
 
 describe('auth', () => {
@@ -74,7 +76,7 @@ describe('auth', () => {
     await t.request('/auth/csrf');
     const res = await t.request('/auth/register', { method: 'POST', json: { email: 'bob@example.com', password: 'short', name: 'Bob' } });
     assertStatus(res, 422);
-    expect(PASSWORD.length).toBeGreaterThanOrEqual(12);
+    expect(PASSWORD.length).toBeGreaterThanOrEqual(createApp({ APP_URL: 'http://localhost:8787' }).config.section(authConfig).passwords.minLength);
   });
 
   it('responses carry the secure headers', async () => {

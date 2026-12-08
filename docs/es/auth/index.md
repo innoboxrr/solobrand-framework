@@ -106,8 +106,8 @@ authProvider({ throttle: { maxAttempts: 3 } }); // decaySeconds se queda en su v
 | `tokens.scopes` | `[]` | Alcances que un token puede llevar. |
 | `tokens.defaultTtlDays` | `90` | `null` = sin caducidad (desaconsejado). Máx. 3650. |
 | `tokens.prefix` | `'sb_'` | `^[a-z][a-z0-9]{0,15}_$`. |
-| `passwords.minLength` | `12` | Mínimo permitido: 8. |
-| `passwords.rejectCommon` | `true` | Rechazar la lista de contraseñas comunes; `false` = cualquiera de `minLength` ([política](./registration#politica)). |
+| `passwords.minLength` | `8` | Mínimo permitido: 8; cada app lo sube en `config/auth.ts`. |
+| `passwords.rejectCommon` | `false` | Rechazar la lista de contraseñas comunes; `false` = cualquiera de `minLength` ([política](./registration#politica)). |
 | `passwords.iterations` | `100000` | PBKDF2-SHA256; es el tope de Cloudflare Workers. |
 | `verification.required` | `false` | Exigir correo verificado (ver [Verificación](./verification)). |
 | `verification.ttlMinutes` | `1440` (24 h) | |

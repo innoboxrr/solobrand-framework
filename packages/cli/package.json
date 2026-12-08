@@ -57,7 +57,8 @@
   "solobrand": {
     "codemods": {
       "0.1.18": "./codemods/0.1.18-worker-exchange-rates.mjs",
-      "0.1.20": "./codemods/0.1.20-auth-password-policy.mjs"
+      "0.1.20": "./codemods/0.1.20-auth-password-policy.mjs",
+      "0.1.24": "./codemods/0.1.24-auth-password-defaults.mjs"
     }
   }
 }

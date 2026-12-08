@@ -68,7 +68,11 @@ Tras los codemods regenera con el `sb` **recién instalado** (el que empezó la 
 siendo el código viejo en memoria y sellaría la versión vieja en la composición de plugins y en el
 manifiesto). Una app sin modelos todavía, como la deja `sb new`, regenera sólo su composición de
 plugins y `.solobrand/manifest.json` (`sb generate --plugins`); antes de 0.1.21 no regeneraba nada y
-hacía falta un `sb generate` a mano.
+hacía falta un `sb generate` a mano. Un `sb` de 0.1.20 o anterior regeneraba una app con modelos con
+su propio generador viejo, y dejaba `app/plugins.generated.ts` y el manifiesto en la versión vieja:
+desde 0.1.24, `sb upgrade` en una app que ya está en la versión destino pero cuyo manifiesto dice una
+anterior la regenera con el `sb` nuevo (tras una actualización que empezó en 0.1.20 o antes, corre
+`npx sb upgrade` una vez más; su codemod lo avisa).
 
 Instala la nueva versión de todos los `@solobrand/*` y corre los codemods que los paquetes
 declaran para cada versión intermedia. El comando todavía no está en la CLI (el
