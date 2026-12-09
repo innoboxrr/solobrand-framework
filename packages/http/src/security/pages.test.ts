@@ -135,3 +135,15 @@ describe('extensions a real app needs (sb-app-1: maps, video, a voice agent)', (
     expect(createPageSecurity({ permissions: { camera: ['https://meet.example.com'] } }).csp('/', 'n')).toContain('default-src');
   });
 });
+
+describe('inlineStyles (a site whose HTML carries style="" and runtime <style>)', () => {
+  it('style-src becomes self + unsafe-inline without the nonce; scripts keep nonce + strict-dynamic; default stays strict', () => {
+    const s = createPageSecurity({ inlineStyles: true, extensions: { styles: ['https://fonts.googleapis.com'] } });
+    const csp = s.csp('/', 'N');
+    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;");
+    expect(csp).not.toMatch(/style-src[^;]*nonce/);
+    expect(csp).toContain("script-src 'self' 'nonce-N' 'strict-dynamic'");
+    expect(createPageSecurity().csp('/', 'N')).toContain("style-src 'self' 'nonce-N'");
+    expect(createPageSecurity({ inlineStyles: true, framedBySelf: ['/p/'] }).csp('/p/x', 'N')).toContain("style-src 'self' 'unsafe-inline'");
+  });
+});

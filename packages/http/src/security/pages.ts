@@ -51,6 +51,14 @@ export interface PageSecurityOptions {
    * each, chosen by path in the app.
    */
   readonly permissions?: PagePermissions;
+  /**
+   * `style-src 'self' 'unsafe-inline'` (plus `styles` extensions) instead of the nonce: for a page
+   * whose HTML carries `style=""` attributes or `<style>` written at runtime (a React theme, a
+   * server-rendered head, Leaflet), which a nonce cannot cover and which 'unsafe-inline' only allows
+   * without one. Scripts keep the nonce and 'strict-dynamic'. An inline style runs no code; what it
+   * risks is CSS exfiltration, bounded by `connect-src` and `img-src`. Default false.
+   */
+  readonly inlineStyles?: boolean;
   /** Path prefixes the app's own pages may frame (`/preview/`): each starts with `/`, no `*`, no `..`. */
   readonly framedBySelf?: readonly string[];
   /** Default 2 years with includeSubDomains, sent only over https. `false`: none. */
@@ -118,7 +126,7 @@ function validate(options: PageSecurityOptions): void {
   }
 }
 
-function directives(extensions: PageExtensions, framedBySelf: boolean): CspDirectives {
+function directives(extensions: PageExtensions, framedBySelf: boolean, inlineStyles = false): CspDirectives {
   const out: Record<string, string[]> = Object.fromEntries(Object.entries(DEFAULT_CSP).map(([k, v]) => [k, [...v]]));
   for (const [key, origins] of Object.entries(extensions) as [keyof PageExtensions, readonly string[] | undefined][]) {
     if (origins === undefined || origins.length === 0) continue;
@@ -126,6 +134,7 @@ function directives(extensions: PageExtensions, framedBySelf: boolean): CspDirec
     out[name] = [...new Set([...(out[name] ?? ["'self'"]), ...origins])];
   }
   if (framedBySelf) out['frame-ancestors'] = ["'self'"];
+  if (inlineStyles) out['style-src'] = ["'self'", "'unsafe-inline'", ...(out['style-src'] ?? []).filter((s) => s !== "'self'" && s !== "'nonce'")];
   return out;
 }
 
@@ -163,8 +172,8 @@ export function createPageSecurity(options: PageSecurityOptions = {}): PageSecur
   const framedPrefixes = (options.framedBySelf ?? []).map((p) => (p.endsWith('/') ? p : `${p}/`));
   /** `/preview/` covers `/preview` and everything under it, never `/previews`. */
   const framedHere = (path: string): boolean => framedPrefixes.some((p) => path === p.slice(0, -1) || path.startsWith(p));
-  const normal = directives(extensions, false);
-  const framed = directives(extensions, true);
+  const normal = directives(extensions, false, options.inlineStyles === true);
+  const framed = directives(extensions, true, options.inlineStyles === true);
   // A bad directive is a deploy error, not a 500 per page.
   buildCsp(normal, 'validation');
   const permissions = Object.entries({ ...DEFAULT_PERMISSIONS_POLICY, ...(options.permissions ?? {}) })

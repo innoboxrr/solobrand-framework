@@ -183,6 +183,11 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // outs
   Chromium); `scripts` and `workers` only matter to old browsers.
 - **`permissions`:** features the page may use, over the default `Permissions-Policy` (which denies
   them): `{ microphone: ['self'] }` for a voice agent; `self` or exact https origins.
+- **`inlineStyles: true`** (since 0.1.39): `style-src 'self' 'unsafe-inline'` without the nonce, for a
+  page whose HTML carries `style=""` attributes (what `renderToString` paints, Leaflet) or a `<style>`
+  the client writes (a React theme): a nonce cannot cover them, and with a nonce `'unsafe-inline'` is
+  ignored. Scripts keep the nonce and `'strict-dynamic'`. An inline style runs no code; the risk is
+  CSS exfiltration, bounded by `connect-src` and `img-src`. Default `false`.
 - Pages with different policies (the site with voice, the panel without): one `createPageSecurity`
   each, chosen by path in the app.
 - **`framedBySelf`:** path prefixes (`/preview/` covers `/preview` and below, not `/previews`) where

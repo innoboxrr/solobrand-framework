@@ -259,6 +259,11 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // fuer
   para navegadores viejos.
 - **`permissions`:** funciones que la página puede usar, sobre la `Permissions-Policy` por defecto
   (que las niega): `{ microphone: ['self'] }` para un agente de voz; `self` u orígenes https exactos.
+- **`inlineStyles: true`** (desde 0.1.39): `style-src 'self' 'unsafe-inline'` sin nonce, para una
+  página cuyo HTML trae atributos `style=""` (lo que pinta `renderToString`, Leaflet) o un `<style>`
+  que crea el cliente (un tema de React): un nonce no los cubre, y con nonce `'unsafe-inline'` se
+  ignora. Los scripts siguen con nonce y `'strict-dynamic'`. Un estilo en línea no ejecuta código; el
+  riesgo es exfiltrar por CSS, acotado por `connect-src` e `img-src`. Por defecto `false`.
 - Páginas con políticas distintas (el sitio con voz, el panel sin ella): un `createPageSecurity` para
   cada una y la app elige por ruta.
 - **`framedBySelf`:** prefijos de ruta (`/preview/` cubre `/preview` y todo lo de debajo, no
