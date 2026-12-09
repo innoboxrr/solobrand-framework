@@ -1,5 +1,11 @@
 # @solobrand/db
 
+## 0.1.44
+
+### Patch Changes
+
+- @solobrand/core@0.1.44
+
 ## 0.1.43
 
 ### Patch Changes

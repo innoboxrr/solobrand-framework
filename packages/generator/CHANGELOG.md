@@ -1,5 +1,13 @@
 # @solobrand/generator
 
+## 0.1.44
+
+### Patch Changes
+
+- 10359d4: `sb generate` quotes a host part whose name is not an identifier in the composition's context (`'media-server': '1.0.0'`): 0.1.43 wrote it bare, and `app/plugins.generated.ts` did not compile (TS1005) in an app declaring `media-server`.
+  - @solobrand/core@0.1.44
+  - @solobrand/plugins@0.1.44
+
 ## 0.1.43
 
 ### Patch Changes
