@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/cli",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "The sb command line.",
   "license": "MIT",
   "type": "module",
@@ -31,13 +31,13 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.35",
-    "@solobrand/db": "0.1.35",
-    "@solobrand/generator": "0.1.35",
+    "@solobrand/core": "0.1.36",
+    "@solobrand/db": "0.1.36",
+    "@solobrand/generator": "0.1.36",
     "cross-spawn": "^7.0.6",
     "esbuild": "^0.28.2",
     "vite": "^7.3.8",
-    "@solobrand/plugins": "0.1.35"
+    "@solobrand/plugins": "0.1.36"
   },
   "repository": {
     "type": "git",

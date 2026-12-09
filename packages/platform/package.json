@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/platform",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "Bridge to SoloBrand: CRM events, the services layer, measurement.",
   "license": "MIT",
   "type": "module",
@@ -28,7 +28,7 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.35"
+    "@solobrand/core": "0.1.36"
   },
   "repository": {
     "type": "git",
@@ -39,8 +39,8 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@solobrand/auth": "0.1.35",
-    "@solobrand/db": "0.1.35"
+    "@solobrand/auth": "0.1.36",
+    "@solobrand/db": "0.1.36"
   },
   "peerDependenciesMeta": {
     "@solobrand/auth": {
@@ -51,7 +51,7 @@
     }
   },
   "devDependencies": {
-    "@solobrand/auth": "0.1.35",
-    "@solobrand/db": "0.1.35"
+    "@solobrand/auth": "0.1.36",
+    "@solobrand/db": "0.1.36"
   }
 }

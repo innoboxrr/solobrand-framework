@@ -1,5 +1,15 @@
 # @solobrand/auth
 
+## 0.1.36
+
+### Patch Changes
+
+- Updated dependencies [dfbeb8b]
+  - @solobrand/core@0.1.36
+  - @solobrand/db@0.1.36
+  - @solobrand/http@0.1.36
+  - @solobrand/validation@0.1.36
+
 ## 0.1.35
 
 ### Patch Changes
