@@ -1,5 +1,16 @@
 # @solobrand/cli
 
+## 0.1.45
+
+### Patch Changes
+
+- 84d04af: `operations.get` is free for a plugin that declares any SoloBrand service (`PLUGIN_FREE_SERVICES`): `pluginServices(…).call('operations.get', …)` goes through without declaring it, it never counts in `servicesMissing` (SoloBrand does not link it), and `sb verify --plugins` does not flag it.
+- Updated dependencies [84d04af]
+  - @solobrand/plugins@0.1.45
+  - @solobrand/generator@0.1.45
+  - @solobrand/core@0.1.45
+  - @solobrand/db@0.1.45
+
 ## 0.1.44
 
 ### Patch Changes
