@@ -320,7 +320,7 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
         return `    { manifest: ${json(t.manifest, '    ')}${messages === null ? '' : `, messages: ${messages}`} },`;
       });
       const currencyImport = d.host['currency'] !== undefined ? `import { currencies } from '${HOST_PACKAGE}/currency';\n` : '';
-      const hostParts = Object.entries(d.host).map(([part, version]) => `${part}: '${version}'`);
+      const hostParts = Object.entries(d.host).map(([part, version]) => `${/^[A-Za-z_$][\w$]*$/.test(part) ? part : `'${part}'`}: '${version}'`);
       const host = hostParts.length > 0 ? `, host: { ${hostParts.join(', ')} }` : '';
       const context = `{ app: '${app.app}', appVersion: '${d.appVersion}', framework: '${GENERATOR_VERSION}'${host} }`;
       const appFile: GeneratedFile = {

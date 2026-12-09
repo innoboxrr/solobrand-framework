@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -53,6 +54,15 @@ describe('the host contract in the generator (P24-141.3)', () => {
     expect(report.files).toEqual([APP_COMPOSITION, WEB_COMPOSITION]);
     expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain("host: { team: '1.0.0' } }");
     expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain("export const hostCurrencies: HostCurrency['currencies'] | null = null;");
+  });
+
+  it('a part whose name is not an identifier (media-server) is quoted in the context, so the composition parses', async () => {
+    const fs = memoryFileSystem({ 'r/package.json': '{}', ...hostFiles({ team: '1.0.0', 'media-server': '1.0.0' }), 'r/host/media-server.ts': 'export async function importMedia() {}\n' });
+    await generateWith(spec, fs, { root: 'r' }, []);
+    const app = (await fs.read(`r/${APP_COMPOSITION}`)) ?? '';
+    expect(app).toContain("host: { team: '1.0.0', 'media-server': '1.0.0' } }");
+    const parsed = ts.transpileModule(app, { reportDiagnostics: true, compilerOptions: { module: ts.ModuleKind.ESNext } });
+    expect(parsed.diagnostics ?? []).toEqual([]);
   });
 
   it('the host currency part is exported for the cron (hostCurrencies)', async () => {
