@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/buyers",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "An app's buyer accounts, apart from its team: sign-in by e-mail link or Google through SoloBrand (identity.*), their own session cookie, nothing stored by SoloBrand.",
   "license": "MIT",
   "type": "module",
@@ -24,11 +24,11 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/auth": "0.1.31",
-    "@solobrand/core": "0.1.31",
-    "@solobrand/db": "0.1.31",
-    "@solobrand/http": "0.1.31",
-    "@solobrand/platform": "0.1.31"
+    "@solobrand/auth": "0.1.32",
+    "@solobrand/core": "0.1.32",
+    "@solobrand/db": "0.1.32",
+    "@solobrand/http": "0.1.32",
+    "@solobrand/platform": "0.1.32"
   },
   "repository": {
     "type": "git",
@@ -39,6 +39,6 @@
     "access": "public"
   },
   "devDependencies": {
-    "@solobrand/testing": "0.1.31"
+    "@solobrand/testing": "0.1.32"
   }
 }

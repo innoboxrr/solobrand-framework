@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/auth",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "Cookie sessions, scoped API tokens, registration, verification, recovery, gates and policies.",
   "license": "MIT",
   "type": "module",
@@ -24,10 +24,10 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.31",
-    "@solobrand/http": "0.1.31",
-    "@solobrand/db": "0.1.31",
-    "@solobrand/validation": "0.1.31"
+    "@solobrand/core": "0.1.32",
+    "@solobrand/http": "0.1.32",
+    "@solobrand/db": "0.1.32",
+    "@solobrand/validation": "0.1.32"
   },
   "repository": {
     "type": "git",
