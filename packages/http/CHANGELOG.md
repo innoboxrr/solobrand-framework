@@ -1,5 +1,13 @@
 # @solobrand/http
 
+## 0.1.38
+
+### Patch Changes
+
+- 924b237: `createPageSecurity` takes what a real app needs (sb-app-1: maps, video, a voice agent): `images` and `media` also accept the scheme `https:`, `connect` exact `wss://` origins, `scripts` https path prefixes ending in `/` and `blob:`, a new `workers` extension (`worker-src`, `blob:`), and `permissions` over the default Permissions-Policy (`{ microphone: ['self'] }`); each checked at creation. Pages with different policies use one instance each.
+  - @solobrand/core@0.1.38
+  - @solobrand/validation@0.1.38
+
 ## 0.1.37
 
 ### Patch Changes

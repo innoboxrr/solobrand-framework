@@ -1,5 +1,14 @@
 # @solobrand/cli
 
+## 0.1.38
+
+### Patch Changes
+
+- @solobrand/plugins@0.1.38
+- @solobrand/generator@0.1.38
+- @solobrand/core@0.1.38
+- @solobrand/db@0.1.38
+
 ## 0.1.37
 
 ### Patch Changes
