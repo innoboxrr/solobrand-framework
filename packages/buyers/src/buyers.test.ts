@@ -43,11 +43,11 @@ function fakePlatform(f: Fake): PlatformClient {
   };
 }
 
-function boot(f: Fake) {
+function boot(f: Fake, options: Parameters<typeof buyersProvider>[0] = {}) {
   const providers: ServiceProvider[] = [
     { name: 'test.database', register: (app) => app.singleton(dbTokens.database, () => createDatabase(app.env['DB'] as D1Database)) },
     { name: 'test.platform', register: (app) => app.singleton(platformToken, () => fakePlatform(f)) },
-    buyersProvider(),
+    buyersProvider(options),
   ];
   const kernel = (env: Record<string, unknown>): { kernel: Kernel; app: Application } => {
     const app = createApplication({ env, providers });
@@ -197,5 +197,51 @@ describe('user.registered to the CRM', () => {
     await signInWithGoogle(t);
     const id = Number((await t.db.first<{ id: number }>('select id from buyers'))?.id);
     expect(f.emitted).toEqual([{ type: 'user.registered', id: `user.registered:${id}`, contact: { email: 'ana@example.com', name: 'Ana' }, data: { provider: 'google', user_id: id } }]);
+  });
+});
+
+describe('admit: a store open only by invitation (P24-137)', () => {
+  const invited = new Set(['ana@example.com']);
+  const asked: string[] = [];
+  const admit = (_ctx: unknown, email: string): boolean => {
+    asked.push(email);
+    return invited.has(email);
+  };
+
+  it('an uninvited address: the e-mail route answers the same 202 and sends nothing; Google creates nothing and lands on ?access=closed', async () => {
+    asked.length = 0;
+    f.verified = { email: 'Luis@Example.com', email_verified: true, name: 'Luis', provider: 'google', sub: 's2' };
+    const t = await boot(f, { admit });
+    const res = await t.request('/api/buyer/access/email', { method: 'POST', json: { email: 'luis@example.com', next: '/mi-cuenta' } });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ data: { sent: true } });
+    expect(f.calls.some((c) => c.service === 'identity.login')).toBe(false);
+    const { back, session } = await signInWithGoogle(t);
+    expect(back.headers.get('location')).toBe('/mi-cuenta?access=closed&next=%2Ftienda%2Fcafe');
+    expect(session).toBeNull();
+    expect(await t.db.select('select email from buyers')).toEqual([]);
+    expect(asked).toEqual(['luis@example.com', 'luis@example.com']);
+  });
+
+  it('an invited address gets in and is created; an existing buyer always gets in without asking', async () => {
+    asked.length = 0;
+    const t = await boot(f, { admit });
+    const first = await signInWithGoogle(t);
+    expect(first.session).not.toBeNull();
+    expect(asked).toEqual(['ana@example.com']);
+    invited.delete('ana@example.com');
+    const again = await signInWithGoogle(t);
+    expect(again.session).not.toBeNull();
+    const res = await t.request('/api/buyer/access/email', { method: 'POST', json: { email: 'ana@example.com' } });
+    expect(res.status).toBe(202);
+    expect(f.calls.filter((c) => c.service === 'identity.login' && c.input['provider'] === 'email')).toHaveLength(1);
+    expect(asked).toEqual(['ana@example.com']);
+    invited.add('ana@example.com');
+  });
+
+  it('an admit that throws refuses (and is logged), never lets in', async () => {
+    const t = await boot(f, { admit: () => { throw new Error('db down'); } });
+    const { session } = await signInWithGoogle(t);
+    expect(session).toBeNull();
   });
 });

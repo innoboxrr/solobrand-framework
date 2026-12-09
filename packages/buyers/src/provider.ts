@@ -22,7 +22,7 @@ import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext } from '@solobrand/http';
 import { platformToken, type PlatformClient } from '@solobrand/platform';
 import { buyersMessages } from './messages.js';
-import { buyerBySession, buyerView, endBuyerSession, findOrCreateBuyer, normalizeEmail, startBuyerSession, type Buyer, type BuyerRow } from './service.js';
+import { buyerByEmail, buyerBySession, buyerView, endBuyerSession, findOrCreateBuyer, normalizeEmail, startBuyerSession, type Buyer, type BuyerRow } from './service.js';
 
 export const BUYER_COOKIE = 'sb_buyer';
 const NEXT_COOKIE = 'sb_buyer_next';
@@ -37,6 +37,14 @@ export interface BuyersProviderOptions {
   readonly sessionDays?: number;
   /** Named middleware on the routes that send mail or start a sign-in (a per-IP limiter of the app); the callback needs none: its code works once. */
   readonly throttle?: readonly string[];
+  /**
+   * Who may become a buyer (a B2B store open only by invitation, P24-137), given the normalized
+   * (lower-case) address. Asked only for an address
+   * that has no buyer yet: an existing buyer (not blocked) always gets in. Refused, the e-mail route
+   * still answers 202 but sends nothing (it never tells which addresses exist), and the callback
+   * creates nothing and lands on `{landing}?access=closed`. Absent: anyone may (the default).
+   */
+  readonly admit?: (ctx: HttpContext, email: string) => boolean | Promise<boolean>;
 }
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -161,6 +169,19 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
   const days = options.sessionDays ?? 30;
   const throttle = options.throttle ?? [];
   const accessPath = `${prefix}/access`;
+  const admit = options.admit;
+  /** True when this address may sign in: it already has a buyer, or the app's `admit` says yes. */
+  const admitted = async (ctx: HttpContext, raw: string): Promise<boolean> => {
+    if (admit === undefined) return true;
+    const email = normalizeEmail(raw);
+    if ((await buyerByEmail(dbOf(ctx), email)) !== null) return true;
+    try {
+      return (await admit(ctx, email)) === true;
+    } catch (error) {
+      ctx.app.logger.error('buyers.admit_failed', { error: error instanceof Error ? error.message : 'unknown' });
+      return false;
+    }
+  };
   const fail = (ctx: HttpContext, why: string, next: string): Response =>
     goTo(`${landing}?access=${why}${next === landing ? '' : `&next=${encodeURIComponent(next)}`}`, [cookie(ctx, NEXT_COOKIE, '', 0, accessPath)]);
 
@@ -183,6 +204,8 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
             const email = typeof body['email'] === 'string' ? normalizeEmail(body['email']) : '';
             if (!EMAIL.test(email) || email.length > 255) throw fieldError('email', 'buyers.email_invalid');
             const next = safeNext(body['next'], landing);
+            // Not admitted: the same 202, nothing sent (never says which addresses exist).
+            if (!(await admitted(ctx, email))) return noStore(respond({ sent: true }, 202));
             const begun = await beginIdentity(ctx.container.make(platformToken), { provider: 'email', email, returnTo: `${ctx.url.origin}${accessPath}/callback` });
             if (!begun.ok) {
               ctx.app.logger.warn('buyers.email_unavailable', { messageKey: begun.error.messageKey });
@@ -216,6 +239,7 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
             if (!identity.emailVerified) return fail(ctx, 'unverified', next);
             const db = dbOf(ctx);
             const now = ctx.app.clock.now();
+            if (!(await admitted(ctx, identity.email))) return fail(ctx, 'closed', next);
             const { row, created } = await findOrCreateBuyer(db, identity.email, identity.name, now.toISOString());
             if (row.blocked_at !== null && row.blocked_at !== undefined) return fail(ctx, 'blocked', next);
             const token = await startBuyerSession(db, Number(row.id), now, days);

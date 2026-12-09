@@ -44,6 +44,11 @@ export async function buyerById(db: Database, id: number): Promise<BuyerRow | nu
   return db.first<BuyerRow>(`${SELECT} where id = ? limit 1`, [id]);
 }
 
+/** The buyer with this address, or null (addresses are kept normalized). */
+export async function buyerByEmail(db: Database, email: string): Promise<BuyerRow | null> {
+  return db.first<BuyerRow>(`${SELECT} where email = ? limit 1`, [normalizeEmail(email)]);
+}
+
 /**
  * The buyer with this (verified) address, created the first time. A name fills an empty one,
  * never overwrites what the buyer wrote. `created` says whether this call made the account.

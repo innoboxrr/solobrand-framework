@@ -44,6 +44,21 @@ A failure goes back to the buyer's page with `?access=failed|cancelled|unverifie
 Cart, orders, favourites… start with `requireBuyer(ctx)` (401 `buyers.signed_out` when signed out).
 `currentBuyer(ctx)` answers `null` instead of 401.
 
+## By invitation only (`admit`)
+
+A B2B store decides who may become a buyer (P24-137, since 0.1.33):
+
+```ts
+buyersProvider({ admit: async (ctx, email) => isInvited(dbOf(ctx), email) });
+```
+
+- It is asked only for an address that **is not a buyer yet** (already normalized, lower-case). An
+  existing buyer who is not blocked always gets in.
+- When it says no, the e-mail link answers the usual `202` but sends nothing (it never tells which
+  addresses exist), and the Google callback creates nothing and lands on `{landing}?access=closed`.
+- An `admit` that throws counts as no and is logged as `buyers.admit_failed`.
+- Without `admit`, anyone may (as before).
+
 ## Blocking
 
 `setBuyerBlocked(db, id, true, at)` ends every session; a blocked buyer cannot sign in again

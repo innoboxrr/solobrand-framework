@@ -6,6 +6,7 @@ export { BUYER_COOKIE, buyersProvider, currentBuyer, forgetLinkedIdentity, requi
 export { buyersMessages } from './messages.js';
 export { BUYER_COLUMNS, buyerMigrations } from './schema.js';
 export {
+  buyerByEmail,
   buyerById,
   buyerBySession,
   buyerView,
