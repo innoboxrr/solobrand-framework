@@ -344,6 +344,7 @@ What a plugin may import:
 | `api` | `@solobrand/host/api` | browser | `api`, `useFailure`, `errorsOf`, `translate`, `Page`, `Errors` |
 | `plugins` | `@solobrand/host/plugins` | browser | `WebPluginEntry`, `webModules` |
 | `media` | `@solobrand/host/media` | browser | `uploadMedia`, `UploadError` |
+| `media-server` | `@solobrand/host/media-server` | Worker | `importMedia(ctx, url, { kind: 'image' \| 'video', alt? })` → `{ id }`: stores a file from an https URL (an AI service's result) in the app's media library; the app enforces its size limits and the bytes' type (422 otherwise). **Optional, host 1.3** |
 | `currency` | `@solobrand/host/currency` | Worker | `currencies(container)`: `{ base, display }` or `null`. **Optional, host 1.1.** When the app has it, it wins over app.json's `currency` |
 | `site` | `@solobrand/host/site` | browser | `SiteFrame`, `SectionFrame`, `reader`, `SectionProps`, `setPageMeta`, `useAgency`, `agencyName`, `useSiteEnv`, `useText`, `SiteField`, `SiteNotFound`, `COUNTRIES`, `toE164`, `CtaButton`, `SectionHead`, `cx` |
 | `site` | `@solobrand/host/site-shared` | both | `SiteModule`, `Localized`, `FactoryTemplate`, `DemoSource`, `validateLocalized`, `L`, `sec`, `page`, `cta`, `slot`, `demoImage` |

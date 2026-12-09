@@ -51,6 +51,8 @@ export {
   type HostI18n,
   type HostIssue,
   type HostMedia,
+  type HostMediaServer,
+  type HostLocalized,
   type HostModule,
   type HostPart,
   type HostPartName,

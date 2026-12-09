@@ -345,6 +345,7 @@ Lo que un plugin puede importar:
 | `api` | `@solobrand/host/api` | navegador | `api`, `useFailure`, `errorsOf`, `translate`, `Page`, `Errors` |
 | `plugins` | `@solobrand/host/plugins` | navegador | `WebPluginEntry`, `webModules` |
 | `media` | `@solobrand/host/media` | navegador | `uploadMedia`, `UploadError` |
+| `media-server` | `@solobrand/host/media-server` | Worker | `importMedia(ctx, url, { kind: 'image' \| 'video', alt? })` → `{ id }`: guarda en la biblioteca de medios de la app un archivo de una URL https (el resultado de un servicio de IA); la app aplica sus topes de tamaño y el tipo real de los bytes (si no, 422). **Opcional, host 1.3** |
 | `currency` | `@solobrand/host/currency` | Worker | `currencies(container)`: `{ base, display }` o `null`. **Opcional, host 1.1.** Si la app la tiene, manda sobre `currency` de `app.json` |
 | `site` | `@solobrand/host/site` | navegador | `SiteFrame`, `SectionFrame`, `reader`, `SectionProps`, `setPageMeta`, `useAgency`, `agencyName`, `useSiteEnv`, `useText`, `SiteField`, `SiteNotFound`, `COUNTRIES`, `toE164`, `CtaButton`, `SectionHead`, `cx` |
 | `site` | `@solobrand/host/site-shared` | ambos | `SiteModule`, `Localized`, `FactoryTemplate`, `DemoSource`, `validateLocalized`, `L`, `sec`, `page`, `cta`, `slot`, `demoImage` |

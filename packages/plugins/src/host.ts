@@ -27,10 +27,11 @@ import type { ManifestIssue } from './manifest.js';
 
 /**
  * 1.1.0: the optional `currency` part (P24-136). 1.2.0: `team` 1.1 adds `requirePermission` and
- * `can` (P24-129). Each part is versioned on its own in the app's `host/package.json`; this is the
+ * `can` (P24-129). 1.3.0: the optional `media-server` part, `importMedia` on the Worker (P24-114).
+ * Each part is versioned on its own in the app's `host/package.json`; this is the
  * highest any part reaches, and its major is the contract's.
  */
-export const HOST_VERSION = '1.2.0';
+export const HOST_VERSION = '1.3.0';
 
 /** Where a module may run: the Worker, the browser, or both. */
 export type HostSide = 'worker' | 'web' | 'shared';
@@ -65,6 +66,11 @@ export const HOST_PARTS = {
   plugins: { modules: { plugins: { side: 'web', exports: ['WebPluginEntry', 'webModules'] } } },
   /** Media library uploads. */
   media: { modules: { media: { side: 'web', exports: ['uploadMedia', 'UploadError'] } } },
+  /**
+   * The media library from the Worker: a plugin stores a file it got from a URL (an AI service's
+   * result) as the app's own media. Optional (host 1.3, P24-114).
+   */
+  'media-server': { modules: { 'media-server': { side: 'worker', exports: ['importMedia'] } } },
   /**
    * The app's currencies when they change at runtime (a setting the owner edits): the base and those
    * it also shows. Optional (host 1.1): without it, app.json's `currency` is the default.
@@ -156,6 +162,22 @@ export interface HostPlugins {
 export interface HostMedia {
   readonly uploadMedia: AnyFunction;
   readonly UploadError: abstract new (...args: never[]) => Error;
+}
+
+/** A text in each of the app's languages (the shape of `site-shared`'s `Localized`). */
+export interface HostLocalized {
+  readonly es: string;
+  readonly en: string;
+}
+
+/** `media-server` 1.0 (host 1.3, P24-114). */
+export interface HostMediaServer {
+  /**
+   * Downloads `url` (https only) into the app's media library (its R2 bucket and its media table)
+   * and answers the new item's id. The app enforces its limits (size per kind, the bytes' real
+   * type) and answers 422 (`validation_failed`) on a URL or file it refuses.
+   */
+  readonly importMedia: (ctx: HttpContext, url: string, options: { readonly kind: 'image' | 'video'; readonly alt?: HostLocalized }) => Promise<{ readonly id: number }>;
 }
 
 /**

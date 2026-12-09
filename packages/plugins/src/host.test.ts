@@ -21,9 +21,12 @@ const base = {
 const declaration = (host: Record<string, unknown>, exports: Record<string, unknown>) => ({ name: '@solobrand/host', private: true, host, exports });
 
 describe('the host contract', () => {
-  it('is version 1.2 (currency 1.1, team 1.1), every part has modules, and each module belongs to one part', () => {
-    expect(HOST_VERSION).toBe('1.2.0');
+  it('is version 1.3 (currency 1.1, team 1.1, media-server 1.3), every part has modules, and each module belongs to one part', () => {
+    expect(HOST_VERSION).toBe('1.3.0');
     expect(hostPartOfModule('currency')).toBe('currency');
+    expect(hostPartOfModule('media-server')).toBe('media-server');
+    expect(missingHostExports('media-server', 'export async function importMedia() {}\n')).toEqual([]);
+    expect(missingHostExports('media-server', 'export const x = 1;\n')).toEqual(['importMedia']);
     expect(hostPartOfModule('site-shared')).toBe('site');
     expect(hostPartOfModule('team')).toBe('team');
     expect(hostPartOfModule('nope')).toBeNull();
