@@ -221,6 +221,45 @@ secureHeaders({
 arrancar: un `;`, una `,` o un salto de línea en una fuente es un error, así que nadie inyecta
 directivas por configuración. `csp: false` o `hsts: false` las apagan (no recomendado).
 
+### Las páginas HTML que sirve el Worker: `createPageSecurity`
+
+`web/public/_headers` sólo aplica a lo que Cloudflare sirve sin el Worker, y `secureHeaders()` sólo a lo
+que pasa por el kernel. Una app que sirve `index.html` desde `env.ASSETS` en su Worker (con
+`run_worker_first`, para escribir el `<head>` de cada página) debe pasarlo por `createPageSecurity`
+(desde 0.1.37). Es una sola política, la misma del kernel:
+
+```ts
+import { createPageSecurity } from '@solobrand/http';
+
+const pages = createPageSecurity({
+  extensions: { frames: ['https://www.google.com'], images: ['https://maps.gstatic.com'] }, // mapas
+  framedBySelf: ['/preview/'], // la vista previa del editor, enmarcada por la propia app
+});
+
+const res = await pages.apply(await env.ASSETS.fetch(request), request); // fuera del kernel
+// dentro del kernel: pages.apply(res, ctx.request, cspNonce(ctx)) — el mismo nonce que el kernel
+```
+
+- **CSP con nonce y `'strict-dynamic'`** (la `DEFAULT_CSP`). El nonce se escribe en los archivos
+  propios de la página construida: `<script src>` y `<link rel="stylesheet|modulepreload" href>` del
+  mismo origen. Así corre la SPA de Vite y cada chunk que importa queda confiado por
+  `'strict-dynamic'`. Un `<script>` o `<style>` en línea **nunca** recibe el nonce: aplica
+  `pages.apply` a la respuesta de `env.ASSETS` **antes** de escribir un `<head>` con datos, y lo que la
+  app escriba ella misma lleva el nonce explícito (el JSON-LD no lo necesita: no se ejecuta). Se
+  prefirió a `'self'`: con `'self'` cualquier script del propio origen, incluido uno inyectado, correría.
+- Además: `X-Frame-Options: DENY` (o `SAMEORIGIN` en las rutas `framedBySelf`), `nosniff`,
+  `Referrer-Policy`, COOP y CORP `same-origin`, la `Permissions-Policy` por defecto y HSTS en https.
+- **Extensiones:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`; sólo orígenes
+  https exactos (sin comodines, rutas ni otros esquemas). Una inválida falla al arrancar, no en cada
+  página. Con `'strict-dynamic'`, `scripts` sólo sirve a navegadores viejos.
+- **`framedBySelf`:** prefijos de ruta (`/preview/` cubre `/preview` y todo lo de debajo, no
+  `/previews`) donde `frame-ancestors 'self'`.
+- El beacon de Cloudflare Web Analytics, que la plataforma inyecta sin nonce, no corre: la medición
+  de SoloBrand es su propio script.
+- `web/public/_headers` de la plantilla sale de la misma política (`staticHeadersFile()`; un archivo
+  estático no puede llevar nonce, así que su CSP no lo tiene). `sb verify` avisa (`page_unprotected`,
+  sin fallar) si una app sirve HTML por `env.ASSETS` y nunca usa `createPageSecurity`.
+
 ## Límites de cuerpo y de peticiones
 
 ### Tamaño del cuerpo

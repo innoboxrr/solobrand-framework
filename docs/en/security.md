@@ -146,6 +146,45 @@ secureHeaders({
 
 `csp: false` and `hsts: false` turn those headers off; don't.
 
+### HTML pages the Worker serves: `createPageSecurity`
+
+`web/public/_headers` only covers what Cloudflare serves without the Worker, and `secureHeaders()`
+only what goes through the kernel. An app whose Worker serves `index.html` from `env.ASSETS` (with
+`run_worker_first`, to write each page's `<head>`) passes it through `createPageSecurity` (since
+0.1.37). It is one policy, the kernel's:
+
+```ts
+import { createPageSecurity } from '@solobrand/http';
+
+const pages = createPageSecurity({
+  extensions: { frames: ['https://www.google.com'], images: ['https://maps.gstatic.com'] }, // maps
+  framedBySelf: ['/preview/'], // the editor's preview, framed by the app itself
+});
+
+const res = await pages.apply(await env.ASSETS.fetch(request), request); // outside the kernel
+// inside the kernel: pages.apply(res, ctx.request, cspNonce(ctx)) — the kernel's own nonce
+```
+
+- **CSP with a nonce and `'strict-dynamic'`** (`DEFAULT_CSP`). The nonce is written into the built
+  page's own files: same-origin `<script src>` and `<link rel="stylesheet|modulepreload" href>`. Vite's
+  SPA runs and every chunk it imports is trusted through `'strict-dynamic'`. An inline `<script>` or
+  `<style>` **never** gets it: apply `pages.apply` to the `env.ASSETS` response **before** writing a
+  head from data, and anything the app writes itself carries the nonce explicitly (JSON-LD needs
+  none: it does not run). Chosen over `'self'`: with `'self'`, any same-origin script would run,
+  injected ones included.
+- Also: `X-Frame-Options: DENY` (or `SAMEORIGIN` on `framedBySelf` paths), `nosniff`,
+  `Referrer-Policy`, COOP and CORP `same-origin`, the default `Permissions-Policy`, and HSTS on https.
+- **Extensions:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`; exact https
+  origins only (no wildcards, paths or other schemes). A bad one fails at boot, not per page. With
+  `'strict-dynamic'`, `scripts` only matters to old browsers.
+- **`framedBySelf`:** path prefixes (`/preview/` covers `/preview` and below, not `/previews`) where
+  `frame-ancestors 'self'`.
+- Cloudflare Web Analytics' beacon, which the platform injects without a nonce, does not run:
+  SoloBrand's measurement is its own script.
+- The template's `web/public/_headers` comes from the same policy (`staticHeadersFile()`; a static
+  file cannot carry a nonce, so its CSP has none). `sb verify` warns (`page_unprotected`, not
+  failing) when an app serves HTML from `env.ASSETS` and never uses `createPageSecurity`.
+
 ## Body and rate limits
 
 ### Body size

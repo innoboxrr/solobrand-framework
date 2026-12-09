@@ -140,6 +140,7 @@ export type FindingKind =
   | 'hand_rolled_without_mark' // audit: a route/request/policy not in the manifest and not `// @a-mano`
   | 'spanish_identifier' // verify: a table, column or index name of the final schema carries a Spanish word
   | 'schema_unverifiable' // verify (advisory): a migration drops tables through an expression the replay cannot follow
+  | 'page_unprotected' // verify (advisory): HTML served from env.ASSETS by the Worker without createPageSecurity
   | 'spec_invalid';
 
 export interface Finding {
