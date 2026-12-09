@@ -6,7 +6,7 @@
  *   const r = await ai.call('ai.chat', { messages }, { idempotencyKey });
  *
  * It only calls a service the plugin declares in its `plugin.json` `services`, and only while the
- * plugin is active; otherwise it answers an error without reaching SoloBrand. Each call carries
+ * plugin is active (`operations.get` too, undeclared, for one that declares any service); otherwise it answers an error without reaching SoloBrand. Each call carries
  * `X-SoloBrand-Caller: plugin:<id>` so SoloBrand can attribute the spend.
  *
  * This is enforcement on the APP's side: the app's own code (or a plugin that skips this client)
@@ -19,7 +19,7 @@
 import { AppError, err, type Container, type Result } from '@solobrand/core';
 import { platformToken, type ServiceCallOptions, type ServiceWaitOptions } from '@solobrand/platform';
 import { pluginsToken } from './provider.js';
-import type { LinkedServices, ServiceQuota } from './registry.js';
+import { PLUGIN_FREE_SERVICES, type LinkedServices, type ServiceQuota } from './registry.js';
 
 /** What a plugin's calls are tagged with in `X-SoloBrand-Caller`. */
 export const PLUGIN_CALLER_PREFIX = 'plugin:';
@@ -37,7 +37,8 @@ export function pluginServices(container: Pick<Container, 'make'>, id: string): 
     const registry = container.make(pluginsToken);
     const manifest = registry.manifest(id);
     if (manifest === null) return new AppError('not_found', 'plugins.errors.unknown', { params: { id } });
-    if (service !== null && !manifest.services.includes(service)) return new AppError('forbidden', 'plugins.errors.service_undeclared', { params: { id, service } });
+    const free = service !== null && manifest.services.length > 0 && PLUGIN_FREE_SERVICES.includes(service);
+    if (service !== null && !free && !manifest.services.includes(service)) return new AppError('forbidden', 'plugins.errors.service_undeclared', { params: { id, service } });
     if (!(await registry.isActive(id))) return new AppError('invalid_state', 'plugins.errors.service_inactive', { params: { id, service: service ?? '' } });
     return null;
   }

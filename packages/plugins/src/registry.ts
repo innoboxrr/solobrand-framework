@@ -13,6 +13,12 @@ import { satisfies } from './semver.js';
 
 export const STATES_TABLE = '_plugin_states';
 
+/**
+ * Services a plugin that declares any service may call without declaring them, and that never need
+ * a link (SoloBrand does not charge or link them): `operations.get`, to read an async result.
+ */
+export const PLUGIN_FREE_SERVICES: readonly string[] = ['operations.get'];
+
 export const createPluginStatesTable: Migration = {
   name: '0001_01_01_000100_create_plugin_states_table',
   up(schema) {
@@ -188,7 +194,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
     for (const s of m.services) serviceQuotas[s] = linked?.quotas[s] ?? null;
     if (m.services.length === 0) return { servicesLinked: true, servicesMissing: [], serviceQuotas };
     if (linked === null) return { servicesLinked: null, servicesMissing: [], serviceQuotas };
-    const servicesMissing = m.services.filter((s) => !linked.services.includes(s));
+    const servicesMissing = m.services.filter((s) => !PLUGIN_FREE_SERVICES.includes(s) && !linked.services.includes(s));
     return { servicesLinked: servicesMissing.length === 0, servicesMissing, serviceQuotas };
   };
 

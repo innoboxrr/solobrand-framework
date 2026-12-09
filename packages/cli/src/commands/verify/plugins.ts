@@ -25,6 +25,7 @@ import { dirname, join, normalize, relative, sep } from 'node:path';
 import {
   HOST_PACKAGE,
   HOST_PARTS,
+  PLUGIN_FREE_SERVICES,
   checkPluginMessages,
   hostPartOfModule,
   missingHostExports,
@@ -308,7 +309,8 @@ export function verifyAppPlugins(root: string, framework: string): PluginFinding
         for (const d of src.matchAll(/\b(platformToken|createPlatformClient)\b/g)) add(id, 'services', `${rel}:${lineOf(d.index)}`, 'verify.plugins.services_direct', { found: d[1] ?? '' });
         if (/\bpluginServices\s*\(/.test(src)) {
           for (const c of src.matchAll(/\.call\s*(?:<[^>]*>)?\(\s*['"]([a-z][a-z0-9_.-]*)['"]/g)) {
-            if (!pm.services.includes(c[1] ?? '')) add(id, 'services', `${rel}:${lineOf(c.index)}`, 'verify.plugins.service_undeclared', { service: c[1] ?? '' });
+            const free = pm.services.length > 0 && PLUGIN_FREE_SERVICES.includes(c[1] ?? '');
+            if (!free && !pm.services.includes(c[1] ?? '')) add(id, 'services', `${rel}:${lineOf(c.index)}`, 'verify.plugins.service_undeclared', { service: c[1] ?? '' });
           }
         }
         // events

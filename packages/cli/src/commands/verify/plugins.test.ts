@@ -124,9 +124,9 @@ describe('sb verify --plugins: services (P24-113)', () => {
   it('through pluginServices and declared: clean; undeclared, or the platform client directly: findings', () => {
     const ok = app({
       'plugins/acme.demo.ai/plugin.json': manifest('acme.demo.ai', { services: ['ai.chat'] }),
-      'plugins/acme.demo.ai/app/index.ts': "import { pluginServices } from '@solobrand/plugins/services';\nexport async function ask(ctx: any) { return pluginServices(ctx.container, 'acme.demo.ai').call<{ text: string }>('ai.chat', {}); }\n",
+      'plugins/acme.demo.ai/app/index.ts': "import { pluginServices } from '@solobrand/plugins/services';\nexport async function ask(ctx: any) { await pluginServices(ctx.container, 'acme.demo.ai').call('operations.get', {}); return pluginServices(ctx.container, 'acme.demo.ai').call<{ text: string }>('ai.chat', {}); }\n",
     });
-    expect(rules(ok)).toEqual([]);
+    expect(rules(ok)).toEqual([]); // operations.get is free once it declares any service
     const bad = app({
       'plugins/acme.demo.ai/plugin.json': manifest('acme.demo.ai', { services: ['ai.chat'] }),
       'plugins/acme.demo.ai/app/index.ts':

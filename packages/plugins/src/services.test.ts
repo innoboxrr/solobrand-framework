@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { createSqliteD1 } from '../../testing/src/sqlite-d1.js';
 import { pluginsMessages } from './messages.js';
 import { pluginsToken } from './provider.js';
-import { createPluginRegistry, createPluginStatesTable, type LinkedServices } from './registry.js';
+import { createPluginRegistry, createPluginStatesTable, PLUGIN_FREE_SERVICES, type LinkedServices } from './registry.js';
 import { plugin } from './resolve.test.js';
 import { createSecretBox } from './secrets.js';
 import { forgetLinkedServices, parseLinkedServices, platformLinkedServices, pluginServices } from './services.js';
@@ -59,6 +59,8 @@ describe('pluginServices', () => {
     await registry.activate('s.e.ai-search');
     expect(await s.call('ai.image', {})).toMatchObject({ ok: false, error: { code: 'forbidden', messageKey: 'plugins.errors.service_undeclared', params: { service: 'ai.image' } } });
     expect(await pluginServices(container, 's.e.ghost').call('ai.chat', {})).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    expect(await s.call('operations.get', { operation_id: 1 })).toEqual({ ok: true, value: { text: 'hi' } }); // free for a plugin with services
+    calls.length = 0;
     expect(calls).toEqual([]);
     for (const l of ['es', 'en'] as const) expect(pluginsMessages[l]['plugins.errors.service_undeclared']).toContain('{service}');
   });
@@ -71,7 +73,7 @@ describe('linked services (P24-114)', () => {
     const db = createDatabase(createSqliteD1());
     await createMigrator(db, [createPluginStatesTable]).migrate();
     const asked: boolean[] = [];
-    const registry = createPluginRegistry([plugin('s.e.ai-search', { services: ['ai.chat', 'ai.embed'] }), plugin('s.e.catalogo')], {
+    const registry = createPluginRegistry([plugin('s.e.ai-search', { services: ['ai.chat', 'ai.embed', 'operations.get'] }), plugin('s.e.catalogo')], {
       db,
       validator: createValidator(),
       clock: fakeClock(new Date('2026-12-09T10:00:00Z')),
@@ -91,7 +93,7 @@ describe('linked services (P24-114)', () => {
     await registry.activate('s.e.catalogo'); // no services: SoloBrand is not asked
     expect(asked).toEqual([true]);
     const states = await registry.states();
-    expect(states.find((s) => s.id === 's.e.ai-search')).toMatchObject({ active: false, servicesLinked: false, servicesMissing: ['ai.embed'], serviceQuotas: { 'ai.chat': quota, 'ai.embed': null } });
+    expect(states.find((s) => s.id === 's.e.ai-search')).toMatchObject({ active: false, servicesLinked: false, servicesMissing: ['ai.embed'], serviceQuotas: { 'ai.chat': quota, 'ai.embed': null, 'operations.get': null } });
     expect(states.find((s) => s.id === 's.e.catalogo')).toMatchObject({ active: true, servicesLinked: true, servicesMissing: [], serviceQuotas: {} });
     expect(asked).toEqual([true, false]);
     for (const l of ['es', 'en'] as const) expect(pluginsMessages[l]['plugins.errors.service_unlinked']).toContain('{service}');
@@ -100,7 +102,14 @@ describe('linked services (P24-114)', () => {
   it('turns it on once every service is linked', async () => {
     const { registry } = await withLinked(async () => ({ services: ['ai.chat', 'ai.embed'], quotas: {} }));
     await registry.activate('s.e.ai-search');
-    expect((await registry.states())[0]).toMatchObject({ active: true, servicesLinked: true, serviceQuotas: { 'ai.chat': null, 'ai.embed': null } });
+    expect((await registry.states())[0]).toMatchObject({ active: true, servicesLinked: true, serviceQuotas: { 'ai.chat': null, 'ai.embed': null, 'operations.get': null } });
+  });
+
+  it('operations.get is free: never missing, even when declared and not linked', async () => {
+    const { registry } = await withLinked(async () => ({ services: ['ai.chat', 'ai.embed'], quotas: {} }));
+    expect(PLUGIN_FREE_SERVICES).toEqual(['operations.get']);
+    await registry.activate('s.e.ai-search');
+    expect((await registry.states())[0]).toMatchObject({ servicesLinked: true, servicesMissing: [] });
   });
 
   it('when SoloBrand cannot be asked, lets it through and reports servicesLinked null', async () => {

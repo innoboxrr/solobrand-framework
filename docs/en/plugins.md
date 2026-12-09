@@ -244,7 +244,9 @@ const ai = pluginServices(ctx.container, 'solobrand.ecommerce.ai-search');
 const r = await ai.call<{ text: string }>('ai.chat', { messages }, { idempotencyKey });
 ```
 
-- It only calls a service in its `services`, and only while the plugin is **active**. Otherwise it
+- It only calls a service in its `services`, and only while the plugin is **active**.
+  `operations.get` (reading an async service's result) needs no declaring: any plugin with a
+  service may call it, and it never counts as unlinked (since 0.1.45). Otherwise it
   answers an error (`plugins.errors.service_undeclared` or `service_inactive`) without reaching
   SoloBrand.
 - Every call carries **`X-SoloBrand-Caller: plugin:<id>`**: the metadata SoloBrand uses to attribute

@@ -245,7 +245,9 @@ const ai = pluginServices(ctx.container, 'solobrand.ecommerce.ai-search');
 const r = await ai.call<{ text: string }>('ai.chat', { messages }, { idempotencyKey });
 ```
 
-- Sólo llama un servicio que está en su `services`, y sólo con el plugin **activo**. Si no, responde
+- Sólo llama un servicio que está en su `services`, y sólo con el plugin **activo**. `operations.get`
+  (leer el resultado de un servicio asíncrono) no se declara: lo puede llamar todo plugin con algún
+  servicio, y nunca cuenta como no vinculado (desde 0.1.45). Si no, responde
   un error (`plugins.errors.service_undeclared` o `service_inactive`) sin llegar a SoloBrand.
 - Cada llamada lleva la cabecera **`X-SoloBrand-Caller: plugin:<id>`**: es el metadato con el que
   SoloBrand atribuye el gasto a un plugin dentro de la app y lo muestra en el uso por app. Es
