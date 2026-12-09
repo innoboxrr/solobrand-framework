@@ -63,10 +63,29 @@ interface World {
   settle(): Promise<void>;
 }
 
-async function world(options: { verificationRequired?: boolean; registration?: 'open' | 'invite' | 'closed'; fromAppConfig?: Record<string, unknown>; appUrl?: string } = {}): Promise<World> {
+async function world(options: { verificationRequired?: boolean; registration?: 'open' | 'invite' | 'closed'; fromAppConfig?: Record<string, unknown>; appUrl?: string; holdMail?: boolean } = {}): Promise<World> {
   const db = sqlite();
   await createMigrator(db, authMigrations).migrate();
   const mailer = memoryMailer();
+  // holdMail: every send waits for settle() before it reaches the mailer, so «nothing was sent
+  // before the response» does not depend on how fast the deferred work runs (it starts at once).
+  let openGate: () => void = () => {};
+  let gate = Promise.resolve();
+  const closeGate = (): void => {
+    gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+  };
+  if (options.holdMail === true) closeGate();
+  const bound =
+    options.holdMail === true
+      ? {
+          send: async (m: Parameters<typeof mailer.send>[0]) => {
+            await gate;
+            return mailer.send(m);
+          },
+        }
+      : mailer;
   const config = {
     tokens: { scopes: ['posts:read', 'posts:write'] },
     passwords: { iterations: 10_000 },
@@ -80,7 +99,7 @@ async function world(options: { verificationRequired?: boolean; registration?: '
     ...(options.fromAppConfig ? { config: { auth: options.fromAppConfig } } : {}),
   });
   app.instance(dbTokens.database, db);
-  app.instance(authTokens.mailer, mailer);
+  app.instance(authTokens.mailer, bound);
   // The provider mounts /auth, its middleware, the auth:* / scope:* factories and the
   // globals through the KernelRegistry: the app only lists its own routes.
   const kernel = createKernel({
@@ -130,7 +149,9 @@ async function world(options: { verificationRequired?: boolean; registration?: '
       return (await res.json()) as { data: unknown; message?: string; errors?: Record<string, string[]> };
     },
     async settle() {
+      openGate();
       await Promise.all(deferred.splice(0));
+      if (options.holdMail === true) closeGate();
     },
   };
 }
@@ -256,13 +277,15 @@ describe('authProvider through the kernel', () => {
   });
 
   it('attack: enumeration — register and forgot-password answer byte-for-byte the same; forgot does its work after the response', async () => {
-    const w = await world();
+    const w = await world({ holdMail: true });
     const first = await w.send('POST', '/auth/register', { body: { email: 'ana@example.com', password: PASSWORD } });
     const again = await w.send('POST', '/auth/register', { body: { email: 'ANA@example.com', password: 'another fine passphrase' } });
     expect(again.status).toBe(first.status);
     expect(await again.text()).toBe(await first.text());
     expect(w.db.raw.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 1 });
 
+    // Whatever register mailed (held until now) goes out and is set aside: only forgot counts below.
+    await w.settle();
     w.mailer.sent.length = 0;
     const known = await w.send('POST', '/auth/forgot-password', { body: { email: 'ana@example.com' } });
     const unknown = await w.send('POST', '/auth/forgot-password', { body: { email: 'nobody@example.com' } });
