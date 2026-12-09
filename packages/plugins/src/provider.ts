@@ -8,14 +8,14 @@
  *  - the administration routes (list, activate, deactivate, settings) ONLY when the app
  *    passes `authorize`: closed unless the app says who may configure.
  */
-import { AppError, token, type Application, type ServiceProvider, type Token } from '@solobrand/core';
+import { AppError, token, type Application, type Container, type ServiceProvider, type Token } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext, type Middleware } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
 import type { PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
 import { pluginsMessages } from './messages.js';
-import { createPluginRegistry, type PluginRegistry } from './registry.js';
+import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
 import { createSecretBox, isStrongAppKey } from './secrets.js';
 
 export const pluginsToken: Token<PluginRegistry> = token<PluginRegistry>('plugins.registry');
@@ -36,6 +36,13 @@ export interface PluginsProviderOptions {
    * versions in the composition context (`provides`) so the generator checks them.
    */
   readonly provides?: readonly Provision[];
+  /**
+   * Which SoloBrand services are linked to the app (P24-114): `platformLinkedServices` from
+   * `@solobrand/plugins/services`. With it, a plugin whose `services` are not all linked is not
+   * turned on (409 `plugins.errors.service_unlinked`) and the list carries `servicesLinked` and each
+   * service's quota. Absent: no check.
+   */
+  readonly linkedServices?: (container: Pick<Container, 'make' | 'has'>, fresh: boolean) => Promise<LinkedServices | null>;
 }
 
 export function pluginGate(id: string): Middleware {
@@ -49,7 +56,7 @@ export function pluginGate(id: string): Middleware {
 export function pluginsProvider(options: PluginsProviderOptions): ServiceProvider {
   const prefix = options.prefix ?? '/api/plugins';
   const secretBinding = options.secretBinding ?? 'APP_KEY';
-  const { set } = options;
+  const { set, linkedServices } = options;
   return {
     name: 'plugins',
     register(app: Application) {
@@ -70,6 +77,7 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
         return createPluginRegistry(set.plugins, {
           db,
           appProvides: Object.fromEntries((options.provides ?? []).map((p) => [p.contract, p.version])),
+          ...(linkedServices === undefined ? {} : { linked: (fresh: boolean) => linkedServices(c, fresh) }),
           validator,
           clock: app.clock,
           secrets: () => {

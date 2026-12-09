@@ -49,6 +49,29 @@ export interface PluginState {
   readonly settings: Readonly<Record<string, string>>;
   /** The SoloBrand services it consumes (paid by the workspace that hosts the app). */
   readonly services: readonly string[];
+  /**
+   * Whether every one of its `services` is linked to the app (`services.linked`, P24-114): true for a
+   * plugin with none, null when it could not be told (no `linkedServices` wired, SoloBrand unreachable).
+   */
+  readonly servicesLinked: boolean | null;
+  /** Its services that are not linked (empty when linked or unknown). */
+  readonly servicesMissing: readonly string[];
+  /** Service → its quota this month as SoloBrand reports it, or null when SoloBrand sends none. */
+  readonly serviceQuotas: Readonly<Record<string, ServiceQuota | null>>;
+}
+
+/** A linked service's quota this month, as `services.linked` reports it (null limit: no limit). */
+export interface ServiceQuota {
+  readonly calls_per_month: number | null;
+  readonly calls_used: number;
+  readonly credits_per_month: number | null;
+  readonly credits_used: number;
+}
+
+/** What `services.linked` answers: the services linked to the app and, per service, its quota. */
+export interface LinkedServices {
+  readonly services: readonly string[];
+  readonly quotas: Readonly<Record<string, ServiceQuota>>;
 }
 
 export interface PluginSettingsView {
@@ -66,7 +89,10 @@ export interface PluginRegistry {
   states(): Promise<PluginState[]>;
   /** Active ids, in dependency order. */
   active(): Promise<string[]>;
-  /** Refused (`invalid_state`) while a plugin it requires is not active in a fitting version. */
+  /**
+   * Refused (`invalid_state`) while a plugin it requires is not active in a fitting version, a
+   * contract it requires has no active provider, or a SoloBrand service it declares is not linked.
+   */
   activate(id: string): Promise<void>;
   /** Refused (`invalid_state`) while an active plugin requires it. */
   deactivate(id: string): Promise<void>;
@@ -97,6 +123,11 @@ export interface RegistryOptions {
   readonly clock: Clock;
   /** Contracts the app itself provides (always on): contract → version. They satisfy any consumer. */
   readonly appProvides?: Readonly<Record<string, string>>;
+  /**
+   * The services linked to the app (P24-114), or null when it cannot be told. `fresh` skips any
+   * cache (activation). Absent: no check, and `servicesLinked` is null.
+   */
+  readonly linked?: (fresh: boolean) => Promise<LinkedServices | null>;
 }
 
 function parseSettings(text: string): Record<string, unknown> {
@@ -144,6 +175,23 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
     return { values, secrets };
   };
 
+  const linkedNow = async (fresh: boolean): Promise<LinkedServices | null> => {
+    if (options.linked === undefined) return null;
+    try {
+      return await options.linked(fresh);
+    } catch {
+      return null;
+    }
+  };
+  const serviceView = (m: PluginManifest, linked: LinkedServices | null): Pick<PluginState, 'servicesLinked' | 'servicesMissing' | 'serviceQuotas'> => {
+    const serviceQuotas: Record<string, ServiceQuota | null> = {};
+    for (const s of m.services) serviceQuotas[s] = linked?.quotas[s] ?? null;
+    if (m.services.length === 0) return { servicesLinked: true, servicesMissing: [], serviceQuotas };
+    if (linked === null) return { servicesLinked: null, servicesMissing: [], serviceQuotas };
+    const servicesMissing = m.services.filter((s) => !linked.services.includes(s));
+    return { servicesLinked: servicesMissing.length === 0, servicesMissing, serviceQuotas };
+  };
+
   const registry: PluginRegistry = {
     manifests: () => order,
     manifest: (id) => byId.get(id) ?? null,
@@ -155,6 +203,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
 
     async states() {
       const all = new Map((await rows()).map((r) => [r.plugin_id, r]));
+      const linked = order.some((m) => m.services.length > 0) ? await linkedNow(false) : null;
       const out: PluginState[] = order.map((m) => ({
         id: m.id,
         name: m.name,
@@ -168,10 +217,11 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         permissions: m.permissions,
         settings: m.settings,
         services: m.services,
+        ...serviceView(m, linked),
       }));
       for (const r of all.values()) {
         if (byId.has(r.plugin_id)) continue;
-        out.push({ id: r.plugin_id, name: { es: r.plugin_id, en: r.plugin_id }, description: { es: '', en: '' }, version: r.version, installed: false, active: false, requires: {}, consumes: {}, provides: {}, permissions: [], settings: {}, services: [] });
+        out.push({ id: r.plugin_id, name: { es: r.plugin_id, en: r.plugin_id }, description: { es: '', en: '' }, version: r.version, installed: false, active: false, requires: {}, consumes: {}, provides: {}, permissions: [], settings: {}, services: [], servicesLinked: true, servicesMissing: [], serviceQuotas: {} });
       }
       return out;
     },
@@ -207,6 +257,15 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         throw new AppError('invalid_state', 'plugins.errors.contract_inactive', {
           params: { id, contract, providers: offered.map((o) => o.id).join(', '), name_es: self.es, name_en: self.en, providers_es: n.es || '—', providers_en: n.en || '—' },
         });
+      }
+      // Every SoloBrand service it declares must be linked to the app (P24-114). When SoloBrand
+      // cannot be asked, it is let through: SoloBrand still refuses an unlinked call and its spend.
+      if (m.services.length > 0) {
+        const { servicesMissing } = serviceView(m, await linkedNow(true));
+        if (servicesMissing.length > 0) {
+          const self = named([id]);
+          throw new AppError('invalid_state', 'plugins.errors.service_unlinked', { params: { id, service: servicesMissing.join(', '), name_es: self.es, name_en: self.en } });
+        }
       }
       const current = all.get(id);
       await save(m, true, current ? parseSettings(current.settings) : {});

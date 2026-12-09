@@ -11,6 +11,7 @@ import { dbTokens } from '@solobrand/db';
 import { clientErrorsProvider } from '@solobrand/http';
 import { databaseOutbox, platformProvider } from '@solobrand/platform';
 import { pluginsProvider } from '@solobrand/plugins';
+import { platformLinkedServices } from '@solobrand/plugins/services';
 import { isManager } from '../app/providers/AuthServiceProvider.js';
 import { plugins } from '../app/plugins.generated.js';
 import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
@@ -34,7 +35,8 @@ export function providers(): ServiceProvider[] {
     platformProvider({ outbox: (a) => databaseOutbox(a.make(dbTokens.database)) }),
     // Plugins (plugins/<id>, composed by `sb generate`): on and off at runtime; the managers
     // (APP_MANAGERS, AuthServiceProvider) list, activate and configure them under /api/plugins.
-    pluginsProvider({ set: plugins, authorize: isManager, adminMiddleware: ['auth'] }),
+    // A plugin whose SoloBrand services are not linked to the app is not turned on (P24-114).
+    pluginsProvider({ set: plugins, authorize: isManager, adminMiddleware: ['auth'], linkedServices: platformLinkedServices }),
     // What breaks in the visitor's browser (installErrorReporting in web/src/main.tsx) lands in
     // the app's logs as client.error, and in the agency's Sentry when SENTRY_DSN is set.
     clientErrorsProvider(),

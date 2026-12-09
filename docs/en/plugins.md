@@ -152,6 +152,8 @@ export function providers(): ServiceProvider[] {
       // Who configures plugins: the app's administrators. Without it there are no admin routes.
       authorize: (ctx) => ctx.user !== null && isAdministrator(ctx.user),
       adminMiddleware: ['auth'],
+      // The SoloBrand services linked to the app (since 0.1.42).
+      linkedServices: platformLinkedServices,
     }),
   ];
 }
@@ -254,6 +256,22 @@ const r = await ai.call<{ text: string }>('ai.chat', { messages }, { idempotency
 **This enforcement is on the app's side.** The app's code, or a plugin that skips this client, can
 call any service with the app's token. The real spending boundary stays SoloBrand's: the per-app
 token and `CreditService`, which hold and charge the workspace's credits whoever called.
+
+### Linked services and quotas (since 0.1.42)
+
+With `pluginsProvider({ …, linkedServices: platformLinkedServices })` (from
+`@solobrand/plugins/services`; the template has it and codemod 0.1.42 adds it to
+`bootstrap/app.ts`), the registry asks SoloBrand which services are linked to the app
+(`services.linked`, P24-114):
+
+- A plugin is **not turned on** while any of its `services` is not linked: 409
+  `plugins.errors.service_unlinked` naming the service. Activation asks without cache.
+- `GET /api/plugins` (`states()`) carries per plugin `servicesLinked` (`true`, `false`, or `null`
+  when it could not be told), `servicesMissing` and `serviceQuotas`: per service
+  `{ calls_per_month, calls_used, credits_per_month, credits_used }` (a `null` limit is no limit),
+  or `null` when SoloBrand sends no quota. Cached a minute per isolate.
+- When SoloBrand does not answer or the app is not linked yet, it does not block
+  (`servicesLinked: null`): SoloBrand still refuses an unlinked service's call and spend.
 
 ## A plugin using another
 

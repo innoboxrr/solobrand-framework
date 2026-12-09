@@ -19,6 +19,7 @@
 import { AppError, err, type Container, type Result } from '@solobrand/core';
 import { platformToken, type ServiceCallOptions, type ServiceWaitOptions } from '@solobrand/platform';
 import { pluginsToken } from './provider.js';
+import type { LinkedServices, ServiceQuota } from './registry.js';
 
 /** What a plugin's calls are tagged with in `X-SoloBrand-Caller`. */
 export const PLUGIN_CALLER_PREFIX = 'plugin:';
@@ -52,4 +53,58 @@ export function pluginServices(container: Pick<Container, 'make'>, id: string): 
       return container.make(platformToken).services.wait<O>(operationId, options);
     },
   };
+}
+
+/** The last `services.linked` answer in this isolate: a short cache, a single call when it is stale. */
+let cached: { at: number; ttl: number; value: LinkedServices | null } | null = null;
+
+/** Tests only. */
+export function forgetLinkedServices(): void {
+  cached = null;
+}
+
+const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+const limit = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+function quotaOf(v: unknown): ServiceQuota | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const q = v as Record<string, unknown>;
+  return { calls_per_month: limit(q['calls_per_month']), calls_used: count(q['calls_used']), credits_per_month: limit(q['credits_per_month']), credits_used: count(q['credits_used']) };
+}
+
+/** `services.linked`'s answer, read defensively: `services` a list of names, `quotas` service → quota. */
+export function parseLinkedServices(value: unknown): LinkedServices {
+  const v = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const services = Array.isArray(v['services']) ? v['services'].filter((s): s is string => typeof s === 'string') : [];
+  const quotas: Record<string, ServiceQuota> = {};
+  const raw = v['quotas'];
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    for (const [service, q] of Object.entries(raw)) {
+      const quota = quotaOf(q);
+      if (quota !== null) Object.defineProperty(quotas, service, { value: quota, enumerable: true });
+    }
+  }
+  return { services, quotas };
+}
+
+/**
+ * `pluginsProvider({ linkedServices: platformLinkedServices })` (P24-114): the plugins registry asks
+ * SoloBrand which services are linked to the app (`services.linked`, free) to refuse turning on a
+ * plugin whose services are not, and to show each service's quota. Cached a minute per isolate
+ * (15 s after a failure); activation asks again. Null when it cannot be told: no platform client
+ * bound, the app not linked yet, SoloBrand unreachable.
+ */
+export async function platformLinkedServices(container: Pick<Container, 'make' | 'has'>, fresh: boolean): Promise<LinkedServices | null> {
+  const now = Date.now();
+  if (!fresh && cached !== null && now - cached.at < cached.ttl) return cached.value;
+  if (!container.has(platformToken)) return null;
+  let value: LinkedServices | null = null;
+  try {
+    const r = await container.make(platformToken).services.call<unknown>('services.linked', {});
+    value = r.ok ? parseLinkedServices(r.value) : null;
+  } catch {
+    value = null;
+  }
+  cached = { at: now, ttl: value === null ? 15_000 : 60_000, value };
+  return value;
 }

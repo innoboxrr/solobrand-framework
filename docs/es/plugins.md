@@ -152,6 +152,8 @@ export function providers(): ServiceProvider[] {
       // Quién configura los plugins: el rol Administración de la app. Sin esto no hay rutas de administración.
       authorize: (ctx) => ctx.user !== null && esAdministracion(ctx.user),
       adminMiddleware: ['auth'],
+      // Los servicios de SoloBrand vinculados a la app (desde 0.1.42).
+      linkedServices: platformLinkedServices,
     }),
   ];
 }
@@ -255,6 +257,22 @@ const r = await ai.call<{ text: string }>('ai.chat', { messages }, { idempotency
 cliente, puede llamar cualquier servicio con el token de la app. La frontera real del gasto sigue
 siendo SoloBrand: el token por app y `CreditService`, que reservan y cobran créditos del workspace
 sin importar quién llamó.
+
+### Servicios vinculados y cuotas (desde 0.1.42)
+
+Con `pluginsProvider({ …, linkedServices: platformLinkedServices })` (de
+`@solobrand/plugins/services`; la plantilla lo trae y el codemod 0.1.42 lo agrega a
+`bootstrap/app.ts`), el registro pregunta a SoloBrand qué servicios están vinculados a la app
+(`services.linked`, P24-114):
+
+- **No se enciende** un plugin si alguno de sus `services` no está vinculado: 409
+  `plugins.errors.service_unlinked` con el nombre del servicio. Al activar pregunta sin caché.
+- `GET /api/plugins` (`states()`) trae por plugin `servicesLinked` (`true`, `false`, o `null` si no
+  se pudo saber), `servicesMissing` y `serviceQuotas`: por servicio
+  `{ calls_per_month, calls_used, credits_per_month, credits_used }` (límite `null` = sin límite), o
+  `null` si SoloBrand no manda cuota. Caché de un minuto por isolate.
+- Si SoloBrand no responde o la app aún no está vinculada, no bloquea (`servicesLinked: null`):
+  SoloBrand rechaza igual la llamada y el gasto de un servicio no vinculado.
 
 ## Un plugin usa otro
 

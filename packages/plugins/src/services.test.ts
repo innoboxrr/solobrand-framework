@@ -1,5 +1,5 @@
 /** P24-113: a plugin calls only the SoloBrand services it declares, only while active, tagged with its id. */
-import { fakeClock, ok, type Container } from '@solobrand/core';
+import { AppError, err, fakeClock, ok, type Container } from '@solobrand/core';
 import { createDatabase, createMigrator } from '@solobrand/db';
 import { platformToken, type PlatformClient } from '@solobrand/platform';
 import { createValidator } from '@solobrand/validation';
@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { createSqliteD1 } from '../../testing/src/sqlite-d1.js';
 import { pluginsMessages } from './messages.js';
 import { pluginsToken } from './provider.js';
-import { createPluginRegistry, createPluginStatesTable } from './registry.js';
+import { createPluginRegistry, createPluginStatesTable, type LinkedServices } from './registry.js';
 import { plugin } from './resolve.test.js';
 import { createSecretBox } from './secrets.js';
-import { pluginServices } from './services.js';
+import { forgetLinkedServices, parseLinkedServices, platformLinkedServices, pluginServices } from './services.js';
 
 async function setup() {
   const db = createDatabase(createSqliteD1());
@@ -61,5 +61,75 @@ describe('pluginServices', () => {
     expect(await pluginServices(container, 's.e.ghost').call('ai.chat', {})).toMatchObject({ ok: false, error: { code: 'not_found' } });
     expect(calls).toEqual([]);
     for (const l of ['es', 'en'] as const) expect(pluginsMessages[l]['plugins.errors.service_undeclared']).toContain('{service}');
+  });
+});
+
+describe('linked services (P24-114)', () => {
+  const quota = { calls_per_month: 1000, calls_used: 12, credits_per_month: null, credits_used: 40 };
+
+  async function withLinked(answer: () => Promise<LinkedServices | null>) {
+    const db = createDatabase(createSqliteD1());
+    await createMigrator(db, [createPluginStatesTable]).migrate();
+    const asked: boolean[] = [];
+    const registry = createPluginRegistry([plugin('s.e.ai-search', { services: ['ai.chat', 'ai.embed'] }), plugin('s.e.catalogo')], {
+      db,
+      validator: createValidator(),
+      clock: fakeClock(new Date('2026-12-09T10:00:00Z')),
+      secrets: () => createSecretBox('k'.repeat(48)),
+      linked: async (fresh) => {
+        asked.push(fresh);
+        return answer();
+      },
+    });
+    return { registry, asked };
+  }
+
+  it('refuses to turn on a plugin whose services are not all linked, naming the missing one', async () => {
+    const { registry, asked } = await withLinked(async () => ({ services: ['ai.chat'], quotas: { 'ai.chat': quota } }));
+    await expect(registry.activate('s.e.ai-search')).rejects.toMatchObject({ code: 'invalid_state', messageKey: 'plugins.errors.service_unlinked', params: { id: 's.e.ai-search', service: 'ai.embed' } });
+    expect(asked).toEqual([true]);
+    await registry.activate('s.e.catalogo'); // no services: SoloBrand is not asked
+    expect(asked).toEqual([true]);
+    const states = await registry.states();
+    expect(states.find((s) => s.id === 's.e.ai-search')).toMatchObject({ active: false, servicesLinked: false, servicesMissing: ['ai.embed'], serviceQuotas: { 'ai.chat': quota, 'ai.embed': null } });
+    expect(states.find((s) => s.id === 's.e.catalogo')).toMatchObject({ active: true, servicesLinked: true, servicesMissing: [], serviceQuotas: {} });
+    expect(asked).toEqual([true, false]);
+    for (const l of ['es', 'en'] as const) expect(pluginsMessages[l]['plugins.errors.service_unlinked']).toContain('{service}');
+  });
+
+  it('turns it on once every service is linked', async () => {
+    const { registry } = await withLinked(async () => ({ services: ['ai.chat', 'ai.embed'], quotas: {} }));
+    await registry.activate('s.e.ai-search');
+    expect((await registry.states())[0]).toMatchObject({ active: true, servicesLinked: true, serviceQuotas: { 'ai.chat': null, 'ai.embed': null } });
+  });
+
+  it('when SoloBrand cannot be asked, lets it through and reports servicesLinked null', async () => {
+    const { registry } = await withLinked(async () => {
+      throw new Error('down');
+    });
+    await registry.activate('s.e.ai-search');
+    expect((await registry.states())[0]).toMatchObject({ active: true, servicesLinked: null, servicesMissing: [] });
+  });
+
+  it('platformLinkedServices: reads services.linked, caches it a minute, asks again when fresh', async () => {
+    forgetLinkedServices();
+    let calls = 0;
+    let answer: unknown = ok({ services: ['ai.chat', 7], quotas: { 'ai.chat': { calls_per_month: 1000, calls_used: 12, credits_used: 40 }, 'ai.bad': 'x' } });
+    const platform = { services: { call: async (service: string) => (calls++, expect(service).toBe('services.linked'), answer) } } as unknown as PlatformClient;
+    const container = { has: (t: unknown) => t === platformToken, make: ((t: unknown) => (t === platformToken ? platform : null)) as Container['make'] };
+    expect(await platformLinkedServices(container, false)).toEqual({ services: ['ai.chat'], quotas: { 'ai.chat': quota } });
+    await platformLinkedServices(container, false);
+    expect(calls).toBe(1);
+    answer = err(new AppError('unavailable'));
+    expect(await platformLinkedServices(container, true)).toBeNull();
+    expect(calls).toBe(2);
+    expect(await platformLinkedServices({ has: () => false, make: (() => null) as Container['make'] }, true)).toBeNull();
+    forgetLinkedServices();
+  });
+
+  it('parseLinkedServices tolerates a missing or odd answer', () => {
+    expect(parseLinkedServices(null)).toEqual({ services: [], quotas: {} });
+    expect(parseLinkedServices({ services: 'x', quotas: [] })).toEqual({ services: [], quotas: {} });
+    expect(parseLinkedServices({ services: ['a'], quotas: { a: { calls_per_month: -1, calls_used: 'x' } } })).toEqual({ services: ['a'], quotas: { a: { calls_per_month: null, calls_used: 0, credits_per_month: null, credits_used: 0 } } });
   });
 });
