@@ -43,7 +43,16 @@ export interface SaleEvents {
 export interface ServiceCallOptions {
   /** 1–191 chars. The same key twice is the same operation on SoloBrand (never charged twice). */
   readonly idempotencyKey?: string;
+  /**
+   * Who in the app makes the call, sent as `X-SoloBrand-Caller` so SoloBrand can attribute the
+   * spend (`plugin:<id>` from `pluginServices`). Lower-case letters, digits and `:._-`, ≤ 140.
+   * Informative only: the app's token is still what SoloBrand authorizes and charges.
+   */
+  readonly caller?: string;
 }
+
+/** The header SoloBrand reads to attribute a service call inside an app (P24-113). */
+export const CALLER_HEADER = 'X-SoloBrand-Caller';
 
 export interface ServiceWaitOptions {
   /** How long to keep polling. Default 20 000 ms (fits a Worker request). */

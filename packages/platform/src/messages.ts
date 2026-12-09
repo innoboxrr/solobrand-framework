@@ -16,6 +16,7 @@ export const platformMessages: Readonly<Record<'es' | 'en', Readonly<Record<stri
     'platform.mail_invalid': 'The email message is not valid.',
     'platform.pending': 'SoloBrand is still working on it (operation {operation_id}). Check again in a moment.',
     'platform.idempotency_invalid': 'The idempotency key is not valid.',
+    'platform.caller_invalid': 'The caller of a service is not valid.',
   },
   es: {
     'platform.env_missing': 'La plataforma SoloBrand no está configurada. Falta: {missing}.',
@@ -33,5 +34,6 @@ export const platformMessages: Readonly<Record<'es' | 'en', Readonly<Record<stri
     'platform.mail_invalid': 'El mensaje de correo no es válido.',
     'platform.pending': 'SoloBrand sigue trabajando en eso (operación {operation_id}). Revisa en un momento.',
     'platform.idempotency_invalid': 'La clave de idempotencia no es válida.',
+    'platform.caller_invalid': 'Quien llama al servicio no es válido.',
   },
 };

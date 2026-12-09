@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./services": {
+      "types": "./dist/services.d.ts",
+      "import": "./dist/services.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -40,5 +44,13 @@
   },
   "devDependencies": {
     "@solobrand/testing": "0.1.33"
+  },
+  "peerDependencies": {
+    "@solobrand/platform": "0.1.33"
+  },
+  "peerDependenciesMeta": {
+    "@solobrand/platform": {
+      "optional": true
+    }
   }
 }

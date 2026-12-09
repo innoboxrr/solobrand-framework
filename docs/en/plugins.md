@@ -225,6 +225,36 @@ export default defineAppPlugin({
   `plugins.task_failed` (`<id>:<name>`) and stops neither the others nor the rest of the cron.
 - A task must be safe to repeat (a tick may be retried): mark what it already did.
 
+## SoloBrand services in a plugin
+
+A plugin that uses AI or another SoloBrand service (P24-113, since 0.1.34) declares it in its
+`plugin.json` and calls it with its own client, never the app's:
+
+```jsonc
+// plugins/solobrand.ecommerce.ai-search/plugin.json
+"services": ["ai.chat"]
+```
+
+```ts
+import { pluginServices } from '@solobrand/plugins/services';
+
+const ai = pluginServices(ctx.container, 'solobrand.ecommerce.ai-search');
+const r = await ai.call<{ text: string }>('ai.chat', { messages }, { idempotencyKey });
+```
+
+- It only calls a service in its `services`, and only while the plugin is **active**. Otherwise it
+  answers an error (`plugins.errors.service_undeclared` or `service_inactive`) without reaching
+  SoloBrand.
+- Every call carries **`X-SoloBrand-Caller: plugin:<id>`**: the metadata SoloBrand uses to attribute
+  the spend to a plugin inside the app and show it in the app's usage. It is informative: it
+  authorizes nothing.
+- `sb verify --plugins` (rule `services`) flags a plugin that uses `platformToken` or
+  `createPlatformClient` directly, or calls a literal service it did not declare.
+
+**This enforcement is on the app's side.** The app's code, or a plugin that skips this client, can
+call any service with the app's token. The real spending boundary stays SoloBrand's: the per-app
+token and `CreditService`, which hold and charge the workspace's credits whoever called.
+
 ## A plugin using another
 
 A plugin talks to another through events or through what the other **exports**: its

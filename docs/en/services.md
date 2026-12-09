@@ -61,6 +61,14 @@ if (!started.ok) throw new AppError(started.error.code, started.error.messageKey
 const done = started.value.status === 'pending' ? await platform.services.wait(started.value.operation_id) : started;
 ```
 
+### Who calls: `X-SoloBrand-Caller`
+
+`services.call(service, input, { caller })` sends the `X-SoloBrand-Caller` header (lower-case,
+digits and `:._-`, up to 140). Plugins set it themselves (`plugin:<id>`, see
+[Plugins](./plugins#solobrand-services-in-a-plugin)); SoloBrand reads it to attribute the spend
+inside the app. It changes neither what is authorized nor who pays: the app's token and the
+workspace's credits decide that.
+
 ### Mail and the `Mailer` port
 
 Account mails (verification, reset, "account already exists", "password changed") are sent by `@solobrand/auth` through a port, `authTokens.mailer`:

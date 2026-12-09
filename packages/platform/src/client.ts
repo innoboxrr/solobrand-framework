@@ -448,6 +448,9 @@ export function buildPlatformClient(
     if (options.idempotencyKey !== undefined && !isValidIdempotencyKey(options.idempotencyKey)) {
       return err(appError('validation_failed', 'platform.idempotency_invalid'));
     }
+    if (options.caller !== undefined && !/^[a-z0-9][a-z0-9:._-]{0,139}$/.test(options.caller)) {
+      return err(appError('validation_failed', 'platform.caller_invalid'));
+    }
     if (!isValidName(service)) {
       logger.error('platform.service_invalid', {});
       return err(appError('internal', 'platform.service_invalid', { params: { service: String(service).slice(0, 40) } }));
@@ -465,7 +468,12 @@ export function buildPlatformClient(
         withTimeout({
           method: 'POST',
           redirect: 'manual',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${appToken}` },
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${appToken}`,
+            ...(options.caller !== undefined ? { 'X-SoloBrand-Caller': options.caller } : {}),
+          },
           // The key travels in the INPUT (a reserved field SoloBrand reads before validating).
           body: JSON.stringify(options.idempotencyKey !== undefined ? { ...(input ?? {}), idempotency_key: options.idempotencyKey } : (input ?? {})),
         }),

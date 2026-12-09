@@ -13,6 +13,8 @@
  *  contracts  every provide(x) is in `provides` (at the version its defineContract says), every
  *             implementations(x) of someone else's is in `consumes`, every provides has a defineContract
  *  events     every event it emits is in `events.emits`, every one it listens to in `events.listens`
+ *  services   SoloBrand services only through `pluginServices` (never the platform client directly),
+ *             and every literal service it calls is in `services` (P24-113)
  *  tokens     no fixed colours nor dark: variants in its web half (the theme's tokens only)
  *  texts      every t('key') of its web half exists in es and en (its own or the app's)
  *
@@ -37,7 +39,7 @@ import {
 } from '@solobrand/plugins';
 import type { CliLocale } from '../../output/messages.js';
 
-export type PluginRule = 'manifest' | 'lang' | 'imports' | 'host' | 'contracts' | 'events' | 'tokens' | 'texts';
+export type PluginRule = 'manifest' | 'lang' | 'imports' | 'host' | 'contracts' | 'events' | 'services' | 'tokens' | 'texts';
 
 export interface PluginFinding {
   /** The plugin's id (its folder when the manifest is unreadable); `app` for the app's own host. */
@@ -60,6 +62,8 @@ export const verifyPluginsMessages = {
     'verify.plugins.provide_undeclared': 'Provee {contract} sin declararlo en `provides`.',
     'verify.plugins.provide_version': 'Declara {contract} {declared}; el contrato es {version}.',
     'verify.plugins.consume_undeclared': 'Usa {contract} sin declararlo en `consumes`.',
+    'verify.plugins.services_direct': 'Usa el cliente de SoloBrand directo ({found}); un plugin llama servicios con `pluginServices` de @solobrand/plugins/services.',
+    'verify.plugins.service_undeclared': 'Llama al servicio {service} sin declararlo en `services`.',
     'verify.plugins.provides_undefined': 'Provee {contract} {version} pero no existe defineContract(\'{contract}\', \'{version}\').',
     'verify.plugins.emit_undeclared': 'Emite «{event}» sin declararlo en `events.emits`.',
     'verify.plugins.listen_undeclared': 'Escucha «{event}» sin declararlo en `events.listens`.',
@@ -77,6 +81,8 @@ export const verifyPluginsMessages = {
     'verify.plugins.provide_undeclared': 'Provides {contract} without declaring it in `provides`.',
     'verify.plugins.provide_version': 'Declares {contract} {declared}; the contract is {version}.',
     'verify.plugins.consume_undeclared': 'Uses {contract} without declaring it in `consumes`.',
+    'verify.plugins.services_direct': 'Uses the SoloBrand client directly ({found}); a plugin calls services with `pluginServices` from @solobrand/plugins/services.',
+    'verify.plugins.service_undeclared': 'Calls the service {service} without declaring it in `services`.',
     'verify.plugins.provides_undefined': 'Provides {contract} {version} but no defineContract(\'{contract}\', \'{version}\') exists.',
     'verify.plugins.emit_undeclared': 'Emits «{event}» without declaring it in `events.emits`.',
     'verify.plugins.listen_undeclared': 'Listens to «{event}» without declaring it in `events.listens`.',
@@ -297,6 +303,13 @@ export function verifyAppPlugins(root: string, framework: string): PluginFinding
           const c = contracts.get(u[1] ?? '');
           if (c === undefined || pm.provides[c.name] !== undefined) continue;
           if (pm.consumes[c.name] === undefined) add(id, 'contracts', rel, 'verify.plugins.consume_undeclared', { contract: c.name });
+        }
+        // services (P24-113): only through pluginServices, only the declared ones
+        for (const d of src.matchAll(/\b(platformToken|createPlatformClient)\b/g)) add(id, 'services', `${rel}:${lineOf(d.index)}`, 'verify.plugins.services_direct', { found: d[1] ?? '' });
+        if (/\bpluginServices\s*\(/.test(src)) {
+          for (const c of src.matchAll(/\.call\s*(?:<[^>]*>)?\(\s*['"]([a-z][a-z0-9_.-]*)['"]/g)) {
+            if (!pm.services.includes(c[1] ?? '')) add(id, 'services', `${rel}:${lineOf(c.index)}`, 'verify.plugins.service_undeclared', { service: c[1] ?? '' });
+          }
         }
         // events
         for (const e of src.matchAll(/\.emit\(\s*'([a-z0-9_.-]+)'/g)) if (!emits.has(e[1] ?? '')) add(id, 'events', rel, 'verify.plugins.emit_undeclared', { event: e[1] ?? '' });

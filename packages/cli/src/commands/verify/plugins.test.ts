@@ -119,3 +119,25 @@ describe('sb verify --plugins', () => {
     expect(runVerifyPlugins(makeCtx(cwd, [], { plugins: true }), FRAMEWORK)).toBe(1);
   });
 });
+
+describe('sb verify --plugins: services (P24-113)', () => {
+  it('through pluginServices and declared: clean; undeclared, or the platform client directly: findings', () => {
+    const ok = app({
+      'plugins/acme.demo.ai/plugin.json': manifest('acme.demo.ai', { services: ['ai.chat'] }),
+      'plugins/acme.demo.ai/app/index.ts': "import { pluginServices } from '@solobrand/plugins/services';\nexport async function ask(ctx: any) { return pluginServices(ctx.container, 'acme.demo.ai').call<{ text: string }>('ai.chat', {}); }\n",
+    });
+    expect(rules(ok)).toEqual([]);
+    const bad = app({
+      'plugins/acme.demo.ai/plugin.json': manifest('acme.demo.ai', { services: ['ai.chat'] }),
+      'plugins/acme.demo.ai/app/index.ts':
+        "import { pluginServices } from '@solobrand/plugins/services';\nimport { platformToken } from '@solobrand/platform';\nexport async function ask(ctx: any) {\n  await pluginServices(ctx.container, 'acme.demo.ai').call('ai.image', {});\n  return ctx.container.make(platformToken).services.call('ai.chat', {});\n}\n",
+    });
+    expect(rules(bad)).toEqual([
+      ['acme.demo.ai', 'services', 'verify.plugins.services_direct'],
+      ['acme.demo.ai', 'services', 'verify.plugins.services_direct'],
+      ['acme.demo.ai', 'services', 'verify.plugins.service_undeclared'],
+    ]);
+    const where = verifyAppPlugins(bad, FRAMEWORK).map((f) => f.where);
+    expect(where).toContain('plugins/acme.demo.ai/app/index.ts:4');
+  });
+});

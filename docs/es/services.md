@@ -71,6 +71,14 @@ if (!start.ok) throw new AppError(start.error.code, start.error.messageKey);
 const done = start.value.status === 'pending' ? await platform.services.wait(start.value.operation_id) : start;
 ```
 
+### Quién llama: `X-SoloBrand-Caller`
+
+`services.call(service, input, { caller })` manda la cabecera `X-SoloBrand-Caller` (minúsculas,
+dígitos y `:._-`, hasta 140). Los plugins la ponen solos (`plugin:<id>`, ver
+[Plugins](./plugins#servicios-de-solobrand-en-un-plugin)); SoloBrand la lee para atribuir el gasto
+dentro de la app. No cambia qué se autoriza ni quién paga: eso lo deciden el token de la app y los
+créditos del workspace.
+
 ### El token de la app
 
 `SOLOBRAND_APP_TOKEN` es un **secreto**, como `APP_KEY`: en local va en `.dev.vars` (que nunca

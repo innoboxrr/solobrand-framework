@@ -397,6 +397,19 @@ describe('services: idempotency and wait (P24-76)', () => {
     expect(t.calls).toHaveLength(1);
   });
 
+  it('caller travels as X-SoloBrand-Caller (P24-113), never in the input; a bad one is refused without a fetch', async () => {
+    const t = harness([json({ ok: true, value: {} }), json({ ok: true, value: {} })]);
+    await t.client.services.call('ai.chat', { prompt: 'x' }, { caller: 'plugin:solobrand.ecommerce.ai-search' });
+    expect(t.calls[0]!.headers.get('X-SoloBrand-Caller')).toBe('plugin:solobrand.ecommerce.ai-search');
+    expect(JSON.parse(t.calls[0]!.body)).toEqual({ prompt: 'x' });
+    await t.client.services.call('ai.chat', {});
+    expect(t.calls[1]!.headers.get('X-SoloBrand-Caller')).toBeNull();
+    for (const bad of ['', 'Plugin:X', 'a b', 'x'.repeat(141), 'plugin:é']) {
+      expect(await t.client.services.call('ai.chat', {}, { caller: bad })).toMatchObject({ ok: false, error: { messageKey: 'platform.caller_invalid' } });
+    }
+    expect(t.calls).toHaveLength(2);
+  });
+
   it('wait() polls operations.get until the operation succeeds', async () => {
     const t = harness([
       json({ ok: true, value: { status: 'pending', operation_id: '42' } }),
