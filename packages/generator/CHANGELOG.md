@@ -1,5 +1,12 @@
 # @solobrand/generator
 
+## 0.1.33
+
+### Patch Changes
+
+- @solobrand/core@0.1.33
+- @solobrand/plugins@0.1.33
+
 ## 0.1.32
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/storage",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "Files in the app R2 bucket with signed URLs and limits.",
   "license": "MIT",
   "type": "module",
@@ -24,7 +24,7 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.32"
+    "@solobrand/core": "0.1.33"
   },
   "repository": {
     "type": "git",
