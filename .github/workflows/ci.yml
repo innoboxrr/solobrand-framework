@@ -41,9 +41,13 @@ jobs:
         with:
           node-version: 22
       - name: No commit names an AI assistant as its author (owner's rule)
+        # One commit per line (full SHA first), so a known exception can be dropped by SHA.
+        # Owner's exception (2026-12-09): c64916f (codemod 0.1.31) went out with an AI author by
+        # mistake; history is not rewritten. Any other commit still fails.
         run: |
-          bad="$(git log --format='%h %an <%ae> | %cn <%ce>%n%(trailers:only)' | grep -iE 'claude|anthropic' || true)"
-          bad="$bad$(git log --format='%h %B' | grep -iE 'generated with [?claude|claude.ai/code' || true)"
+          allowed='^c64916fbdf2843849bf8b32e982d5de2fc61968e '
+          bad="$(git log --format='%H %an <%ae> | %cn <%ce> %(trailers:only,unfold,separator=%x20)' | grep -vE "$allowed" | grep -iE 'claude|anthropic' || true)"
+          bad="$bad$(git log --format='%H %B' | grep -vE "$allowed" | grep -iE 'generated with \[?claude|claude\.ai/code' || true)"
           if [ -n "$bad" ]; then
             echo "::error title=Commit authorship::A commit names an AI assistant as author, co-author or session:"
             echo "$bad"
