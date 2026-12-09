@@ -19,7 +19,16 @@
 import { DEFAULT_CSP, DEFAULT_PERMISSIONS_POLICY, buildCsp, type CspDirectives } from './headers.js';
 import { base64url } from './util.js';
 
-/** Exact https origins added to one directive each (never a wildcard, a path or another scheme). */
+/**
+ * Sources added to one directive each. Every entry is an exact https origin, never a wildcard; some
+ * directives take a little more (checked at creation):
+ *   images, media  also the scheme `https:` (any https host: an agency's own tile server)
+ *   connect        also exact `wss://` origins (a voice agent's socket)
+ *   scripts        also https URL path prefixes ending in `/` (`https://cdn.jsdelivr.net/npm/`) and
+ *                  `blob:`; with 'strict-dynamic' modern browsers ignore both and trust what the
+ *                  page's nonced scripts load, so they only matter to old ones
+ *   workers        `worker-src` ('self' plus these): https origins and `blob:` (audio worklets)
+ */
 export interface PageExtensions {
   readonly frames?: readonly string[];
   readonly images?: readonly string[];
@@ -28,10 +37,20 @@ export interface PageExtensions {
   readonly scripts?: readonly string[];
   readonly styles?: readonly string[];
   readonly fonts?: readonly string[];
+  readonly workers?: readonly string[];
 }
+
+/** Features the page may use (merged over the defaults, which deny them): `self` or exact https origins. */
+export type PagePermissions = Readonly<Record<string, readonly string[]>>;
 
 export interface PageSecurityOptions {
   readonly extensions?: PageExtensions;
+  /**
+   * Permissions-Policy features the page may use, e.g. `{ microphone: ['self'] }` for a voice agent.
+   * Several kinds of page (the public site with voice, the panel without): one `createPageSecurity`
+   * each, chosen by path in the app.
+   */
+  readonly permissions?: PagePermissions;
   /** Path prefixes the app's own pages may frame (`/preview/`): each starts with `/`, no `*`, no `..`. */
   readonly framedBySelf?: readonly string[];
   /** Default 2 years with includeSubDomains, sent only over https. `false`: none. */
@@ -57,14 +76,42 @@ const DIRECTIVE: Readonly<Record<keyof PageExtensions, string>> = {
   scripts: 'script-src',
   styles: 'style-src',
   fonts: 'font-src',
+  workers: 'worker-src',
 };
 
 const ORIGIN = /^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?$/;
 
+const WSS_ORIGIN = new RegExp(`^wss${ORIGIN.source.slice(6)}`);
+const HTTPS_PATH = new RegExp(`${ORIGIN.source.slice(0, -1)}(?:/[A-Za-z0-9._~%-]+)*/$`);
+
+/** What each extension accepts besides exact https origins. */
+function accepted(key: keyof PageExtensions, source: string): boolean {
+  if (ORIGIN.test(source)) return true;
+  switch (key) {
+    case 'images':
+    case 'media':
+      return source === 'https:';
+    case 'connect':
+      return WSS_ORIGIN.test(source);
+    case 'scripts':
+      return source === 'blob:' || HTTPS_PATH.test(source);
+    case 'workers':
+      return source === 'blob:';
+    default:
+      return false;
+  }
+}
+
+const FEATURE = /^[a-z][a-z0-9-]*$/;
+
 function validate(options: PageSecurityOptions): void {
   for (const [key, origins] of Object.entries(options.extensions ?? {}) as [keyof PageExtensions, readonly string[] | undefined][]) {
     if (!(key in DIRECTIVE)) throw new TypeError(`createPageSecurity: unknown extension ${key}`);
-    for (const o of origins ?? []) if (!ORIGIN.test(o)) throw new TypeError(`createPageSecurity: ${key} takes exact https origins (no wildcard, path or other scheme): ${o}`);
+    for (const o of origins ?? []) if (!accepted(key, o)) throw new TypeError(`createPageSecurity: ${key} does not take ${o} (exact https origins; see PageExtensions for what else each directive takes)`);
+  }
+  for (const [feature, allow] of Object.entries(options.permissions ?? {})) {
+    if (!FEATURE.test(feature)) throw new TypeError(`createPageSecurity: permissions: bad feature ${feature}`);
+    for (const a of allow) if (a !== 'self' && !ORIGIN.test(a)) throw new TypeError(`createPageSecurity: permissions.${feature} takes self or exact https origins: ${a}`);
   }
   for (const p of options.framedBySelf ?? []) {
     if (!p.startsWith('/') || p.includes('*') || p.includes('..') || /[\s?#]/.test(p)) throw new TypeError(`createPageSecurity: framedBySelf takes path prefixes like /preview/: ${p}`);
@@ -120,7 +167,9 @@ export function createPageSecurity(options: PageSecurityOptions = {}): PageSecur
   const framed = directives(extensions, true);
   // A bad directive is a deploy error, not a 500 per page.
   buildCsp(normal, 'validation');
-  const permissions = Object.entries(DEFAULT_PERMISSIONS_POLICY).map(([f, allow]) => `${f}=(${allow.join(' ')})`).join(', ');
+  const permissions = Object.entries({ ...DEFAULT_PERMISSIONS_POLICY, ...(options.permissions ?? {}) })
+    .map(([f, allow]) => `${f}=(${allow.map((a) => (a === 'self' ? 'self' : `"${a}"`)).join(' ')})`)
+    .join(', ');
 
   const csp = (path: string, nonce: string): string => buildCsp(framedHere(path) ? framed : normal, nonce);
 

@@ -249,9 +249,18 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // fuer
   prefirió a `'self'`: con `'self'` cualquier script del propio origen, incluido uno inyectado, correría.
 - Además: `X-Frame-Options: DENY` (o `SAMEORIGIN` en las rutas `framedBySelf`), `nosniff`,
   `Referrer-Policy`, COOP y CORP `same-origin`, la `Permissions-Policy` por defecto y HSTS en https.
-- **Extensiones:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`; sólo orígenes
-  https exactos (sin comodines, rutas ni otros esquemas). Una inválida falla al arrancar, no en cada
-  página. Con `'strict-dynamic'`, `scripts` sólo sirve a navegadores viejos.
+- **Extensiones:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`, `workers`
+  (`worker-src`). Cada entrada es un origen https exacto, sin comodines; además `images` y `media`
+  aceptan el esquema `https:` (un servidor de mosaicos de cualquier host), `connect` orígenes `wss://`
+  exactos, `scripts` prefijos de ruta https terminados en `/` (`https://cdn.jsdelivr.net/npm/`) y
+  `blob:`, y `workers` `blob:`. Una inválida falla al arrancar, no en cada página. Con
+  `'strict-dynamic'`, lo que cargan los scripts con nonce ya es de confianza (un `import()` de
+  jsDelivr, un worklet o worker de `blob:`, probado en Chromium); `scripts` y `workers` sólo cuentan
+  para navegadores viejos.
+- **`permissions`:** funciones que la página puede usar, sobre la `Permissions-Policy` por defecto
+  (que las niega): `{ microphone: ['self'] }` para un agente de voz; `self` u orígenes https exactos.
+- Páginas con políticas distintas (el sitio con voz, el panel sin ella): un `createPageSecurity` para
+  cada una y la app elige por ruta.
 - **`framedBySelf`:** prefijos de ruta (`/preview/` cubre `/preview` y todo lo de debajo, no
   `/previews`) donde `frame-ancestors 'self'`.
 - El beacon de Cloudflare Web Analytics, que la plataforma inyecta sin nonce, no corre: la medición

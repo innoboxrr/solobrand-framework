@@ -64,7 +64,7 @@ describe('createPageSecurity', () => {
     for (const bad of ['https://*.google.com', 'https://google.com/maps', 'http://google.com', "'unsafe-inline'", 'https://a.com;script-src *']) {
       expect(() => createPageSecurity({ extensions: { frames: [bad] } })).toThrow(TypeError);
     }
-    expect(() => createPageSecurity({ extensions: { workers: ['https://a.com'] } as never })).toThrow(TypeError);
+    expect(() => createPageSecurity({ extensions: { plugins: ['https://a.com'] } as never })).toThrow(TypeError);
     for (const bad of ['preview', '/pre*', '/a/../b', '/a b']) expect(() => createPageSecurity({ framedBySelf: [bad] })).toThrow(TypeError);
   });
 
@@ -85,5 +85,53 @@ describe('the template’s web/public/_headers (one source)', () => {
     const csp = file.split('\n').find((l) => l.includes('Content-Security-Policy')) ?? '';
     expect(csp).not.toContain('nonce');
     expect(csp).not.toContain('strict-dynamic');
+  });
+});
+
+describe('extensions a real app needs (sb-app-1: maps, video, a voice agent)', () => {
+  const site = createPageSecurity({
+    extensions: {
+      images: ['https:'],
+      frames: ['https://www.youtube-nocookie.com', 'https://player.vimeo.com', 'https://my.matterport.com', 'https://kuula.co'],
+      media: ['https://videos.pexels.com'],
+      scripts: ['https://cdn.jsdelivr.net/npm/', 'blob:'],
+      connect: ['https://api.elevenlabs.io', 'wss://api.elevenlabs.io', 'wss://livekit.rtc.elevenlabs.io'],
+      workers: ['blob:'],
+    },
+    permissions: { microphone: ['self'] },
+    framedBySelf: ['/app/site/preview'],
+  });
+
+  it('builds each directive; the defaults stay', async () => {
+    const csp = site.csp('/', 'n');
+    expect(csp).toContain("img-src 'self' data: blob: https:");
+    expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://my.matterport.com https://kuula.co");
+    expect(csp).toContain("media-src 'self' https://videos.pexels.com");
+    expect(csp).toContain("script-src 'self' 'nonce-n' 'strict-dynamic' https://cdn.jsdelivr.net/npm/ blob:");
+    expect(csp).toContain("connect-src 'self' https://api.elevenlabs.io wss://api.elevenlabs.io wss://livekit.rtc.elevenlabs.io");
+    expect(csp).toContain("worker-src 'self' blob:");
+    expect(site.csp('/app/site/preview', 'n')).toContain("frame-ancestors 'self'");
+    const res = await site.apply(page(), req('/'), 'n');
+    expect(res.headers.get('permissions-policy')).toContain('microphone=(self)');
+    expect(res.headers.get('permissions-policy')).toContain('camera=()');
+  });
+
+  it('each directive takes only what it may', () => {
+    const bad: [keyof import('./pages.js').PageExtensions, string][] = [
+      ['frames', 'https:'],
+      ['connect', 'https:'],
+      ['connect', 'ws://api.example.com'],
+      ['scripts', 'https:'],
+      ['scripts', 'https://cdn.jsdelivr.net/npm'],
+      ['scripts', "'unsafe-eval'"],
+      ['scripts', 'data:'],
+      ['workers', 'https:'],
+      ['images', 'http:'],
+      ['frames', 'blob:'],
+    ];
+    for (const [key, value] of bad) expect(() => createPageSecurity({ extensions: { [key]: [value] } }), `${key} ${value}`).toThrow(TypeError);
+    expect(() => createPageSecurity({ permissions: { microphone: ['*'] } })).toThrow(TypeError);
+    expect(() => createPageSecurity({ permissions: { 'Bad Feature': ['self'] } })).toThrow(TypeError);
+    expect(createPageSecurity({ permissions: { camera: ['https://meet.example.com'] } }).csp('/', 'n')).toContain('default-src');
   });
 });

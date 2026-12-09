@@ -174,9 +174,17 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // outs
   injected ones included.
 - Also: `X-Frame-Options: DENY` (or `SAMEORIGIN` on `framedBySelf` paths), `nosniff`,
   `Referrer-Policy`, COOP and CORP `same-origin`, the default `Permissions-Policy`, and HSTS on https.
-- **Extensions:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`; exact https
-  origins only (no wildcards, paths or other schemes). A bad one fails at boot, not per page. With
-  `'strict-dynamic'`, `scripts` only matters to old browsers.
+- **Extensions:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`, `workers`
+  (`worker-src`). Each entry is an exact https origin, never a wildcard; besides, `images` and `media`
+  take the scheme `https:` (a tile server on any host), `connect` exact `wss://` origins, `scripts`
+  https path prefixes ending in `/` (`https://cdn.jsdelivr.net/npm/`) and `blob:`, and `workers`
+  `blob:`. A bad one fails at boot, not per page. With `'strict-dynamic'`, whatever the nonced scripts
+  load is already trusted (an `import()` from jsDelivr, a `blob:` worklet or worker, tested in
+  Chromium); `scripts` and `workers` only matter to old browsers.
+- **`permissions`:** features the page may use, over the default `Permissions-Policy` (which denies
+  them): `{ microphone: ['self'] }` for a voice agent; `self` or exact https origins.
+- Pages with different policies (the site with voice, the panel without): one `createPageSecurity`
+  each, chosen by path in the app.
 - **`framedBySelf`:** path prefixes (`/preview/` covers `/preview` and below, not `/previews`) where
   `frame-ancestors 'self'`.
 - Cloudflare Web Analytics' beacon, which the platform injects without a nonce, does not run:
