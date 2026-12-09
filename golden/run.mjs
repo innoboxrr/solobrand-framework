@@ -215,6 +215,19 @@ const steps = [
     needs: ['template', 'link'],
     async run() {
       cpSync(spec, join(dir, 'app.json'));
+      // An optional host part whose name is not an identifier (media-server): the composition must
+      // quote it and still compile in the typecheck step (0.1.43 wrote it bare: TS1005).
+      const hostPkg = join(dir, 'host/package.json');
+      const host = JSON.parse(readFileSync(hostPkg, 'utf8'));
+      host.host['media-server'] = '1.0.0';
+      host.exports['./media-server'] = './media-server.ts';
+      writeFileSync(hostPkg, `${JSON.stringify(host, null, 2)}\n`);
+      writeFileSync(
+        join(dir, 'host/media-server.ts'),
+        "import { AppError } from '@solobrand/core';\nimport { hostCheck, type HostMediaServer } from '@solobrand/plugins';\n\n" +
+          "/** The golden app has no media library: the part only checks that the composition quotes its name. */\n" +
+          "export async function importMedia(): Promise<{ readonly id: number }> {\n  throw new AppError('unavailable');\n}\n\nhostCheck<HostMediaServer>({ importMedia });\n",
+      );
       const r = sbRun(['generate']);
       if (r.code !== 0) throw new StepFailure(`sb generate exited ${r.code}`, blameFrom(r.out, generated, '@solobrand/generator or @solobrand/cli'), r.out);
       const manifest = readManifest();
