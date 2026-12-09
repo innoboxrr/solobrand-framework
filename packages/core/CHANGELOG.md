@@ -1,5 +1,7 @@
 # @solobrand/core
 
+## 0.1.37
+
 ## 0.1.36
 
 ### Patch Changes
