@@ -1,5 +1,16 @@
 # @solobrand/cli
 
+## 0.1.34
+
+### Patch Changes
+
+- 9d0f450: P24-113 (framework part): a plugin's SoloBrand services. `@solobrand/plugins/services` exports `pluginServices(container, id)`, which calls only the services the plugin declares in `plugin.json` `services` and only while it is active (else `plugins.errors.service_undeclared` / `service_inactive`, without reaching SoloBrand), tagging each call `X-SoloBrand-Caller: plugin:<id>` through the platform client's new `caller` option so SoloBrand can attribute the spend. `sb verify --plugins` gains the `services` rule: no `platformToken` / `createPlatformClient` in a plugin, and every literal service it calls is declared. App-side enforcement only: the spending boundary stays SoloBrand's token and CreditService.
+- Updated dependencies [9d0f450]
+  - @solobrand/plugins@0.1.34
+  - @solobrand/generator@0.1.34
+  - @solobrand/core@0.1.34
+  - @solobrand/db@0.1.34
+
 ## 0.1.33
 
 ### Patch Changes
