@@ -184,6 +184,10 @@ reportError(error, 'react'); // from an error boundary or your own catch
 
 - It never sends cookies (the endpoint is public and needs no CSRF) nor the page's query or fragment:
   reset and invitation tokens travel there. The server strips them again, from stack URLs too.
+- **If the app has its own gate** in front of `/api/*` (a team middleware, a list of open routes such
+  as a shop's `teamBoundary`), `POST /api/client-errors` must stay open without a session or cookie, or
+  the reports are cut before they reach the logger. Codemod 0.1.29 does not touch that app code. Prove
+  it with a test: a POST without a session answers 204.
 - Each distinct error once and at most 10 per page load (`maxReports`). The server admits 20 per
   address and 300 in total per minute in each isolate, and always answers 204.
 - **Sentry (optional):** with the app's `SENTRY_DSN` secret (the agency's Sentry DSN; never in the

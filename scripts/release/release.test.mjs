@@ -1,5 +1,6 @@
 // node --test scripts/release   (zero dependencies; runs in CI next to vitest)
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -347,5 +348,38 @@ describe('syncGeneratorVersion (P24-66)', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../packages/generator/package.json', import.meta.url), 'utf8'));
     const src = readFileSync(new URL('../../packages/generator/src/manifest/version.ts', import.meta.url), 'utf8');
     assert.ok(src.includes(`GENERATOR_VERSION = '${pkg.version}'`));
+  });
+});
+
+describe('commit authorship (scripts/ci/commit-authorship.sh, owner rule)', () => {
+  const SCRIPT = join(process.cwd(), 'scripts/ci/commit-authorship.sh');
+  async function repo(commits) {
+    const dir = await mkdtemp(join(tmpdir(), 'sb-authorship-'));
+    tmp.push(dir);
+    const git = (args, env = {}) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', ...env } });
+    git(['init', '-q', '-b', 'main']);
+    for (const [i, c] of commits.entries()) {
+      await writeFile(join(dir, `f${i}.txt`), String(i));
+      git(['add', '.']);
+      const who = c.author ?? 'Homero Raul <12868727+hrauvc@users.noreply.github.com>';
+      const [, name, email] = /^(.*) <(.*)>$/.exec(who);
+      git(['commit', '-q', '-m', c.message ?? `commit ${i}`], { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email });
+    }
+    return spawnSync('bash', [SCRIPT], { cwd: dir, encoding: 'utf8' });
+  }
+  it('passes a clean history', async () => {
+    assert.equal((await repo([{}, { message: 'fix: something' }])).status, 0);
+  });
+  it('fails an AI author, an AI co-author trailer, and a «Generated with Claude Code» message — any hash but the excepted one', async () => {
+    for (const bad of [{ author: 'Claude <noreply@anthropic.com>' }, { message: 'x\n\nCo-Authored-By: Claude <noreply@anthropic.com>' }, { message: 'x\n\nGenerated with [Claude Code](https://claude.ai/code)' }]) {
+      const r = await repo([{}, bad]);
+      assert.equal(r.status, 1, JSON.stringify(bad));
+      assert.match(r.stdout, /Commit authorship/);
+    }
+  });
+  it('the exception is one exact hash, kept in the script', () => {
+    const text = readFileSync(SCRIPT, 'utf8');
+    assert.equal((text.match(/^ALLOWED=/gm) ?? []).length, 1);
+    assert.match(text, /^ALLOWED='\^c64916fbdf2843849bf8b32e982d5de2fc61968e '$/m);
   });
 });
