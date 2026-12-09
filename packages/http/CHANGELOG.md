@@ -1,5 +1,12 @@
 # @solobrand/http
 
+## 0.1.42
+
+### Patch Changes
+
+- @solobrand/core@0.1.42
+- @solobrand/validation@0.1.42
+
 ## 0.1.41
 
 ### Patch Changes
