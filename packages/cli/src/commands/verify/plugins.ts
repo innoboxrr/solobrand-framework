@@ -204,7 +204,7 @@ export function verifyAppPlugins(root: string, framework: string): PluginFinding
             add('app', 'host', file, 'plugins.host.missing_file', { module, file });
             continue;
           }
-          const missing = missingHostExports(module, read(join(root, file)));
+          const missing = missingHostExports(module, read(join(root, file)), r.declaration.parts[part]);
           if (missing.length > 0) add('app', 'host', file, 'plugins.host.missing_names', { module, names: missing.join(', ') });
         }
       }

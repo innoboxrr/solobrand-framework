@@ -25,8 +25,12 @@ import type { Database } from '@solobrand/db';
 import type { HttpContext } from '@solobrand/http';
 import type { ManifestIssue } from './manifest.js';
 
-/** 1.1.0: the optional `currency` part (P24-136). */
-export const HOST_VERSION = '1.1.0';
+/**
+ * 1.1.0: the optional `currency` part (P24-136). 1.2.0: `team` 1.1 adds `requirePermission` and
+ * `can` (P24-129). Each part is versioned on its own in the app's `host/package.json`; this is the
+ * highest any part reaches, and its major is the contract's.
+ */
+export const HOST_VERSION = '1.2.0';
 
 /** Where a module may run: the Worker, the browser, or both. */
 export type HostSide = 'worker' | 'web' | 'shared';
@@ -35,6 +39,8 @@ export interface HostModule {
   readonly side: HostSide;
   /** The names it must export (values and types). */
   readonly exports: readonly string[];
+  /** Names a later minor of the part adds: part version → names, required once the app declares that version or more. */
+  readonly since?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface HostPart {
@@ -43,8 +49,12 @@ export interface HostPart {
 }
 
 export const HOST_PARTS = {
-  /** Who may manage the app (owners and admins): 401 without a session, 403 otherwise. */
-  team: { modules: { team: { side: 'worker', exports: ['requireManager'] } } },
+  /**
+   * Who may manage the app (owners and admins): 401 without a session, 403 otherwise. 1.1: by
+   * permission (the `permissions` plugin manifests declare: `catalog.manage`…), the app deciding which
+   * role has which (P24-129).
+   */
+  team: { modules: { team: { side: 'worker', exports: ['requireManager'], since: { '1.1.0': ['requirePermission', 'can'] } } } },
   /** Request helpers of the Worker. The framework implements them (`hostHttp`): the app re-exports. */
   http: { modules: { http: { side: 'worker', exports: ['bodyOf', 'dbOf', 'nowIso', 'idParam', 'invalid', 'fieldError', 'parseJson'] } } },
   /** Texts in the visitor's or member's language. */
@@ -101,6 +111,14 @@ export interface HostIssue {
 
 export interface HostTeam {
   readonly requireManager: (ctx: HttpContext) => Promise<unknown>;
+}
+
+/** `team` 1.1 (P24-129): permissions, which the app maps to its roles. */
+export interface HostTeam11 extends HostTeam {
+  /** 401 without a session, 403 when the member's role lacks `permission`; otherwise the principal. */
+  readonly requirePermission: (ctx: HttpContext, permission: string) => Promise<unknown>;
+  /** Whether the member may (false without a session); never throws for a missing permission. */
+  readonly can: (ctx: HttpContext, permission: string) => Promise<boolean>;
 }
 
 export interface HostHttp {
@@ -219,12 +237,27 @@ export function exportedNames(source: string): Set<string> | null {
   return names;
 }
 
-/** What a module's source misses of what its part promises. */
-export function missingHostExports(module: string, source: string): string[] {
+function versionAtLeast(version: string, floor: string): boolean {
+  const a = version.split('.').map(Number);
+  const b = floor.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return true;
+}
+
+/** The names a module must export when its part is declared at `version` (base names plus every later minor's up to it). */
+export function hostModuleExports(module: string, version = '1.0.0'): readonly string[] {
   const part = hostPartOfModule(module);
   if (part === null) return [];
+  const m = (HOST_PARTS[part].modules as Readonly<Record<string, HostModule>>)[module];
+  if (m === undefined) return [];
+  const later = Object.entries(m.since ?? {}).filter(([v]) => versionAtLeast(version, v)).flatMap(([, names]) => names);
+  return [...m.exports, ...later];
+}
+
+/** What a module's source misses of what its part promises at the version the app declares (default 1.0.0). */
+export function missingHostExports(module: string, source: string, version?: string): string[] {
+  if (hostPartOfModule(module) === null) return [];
   const names = exportedNames(source);
   if (names === null) return [];
-  const promised = (HOST_PARTS[part].modules as Readonly<Record<string, HostModule>>)[module]?.exports ?? [];
-  return promised.filter((n) => !names.has(n));
+  return hostModuleExports(module, version).filter((n) => !names.has(n));
 }

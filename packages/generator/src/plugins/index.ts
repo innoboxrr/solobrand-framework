@@ -235,7 +235,7 @@ async function readHost(fs: FileSystem, root: string, issues: ManifestIssue[]): 
         issues.push({ path: file, key: 'plugins.host.missing_file', params: { module, file } });
         continue;
       }
-      const missing = missingHostExports(module, source);
+      const missing = missingHostExports(module, source, r.declaration.parts[part]);
       if (missing.length > 0) issues.push({ path: file, key: 'plugins.host.missing_names', params: { module, names: missing.join(', ') } });
     }
   }

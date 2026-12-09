@@ -320,7 +320,7 @@ What a plugin may import:
 
 | Part | Module | Side | What it exports |
 |---|---|---|---|
-| `team` | `@solobrand/host/team` | Worker | `requireManager(ctx)`: 401 without a session, 403 when not a manager of the app |
+| `team` | `@solobrand/host/team` | Worker | `requireManager(ctx)`: 401 without a session, 403 when not a manager of the app. **1.1:** `requirePermission(ctx, permission)` (401 without a session, 403 when the member's role lacks it) and `can(ctx, permission)` |
 | `http` | `@solobrand/host/http` | Worker | `bodyOf`, `dbOf`, `nowIso`, `idParam`, `invalid`, `fieldError`, `parseJson` (implemented by `@solobrand/plugins`) |
 | `i18n` | `@solobrand/host/i18n` | browser | `t`, `currentLocale`, `useLocale` |
 | `api` | `@solobrand/host/api` | browser | `api`, `useFailure`, `errorsOf`, `translate`, `Page`, `Errors` |
@@ -355,7 +355,7 @@ Vitest resolve it with no configuration):
   "name": "@solobrand/host",
   "private": true,
   "type": "module",
-  "host": { "team": "1.0.0", "http": "1.0.0", "i18n": "1.0.0", "api": "1.0.0", "plugins": "1.0.0" },
+  "host": { "team": "1.1.0", "http": "1.0.0", "i18n": "1.0.0", "api": "1.0.0", "plugins": "1.0.0" },
   "exports": { "./team": "./team.ts", "./http": "./http.ts", "./i18n": "./i18n.ts", "./api": "./api.ts", "./plugins": "./plugins.ts" }
 }
 ```
@@ -368,6 +368,16 @@ An `sb new` app comes with `team`, `http`, `i18n`, `api` and `plugins`. `team` a
 `team.manage` ability, which `AuthServiceProvider` grants to the e-mails in `APP_MANAGERS`
 (comma-separated): without it nobody manages the app. `media` and `site` come from an app with a
 media library and a public site (the ecommerce base).
+
+**`team` 1.1, permissions (P24-129, since 0.1.35).** A plugin that guards its routes with its
+manifest's `permissions` (`catalog.view`, `catalog.manage`…) declares `"host": { "team": "^1.1" }` and
+calls `requirePermission(ctx, 'catalog.manage')` instead of `requireManager`. The app decides which
+role holds which permission (a role → permission table, editable on its team screen) and declares
+`"team": "1.1.0"` in `host/package.json`; the generator and `sb verify --plugins` then require
+`host/team.ts` to export `requirePermission` and `can` too. An app still on `team` 1.0.0 does not
+change, and a plugin asking `^1.1` does not install in it. `sb new`'s template comes with 1.1:
+managers hold every permission, anyone else holds one when the gate allows it under that same name
+(defined in `AuthServiceProvider`).
 
 ## Verifying the plugins: `sb verify --plugins`
 

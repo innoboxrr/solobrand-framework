@@ -42,6 +42,7 @@ export {
   hostPartOfModule,
   isHostPart,
   missingHostExports,
+  hostModuleExports,
   parseHostDeclaration,
   type HostApi,
   type HostCurrency,
@@ -56,5 +57,6 @@ export {
   type HostPlugins,
   type HostSide,
   type HostTeam,
+  type HostTeam11,
 } from './host.js';
 export { bodyOf, dbOf, fieldError, hostHttp, idParam, invalid, nowIso, parseJson } from './host-http.js';

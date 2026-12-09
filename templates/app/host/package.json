@@ -4,7 +4,7 @@
   "type": "module",
   "description": "This app's side of the host contract (@solobrand/plugins HOST_PARTS): the only part of the app a plugin imports, as @solobrand/host/<module>.",
   "host": {
-    "team": "1.0.0",
+    "team": "1.1.0",
     "http": "1.0.0",
     "i18n": "1.0.0",
     "api": "1.0.0",
