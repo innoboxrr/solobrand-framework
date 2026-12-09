@@ -109,7 +109,7 @@ cors({
 | Header | Value |
 |---|---|
 | `Content-Security-Policy` | nonce-based, see below |
-| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` (2 years) |
+| `Strict-Transport-Security` | `max-age=63072000` (2 years), **without** `includeSubDomains` or `preload` since 0.1.41: an app also answers on a client's own domain, and either would bind every subdomain of it to https. `hsts: { includeSubDomainsFor: ['solobrand.site'] }` asks for it only under a platform domain; `includeSubDomains: true` forces it everywhere (not for an app with its own domain) |
 | `X-Content-Type-Options` | `nosniff` (always forced) |
 | `X-Frame-Options` | `DENY` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
@@ -173,7 +173,7 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // outs
   none: it does not run). Chosen over `'self'`: with `'self'`, any same-origin script would run,
   injected ones included.
 - Also: `X-Frame-Options: DENY` (or `SAMEORIGIN` on `framedBySelf` paths), `nosniff`,
-  `Referrer-Policy`, COOP and CORP `same-origin`, the default `Permissions-Policy`, and HSTS on https.
+  `Referrer-Policy`, COOP and CORP `same-origin`, the default `Permissions-Policy`, and HSTS on https. HSTS: 2 years, without `includeSubDomains` or `preload` (as the kernel; `hsts: { includeSubDomainsFor }` as above).
 - **Extensions:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`, `workers`
   (`worker-src`). Each entry is an exact https origin, never a wildcard; besides, `images` and `media`
   take the scheme `https:` (a tile server on any host), `connect` exact `wss://` origins, `scripts`

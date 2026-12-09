@@ -61,8 +61,14 @@ export interface PageSecurityOptions {
   readonly inlineStyles?: boolean;
   /** Path prefixes the app's own pages may frame (`/preview/`): each starts with `/`, no `*`, no `..`. */
   readonly framedBySelf?: readonly string[];
-  /** Default 2 years with includeSubDomains, sent only over https. `false`: none. */
-  readonly hsts?: false;
+  /**
+   * Strict-Transport-Security, sent only over https. Default `max-age=63072000` (2 years) WITHOUT
+   * includeSubDomains or preload: an app answers on a client's own domain too (`hildeyasociados.com`),
+   * and either would bind every subdomain of that client to https (preload, for good). `false`: none.
+   * `includeSubDomainsFor`: host suffixes where includeSubDomains is safe because the platform owns
+   * every subdomain (`['solobrand.site']` → `sbapp-9.solobrand.site` gets it, a client domain never).
+   */
+  readonly hsts?: false | { readonly maxAge?: number; readonly includeSubDomainsFor?: readonly string[] };
 }
 
 export interface PageSecurity {
@@ -180,6 +186,14 @@ export function createPageSecurity(options: PageSecurityOptions = {}): PageSecur
     .map(([f, allow]) => `${f}=(${allow.map((a) => (a === 'self' ? 'self' : `"${a}"`)).join(' ')})`)
     .join(', ');
 
+  const hsts =
+    options.hsts === false
+      ? null
+      : { maxAge: Math.max(0, Math.floor(options.hsts?.maxAge ?? 63072000)), includeSubDomainsFor: (options.hsts?.includeSubDomainsFor ?? []).map((s) => s.toLowerCase().replace(/^\./, '')) };
+  for (const s of hsts?.includeSubDomainsFor ?? []) {
+    if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(s)) throw new TypeError(`createPageSecurity: hsts.includeSubDomainsFor takes host suffixes like solobrand.site: ${s}`);
+  }
+
   const csp = (path: string, nonce: string): string => buildCsp(framedHere(path) ? framed : normal, nonce);
 
   return {
@@ -200,7 +214,11 @@ export function createPageSecurity(options: PageSecurityOptions = {}): PageSecur
       headers.set('Cross-Origin-Opener-Policy', 'same-origin');
       headers.set('Cross-Origin-Resource-Policy', 'same-origin');
       headers.set('X-DNS-Prefetch-Control', 'off');
-      if (options.hsts !== false && url.protocol === 'https:') headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+      if (hsts !== null && url.protocol === 'https:') {
+        const host = url.hostname.toLowerCase();
+        const sub = hsts.includeSubDomainsFor.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+        headers.set('Strict-Transport-Security', `max-age=${hsts.maxAge}${sub ? '; includeSubDomains' : ''}`);
+      } else headers.delete('Strict-Transport-Security');
       headers.delete('X-Powered-By');
       headers.delete('content-length');
       headers.delete('etag');

@@ -18,7 +18,7 @@ describe('createPageSecurity', () => {
       'nosniff',
       'strict-origin-when-cross-origin',
       'same-origin',
-      'max-age=63072000; includeSubDomains',
+      'max-age=63072000',
     ]);
     expect(h.get('permissions-policy')).toContain('camera=()');
     expect(h.get('content-length')).toBeNull();
@@ -145,5 +145,27 @@ describe('inlineStyles (a site whose HTML carries style="" and runtime <style>)'
     expect(csp).toContain("script-src 'self' 'nonce-N' 'strict-dynamic'");
     expect(createPageSecurity().csp('/', 'N')).toContain("style-src 'self' 'nonce-N'");
     expect(createPageSecurity({ inlineStyles: true, framedBySelf: ['/p/'] }).csp('/p/x', 'N')).toContain("style-src 'self' 'unsafe-inline'");
+  });
+});
+
+describe('HSTS on a client’s own domain', () => {
+  it('2 years, never includeSubDomains or preload by default; only on https', async () => {
+    const s = createPageSecurity();
+    for (const host of ['hildeyasociados.com', 'sbapp-9.solobrand.site']) {
+      const h = (await s.apply(page(), new Request(`https://${host}/`), 'n')).headers.get('strict-transport-security');
+      expect(h).toBe('max-age=63072000');
+    }
+    expect((await s.apply(page(), new Request('http://localhost:8787/'), 'n')).headers.get('strict-transport-security')).toBeNull();
+  });
+  it('includeSubDomainsFor: only hosts under a suffix the platform owns; hsts false sends none', async () => {
+    const s = createPageSecurity({ hsts: { includeSubDomainsFor: ['solobrand.site'] } });
+    const hsts = async (host: string) => (await s.apply(page(), new Request(`https://${host}/`), 'n')).headers.get('strict-transport-security');
+    expect(await hsts('sbapp-9.solobrand.site')).toBe('max-age=63072000; includeSubDomains');
+    expect(await hsts('hildeyasociados.com')).toBe('max-age=63072000');
+    expect(await hsts('evilsolobrand.site')).toBe('max-age=63072000');
+    const off = createPageSecurity({ hsts: false });
+    const withOld = new Response(HTML, { headers: { 'content-type': 'text/html', 'strict-transport-security': 'max-age=1; includeSubDomains; preload' } });
+    expect((await off.apply(withOld, req('/'), 'n')).headers.get('strict-transport-security')).toBeNull();
+    expect(() => createPageSecurity({ hsts: { includeSubDomainsFor: ['*.solobrand.site'] } })).toThrow(TypeError);
   });
 });

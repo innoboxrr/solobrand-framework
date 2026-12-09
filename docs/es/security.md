@@ -166,7 +166,7 @@ cors({
 | Cabecera | Valor por defecto |
 |---|---|
 | `Content-Security-Policy` | Ver abajo (con un *nonce* por petición) |
-| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` (2 años) |
+| `Strict-Transport-Security` | `max-age=63072000` (2 años), **sin** `includeSubDomains` ni `preload` desde 0.1.41: una app también responde en el dominio propio de un cliente, y cualquiera de los dos ataría a https todos sus subdominios. `hsts: { includeSubDomainsFor: ['solobrand.site'] }` lo pide sólo bajo un dominio de la plataforma; `includeSubDomains: true` lo fuerza en todos (no lo uses si la app tiene dominio propio) |
 | `X-Content-Type-Options` | `nosniff` (siempre, no se puede quitar) |
 | `X-Frame-Options` | `DENY` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
@@ -210,7 +210,7 @@ secureHeaders({
     'img-src': ["'self'", 'data:', 'https://images.example.com'],
     'script-src': ["'self'", NONCE_SOURCE, "'strict-dynamic'"],
   },
-  hsts: { maxAge: 63072000, includeSubDomains: true, preload: true },
+  hsts: { maxAge: 63072000, includeSubDomainsFor: ['solobrand.site'] },
   referrerPolicy: 'no-referrer',
   permissionsPolicy: { camera: ['self'], microphone: [] },
   crossOriginOpenerPolicy: 'same-origin-allow-popups',
@@ -248,7 +248,7 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // fuer
   app escriba ella misma lleva el nonce explícito (el JSON-LD no lo necesita: no se ejecuta). Se
   prefirió a `'self'`: con `'self'` cualquier script del propio origen, incluido uno inyectado, correría.
 - Además: `X-Frame-Options: DENY` (o `SAMEORIGIN` en las rutas `framedBySelf`), `nosniff`,
-  `Referrer-Policy`, COOP y CORP `same-origin`, la `Permissions-Policy` por defecto y HSTS en https.
+  `Referrer-Policy`, COOP y CORP `same-origin`, la `Permissions-Policy` por defecto y HSTS en https. HSTS: 2 años, sin `includeSubDomains` ni `preload` (igual que el kernel; `hsts: { includeSubDomainsFor }` como arriba).
 - **Extensiones:** `frames`, `images`, `media`, `connect`, `scripts`, `styles`, `fonts`, `workers`
   (`worker-src`). Cada entrada es un origen https exacto, sin comodines; además `images` y `media`
   aceptan el esquema `https:` (un servidor de mosaicos de cualquier host), `connect` orígenes `wss://`

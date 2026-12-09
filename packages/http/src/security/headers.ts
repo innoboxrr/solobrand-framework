@@ -9,7 +9,13 @@ export type CspDirectives = Readonly<Record<string, readonly string[]>>;
 
 export interface HstsOptions {
   readonly maxAge?: number;
+  /**
+   * Bind every subdomain to https too. Default false: an app also answers on a client's own domain
+   * (`hildeyasociados.com`), and this would bind all of that client's subdomains for `maxAge`.
+   */
   readonly includeSubDomains?: boolean;
+  /** Host suffixes the platform owns (`solobrand.site`): includeSubDomains there only, never on a client's domain. */
+  readonly includeSubDomainsFor?: readonly string[];
   readonly preload?: boolean;
 }
 
@@ -20,7 +26,7 @@ export interface SecureHeadersOptions {
    * `false` sends no CSP (not recommended).
    */
   readonly csp?: CspDirectives | false;
-  /** Default: 2 years, includeSubDomains. `false` disables. */
+  /** Default: 2 years, without includeSubDomains or preload (see HstsOptions). `false` disables. */
   readonly hsts?: HstsOptions | false;
   readonly referrerPolicy?: string;
   /** Feature → allowlist; empty list = `()` (denied to everyone). */
@@ -95,10 +101,14 @@ export function secureHeaders(options: SecureHeadersOptions = {}): Middleware {
   const csp = options.csp === false ? false : { ...DEFAULT_CSP, ...(options.csp ?? {}) };
   // Validate once at boot: a bad directive is a deploy error, not a 500 per request.
   if (csp) buildCsp(csp, 'validation');
-  const hsts = options.hsts === false ? false : { maxAge: 63072000, includeSubDomains: true, preload: false, ...(options.hsts ?? {}) };
-  const hstsValue = hsts
-    ? `max-age=${Math.max(0, Math.floor(hsts.maxAge))}${hsts.includeSubDomains ? '; includeSubDomains' : ''}${hsts.preload ? '; preload' : ''}`
-    : null;
+  const hsts = options.hsts === false ? false : { maxAge: 63072000, includeSubDomains: false, preload: false, includeSubDomainsFor: [] as readonly string[], ...(options.hsts ?? {}) };
+  const suffixes = hsts ? hsts.includeSubDomainsFor.map((s) => s.toLowerCase().replace(/^\./, '')) : [];
+  const hstsValue = (host: string): string | null => {
+    if (!hsts) return null;
+    const h = host.toLowerCase();
+    const sub = hsts.includeSubDomains || suffixes.some((s) => h === s || h.endsWith(`.${s}`));
+    return `max-age=${Math.max(0, Math.floor(hsts.maxAge))}${sub ? '; includeSubDomains' : ''}${hsts.preload ? '; preload' : ''}`;
+  };
   const permissions = buildPermissionsPolicy(options.permissionsPolicy ?? DEFAULT_PERMISSIONS_POLICY);
   const referrer = options.referrerPolicy ?? 'strict-origin-when-cross-origin';
   const coop = options.crossOriginOpenerPolicy ?? 'same-origin';
@@ -112,7 +122,8 @@ export function secureHeaders(options: SecureHeadersOptions = {}): Middleware {
       if (!h.has(name)) h.set(name, value);
     };
     if (csp) setDefault('Content-Security-Policy', buildCsp(csp, nonce));
-    if (hstsValue) setDefault('Strict-Transport-Security', hstsValue);
+    const sts = hstsValue(ctx.url.hostname);
+    if (sts !== null) setDefault('Strict-Transport-Security', sts);
     h.set('X-Content-Type-Options', 'nosniff');
     setDefault('X-Frame-Options', 'DENY');
     setDefault('Referrer-Policy', referrer);

@@ -8,7 +8,8 @@ describe('secureHeaders', () => {
   it('sends the hardened defaults', async () => {
     const res = await secureHeaders()(fakeContext(req()), ok);
     const h = res.headers;
-    expect(h.get('Strict-Transport-Security')).toBe('max-age=63072000; includeSubDomains');
+    // Without includeSubDomains: the app may answer on a client's own domain.
+    expect(h.get('Strict-Transport-Security')).toBe('max-age=63072000');
     expect(h.get('X-Content-Type-Options')).toBe('nosniff');
     expect(h.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
     expect(h.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
@@ -66,5 +67,16 @@ describe('secureHeaders', () => {
     );
     expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'");
     expect(res.headers.has('Strict-Transport-Security')).toBe(false);
+  });
+});
+
+describe('secureHeaders HSTS on a client’s own domain', () => {
+  it('includeSubDomains only where asked: always (explicit) or under a platform suffix', async () => {
+    const at = async (mw: ReturnType<typeof secureHeaders>, url: string) => (await mw(fakeContext(new Request(url)), ok)).headers.get('Strict-Transport-Security');
+    const platform = secureHeaders({ hsts: { includeSubDomainsFor: ['solobrand.site'] } });
+    expect(await at(platform, 'https://sbapp-9.solobrand.site/api/health')).toBe('max-age=63072000; includeSubDomains');
+    expect(await at(platform, 'https://hildeyasociados.com/api/health')).toBe('max-age=63072000');
+    expect(await at(secureHeaders({ hsts: { includeSubDomains: true, preload: true } }), 'https://a.example.com/')).toBe('max-age=63072000; includeSubDomains; preload');
+    expect(await at(secureHeaders({ hsts: false }), 'https://a.example.com/')).toBeNull();
   });
 });
