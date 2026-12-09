@@ -16,3 +16,10 @@ describe('checkPageSecurity', () => {
     expect(await checkPageSecurity(memoryFileSystem({ 'src/worker.ts': 'export default { fetch() { return new Response(); } };\n' }), '')).toEqual([]);
   });
 });
+
+describe('page_inline_styles', () => {
+  it('lists every inlineStyles: true as an advisory, with its line', async () => {
+    const fs = memoryFileSystem({ 'app/site/security.ts': "export const site = createPageSecurity({\n  inlineStyles: true,\n});\nexport const panel = createPageSecurity({ inlineStyles: false });\n" });
+    expect(await checkPageSecurity(fs, '')).toMatchObject([{ kind: 'page_inline_styles', path: 'app/site/security.ts', line: 2, advisory: true }]);
+  });
+});

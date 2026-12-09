@@ -141,6 +141,7 @@ export type FindingKind =
   | 'spanish_identifier' // verify: a table, column or index name of the final schema carries a Spanish word
   | 'schema_unverifiable' // verify (advisory): a migration drops tables through an expression the replay cannot follow
   | 'page_unprotected' // verify (advisory): HTML served from env.ASSETS by the Worker without createPageSecurity
+  | 'page_inline_styles' // verify (advisory): a page policy allows inline styles (inlineStyles: true)
   | 'spec_invalid';
 
 export interface Finding {

@@ -187,7 +187,8 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // outs
   page whose HTML carries `style=""` attributes (what `renderToString` paints, Leaflet) or a `<style>`
   the client writes (a React theme): a nonce cannot cover them, and with a nonce `'unsafe-inline'` is
   ignored. Scripts keep the nonce and `'strict-dynamic'`. An inline style runs no code; the risk is
-  CSS exfiltration, bounded by `connect-src` and `img-src`. Default `false`.
+  CSS exfiltration, bounded by `connect-src` and `img-src`. Default `false`. `sb verify` always lists
+  it (`page_inline_styles`, an advisory that never fails) so it never goes unnoticed.
 - Pages with different policies (the site with voice, the panel without): one `createPageSecurity`
   each, chosen by path in the app.
 - **`framedBySelf`:** path prefixes (`/preview/` covers `/preview` and below, not `/previews`) where
