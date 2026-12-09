@@ -1,5 +1,13 @@
 # @solobrand/http
 
+## 0.1.39
+
+### Patch Changes
+
+- 1d8f92f: `createPageSecurity({ inlineStyles: true })`: `style-src 'self' 'unsafe-inline'` without the nonce (plus any `styles` extensions), for pages whose HTML carries `style=""` attributes or runtime `<style>` (a server-rendered head, a React theme, Leaflet) that a nonce cannot cover. Scripts keep the nonce and 'strict-dynamic'. Default false.
+  - @solobrand/core@0.1.39
+  - @solobrand/validation@0.1.39
+
 ## 0.1.38
 
 ### Patch Changes
