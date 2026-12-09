@@ -40,6 +40,10 @@ export interface PluginState {
   readonly installed: boolean;
   readonly active: boolean;
   readonly requires: Readonly<Record<string, string>>;
+  /** Contracts it consumes (P24-141.1): a required one needs an active provider to activate it. */
+  readonly consumes: PluginManifest['consumes'];
+  /** Contracts it provides, at their version. */
+  readonly provides: PluginManifest['provides'];
   readonly permissions: readonly string[];
   /** Setting key → its validation rule (`secret` marks a secret), so a screen can draw the form. Labels: `<module>.settings.<key>`. */
   readonly settings: Readonly<Record<string, string>>;
@@ -91,6 +95,8 @@ export interface RegistryOptions {
   readonly secrets: () => SecretBox;
   readonly validator: Validator;
   readonly clock: Clock;
+  /** Contracts the app itself provides (always on): contract → version. They satisfy any consumer. */
+  readonly appProvides?: Readonly<Record<string, string>>;
 }
 
 function parseSettings(text: string): Record<string, unknown> {
@@ -121,6 +127,12 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
       [m.id, m.version, active, JSON.stringify(settings), now, now],
     );
   };
+  /** Plugins by their manifest name in each language, for error texts (anexo C H-02): «Pedidos, Catálogo». */
+  const named = (ids: readonly string[]): { es: string; en: string } => ({
+    es: ids.map((i) => byId.get(i)?.name.es ?? i).join(', '),
+    en: ids.map((i) => byId.get(i)?.name.en ?? i).join(', '),
+  });
+  const appProvides = options.appProvides ?? {};
   const isOn = (r: Row | null | undefined): boolean => r !== null && r !== undefined && (r.active === true || r.active === 1);
   const view = (m: PluginManifest, stored: Record<string, unknown>): PluginSettingsView => {
     const values: Record<string, unknown> = {};
@@ -151,13 +163,15 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         installed: true,
         active: isOn(all.get(m.id)),
         requires: m.requires,
+        consumes: m.consumes,
+        provides: m.provides,
         permissions: m.permissions,
         settings: m.settings,
         services: m.services,
       }));
       for (const r of all.values()) {
         if (byId.has(r.plugin_id)) continue;
-        out.push({ id: r.plugin_id, name: { es: r.plugin_id, en: r.plugin_id }, description: { es: '', en: '' }, version: r.version, installed: false, active: false, requires: {}, permissions: [], settings: {}, services: [] });
+        out.push({ id: r.plugin_id, name: { es: r.plugin_id, en: r.plugin_id }, description: { es: '', en: '' }, version: r.version, installed: false, active: false, requires: {}, consumes: {}, provides: {}, permissions: [], settings: {}, services: [] });
       }
       return out;
     },
@@ -176,7 +190,24 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
           return d === undefined || !satisfies(d.version, range) || !isOn(all.get(dep));
         })
         .map(([dep]) => dep);
-      if (missing.length > 0) throw new AppError('invalid_state', 'plugins.errors.requires_inactive', { params: { id, missing: missing.join(', ') } });
+      if (missing.length > 0) {
+        const n = named(missing);
+        const self = named([id]);
+        throw new AppError('invalid_state', 'plugins.errors.requires_inactive', { params: { id, missing: missing.join(', '), name_es: self.es, name_en: self.en, missing_es: n.es, missing_en: n.en } });
+      }
+      // A required contract needs an active provider in range (or the app's own), P24-141.1.
+      for (const [contract, want] of Object.entries(m.consumes)) {
+        if (want.optional) continue;
+        const fromApp = appProvides[contract];
+        if (fromApp !== undefined && satisfies(fromApp, want.range)) continue;
+        const offered = order.filter((o) => o.id !== id && o.provides[contract] !== undefined && satisfies(o.provides[contract] ?? '', want.range));
+        if (offered.some((o) => isOn(all.get(o.id)))) continue;
+        const self = named([id]);
+        const n = named(offered.map((o) => o.id));
+        throw new AppError('invalid_state', 'plugins.errors.contract_inactive', {
+          params: { id, contract, providers: offered.map((o) => o.id).join(', '), name_es: self.es, name_en: self.en, providers_es: n.es || '—', providers_en: n.en || '—' },
+        });
+      }
       const current = all.get(id);
       await save(m, true, current ? parseSettings(current.settings) : {});
     },
@@ -185,9 +216,33 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
       const m = known(id);
       const all = new Map((await rows()).map((r) => [r.plugin_id, r]));
       const dependents = order.filter((o) => o.requires[id] !== undefined && isOn(all.get(o.id))).map((o) => o.id);
-      if (dependents.length > 0) throw new AppError('invalid_state', 'plugins.errors.required_by', { params: { id, dependents: dependents.join(', ') } });
+      if (dependents.length > 0) {
+        const n = named(dependents);
+        const self = named([id]);
+        throw new AppError('invalid_state', 'plugins.errors.required_by', { params: { id, dependents: dependents.join(', '), name_es: self.es, name_en: self.en, dependents_es: n.es, dependents_en: n.en } });
+      }
       const current = all.get(id);
       if (!isOn(current)) return;
+      // The last active provider of a contract an active plugin requires stays on (P24-141.1).
+      for (const [contract, version] of Object.entries(m.provides)) {
+        const needing = order.filter((o) => {
+          const want = o.consumes[contract];
+          return o.id !== id && isOn(all.get(o.id)) && want !== undefined && !want.optional && satisfies(version, want.range);
+        });
+        const left = needing.filter((o) => {
+          const range = o.consumes[contract]?.range ?? '';
+          const fromApp = appProvides[contract];
+          if (fromApp !== undefined && satisfies(fromApp, range)) return false;
+          return !order.some((p) => p.id !== id && p.id !== o.id && isOn(all.get(p.id)) && p.provides[contract] !== undefined && satisfies(p.provides[contract] ?? '', range));
+        });
+        if (left.length > 0) {
+          const n = named(left.map((o) => o.id));
+          const self = named([id]);
+          throw new AppError('invalid_state', 'plugins.errors.provides_required', {
+            params: { id, contract, dependents: left.map((o) => o.id).join(', '), name_es: self.es, name_en: self.en, dependents_es: n.es, dependents_en: n.en },
+          });
+        }
+      }
       await save(m, false, current ? parseSettings(current.settings) : {});
     },
 

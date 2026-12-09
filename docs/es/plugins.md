@@ -362,6 +362,15 @@ Termina con código 1 si encuentra algo. `npm run verify` de una app nueva ya lo
 - **Activar** se niega (`invalid_state`, `plugins.errors.requires_inactive`) mientras un plugin que
   requiere no esté activo en una versión que encaje.
 - **Desactivar** se niega (`plugins.errors.required_by`) mientras un plugin activo lo requiera.
+- Los **contratos** cuentan igual (desde 0.1.32, P24-141.1): activar se niega
+  (`plugins.errors.contract_inactive`) si un contrato que consume, no `optional`, no tiene un
+  proveedor **activo** en su rango; desactivar se niega (`plugins.errors.provides_required`) si es el
+  último proveedor activo de un contrato que un plugin activo requiere. Un contrato que provee la app
+  (`pluginsProvider({ provides })`) siempre cuenta.
+- Los mensajes nombran los plugins por su `name` en el idioma de la petición («Pedidos todavía no se
+  puede encender: antes enciende Catálogo»), y sus `params` traen también los ids (`missing`,
+  `dependents`, `providers`) y los nombres (`*_es`, `*_en`). `states()` expone `requires`,
+  `consumes` y `provides`, para que la pantalla de Módulos diga qué falta antes de intentarlo.
 - Un renglón de un plugin que ya no está instalado se conserva (sus datos no se borran), pero
   nunca cuenta como activo.
 

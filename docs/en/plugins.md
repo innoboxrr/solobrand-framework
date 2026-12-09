@@ -361,6 +361,15 @@ It exits 1 on any finding. A new app's `npm run verify` already runs it.
 - **Activate** is refused (`invalid_state`, `plugins.errors.requires_inactive`) while a plugin it
   requires is not active in a fitting version.
 - **Deactivate** is refused (`plugins.errors.required_by`) while an active plugin requires it.
+- **Contracts** count the same (since 0.1.32, P24-141.1): activate is refused
+  (`plugins.errors.contract_inactive`) when a contract it consumes, not `optional`, has no **active**
+  provider in range; deactivate is refused (`plugins.errors.provides_required`) when it is the last
+  active provider of a contract an active plugin requires. A contract the app provides
+  (`pluginsProvider({ provides })`) always counts.
+- The messages name plugins by their `name` in the request's language ("Orders cannot be turned on
+  yet: first turn on Catalog"); their `params` also carry the ids (`missing`, `dependents`,
+  `providers`) and the names (`*_es`, `*_en`). `states()` exposes `requires`, `consumes` and
+  `provides`, so the Modules screen can say what is missing before trying.
 - The row of a plugin that is no longer installed is kept (its data is not deleted), but it never
   counts as active.
 

@@ -69,6 +69,7 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
         let box: ReturnType<typeof createSecretBox> | null = null;
         return createPluginRegistry(set.plugins, {
           db,
+          appProvides: Object.fromEntries((options.provides ?? []).map((p) => [p.contract, p.version])),
           validator,
           clock: app.clock,
           secrets: () => {
