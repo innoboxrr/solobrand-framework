@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/db",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "description": "Models, query builder and migrations over Cloudflare D1.",
   "license": "MIT",
   "type": "module",
@@ -24,7 +24,7 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.39"
+    "@solobrand/core": "0.1.40"
   },
   "repository": {
     "type": "git",

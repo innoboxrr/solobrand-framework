@@ -1,5 +1,13 @@
 # @solobrand/generator
 
+## 0.1.40
+
+### Patch Changes
+
+- 4e57402: `sb verify` lists every `createPageSecurity({ inlineStyles: true })` as an advisory (`page_inline_styles`, with its line), so the choice of `style-src 'unsafe-inline'` never goes unnoticed. It never fails the check.
+  - @solobrand/core@0.1.40
+  - @solobrand/plugins@0.1.40
+
 ## 0.1.39
 
 ### Patch Changes
