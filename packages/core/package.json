@@ -11,10 +11,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./app-key-rules.json": "./app-key-rules.json",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "app-key-rules.json",
     "README.md"
   ],
   "sideEffects": false,

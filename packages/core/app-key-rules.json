@@ -1,0 +1,98 @@
+{
+  "contract": "app-key-rules@1",
+  "minLength": 43,
+  "alphabet": "^[A-Za-z0-9_\\-+/]+={0,2}$",
+  "minDistinct": 16,
+  "words": [
+    "change",
+    "example",
+    "secret",
+    "placeholder",
+    "your",
+    "todo",
+    "xxx"
+  ],
+  "about": "The APP_KEY rule of SoloBrand apps (@solobrand/core isStrongAppKey). A key is accepted when it is a string of at least minLength characters, the whole of it matches alphabet, it has at least minDistinct distinct characters, and it contains none of words, case-insensitive, anywhere. A generator draws 32 random bytes as base64url and draws again until the key is accepted. vectors: keys with the expected verdict.",
+  "vectors": [
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWvQe",
+      "strong": true,
+      "why": "base64url, 43 characters, no word"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWvQeAA==",
+      "strong": true,
+      "why": "base64 with padding"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWvQe",
+      "strong": true,
+      "why": "base64 alphabet"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWvQ",
+      "strong": false,
+      "why": "too short (42)"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWxXx",
+      "strong": false,
+      "why": "contains xxx (any case)"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnTodo",
+      "strong": false,
+      "why": "contains todo"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnYOUR",
+      "strong": false,
+      "why": "contains your"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0Oichange",
+      "strong": false,
+      "why": "contains change"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0Oexample",
+      "strong": false,
+      "why": "contains example"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0Oisecret",
+      "strong": false,
+      "why": "contains secret"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uplaceholder",
+      "strong": false,
+      "why": "contains placeholder"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWvQ!",
+      "strong": false,
+      "why": "a character outside the alphabet"
+    },
+    {
+      "key": "q7Lk2V9wZp4Rt8NcBm1YhD6sFj3GaE5uKx0OiTnWvQe===",
+      "strong": false,
+      "why": "more than two padding characters"
+    },
+    {
+      "key": "abcdefghijklmnoabcdefghijklmnoabcdefghijklmno",
+      "strong": false,
+      "why": "only 15 distinct characters"
+    },
+    {
+      "key": "abcdefghijklmnopabcdefghijklmnopabcdefghijklmnop",
+      "strong": true,
+      "why": "16 distinct characters"
+    },
+    {
+      "key": 12345,
+      "strong": false,
+      "why": "not a string"
+    }
+  ]
+}

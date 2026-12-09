@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { generateAppKey as coreGenerateAppKey } from '@solobrand/core';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from '../../index.js';
@@ -67,14 +67,9 @@ export function defaultTemplateCandidates(packageRoot: string = PACKAGE_ROOT): s
   return isFrameworkCheckout(repo) ? [join(repo, 'templates', 'app'), shipped] : [shipped];
 }
 
-const WEAK_KEY = /change|example|secret|placeholder|your|todo|xxx/i;
-
-/** A fresh APP_KEY: 32 random bytes in base64url, the format `isStrongAppKey` in the template accepts. */
+/** A fresh APP_KEY: 32 random bytes in base64url, drawn by the one rule of @solobrand/core (P24-172). */
 export function generateAppKey(): string {
-  for (;;) {
-    const key = randomBytes(32).toString('base64url');
-    if (!WEAK_KEY.test(key) && new Set(key).size >= 16) return key;
-  }
+  return coreGenerateAppKey();
 }
 
 /** `.dev.vars` from the template's `.dev.vars.example`, with a fresh APP_KEY (never the placeholder). */

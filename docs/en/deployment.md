@@ -108,7 +108,7 @@ On deploy, SoloBrand creates the app's own D1 database and R2 bucket and binds t
 
 | Secret / var | Used for |
 |---|---|
-| `APP_KEY` | Signs file URLs. Must be the base64url (or base64) encoding of at least 32 random bytes; the app refuses a weak or placeholder key. |
+| `APP_KEY` | Signs file URLs. Must be the base64url (or base64) encoding of at least 32 random bytes; the app refuses a weak or placeholder key. The rule (length, alphabet, 16 distinct characters, refused words) lives in `@solobrand/core` and is published as data in `@solobrand/core/app-key-rules.json` (contract `app-key-rules@1`, with vectors): whoever generates a key, SoloBrand included, draws again until `isStrongAppKey` accepts it (P24-172). |
 | `APP_URL` | The app's own origin, where links in e-mails point. `https://` except on localhost; validated at boot. |
 | `APP_LOCALE`, `APP_DEBUG` | Default locale (`es` or `en`) and debug mode. |
 | `CORS_ORIGINS` | Optional, comma-separated exact origins allowed to call the API. Empty by default. |

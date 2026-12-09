@@ -136,7 +136,7 @@ En SoloBrand, ambos se configuran en los ajustes de la app; **nunca** van en el 
 | `APP_LOCALE` | Variable | `es` o `en` |
 | `APP_DEBUG` | Variable | `true` sólo en local |
 | `CORS_ORIGINS` | Variable | Orígenes exactos separados por comas, si otro sitio llama a tu API |
-| `APP_KEY` | Secreto | 32 o más caracteres aleatorios; firma las URLs de archivos |
+| `APP_KEY` | Secreto | 32 bytes aleatorios en base64url; firma las URLs de archivos. La regla (largo, alfabeto, 16 caracteres distintos y palabras prohibidas) vive en `@solobrand/core` y se publica como dato en `@solobrand/core/app-key-rules.json` (contrato `app-key-rules@1`, con vectores): quien genere una clave, también SoloBrand, vuelve a sortear hasta que `isStrongAppKey` la acepte (P24-172) |
 | `SOLOBRAND_APP_TOKEN` | Secreto | El token con que la app pide servicios a SoloBrand ([Servicios](./services)) |
 | `SOLOBRAND_EVENTS_KEY` | Secreto | Si usas `platformProvider()`: la clave que firma los eventos del CRM (16 o más caracteres) |
 | `SOLOBRAND_EVENTS_URL` | Variable | Si usas `platformProvider()`: a dónde se envían los eventos (https) ([Eventos y el CRM](./events-crm)) |
