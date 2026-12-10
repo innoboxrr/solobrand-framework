@@ -150,3 +150,18 @@ describe('owner scoping (C3, C5, C6, C7)', () => {
     expect(found).toMatchObject([{ path, params: { tests: 'another user gets 404 and never sees the row' } }]);
   });
 });
+
+describe('the gate in authorize (record actions)', () => {
+  it('an owned record action whose authorize does not call authorizeRecord, or a model action without the gate', async () => {
+    const { fs, manifest } = await app();
+    const show = 'app/http/requests/booking/ShowBookingRequest.ts';
+    const store = 'app/http/requests/booking/StoreBookingRequest.ts';
+    fs.files.set(show, (fs.files.get(show) ?? '').replace("return authorizeRecord(ctx, 'show', Booking);", 'return ctx.user !== null;'));
+    fs.files.set(store, (fs.files.get(store) ?? '').replace("return allows(ctx, 'store', Booking);", 'return Promise.resolve(ctx.user !== null);'));
+    const r = await checkSemantics(fs, '', spec, adopt(adopt(manifest, show), store));
+    expect(r.map((f) => [f.kind, f.path, f.messageKey])).toEqual([
+      ['request_unauthorized', show, 'generator.finding.record_ungated'],
+      ['request_unauthorized', store, 'generator.finding.request_ungated'],
+    ]);
+  });
+});

@@ -208,7 +208,7 @@ on the code itself, with the app's `typescript`:
 | Finding | What it means |
 |---|---|
 | `route_unauthenticated` | A resource of an app.json model outside a group with the `auth` (or `buyer`) middleware, for an action app.json does not declare public. In an adopted routes file, and everywhere under `--strict`, also any hand route outside `auth`/`buyer` that app.json `public.routes` does not list. |
-| `request_unauthorized` | A FormRequest whose `authorize` returns `true` outright: a model's non-public action always; under `--strict`, any request app.json `public.requests` does not list. |
+| `request_unauthorized` | A FormRequest whose `authorize` returns `true` outright (a model's non-public action always; under `--strict`, any request app.json `public.requests` does not list), or, since 0.1.56, a model's non-public action whose `authorize` skips the gate: an owned model's `show`/`update`/`destroy` must call `authorizeRecord` (the policy sees the row and checks the owner), any other `allows` or `authorizeRecord`. |
 | `mass_assignment` | A FormRequest that writes its raw input (`input`, `ctx.body()`) to `insert`/`update` without `pick(…fillable)`, or a model whose `fillable` lists its owner column. |
 | `policy_permissive` | An owned model's policy whose `show`/`update`/`destroy` ability does not check the owner (`owns(user, row)` or the owner column). |
 | `fk_unscoped` | A store/update request whose rule for a key to an owned model lacks `ownedBy(…)`: the row could point at another user's row. |

@@ -145,6 +145,15 @@ function checkRequests({ t, path, source, models, report, all, publicRequests }:
       for (const member of node.members) {
         if (!t.isMethodDeclaration(member) || member.name === undefined || !t.isIdentifier(member.name)) continue;
         const judged = model !== undefined ? !isPublic : all && !publicRequests.has(cls);
+        // A model's non-public action must go through the gate: a record action of an owned model
+        // through authorizeRecord (the policy sees the row, so the owner is checked), any other
+        // through allows or authorizeRecord. `return ctx.user !== null` would let any member in.
+        if (member.name.text === 'authorize' && model !== undefined && action !== null && !isPublic && member.body !== undefined && !alwaysTrue(t, member.body)) {
+          const body = textOf(source, member.body);
+          const record = model.owner !== null && ['show', 'update', 'destroy'].includes(action) && model.scopes[action as never] === undefined;
+          const gated = record ? /\bauthorizeRecord\s*\(/.test(body) : /\b(?:allows|authorizeRecord)\s*\(/.test(body);
+          if (!gated) report(finding('request_unauthorized', path, record ? 'generator.finding.record_ungated' : 'generator.finding.request_ungated', { request: cls, ability: action }, lineOf(source, member)));
+        }
         if (member.name.text === 'authorize' && judged && alwaysTrue(t, member.body)) {
           report(finding('request_unauthorized', path, model !== undefined ? 'generator.finding.request_unauthorized' : 'generator.finding.request_not_public', { request: cls }, lineOf(source, member)));
         }

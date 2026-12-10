@@ -284,7 +284,7 @@ revisa esas garantías en el código, con el `typescript` de la app:
 | Hallazgo | Qué significa |
 |---|---|
 | `route_unauthenticated` | Un resource de un modelo de app.json fuera de un grupo con el middleware `auth` (o `buyer`), para una acción que app.json no declara pública. En un archivo de rutas adoptado, y en todo con `--strict`, también cualquier ruta a mano fuera de `auth`/`buyer` que `public.routes` de app.json no liste. |
-| `request_unauthorized` | Un FormRequest cuyo `authorize` devuelve `true` sin más: siempre en una acción no pública de un modelo; con `--strict`, cualquier request que `public.requests` de app.json no liste. |
+| `request_unauthorized` | Un FormRequest cuyo `authorize` devuelve `true` sin más (siempre en una acción no pública de un modelo; con `--strict`, cualquier request que `public.requests` de app.json no liste), o, desde 0.1.56, una acción no pública de un modelo cuyo `authorize` se salta el gate: `show`/`update`/`destroy` de un modelo con dueño debe llamar `authorizeRecord` (la policy ve la fila y comprueba el dueño), cualquier otra `allows` o `authorizeRecord`. |
 | `mass_assignment` | Un FormRequest que escribe su entrada cruda (`input`, `ctx.body()`) en `insert`/`update` sin `pick(…fillable)`, o un modelo con su columna dueña en `fillable`. |
 | `policy_permissive` | La policy de un modelo con dueño cuya habilidad `show`/`update`/`destroy` no comprueba el dueño (`owns(user, row)` o la columna dueña). |
 | `fk_unscoped` | Un request de alta o edición cuya regla para una llave a un modelo con dueño no lleva `ownedBy(…)`: la fila podría apuntar a la de otro usuario. |
