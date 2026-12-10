@@ -11,6 +11,7 @@ import { registeredPieces } from '../pieces/registry.js';
 import { lintHuecos } from './lint.js';
 import { checkPageSecurity } from './page-security.js';
 import { checkSchemaIdentifiers } from './schema-english.js';
+import { checkSemantics } from './semantic.js';
 import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
 
 /**
@@ -36,6 +37,7 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
   if (!spec.ok) return sortFindings([...out, ...spec.findings]);
 
   if ((await specHash(spec.spec)) !== manifest.spec) out.push(finding('stale', SPEC_PATH, 'generator.finding.stale'));
+  out.push(...(await checkSemantics(fs, root, spec.spec, manifest)));
   const files = collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest));
   const produced = new Set<string>();
   for (const f of files) {

@@ -275,6 +275,22 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // fuer
   estático no puede llevar nonce, así que su CSP no lo tiene). `sb verify` avisa (`page_unprotected`,
   sin fallar) si una app sirve HTML por `env.ASSETS` y nunca usa `createPageSecurity`.
 
+## Lo que `sb verify` revisa en el código (desde 0.1.48)
+
+Una ruta, request o modelo generado conserva sus garantías porque no cambia fuera de sus huecos.
+Como una app puede quedarse con un archivo generado (`adopted`, ownership@1), `sb verify` también
+revisa esas garantías en el código, con el `typescript` de la app:
+
+| Hallazgo | Qué significa |
+|---|---|
+| `route_unauthenticated` | Un resource de un modelo de app.json fuera de un grupo con el middleware `auth`, para una acción que app.json no declara pública. En un archivo de rutas adoptado, también cualquier ruta añadida fuera de `auth`, salvo que su línea (o la de arriba) diga `// @public`. |
+| `request_unauthorized` | El FormRequest de una acción no pública de un modelo cuyo `authorize` devuelve `true` sin más: se salta la policy. |
+| `mass_assignment` | Un FormRequest que escribe su entrada cruda (`input`, `ctx.body()`) en `insert`/`update` sin `pick(…fillable)`, o un modelo con su columna dueña en `fillable`. |
+| `semantic_unchecked` | No pudieron correr (no hay `typescript`): aviso. |
+
+Son error en un archivo adoptado y aviso en el código propio de la app. Las rutas a mano de la app,
+y los requests que no son de un modelo de app.json, no se juzgan.
+
 ## Límites de cuerpo y de peticiones
 
 ### Tamaño del cuerpo

@@ -150,6 +150,10 @@ export type FindingKind =
   | 'schema_unverifiable' // verify (advisory): a migration drops tables through an expression the replay cannot follow
   | 'page_unprotected' // verify (advisory): HTML served from env.ASSETS by the Worker without createPageSecurity
   | 'page_inline_styles' // verify (advisory): a page policy allows inline styles (inlineStyles: true)
+  | 'route_unauthenticated' // verify (P24-180): a route outside `auth` that app.json does not declare public
+  | 'request_unauthorized' // verify (P24-180): a FormRequest of a non-public action whose authorize returns true
+  | 'mass_assignment' // verify (P24-180): raw input written without pick(…fillable), or a fillable with the owner column
+  | 'semantic_unchecked' // verify (advisory): the semantic checks could not run (no typescript)
   | 'spec_invalid';
 
 export interface Finding {
