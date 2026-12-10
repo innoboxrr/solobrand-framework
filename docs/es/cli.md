@@ -10,7 +10,7 @@ código desde `app.json`, revisa que nadie editó fuera de un hueco, corre las m
 pruebas, empaqueta y despliega. Vive en `@solobrand/cli`.
 
 ::: warning Estado
-Hoy están hechos y probados **`sb build`** y **`sb deploy`**. El resto de los comandos de esta
+Hoy está hecho y probado **`sb build`**; el despliegue lo hace SoloBrand. El resto de los comandos de esta
 página están definidos en el contrato de la CLI y se marcan
 <Badge type="warning" text="en construcción" />; su comportamiento aquí es el acordado, y los
 detalles (opciones exactas, salida) pueden cambiar cuando aterricen.
@@ -38,7 +38,6 @@ Los scripts de `package.json` de la plantilla ya llaman a `sb`:
 | `npm run dev` | `sb dev` |
 | `npm test` | `sb test` |
 | `npm run build` | `sb build` |
-| `npm run deploy` | `sb deploy` |
 | `npm run generate` | `sb generate` |
 | `npm run migrate` | `sb migrate` |
 | `npm run verify` | `sb verify && sb guard` |
@@ -181,7 +180,7 @@ Escribe el paquete de despliegue (`DeployBundle`) en `.solobrand/build/`:
 | Ruta | Qué |
 |---|---|
 | `bundle.json` | La descripción del paquete (`framework`, `app`, `main`, `modules`, `assets`, `migrations`, `assetsConfig`). |
-| `build-info.json` | `{ fingerprint, builtAt }`: sha256 de las fuentes, para que `sb deploy` detecte un build viejo. |
+| `build-info.json` | `{ fingerprint, builtAt }`: sha256 de las fuentes, para detectar un build viejo. |
 | `modules/*` | El Worker: ESM minificado, con división en chunks (`import()` dinámico). El principal es `index.js`. |
 | `assets/*` | `web/` construido con Vite (sólo si existe `web/index.html`). |
 
@@ -206,28 +205,7 @@ Más detalles:
 
 ### `sb deploy` {#sb-deploy}
 
-```bash
-SOLOBRAND_API_URL=https://solobrand.app SOLOBRAND_DEPLOY_TOKEN=… npx sb deploy
-npx sb deploy --dry-run
-```
-
-Sube `.solobrand/build/` a SoloBrand y muestra la versión y la URL publicadas.
-
-| Opción / variable | Qué hace |
-|---|---|
-| `--dry-run` | Corre todas las revisiones y no envía nada. |
-| `SOLOBRAND_API_URL` | La API de SoloBrand. Sólo `https:` (`http:` únicamente para `localhost`, `127.0.0.1` y `[::1]`). |
-| `SOLOBRAND_DEPLOY_TOKEN` | El token de despliegue de la app. Nunca se imprime: se borra de cada mensaje de error. |
-
-- **Sólo validar**: sin `SOLOBRAND_API_URL` ni `SOLOBRAND_DEPLOY_TOKEN`, o con `--dry-run`,
-  revisa el build (fresco, forma de `bundle.json`, rutas dentro del build, cada archivo con su
-  hash y tamaño) y no envía nada. Una de las dos variables sin la otra es un error.
-- **Rechaza**: no hay build; el build es **viejo** (cambiaste fuentes después de `sb build`);
-  `bundle.json` con forma inválida o con rutas que salen del build; enlaces simbólicos en
-  cualquier parte del camino; URLs con credenciales. No sigue redirecciones, así el token
-  nunca viaja a otro sitio.
-
-Ver [Desplegar en SoloBrand](./deployment).
+Desde 0.1.49 no sube nada: SoloBrand despliega la app (push a main cuando pasan sus comprobaciones, o desde el Estudio). El comando lo dice y sale con 1. Ver [Desplegar en SoloBrand](./deployment).
 
 ### `sb add` <Badge type="warning" text="en construcción" /> {#sb-add}
 

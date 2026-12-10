@@ -93,7 +93,7 @@ los paquetes de runtime (`core`, `validation`, `http`, `db`, `auth`, `platform`,
 `generator`) ya están implementados y probados. Algunas piezas todavía no:
 
 - La medición de `@solobrand/platform` todavía no tiene API (eventos, servicios y correo sí).
-- Del CLI, sólo `sb build` y `sb deploy` están implementados; el resto de los comandos
+- Del CLI, sólo `sb build` está implementado (el despliegue lo hace SoloBrand); el resto de los comandos
   (`sb new`, `sb dev`, `sb generate`, …) están en construcción.
 - `@solobrand/storage` y `@solobrand/react` se están implementando; `@solobrand/mcp` ya funciona (ver [MCP para IAs](./mcp)).
 

@@ -45,7 +45,6 @@ npm run generate   # sb generate: app.json → code
 npm run verify     # sb verify && sb guard
 npm run migrate    # sb migrate
 npm run build      # sb build: the deploy bundle
-npm run deploy     # sb deploy
 npm run typecheck  # tsc for the Worker and for web/
 ```
 

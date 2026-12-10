@@ -27,5 +27,5 @@ features:
   - title: Errors as values
     details: Result and AppError with stable codes, rendered as one envelope and translated into es and en.
   - title: Ships to SoloBrand
-    details: sb build writes one deploy bundle; sb deploy uploads it. Mail, AI and the CRM come from the platform.
+    details: sb build writes one deploy bundle; SoloBrand deploys it from a push to main or the Studio. Mail, AI and the CRM come from the platform.
 ---

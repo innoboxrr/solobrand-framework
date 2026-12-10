@@ -15,8 +15,7 @@ Implemented and tested; details in [`src/bundle/README.md`](src/bundle/README.md
   integrator to register in `src/registry.ts`.
 - `sb build` writes the frozen `DeployBundle` to `.solobrand/build/`; proven over `templates/app`
   (modules, assets manifest with hashes, migrations SQL) and checked against the contract type.
-- `sb deploy` uploads to SoloBrand; with no SoloBrand keys (or `--dry-run`) it only validates the build.
-- `templates/github-actions/solobrand-deploy.yml`: test → build → deploy, hardened per SEC-010.
+- `sb deploy` uploads nothing since 0.1.49: SoloBrand deploys (a push to main or the Studio); the command says so and exits 1.
 - Left: real `@solobrand/react` components (F6) in the template build; the template's Tailwind config
   path (see the bundle README).
 

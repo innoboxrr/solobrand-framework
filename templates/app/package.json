@@ -10,7 +10,6 @@
     "dev": "sb dev",
     "test": "sb test",
     "build": "sb build",
-    "deploy": "sb deploy",
     "generate": "sb generate",
     "migrate": "sb migrate",
     "verify": "sb verify && sb verify --plugins && sb guard",

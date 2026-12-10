@@ -5,7 +5,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from 'vitest';
 import type { DeployBundle } from '../index.js';
-import { BUILD_DIR, buildApp, createViteBuilder, deployApp, parseBundle } from './index.js';
+import { BUILD_DIR, buildApp, createViteBuilder, parseBundle, verifyBuild } from './index.js';
 
 /**
  * `sb build` over templates/app exactly as `sb new` leaves it (placeholders
@@ -139,13 +139,8 @@ describe('sb build over templates/app', () => {
     for (const m of bundle.migrations) expect(m.sql.length).toBeGreaterThan(0);
   });
 
-  it('sb deploy without SoloBrand keys validates this bundle and sends nothing', async () => {
-    let called = false;
-    const result = await deployApp({ cwd: app, env: {}, fetch: (async () => {
-      called = true;
-      return new Response();
-    }) as typeof fetch });
-    expect(result).toEqual({ mode: 'validated', app: 'bookings', dir: BUILD_DIR });
-    expect(called).toBe(false);
+  it('the bundle reads back as SoloBrand deploys it (verifyBuild)', async () => {
+    expect((await verifyBuild(app)).bundle.app).toBe('bookings');
   });
+
 });

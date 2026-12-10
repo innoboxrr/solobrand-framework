@@ -41,7 +41,7 @@ npm test           # sb test
    // @fin-hueco
    ```
 3. `npx sb verify && npx sb guard` before you commit: nothing stale, nothing edited outside a hueco.
-4. `npm run deploy`.
+4. Push to main: SoloBrand deploys it once its checks pass (or deploy from the Studio).
 
 Change `app.json` and regenerate; your huecos are kept. Files that are only yours (providers,
 `app/routes/api.ts`, `config/`, `web/src/App.tsx`) are never overwritten.
@@ -50,7 +50,7 @@ Change `app.json` and regenerate; your huecos are kept. Files that are only your
 
 `sb dev` · `sb test` · `sb generate` · `sb verify` · `sb guard` · `sb audit` · `sb migrate` ·
 `sb make:request|model|policy|migration|provider|middleware|test <Name>` · `sb build` ·
-`sb deploy` · `sb outdated` · `sb upgrade` · `sb doctor`
+`sb outdated` · `sb upgrade` · `sb doctor`
 
 ## Secrets
 

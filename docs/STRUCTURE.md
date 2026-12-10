@@ -64,7 +64,7 @@ Home pages (not in the sidebar): `docs/index.md` (language picker, F7), `docs/es
 - **introduction**: What it is · Why Workers for Platforms · What comes done · Packages · Status
 - **installation**: Requirements · Create an app · Run it locally · Next steps
 - **structure**: The tree · `app.json` · `src/` · `migrations/` · `.solobrand/` · Huecos
-- **deployment**: What a deploy is · `sb deploy` · Environments and secrets · Rollback
+- **deployment**: What a deploy is · Who deploys (SoloBrand) · Environments and secrets · Rollback
 - **lifecycle**: Overview · Entry point · Providers boot · The HTTP kernel · Middleware · The response
 - **container**: Bindings · Resolving · Tokens · Service providers · Register and boot
 - **configuration**: Defining config · Validated config · Environment and secrets · Reading config

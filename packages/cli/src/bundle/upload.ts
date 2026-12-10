@@ -1,3 +1,7 @@
+/**
+ * Reading a build back (`sb build`'s output): the bundle, checked. Nothing here uploads: SoloBrand
+ * deploys an app itself, from a push to main or from the Studio (0.1.49).
+ */
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { DeployBundle } from '../index.js';
@@ -5,30 +9,6 @@ import { BUILD_DIR, BUILD_INFO, type BuildInfo } from './build.js';
 import { sourceFingerprint } from './fingerprint.js';
 import { assetHash } from './manifest.js';
 import { BundleError } from './messages.js';
-
-export interface DeployOptions {
-  readonly cwd: string;
-  readonly env: Readonly<Record<string, string | undefined>>;
-  readonly fetch?: typeof fetch;
-  /** Validate the build only; send nothing. */
-  readonly dryRun?: boolean;
-}
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-/** The API base: https, or http only on localhost (the token must never travel in clear text). */
-export function apiBase(raw: string | undefined): URL {
-  if (!raw) throw new BundleError('cli.deploy.no_api_url');
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new BundleError('cli.deploy.insecure_url');
-  }
-  const local = url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname);
-  if ((url.protocol !== 'https:' && !local) || url.username !== '' || url.password !== '') throw new BundleError('cli.deploy.insecure_url');
-  return url;
-}
 
 /** A path inside the build dir: relative, no `..`, no backslashes, no absolute. */
 function safeRelative(path: string): string {
@@ -123,32 +103,6 @@ export function parseBundle(raw: string): DeployBundle {
   return v as unknown as DeployBundle;
 }
 
-/** Builds the multipart body: `bundle.json` plus every module and asset under its path in the build. */
-export async function bundleForm(dir: string, bundle: DeployBundle, raw: string): Promise<FormData> {
-  const form = new FormData();
-  form.append('bundle.json', new Blob([raw], { type: 'application/json' }), 'bundle.json');
-  for (const m of bundle.modules) {
-    const rel = safeRelative(m.path);
-    if (!rel.startsWith('modules/')) throw new BundleError('cli.deploy.unsafe_path', { path: m.path });
-    const type = m.type === 'esm' ? 'application/javascript+module' : m.type === 'wasm' ? 'application/wasm' : m.type === 'text' ? 'text/plain' : 'application/octet-stream';
-    form.append(rel, new Blob([await readInside(dir, rel)], { type }), m.name);
-  }
-  if (bundle.assets) {
-    const assetsDir = safeRelative(bundle.assets.dir);
-    for (const path of Object.keys(bundle.assets.manifest)) {
-      const rel = safeRelative(`${assetsDir}/${path.replace(/^\/+/, '')}`);
-      if (!rel.startsWith(`${assetsDir}/`)) throw new BundleError('cli.deploy.unsafe_path', { path });
-      form.append(rel, new Blob([await readInside(dir, rel)]), path);
-    }
-  }
-  return form;
-}
-
-/** Strips the token from anything that may be printed. */
-export function redact(text: string, token: string): string {
-  return token === '' ? text : text.split(token).join('***');
-}
-
 export interface VerifiedBuild {
   readonly dir: string;
   readonly raw: string;
@@ -156,7 +110,7 @@ export interface VerifiedBuild {
 }
 
 /**
- * The build as `sb deploy` will send it: present, fresh (sources unchanged since
+ * The build as SoloBrand deploys it: present, fresh (sources unchanged since
  * `sb build`), a valid DeployBundle, every module inside `modules/`, and every
  * asset still matching its manifest hash and size.
  */
@@ -188,74 +142,4 @@ export async function verifyBuild(cwd: string): Promise<VerifiedBuild> {
     }
   }
   return { dir, raw, bundle };
-}
-
-export interface UploadResult {
-  readonly mode: 'uploaded';
-  readonly app: string;
-  readonly version: string;
-  readonly url: string;
-}
-export interface ValidatedResult {
-  readonly mode: 'validated';
-  readonly app: string;
-  readonly dir: string;
-}
-export type DeployResult = UploadResult | ValidatedResult;
-
-/**
- * `sb deploy`: POST the build to `${SOLOBRAND_API_URL}/api/v1/apps/{app}/bundles`.
- * Refuses without a token, over plain http (except localhost), or with a stale build.
- * With neither SOLOBRAND_API_URL nor SOLOBRAND_DEPLOY_TOKEN (the app holds no SoloBrand
- * keys), or with `dryRun`, it only validates the build and sends nothing.
- */
-export async function deployApp(options: DeployOptions): Promise<DeployResult> {
-  const token = options.env['SOLOBRAND_DEPLOY_TOKEN'] ?? '';
-  const rawUrl = options.env['SOLOBRAND_API_URL'] ?? '';
-  const validateOnly = options.dryRun === true || (token === '' && rawUrl === '');
-  if (validateOnly) {
-    const { bundle } = await verifyBuild(options.cwd);
-    return { mode: 'validated', app: bundle.app, dir: BUILD_DIR };
-  }
-  if (token.trim() === '') throw new BundleError('cli.deploy.no_token');
-  const base = apiBase(rawUrl);
-  const { dir, raw, bundle } = await verifyBuild(options.cwd);
-  const form = await bundleForm(dir, bundle, raw);
-
-  const endpoint = new URL(`api/v1/apps/${encodeURIComponent(bundle.app)}/bundles`, base.href.endsWith('/') ? base.href : `${base.href}/`);
-  const doFetch = options.fetch ?? fetch;
-  let res: Response;
-  try {
-    res = await doFetch(endpoint, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      body: form,
-      redirect: 'error', // never replay the token to another host
-    });
-  } catch (e) {
-    throw new BundleError('cli.deploy.network', { detail: redact(e instanceof Error ? e.message : String(e), token) });
-  }
-  const text = await res.text();
-  if (!res.ok) {
-    let detail = text.slice(0, 500);
-    try {
-      const body: unknown = JSON.parse(text);
-      if (isRecord(body) && isRecord(body['error']) && typeof body['error']['message'] === 'string') detail = body['error']['message'];
-    } catch {
-      /* not json */
-    }
-    throw new BundleError('cli.deploy.rejected', { status: res.status, detail: redact(detail, token) });
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new BundleError('cli.deploy.bad_response');
-  }
-  const data = isRecord(body) && isRecord(body['data']) ? body['data'] : body;
-  if (!isRecord(data)) throw new BundleError('cli.deploy.bad_response');
-  const version = data['version'];
-  const url = data['url'];
-  if ((typeof version !== 'string' && typeof version !== 'number') || typeof url !== 'string') throw new BundleError('cli.deploy.bad_response');
-  return { mode: 'uploaded', app: bundle.app, version: String(version), url };
 }

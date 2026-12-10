@@ -323,7 +323,7 @@ describe('messages', () => {
     expect(Object.keys(bundleMessages.es).sort()).toEqual(Object.keys(bundleMessages.en).sort());
   });
   it('interpolates per locale', () => {
-    expect(translate('cli.deploy.done', { version: '7', url: 'https://r.app' }, 'es')).toBe('Versión 7 desplegada: https://r.app');
-    expect(translate('cli.deploy.done', { version: '7', url: 'https://r.app' }, 'en')).toBe('Version 7 deployed: https://r.app');
+    expect(translate('cli.deploy.no_build', { dir: '.solobrand/build' }, 'es')).toBe('No hay build en .solobrand/build. Corre `sb build` primero.');
+    expect(translate('cli.deploy.no_build', { dir: '.solobrand/build' }, 'en')).toBe('No build in .solobrand/build. Run `sb build` first.');
   });
 });

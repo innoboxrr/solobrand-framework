@@ -5,11 +5,11 @@ outline: deep
 
 # Deploying to SoloBrand
 
-A SoloBrand app deploys as one unit: one Cloudflare Worker script, its static frontend, one D1 database and one R2 bucket, hosted on SoloBrand's Workers for Platforms. You build the bundle with `sb build`, upload it with `sb deploy`, and SoloBrand provisions the database and bucket, applies pending migrations and publishes the new version.
+A SoloBrand app deploys as one unit: one Cloudflare Worker script, its static frontend, one D1 database and one R2 bucket, hosted on SoloBrand's Workers for Platforms. You build and check the bundle with `sb build`; SoloBrand deploys it (a push to main or the Studio), provisions the database and bucket, applies pending migrations and publishes the new version.
 
 ```bash
-npx sb build
-npx sb deploy
+npx sb build   # build and check locally
+git push       # SoloBrand deploys main once its checks pass
 ```
 
 ## What a deploy is
@@ -19,7 +19,7 @@ npx sb deploy
 | Path | What |
 |---|---|
 | `bundle.json` | The `DeployBundle` manifest (below) |
-| `build-info.json` | `{ fingerprint, builtAt }`: a SHA-256 of the app's sources, used by `sb deploy` to refuse a stale build |
+| `build-info.json` | `{ fingerprint, builtAt }`: a SHA-256 of the app's sources, used to refuse a stale build |
 | `modules/*` | The Worker: bundled with esbuild as minified ES modules (`es2022`), dynamic `import()` split into chunks. The main module is `index.js`, first in the list. Source maps go to `.solobrand/sourcemaps/`, outside the bundle: every file in `modules/` is a declared module. |
 | `assets/*` | The frontend, built with Vite from `web/` (only when `web/index.html` exists) |
 
@@ -45,50 +45,16 @@ export interface DeployBundle {
 
 `sb build` checks Cloudflare's limits before it writes `bundle.json`: at most 100 000 asset files, 25 MiB per asset, and 64 MiB of code. The build directory is wiped first, so a failed build never leaves a deployable bundle behind.
 
-## `sb deploy`
+## Who deploys: SoloBrand
 
-`sb deploy` uploads the build to SoloBrand:
+Since 0.1.49 `sb deploy` uploads nothing. SoloBrand deploys the app itself, in one of two ways:
 
-```bash
-SOLOBRAND_API_URL=https://solobrand.app SOLOBRAND_DEPLOY_TOKEN=… npx sb deploy
-```
+- **Push to main.** The app's workflow (`solobrand-build.yml`, put there by SoloBrand) builds and tests and reports the run. Before it deploys, SoloBrand checks the run against GitHub, reviews the push for protected files and runs `sb verify --strict` and `sb guard --strict` with its own pinned CLI. It deploys only when all of that passes.
+- **From the Studio.** Someone deploys from the app's page on SoloBrand.
 
-| Variable | What |
-|---|---|
-| `SOLOBRAND_API_URL` | SoloBrand's API origin. Must be `https:` (plain `http:` only for `localhost`, `127.0.0.1`, `[::1]`) and carry no credentials. |
-| `SOLOBRAND_DEPLOY_TOKEN` | The app's deploy token, from the app's settings on SoloBrand. |
+`sb deploy` says this and exits 1, so a script that still calls it never reads a deploy that did not happen as a success. `sb build` still builds and checks the bundle on your machine.
 
-It sends `POST ${SOLOBRAND_API_URL}/api/v1/apps/{app}/bundles` with `Authorization: Bearer <token>` and a multipart body — `bundle.json` first, then one part per module and per asset, each named by its path in the build — and prints the `version` and `url` SoloBrand answers with.
-
-It refuses, without sending anything, when:
-
-- the token or the URL is missing, or the URL is not allowed (above);
-- there is no build;
-- the build is **stale**: the app's sources changed after `sb build`, so what would ship is not what you have;
-- `bundle.json` fails the shape check, or one of its paths leaves the build directory.
-
-Redirects are not followed, so the token is never replayed to another host, and the token is redacted from every error message.
-
-### From GitHub Actions
-
-The framework ships a workflow template, `templates/github-actions/solobrand-deploy.yml`. Copy it to `.github/workflows/` in the app's repository, add the secret `SOLOBRAND_DEPLOY_TOKEN` and the variable `SOLOBRAND_API_URL`, and every push to `main` runs verify → test → build → deploy. Pull requests run verify, test and build only, with no secrets exposed:
-
-```yaml
-      - name: Verify (generated code untouched outside huecos)
-        run: npx sb verify
-      - name: Test
-        run: npx sb test
-      - name: Build
-        run: npx sb build
-      - name: Deploy to SoloBrand
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          SOLOBRAND_API_URL: ${{ vars.SOLOBRAND_API_URL }}
-          SOLOBRAND_DEPLOY_TOKEN: ${{ secrets.SOLOBRAND_DEPLOY_TOKEN }}
-        run: npx sb deploy | tee -a "$GITHUB_STEP_SUMMARY"
-```
-
-Because `sb deploy` refuses a stale build, the bundle that ships is the one built from that exact commit.
+The app's repository holds no deploy token. The database, bucket, variables and crons come from the app's configuration on SoloBrand, never from `wrangler.jsonc`.
 
 ## Environments and secrets
 
@@ -128,8 +94,8 @@ There is no rollback command yet: neither the CLI contract nor the `DeployBundle
 
 What exists today:
 
-- Every `sb deploy` prints the version SoloBrand created, so you know what is live.
-- Redeploying a previous commit (check it out, `sb build`, `sb deploy`) ships that code again. Its migrations are not undone: the deployer only applies migrations its ledger lacks, so database changes are forward-only on deploy.
+- SoloBrand shows the version it created for each deploy, so you know what is live.
+- Deploying a previous commit again (revert it on main, or from the Studio) ships that code again. Its migrations are not undone: the deployer only applies migrations its ledger lacks, so database changes are forward-only on deploy.
 - To undo a schema change, write a new migration that reverses it. The migrator's `rollback(steps)` exists for local and test databases (`sb migrate --rollback`, being wired into the CLI).
 
 Keep migrations backwards compatible — add columns as nullable, drop them a deploy later — and a code rollback stays safe.

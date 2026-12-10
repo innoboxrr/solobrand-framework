@@ -35,7 +35,7 @@ dependencias y deja una app que pasa sus propias pruebas. El nombre va en *kebab
 (`my-app`, `bookings`), porque es también el nombre del Worker.
 
 ::: warning En construcción
-El comando `sb new` todavía no está publicado: hoy el CLI implementa `sb build` y `sb deploy`.
+El comando `sb new` todavía no está publicado: hoy el CLI implementa `sb build`; el despliegue lo hace SoloBrand.
 Mientras tanto, la plantilla vive en `templates/app/` del repositorio del framework.
 :::
 
@@ -86,4 +86,4 @@ npm test           # sb test
 2. Describe tu primer modelo en `app.json` y genera con `npx sb generate`
    ([El generador y app.json](./generator)).
 3. Escribe tu lógica dentro de los huecos y verifica con `npx sb verify && npx sb guard`.
-4. Despliega con `npm run deploy` ([Desplegar en SoloBrand](./deployment)).
+4. Despliega con un push a main o desde el Estudio ([Desplegar en SoloBrand](./deployment)).

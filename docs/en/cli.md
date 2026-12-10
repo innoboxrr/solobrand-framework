@@ -21,7 +21,6 @@ Every command returns an exit code you can rely on in scripts and CI:
 
 ```bash
 npx sb build
-npm run deploy      # "deploy": "sb deploy"
 ```
 
 The template's `package.json` maps the everyday commands to scripts:
@@ -31,7 +30,6 @@ The template's `package.json` maps the everyday commands to scripts:
   "dev": "sb dev",
   "test": "sb test",
   "build": "sb build",
-  "deploy": "sb deploy",
   "generate": "sb generate",
   "migrate": "sb migrate",
   "verify": "sb verify && sb guard"
@@ -44,7 +42,7 @@ To create a new app, run the CLI straight from npm:
 npx @solobrand/cli new my-app
 ```
 
-<Badge type="warning" text="under construction" /> Only `sb build` and `sb deploy` are implemented today; the command registry and the other commands below are being built. Their behaviour is the one the frozen contract describes.
+<Badge type="warning" text="under construction" /> Only `sb build` is fully documented here today; the command registry and the other commands below are being built. Their behaviour is the one the frozen contract describes.
 
 ## Every command
 
@@ -118,13 +116,7 @@ The build directory is wiped first, so a failed build never leaves a deployable 
 
 ### `sb deploy`
 
-Uploads `.solobrand/build/` to SoloBrand and prints the new version and its URL.
-
-```bash
-SOLOBRAND_API_URL=https://… SOLOBRAND_DEPLOY_TOKEN=… npx sb deploy
-```
-
-It refuses to run without a token or URL, with a URL that is not `https:` (plain `http:` is allowed only for `localhost`, `127.0.0.1` and `[::1]`), without a build, or with a **stale** build — sources changed after `sb build`. See [Deploying to SoloBrand](./deployment).
+Uploads nothing since 0.1.49: SoloBrand deploys the app (a push to main once its checks pass, or the Studio). The command says so and exits 1. See [Deploying to SoloBrand](./deployment).
 
 ### `sb add <package>` <Badge type="warning" text="under construction" />
 
