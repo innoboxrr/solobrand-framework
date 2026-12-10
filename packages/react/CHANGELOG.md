@@ -1,5 +1,11 @@
 # @solobrand/react
 
+## 0.1.57
+
+### Patch Changes
+
+- @solobrand/core@0.1.57
+
 ## 0.1.56
 
 ### Patch Changes

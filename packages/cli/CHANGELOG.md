@@ -1,5 +1,15 @@
 # @solobrand/cli
 
+## 0.1.57
+
+### Patch Changes
+
+- Updated dependencies [d3ca44c]
+  - @solobrand/generator@0.1.57
+  - @solobrand/core@0.1.57
+  - @solobrand/db@0.1.57
+  - @solobrand/plugins@0.1.57
+
 ## 0.1.56
 
 ### Patch Changes
