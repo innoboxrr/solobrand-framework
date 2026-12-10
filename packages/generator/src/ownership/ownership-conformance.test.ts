@@ -53,18 +53,34 @@ async function stateCases() {
   ];
 }
 
+/** Manifest entries as JSON → what parseManifest makes of the whole manifest (an entry it refuses refuses the manifest). */
+const ENTRIES: readonly { name: string; entry: unknown }[] = [
+  { name: 'generated', entry: { hash: 'h', kind: 'generated', generator: 'routes', huecos: ['a'] } },
+  { name: 'once', entry: { hash: 'h', kind: 'once', generator: 'config', huecos: [] } },
+  { name: 'adopted with base', entry: { hash: 'h', kind: 'adopted', generator: 'routes', huecos: ['a'], base: 'b'.repeat(64) } },
+  { name: 'adopted without base', entry: { hash: 'h', kind: 'adopted', generator: 'routes', huecos: [] } },
+  { name: 'base on a generated entry is dropped', entry: { hash: 'h', kind: 'generated', generator: 'routes', huecos: [], base: 'b'.repeat(64) } },
+  { name: 'unknown kind', entry: { hash: 'h', kind: 'owned', generator: 'routes', huecos: [] } },
+  { name: 'non-string huecos are dropped', entry: { hash: 'h', kind: 'generated', generator: 'routes', huecos: ['a', 1] } },
+];
+
 async function expected(): Promise<string> {
+  const entries = ENTRIES.map((c) => {
+    const parsed = parseManifest(JSON.stringify({ version: 1, framework: '0.1.49', spec: 's', files: { 'a.ts': c.entry } }));
+    return { name: c.name, entry: c.entry, accepted: parsed !== null, ...(parsed === null ? {} : { reads_as: parsed.files['a.ts'] }) };
+  });
   const states = [];
   for (const c of await stateCases()) states.push({ ...c, state: await ownershipState(c.path, c.entry ?? undefined, c.current, c.merge_pending) });
   const doc = {
     contract: OWNERSHIP_CONTRACT,
     about:
-      'Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a "/" matches the whole repository-relative POSIX path, one without matches the file name at any depth; "**/" is any number of leading segments (and "/**" anything below), "*" any characters inside one segment; case-sensitive. A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework\'s last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. The Studio uses this as a warning; `sb guard` and SoloBrand\'s push check are the authority.',
+      'Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a "/" matches the whole repository-relative POSIX path, one without matches the file name at any depth; "**/" is any number of leading segments (and "/**" anything below), "*" any characters inside one segment; case-sensitive. A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework\'s last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. `manifest_entries`: an entry as JSON, whether the manifest that holds it is accepted (one refused entry refuses the whole manifest) and how it reads. The Studio uses this as a warning; `sb guard` and SoloBrand\'s push check are the authority.',
     protected: PROTECTED_PATHS,
     base_dir: BASE_DIR,
     merges_dir: MERGES_DIR,
     paths: PATHS.map((path) => ({ path, protected: protectedPattern(path) })),
     locations: ['app/routes/index.ts'].map((path) => ({ path, base: basePath(path), merge: mergePath(path) })),
+    manifest_entries: entries,
     states,
   };
   return `${JSON.stringify(doc, null, 2)}\n`;
