@@ -10,5 +10,8 @@
     "verify_email": false,
     "registration": "open"
   },
+  "public": {
+    "routes": ["GET /api/health"]
+  },
   "models": {}
 }

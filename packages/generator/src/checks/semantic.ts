@@ -2,19 +2,20 @@
  * Semantic security checks (P24-180): what a generated file guarantees by its skeleton, checked on
  * the code itself, so it still holds once the app adopts the file (ownership@1) or writes its own.
  *
- *  route_unauthenticated  a resource of an app.json model outside a group with the `auth`
- *                         middleware, for actions app.json does not declare public; in an adopted
- *                         routes file, also any route added outside `auth` (unless its line, or
- *                         the one above, says `// @public`). The app's own hand routes are its own.
- *  request_unauthorized   the FormRequest of an app.json model's non-public action whose
- *                         `authorize` returns `true` outright (the policy gate is skipped).
+ *  route_unauthenticated  a resource of an app.json model outside a group with the `auth` (or
+ *                         `buyer`) middleware, for actions app.json does not declare public; and,
+ *                         in an adopted routes file or under --strict, any hand route outside
+ *                         `auth`/`buyer` that app.json `public.routes` does not list.
+ *  request_unauthorized   a FormRequest whose `authorize` returns `true` outright: an app.json
+ *                         model's non-public action always; under --strict, any request that
+ *                         app.json `public.requests` does not list.
  *  mass_assignment        a FormRequest that writes its raw input (`input`, `ctx.body()`) without
  *                         `pick(…)`, or a model whose `fillable` lists its owner column.
  *
  * A finding is an error in an adopted file (the app took the framework's file and must keep what it
- * promised), and advisory anywhere else: generated files cannot have them, and an app's own code is
- * reported, not blocked. It reads TypeScript with the app's own `typescript`; without it, one
- * advisory `semantic_unchecked`.
+ * promised) and everywhere under `--strict` (SoloBrand's push check: what is open is declared in
+ * app.json), and advisory in the app's own code otherwise. It reads TypeScript with `typescript`
+ * (the app's, or the verifier's); without it, one advisory `semantic_unchecked`.
  */
 import type ts from 'typescript';
 import type { AppSpec, FileSystem, Manifest } from '../contracts.js';
@@ -40,7 +41,10 @@ function lineOf(source: ts.SourceFile, node: ts.Node): number {
   return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 }
 
-/** Whether `node` sits inside `x.group({ middleware: [..., 'auth', ...] }, …)`. */
+/** Middleware that admits only a signed-in principal: the app's members (`auth`) or its buyers (`buyer`). */
+const SIGNED_IN = (name: string): boolean => name === 'auth' || name.startsWith('auth:') || name === 'buyer';
+
+/** Whether `node` sits inside `x.group({ middleware: [..., 'auth' | 'buyer', ...] }, …)`. */
 function insideAuth(t: Ts, node: ts.Node): boolean {
   for (let n: ts.Node | undefined = node.parent; n !== undefined; n = n.parent) {
     if (!t.isCallExpression(n) || !t.isPropertyAccessExpression(n.expression) || n.expression.name.text !== 'group') continue;
@@ -48,19 +52,36 @@ function insideAuth(t: Ts, node: ts.Node): boolean {
     if (options === undefined || !t.isObjectLiteralExpression(options)) continue;
     for (const p of options.properties) {
       if (!t.isPropertyAssignment(p) || !t.isIdentifier(p.name) || p.name.text !== 'middleware' || !t.isArrayLiteralExpression(p.initializer)) continue;
-      if (p.initializer.elements.some((e) => t.isStringLiteralLike(e) && (e.text === 'auth' || e.text.startsWith('auth:')))) return true;
+      if (p.initializer.elements.some((e) => t.isStringLiteralLike(e) && SIGNED_IN(e.text))) return true;
     }
   }
   return false;
 }
 
-function markedPublic(source: ts.SourceFile, node: ts.Node): boolean {
-  const text = source.getFullText();
-  const start = text.lastIndexOf('\n', node.getStart(source)) + 1;
-  const end = text.indexOf('\n', node.getStart(source));
-  const line = text.slice(start, end === -1 ? undefined : end);
-  const before = text.slice(text.lastIndexOf('\n', start - 2) + 1, start);
-  return /\/\/\s*@public\b/.test(line) || /^\s*\/\/\s*@public\b/.test(before);
+/** The prefixes of the groups around `node` in this file, outermost first, joined with `path`. */
+function fullPath(t: Ts, node: ts.Node, path: string): string {
+  const parts: string[] = [path];
+  for (let n: ts.Node | undefined = node.parent; n !== undefined; n = n.parent) {
+    if (!t.isCallExpression(n) || !t.isPropertyAccessExpression(n.expression) || n.expression.name.text !== 'group') continue;
+    const options = n.arguments[0];
+    if (options === undefined || !t.isObjectLiteralExpression(options)) continue;
+    for (const p of options.properties) if (t.isPropertyAssignment(p) && t.isIdentifier(p.name) && p.name.text === 'prefix' && t.isStringLiteralLike(p.initializer)) parts.unshift(p.initializer.text);
+  }
+  const joined = `/${parts.join('/')}`.replace(/\/{2,}/g, '/');
+  return joined.length > 1 ? joined.replace(/\/$/, '') : joined;
+}
+
+/** What one file is judged with. */
+interface Judge {
+  readonly t: Ts;
+  readonly path: string;
+  readonly source: ts.SourceFile;
+  readonly models: readonly ModelInfo[];
+  readonly report: (f: CheckFinding) => void;
+  /** Adopted, or --strict: hand routes and requests of no model are judged too. */
+  readonly all: boolean;
+  readonly publicRoutes: ReadonlySet<string>;
+  readonly publicRequests: ReadonlySet<string>;
 }
 
 function propertyNames(t: Ts, node: ts.Expression | undefined): string[] {
@@ -68,7 +89,7 @@ function propertyNames(t: Ts, node: ts.Expression | undefined): string[] {
   return node.properties.flatMap((p) => (p.name !== undefined && (t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) ? [p.name.text] : []));
 }
 
-function checkRoutes(t: Ts, path: string, source: ts.SourceFile, models: readonly ModelInfo[], report: (f: CheckFinding) => void, adopted: boolean): void {
+function checkRoutes({ t, path, source, models, report, all, publicRoutes }: Judge): void {
   const visit = (node: ts.Node): void => {
     if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) {
       const method = node.expression.name.text;
@@ -76,9 +97,10 @@ function checkRoutes(t: Ts, path: string, source: ts.SourceFile, models: readonl
         const name = node.arguments[0];
         const model = name !== undefined && t.isStringLiteralLike(name) ? models.find((m) => m.resource === name.text) : undefined;
         const open = propertyNames(t, node.arguments[1]).filter((a) => model === undefined || !model.publicActions.includes(a as never));
-        if (open.length > 0 && !markedPublic(source, node)) report(finding('route_unauthenticated', path, 'generator.finding.route_unauthenticated', { route: name !== undefined && t.isStringLiteralLike(name) ? name.text : '?', actions: open.join(', ') }, lineOf(source, node)));
-      } else if (adopted && VERBS.has(method) && node.arguments.length >= 2 && t.isStringLiteralLike(node.arguments[0] as ts.Expression) && !insideAuth(t, node) && !markedPublic(source, node)) {
-        report(finding('route_unauthenticated', path, 'generator.finding.route_unauthenticated', { route: `${method.toUpperCase()} ${(node.arguments[0] as ts.StringLiteral).text}`, actions: method }, lineOf(source, node)));
+        if (open.length > 0) report(finding('route_unauthenticated', path, 'generator.finding.route_unauthenticated', { route: name !== undefined && t.isStringLiteralLike(name) ? name.text : '?', actions: open.join(', ') }, lineOf(source, node)));
+      } else if (all && VERBS.has(method) && node.arguments.length >= 2 && t.isStringLiteralLike(node.arguments[0] as ts.Expression) && !insideAuth(t, node)) {
+        const route = `${method.toUpperCase()} ${fullPath(t, node, (node.arguments[0] as ts.StringLiteral).text)}`;
+        if (!publicRoutes.has(route)) report(finding('route_unauthenticated', path, 'generator.finding.route_not_public', { route }, lineOf(source, node)));
       }
     }
     t.forEachChild(node, visit);
@@ -102,7 +124,7 @@ function rawInput(t: Ts, node: ts.Node, inputName: string | null): boolean {
   return false;
 }
 
-function checkRequests(t: Ts, path: string, source: ts.SourceFile, models: readonly ModelInfo[], report: (f: CheckFinding) => void, _adopted: boolean): void {
+function checkRequests({ t, path, source, models, report, all, publicRequests }: Judge): void {
   const visit = (node: ts.Node): void => {
     if (t.isClassDeclaration(node) && node.heritageClauses?.some((h) => h.types.some((ty) => ty.expression.getText(source) === 'FormRequest'))) {
       const cls = node.name?.text ?? '';
@@ -112,8 +134,9 @@ function checkRequests(t: Ts, path: string, source: ts.SourceFile, models: reado
       const isPublic = action !== null && model !== undefined && model.publicActions.includes(action as never);
       for (const member of node.members) {
         if (!t.isMethodDeclaration(member) || member.name === undefined || !t.isIdentifier(member.name)) continue;
-        if (member.name.text === 'authorize' && model !== undefined && !isPublic && alwaysTrue(t, member.body)) {
-          report(finding('request_unauthorized', path, 'generator.finding.request_unauthorized', { request: cls }, lineOf(source, member)));
+        const judged = model !== undefined ? !isPublic : all && !publicRequests.has(cls);
+        if (member.name.text === 'authorize' && judged && alwaysTrue(t, member.body)) {
+          report(finding('request_unauthorized', path, model !== undefined ? 'generator.finding.request_unauthorized' : 'generator.finding.request_not_public', { request: cls }, lineOf(source, member)));
         }
         if (member.name.text === 'handle' && member.body !== undefined) {
           const param = member.parameters[1];
@@ -136,7 +159,7 @@ function checkRequests(t: Ts, path: string, source: ts.SourceFile, models: reado
   visit(source);
 }
 
-function checkModel(t: Ts, path: string, source: ts.SourceFile, models: readonly ModelInfo[], report: (f: CheckFinding) => void, _adopted: boolean): void {
+function checkModel({ t, path, source, models, report }: Judge): void {
   const visit = (node: ts.Node): void => {
     if (t.isClassDeclaration(node)) {
       const model = models.find((m) => m.name === node.name?.text);
@@ -156,12 +179,15 @@ function checkModel(t: Ts, path: string, source: ts.SourceFile, models: readonly
 }
 
 /** The semantic findings of app/routes, app/http/requests and app/models (P24-180). */
-export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest): Promise<CheckFinding[]> {
+export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean } = {}): Promise<CheckFinding[]> {
+  const strictAll = options.strict === true;
+  const publicRoutes = new Set(spec.public?.routes ?? []);
+  const publicRequests = new Set(spec.public?.requests ?? []);
   const t = await loadTypeScript();
   if (t === null) return [{ ...finding('semantic_unchecked', 'app', 'generator.finding.semantic_unchecked'), advisory: true }];
   const models = Object.entries(spec.models).map(([name, m]) => modelInfo(spec, name, m));
   const out: CheckFinding[] = [];
-  const dirs: readonly [string, typeof checkRoutes][] = [
+  const dirs: readonly [string, (j: Judge) => void][] = [
     ['app/routes', checkRoutes],
     ['app/http/requests', checkRequests],
     ['app/models', checkModel],
@@ -170,9 +196,9 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
     for (const path of (await listFiles(fs, root, dir)).filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
       const text = await fs.read(joinPath(root, path));
       if (text === null) continue;
-      const strict = manifest.files[path]?.kind === 'adopted';
+      const strict = strictAll || manifest.files[path]?.kind === 'adopted';
       const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
-      check(t, path, source, models, (f) => out.push(strict ? f : { ...f, advisory: true }), strict);
+      check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests });
     }
   }
   return out;

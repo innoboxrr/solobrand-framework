@@ -75,6 +75,6 @@ export { OWNERSHIP_CONTRACT, PROTECTED_PATHS, BASE_DIR, MERGES_DIR, protectedPat
 export { sha256, skeletonHash, specHash, manifestEntry, buildManifest, serializeManifest, parseManifest, generatorVersion, GENERATOR_VERSION } from './manifest/index.js';
 
 export { huecosReport, applyEdits, applyEditsWith, HUECOS_CONTRACT, type HuecosReport, type HuecosFile, type HuecoInfo, type Edit, type EditIssue, type EditRefusal, type EditResult } from './checks/index.js';
-export { verify, verifyWith, guard, guardWith, audit, fix, fixWith, AUDITED_DIRS, HAND_MARK, firstDifference, readSpec, SPEC_PATH, lintHuecos, unbalancedBraces, codeOf, LINTED_FILE, type FixReport, type CheckFinding } from './checks/index.js';
+export { verify, verifyWith, guard, guardWith, audit, fix, fixWith, AUDITED_DIRS, HAND_MARK, type VerifyOptions, firstDifference, readSpec, SPEC_PATH, lintHuecos, unbalancedBraces, codeOf, LINTED_FILE, type FixReport, type CheckFinding } from './checks/index.js';
 
 export { registeredPieces, piecesOf, PIECE_MODULES } from './pieces/registry.js';

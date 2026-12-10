@@ -247,8 +247,9 @@ const steps = [
     needs: ['generate'],
     run() {
       const results = [];
+      // --strict: what SoloBrand runs before it deploys a push (every file of app/ judged; P24-180).
       for (const cmd of ['verify', 'guard', 'audit']) {
-        const r = sbRun([cmd]);
+        const r = sbRun(cmd === 'audit' ? [cmd] : [cmd, '--strict']);
         if (r.code !== 0) throw new StepFailure(`sb ${cmd} exited ${r.code} on freshly generated code`, blameFrom(r.out, generated, `@solobrand/generator (${cmd})`), r.out);
         results.push(cmd);
       }

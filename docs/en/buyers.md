@@ -41,7 +41,15 @@ A failure goes back to the buyer's page with `?access=failed|cancelled|unverifie
 
 ## The app's buyer routes
 
-Cart, orders, favourites… start with `requireBuyer(ctx)` (401 `buyers.signed_out` when signed out).
+Cart, orders, favourites… go behind the `buyer` middleware (since 0.1.50), or start with `requireBuyer(ctx)`: 401 `buyers.signed_out` when signed out.
+
+```ts
+router.group({ prefix: '/api/buyer', middleware: ['buyer'] }, (r) => {
+  r.get('/addresses', listAddresses);
+});
+```
+
+`sb verify --strict` counts `buyer` as signed in, like `auth`; a route that only calls `requireBuyer` inside its handler looks open to it.
 `currentBuyer(ctx)` answers `null` instead of 401.
 
 ## By invitation only (`admit`)

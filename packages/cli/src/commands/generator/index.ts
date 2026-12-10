@@ -137,7 +137,7 @@ export function makeGenerateCommand(name: 'generate' | 'import', fs?: FileSystem
   };
 }
 
-type Check = (fs: FileSystem, root: string) => Promise<readonly CheckFinding[]>;
+type Check = (fs: FileSystem, root: string, options?: { readonly strict?: boolean }) => Promise<readonly CheckFinding[]>;
 
 export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Check, fs?: FileSystem): Command {
   return {
@@ -146,11 +146,12 @@ export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Chec
     usage: name === 'verify' ? 'sb verify [--plugins] [--strict]' : `sb ${name} [--strict]`,
     async run(ctx) {
       if (name === 'verify' && ctx.flags['plugins'] === true) return runVerifyPlugins(ctx);
-      const findings = await check(fs ?? nodeFileSystem(), posixRoot(ctx.cwd));
+      // --strict (SoloBrand's own verifier, P24-180): every file of app/ is judged, and a check that
+      // could not run fails, never passes.
+      const strict = ctx.flags['strict'] === true;
+      const findings = await check(fs ?? nodeFileSystem(), posixRoot(ctx.cwd), { strict });
       printFindings(ctx, findings);
       setData(ctx, { framework: GENERATOR_VERSION, findings: json(findings) });
-      // --strict (SoloBrand's own verifier, P24-180): a check that could not run fails, never passes.
-      const strict = ctx.flags['strict'] === true;
       const failing = strict ? findings.filter((f) => f.advisory !== true || f.kind === 'semantic_unchecked') : blocking(findings);
       if (failing.length > 0) {
         ctx.out.error(t('cli.check.findings', { command: name, count: failing.length }));

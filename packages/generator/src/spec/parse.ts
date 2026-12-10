@@ -93,6 +93,11 @@ const modelSchema = z
   })
   .strict();
 
+/** `public.routes` (P24-180): a method and the path as its routes file writes it, group prefixes of that file included. */
+export const PUBLIC_ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|ANY) \/[^\s]*$/;
+/** `public.requests`: a FormRequest class name. */
+export const PUBLIC_REQUEST = /^[A-Z][A-Za-z0-9]*Request$/;
+
 /** ISO 4217: three capital letters. */
 const CURRENCY = /^[A-Z]{3}$/;
 
@@ -113,6 +118,13 @@ export const appSpecSchema = z
         api_tokens: z.union([z.literal(false), z.object({ scopes: z.array(z.string()) }).strict()]).optional(),
         verify_email: z.boolean().optional(),
         registration: z.enum(['open', 'invite', 'closed']).optional(),
+      })
+      .strict()
+      .optional(),
+    public: z
+      .object({
+        routes: z.array(z.string().regex(PUBLIC_ROUTE)).max(500).optional(),
+        requests: z.array(z.string().regex(PUBLIC_REQUEST)).max(200).optional(),
       })
       .strict()
       .optional(),

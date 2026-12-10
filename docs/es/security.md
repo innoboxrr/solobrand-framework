@@ -283,13 +283,12 @@ revisa esas garantías en el código, con el `typescript` de la app:
 
 | Hallazgo | Qué significa |
 |---|---|
-| `route_unauthenticated` | Un resource de un modelo de app.json fuera de un grupo con el middleware `auth`, para una acción que app.json no declara pública. En un archivo de rutas adoptado, también cualquier ruta añadida fuera de `auth`, salvo que su línea (o la de arriba) diga `// @public`. |
-| `request_unauthorized` | El FormRequest de una acción no pública de un modelo cuyo `authorize` devuelve `true` sin más: se salta la policy. |
+| `route_unauthenticated` | Un resource de un modelo de app.json fuera de un grupo con el middleware `auth` (o `buyer`), para una acción que app.json no declara pública. En un archivo de rutas adoptado, y en todo con `--strict`, también cualquier ruta a mano fuera de `auth`/`buyer` que `public.routes` de app.json no liste. |
+| `request_unauthorized` | Un FormRequest cuyo `authorize` devuelve `true` sin más: siempre en una acción no pública de un modelo; con `--strict`, cualquier request que `public.requests` de app.json no liste. |
 | `mass_assignment` | Un FormRequest que escribe su entrada cruda (`input`, `ctx.body()`) en `insert`/`update` sin `pick(…fillable)`, o un modelo con su columna dueña en `fillable`. |
 | `semantic_unchecked` | No pudieron correr (no hay `typescript`): aviso. |
 
-Son error en un archivo adoptado y aviso en el código propio de la app. Las rutas a mano de la app,
-y los requests que no son de un modelo de app.json, no se juzgan.
+Son error en un archivo adoptado, y en todo con `--strict` (desde 0.1.50: lo que corre SoloBrand antes de desplegar un push, para que un push o el chat del Estudio no abra una ruta ni se salte `authorize` por accidente). Sin `--strict`, el código propio de la app recibe avisos y sus rutas a mano no se juzgan.
 
 ## Límites de cuerpo y de peticiones
 

@@ -18,7 +18,12 @@ import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PA
  * verify: every file the manifest lists exists, the manifest matches app.json (else `stale`), and
  * the app's final database schema is English (`spanish_identifier`, see schema-english.ts).
  */
-export async function verifyWith(fs: FileSystem, root: string, pieces: readonly PieceGenerator[]): Promise<CheckFinding[]> {
+/** `strict` (SoloBrand's push check, `sb verify --strict`): the semantic checks judge every file of app/. */
+export interface VerifyOptions {
+  readonly strict?: boolean;
+}
+
+export async function verifyWith(fs: FileSystem, root: string, pieces: readonly PieceGenerator[], options: VerifyOptions = {}): Promise<CheckFinding[]> {
   const out: CheckFinding[] = [];
   const manifest = await readManifest(fs, root);
   if (!manifest) return [finding('missing_file', MANIFEST_PATH, 'generator.finding.missing_manifest')];
@@ -37,7 +42,7 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
   if (!spec.ok) return sortFindings([...out, ...spec.findings]);
 
   if ((await specHash(spec.spec)) !== manifest.spec) out.push(finding('stale', SPEC_PATH, 'generator.finding.stale'));
-  out.push(...(await checkSemantics(fs, root, spec.spec, manifest)));
+  out.push(...(await checkSemantics(fs, root, spec.spec, manifest, options)));
   const files = collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest));
   const produced = new Set<string>();
   for (const f of files) {
@@ -131,8 +136,8 @@ export async function fixWith(fs: FileSystem, root: string, pieces: readonly Pie
   return { fixed: before, remaining: await guardWith(fs, root, pieces), written: report.written };
 }
 
-export async function verify(fs: FileSystem, root: string): Promise<CheckFinding[]> {
-  return verifyWith(fs, root, await registeredPieces());
+export async function verify(fs: FileSystem, root: string, options: VerifyOptions = {}): Promise<CheckFinding[]> {
+  return verifyWith(fs, root, await registeredPieces(), options);
 }
 
 export async function guard(fs: FileSystem, root: string): Promise<CheckFinding[]> {

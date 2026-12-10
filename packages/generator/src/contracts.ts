@@ -89,6 +89,12 @@ export interface AppSpec {
     readonly verify_email?: boolean;
     readonly registration?: 'open' | 'invite' | 'closed';
   };
+  /**
+   * What the app opens to anyone on purpose (P24-180): hand routes (`"GET /api/health"`, the path as
+   * its routes file writes it with that file's group prefixes) and FormRequests whose `authorize`
+   * returns true. With `sb verify --strict` (SoloBrand's push check) nothing else may be open.
+   */
+  readonly public?: { readonly routes?: readonly string[]; readonly requests?: readonly string[] };
   /** PascalCase singular names. */
   readonly models: Readonly<Record<string, ModelSpec>>;
 }

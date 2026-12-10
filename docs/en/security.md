@@ -207,13 +207,12 @@ on the code itself, with the app's `typescript`:
 
 | Finding | What it means |
 |---|---|
-| `route_unauthenticated` | A resource of an app.json model outside a group with the `auth` middleware, for an action app.json does not declare public. In an adopted routes file, also any route added outside `auth`, unless its line (or the one above) says `// @public`. |
-| `request_unauthorized` | The FormRequest of a model's non-public action whose `authorize` returns `true` outright: the policy is skipped. |
+| `route_unauthenticated` | A resource of an app.json model outside a group with the `auth` (or `buyer`) middleware, for an action app.json does not declare public. In an adopted routes file, and everywhere under `--strict`, also any hand route outside `auth`/`buyer` that app.json `public.routes` does not list. |
+| `request_unauthorized` | A FormRequest whose `authorize` returns `true` outright: a model's non-public action always; under `--strict`, any request app.json `public.requests` does not list. |
 | `mass_assignment` | A FormRequest that writes its raw input (`input`, `ctx.body()`) to `insert`/`update` without `pick(…fillable)`, or a model whose `fillable` lists its owner column. |
 | `semantic_unchecked` | The checks could not run (no `typescript`): advisory. |
 
-They are errors in an adopted file and advisory in the app's own code. The app's own hand routes,
-and requests of no app.json model, are not judged.
+They are errors in an adopted file, and everywhere with `--strict` (since 0.1.50: what SoloBrand runs before it deploys a push, so a push or the Studio's chat cannot open a route or skip `authorize` by accident). Without `--strict`, the app's own code gets advisories and its hand routes are not judged.
 
 ## Body and rate limits
 

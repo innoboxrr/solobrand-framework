@@ -57,6 +57,8 @@ function boot(f: Fake, options: Parameters<typeof buyersProvider>[0] = {}) {
         routes: (r) => {
           // An app's own buyer route.
           r.get('/api/buyer/orders', async (ctx) => respond({ buyer: (await requireBuyer(ctx)).id, orders: [] }));
+          // The same, behind the `buyer` middleware (P24-180): what `sb verify --strict` sees as signed in.
+          r.group({ prefix: '/api/buyer', middleware: ['buyer'] }, (g) => g.get('/wishlist', async () => respond({ items: [] })));
         },
       }),
       app,
@@ -152,8 +154,10 @@ describe('the session and the buyer', () => {
     const t = await boot(f);
     expect((await t.request('/api/buyer/me')).status).toBe(401);
     expect((await t.request('/api/buyer/orders')).status).toBe(401);
+    expect((await t.request('/api/buyer/wishlist')).status).toBe(401);
     const { session } = await signInWithGoogle(t);
     const cookie = { cookie: `${BUYER_COOKIE}=${session}` };
+    expect((await t.request('/api/buyer/wishlist', { headers: cookie })).status).toBe(200);
     expect((await t.request('/api/buyer/logout', { method: 'POST', headers: cookie })).status).toBe(204);
     expect((await t.request('/api/buyer/me', { headers: cookie })).status).toBe(401);
   });

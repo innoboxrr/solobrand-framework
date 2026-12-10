@@ -118,6 +118,44 @@
         }
       }
     },
+    "public": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the app opens to anyone on purpose (P24-180). With `sb verify --strict`, the check SoloBrand runs before it deploys a push, a hand route outside `auth` (or `buyer`) or a FormRequest whose authorize returns true must be listed here.",
+      "properties": {
+        "routes": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 500,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|ANY) /[^\\s]*$"
+          },
+          "description": "\"METHOD /path\": the path as its routes file writes it, with the prefixes of that file's groups.",
+          "examples": [
+            [
+              "GET /api/health",
+              "POST /contact"
+            ]
+          ]
+        },
+        "requests": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*Request$"
+          },
+          "description": "FormRequest class names whose authorize returns true on purpose.",
+          "examples": [
+            [
+              "StorePublicContactRequest"
+            ]
+          ]
+        }
+      }
+    },
     "models": {
       "type": "object",
       "minProperties": 1,

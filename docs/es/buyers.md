@@ -41,7 +41,15 @@ Un fallo vuelve a la página del comprador con `?access=failed|cancelled|unverif
 
 ## Las rutas de la app para compradores
 
-Carrito, pedidos, favoritos… empiezan con `requireBuyer(ctx)` (401 `buyers.signed_out` sin sesión).
+Carrito, pedidos, favoritos… van detrás del middleware `buyer` (desde 0.1.50), o empiezan con `requireBuyer(ctx)`: 401 `buyers.signed_out` sin sesión.
+
+```ts
+router.group({ prefix: '/api/buyer', middleware: ['buyer'] }, (r) => {
+  r.get('/addresses', listAddresses);
+});
+```
+
+`sb verify --strict` cuenta `buyer` como sesión iniciada, igual que `auth`; una ruta que sólo llama `requireBuyer` dentro de su handler le parece abierta.
 `currentBuyer(ctx)` responde `null` en vez de 401.
 
 ## Sólo por invitación (`admit`)

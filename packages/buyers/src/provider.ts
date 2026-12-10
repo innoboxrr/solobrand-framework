@@ -191,6 +191,13 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
       app.i18n.add('en', buyersMessages.en);
       app.i18n.add('es', buyersMessages.es);
 
+      // `middleware: ['buyer']`: a route only a signed-in buyer reaches (401 `buyers.signed_out`
+      // otherwise). `sb verify --strict` counts it as signed in, like `auth` (P24-180).
+      kernelRegistry(app).middleware('buyer', async (ctx, next) => {
+        await requireBuyer(ctx);
+        return next();
+      });
+
       kernelRegistry(app).routes((r) =>
         r.group({ prefix, name: 'buyers.' }, (g) => {
           g.get('/access/options', async (ctx) => {
