@@ -1,5 +1,13 @@
 # @solobrand/mcp
 
+## 0.1.51
+
+### Patch Changes
+
+- Updated dependencies [4b2ad1e]
+  - @solobrand/generator@0.1.51
+  - @solobrand/core@0.1.51
+
 ## 0.1.50
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/validation",
-  "version": "0.1.50",
+  "version": "0.1.51",
   "description": "Laravel-style validation rules compiled to typed schemas.",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,7 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.1.50",
+    "@solobrand/core": "0.1.51",
     "zod": "^3.24.1"
   },
   "repository": {
