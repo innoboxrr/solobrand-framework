@@ -96,6 +96,10 @@ recuerda por navegador (clave `sb-theme` en `localStorage`). `applyTheme()` se l
 `main.tsx` antes de montar; `toggleTheme()` cambia de tema poniendo o quitando la clase `dark`
 en `<html>`. Los componentes del kit usan variables CSS, así que siguen el tema solos.
 
+El botón muestra `<ThemeIcon />` de `@solobrand/react` (desde 0.1.46): un **sol** mientras la
+página está en claro y una **luna** en oscuro; sigue `data-theme` de `<html>` solo, así que la app
+conserva su botón y su `toggleTheme` (`usePageTheme()` da el tema actual a quien lo necesite).
+
 ## Pantallas de la cuenta
 
 Las pantallas de registro, inicio de sesión, recuperación y verificación vienen hechas en

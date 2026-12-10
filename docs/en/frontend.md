@@ -64,12 +64,21 @@ Because the frontend is same-origin, the default CORS allowlist is empty and cro
 The planned components are `Button`, `Input`, `Card`, `Table`, `Modal`, `EmptyState` and `Badge`, themed light and dark through CSS variables. `Input`, `Textarea` and `Select` take `label` (wrapped in a `Field`) and `hideLabel`, which hides the label from sight and keeps it for screen readers. A `Select` is named by its label, never by the option it shows: with no label, `aria-label` or `aria-labelledby`, its `placeholder` becomes its name (P24-131); the right fix is `label` with `hideLabel`. The template's `theme.ts` already follows the system preference until the user picks a theme, and remembers the choice per browser under the `sb-theme` key of `localStorage`:
 
 ```tsx
+import { ThemeIcon } from '@solobrand/react';
 import { toggleTheme } from './theme.js';
 
 export function ThemeButton() {
-  return <button onClick={toggleTheme}>Toggle theme</button>;
+  return (
+    <button type="button" onClick={toggleTheme} aria-label="Toggle theme">
+      <ThemeIcon />
+    </button>
+  );
 }
 ```
+
+`ThemeIcon` (`@solobrand/react`, since 0.1.46) is a **sun** while the page is light and a **moon**
+while it is dark. It follows `<html>`'s `data-theme` on its own, so the app keeps its button and its
+`toggleTheme`; `usePageTheme()` gives the current theme to anything else that needs it.
 
 ### Generated modules
 

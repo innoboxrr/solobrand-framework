@@ -35,4 +35,7 @@ export type { TabsProps, TabItem } from './Tabs.js';
 export { ToastProvider, useToast } from './Toast.js';
 export type { ToastProviderProps, ToastOptions, ToastApi, ToastTone } from './Toast.js';
 export { AppShell } from './AppShell.js';
+export { ThemeIcon, usePageTheme } from './ThemeIcon.js';
+export type { PageTheme } from './ThemeIcon.js';
+export { SunIcon, MoonIcon } from './icons.js';
 export type { AppShellProps } from './AppShell.js';

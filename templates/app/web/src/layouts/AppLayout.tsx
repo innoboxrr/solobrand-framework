@@ -1,4 +1,4 @@
-import { Alert, useAuth } from '@solobrand/react';
+import { Alert, ThemeIcon, useAuth } from '@solobrand/react';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { t } from '../i18n.js';
@@ -44,7 +44,7 @@ export function AppLayout() {
         <header className="border-line flex items-center justify-end gap-3 border-b px-4 py-3 text-sm">
           <span className="text-muted">{user?.email}</span>
           <button type="button" className="text-muted hover:text-ink" onClick={toggleTheme} aria-label={t('web.theme.toggle')}>
-            ◐
+            <ThemeIcon />
           </button>
           <button type="button" className="text-muted hover:text-ink" onClick={signOut}>
             {t('web.nav.logout')}
