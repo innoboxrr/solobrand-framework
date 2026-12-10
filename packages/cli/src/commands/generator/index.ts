@@ -3,7 +3,7 @@
  * the generator (@solobrand/generator) on the app's real files.
  * Findings print as `path:line  message  [kind]`; any finding exits 1.
  */
-import { audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
+import { GENERATOR_VERSION, audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
@@ -143,13 +143,15 @@ export function makeCheckCommand(name: 'verify' | 'guard' | 'audit', check: Chec
   return {
     name,
     description: `cli.${name}.description`,
-    usage: name === 'verify' ? 'sb verify [--plugins]' : `sb ${name}`,
+    usage: name === 'verify' ? 'sb verify [--plugins] [--strict]' : `sb ${name} [--strict]`,
     async run(ctx) {
       if (name === 'verify' && ctx.flags['plugins'] === true) return runVerifyPlugins(ctx);
       const findings = await check(fs ?? nodeFileSystem(), posixRoot(ctx.cwd));
       printFindings(ctx, findings);
-      setData(ctx, { findings: json(findings) });
-      const failing = blocking(findings);
+      setData(ctx, { framework: GENERATOR_VERSION, findings: json(findings) });
+      // --strict (SoloBrand's own verifier, P24-180): a check that could not run fails, never passes.
+      const strict = ctx.flags['strict'] === true;
+      const failing = strict ? findings.filter((f) => f.advisory !== true || f.kind === 'semantic_unchecked') : blocking(findings);
       if (failing.length > 0) {
         ctx.out.error(t('cli.check.findings', { command: name, count: failing.length }));
         if (name === 'guard') ctx.out.info(t('cli.guard.hint'));

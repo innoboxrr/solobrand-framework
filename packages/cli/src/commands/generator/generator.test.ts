@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { generatorMessages, type CheckFinding } from '@solobrand/generator';
+import { GENERATOR_VERSION, generatorMessages, type CheckFinding } from '@solobrand/generator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../../output/messages.js';
 import { makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
@@ -199,6 +199,15 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     setLocale('es');
     expect(findingText(f)).toContain(generatorMessages.es[key].slice(0, 5));
     expect(findingText({ kind: 'missing_file', path: 'x', line: 3, message: 'm' })).toBe('x:3  m  [missing_file]');
+  });
+
+  it('--strict (SoloBrand’s verifier): a check that could not run fails; data carries the framework version', async () => {
+    const unchecked: CheckFinding = { kind: 'semantic_unchecked', path: 'app', message: 'no typescript', messageKey: 'generator.finding.semantic_unchecked', params: {}, advisory: true };
+    const lax = makeCtx(app());
+    expect(await makeCheckCommand('verify', async () => [unchecked]).run(lax)).toBe(0);
+    expect(lax.out.collected['framework']).toBe(GENERATOR_VERSION);
+    const strict = makeCtx(app(), [], { strict: true });
+    expect(await makeCheckCommand('verify', async () => [unchecked]).run(strict)).toBe(1);
   });
 
   it('a check with injected findings prints them and reports them in --json data', async () => {
