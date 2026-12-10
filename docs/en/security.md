@@ -199,7 +199,7 @@ const res = await pages.apply(await env.ASSETS.fetch(request), request); // outs
   file cannot carry a nonce, so its CSP has none). `sb verify` warns (`page_unprotected`, not
   failing) when an app serves HTML from `env.ASSETS` and never uses `createPageSecurity`.
 
-## What `sb verify` checks in the code (since 0.1.48)
+## What `sb verify` checks in the code (since 0.1.48; owner scoping since 0.1.53)
 
 A generated route, request or model keeps its guarantees by not changing outside its huecos. Since an
 app can take a generated file over (`adopted`, ownership@1), `sb verify` also checks those guarantees
@@ -210,6 +210,10 @@ on the code itself, with the app's `typescript`:
 | `route_unauthenticated` | A resource of an app.json model outside a group with the `auth` (or `buyer`) middleware, for an action app.json does not declare public. In an adopted routes file, and everywhere under `--strict`, also any hand route outside `auth`/`buyer` that app.json `public.routes` does not list. |
 | `request_unauthorized` | A FormRequest whose `authorize` returns `true` outright: a model's non-public action always; under `--strict`, any request app.json `public.requests` does not list. |
 | `mass_assignment` | A FormRequest that writes its raw input (`input`, `ctx.body()`) to `insert`/`update` without `pick(…fillable)`, or a model whose `fillable` lists its owner column. |
+| `policy_permissive` | An owned model's policy whose `show`/`update`/`destroy` ability does not check the owner (`owns(user, row)` or the owner column). |
+| `fk_unscoped` | A store/update request whose rule for a key to an owned model lacks `ownedBy(…)`: the row could point at another user's row. |
+| `query_unscoped` | An owned model's request that lists without `.ownedBy(owner, …)`, updates or deletes without it, or inserts without setting the owner from the session. |
+| `security_tests_missing` | An adopted test file that lost a security test the generator writes (401 for a guest, 404 for another user, owner from the session, keys to the same user's rows). |
 | `semantic_unchecked` | The checks could not run (no `typescript`): advisory. |
 
 They are errors in an adopted file, and everywhere with `--strict` (since 0.1.50: what SoloBrand runs before it deploys a push, so a push or the Studio's chat cannot open a route or skip `authorize` by accident). Without `--strict`, the app's own code gets advisories and its hand routes are not judged.

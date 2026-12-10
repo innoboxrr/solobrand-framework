@@ -8,6 +8,7 @@ import { MANIFEST_PATH } from '../contracts.js';
 import { generate } from '../engine/index.js';
 import { memoryFileSystem } from '../engine/fs.js';
 import { parseManifest, serializeManifest } from '../manifest/manifest.js';
+import { verify } from './checks.js';
 import { checkSemantics } from './semantic.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -34,7 +35,7 @@ describe('semantic checks', () => {
     expect(await checkSemantics(fs, '', spec, manifest)).toEqual([]);
   });
 
-  it('a route taken out of auth: an error in an adopted file, advisory in the app’s own; @public marks a hand route', async () => {
+  it('a route taken out of auth: an error in an adopted file, advisory in the app’s own; app.json public opens a hand route', async () => {
     const { fs, manifest } = await app();
     const path = 'app/routes/booking.ts';
     const text = fs.files.get(path) ?? '';
@@ -99,5 +100,53 @@ describe('semantic checks', () => {
     const before = serializeManifest(manifest);
     await checkSemantics(fs, '', spec, manifest);
     expect(fs.files.get(MANIFEST_PATH)).toBe(before);
+  });
+});
+
+describe('owner scoping (C3, C5, C6, C7)', () => {
+  const edit = (fs: { files: Map<string, string> }, path: string, from: string, to: string): void => {
+    const text = fs.files.get(path) ?? '';
+    if (!text.includes(from)) throw new Error(`${path}: no ${from}`);
+    fs.files.set(path, text.replace(from, to));
+  };
+
+  it('C3: a policy ability of an owned model that does not check the owner', async () => {
+    const { fs, manifest } = await app();
+    const path = 'app/policies/BookingPolicy.ts';
+    edit(fs, path, 'show: (user, row) => owns(user, row),', 'show: () => true,');
+    expect(await checkSemantics(fs, '', spec, adopt(manifest, path))).toMatchObject([{ kind: 'policy_permissive', path, params: { model: 'Booking', ability: 'show', column: 'user_id' } }]);
+  });
+
+  it('C5: a key to an owned model validated without ownedBy', async () => {
+    const { fs, manifest } = await app();
+    const path = 'app/http/requests/booking/StoreBookingRequest.ts';
+    edit(fs, path, "customer_id: ['required', 'integer', ownedBy(ctx, 'customers', 'user_id')],", "customer_id: ['required', 'integer'],");
+    expect(await checkSemantics(fs, '', spec, adopt(manifest, path))).toMatchObject([{ kind: 'fk_unscoped', path, params: { key: 'customer_id', model: 'Customer' } }]);
+  });
+
+  it('C6: listing, updating or inserting outside the owner’s rows', async () => {
+    const { fs, manifest } = await app();
+    const index = 'app/http/requests/booking/IndexBookingRequest.ts';
+    const update = 'app/http/requests/booking/UpdateBookingRequest.ts';
+    const store = 'app/http/requests/booking/StoreBookingRequest.ts';
+    edit(fs, index, ".ownedBy('user_id', user.id);", ';');
+    edit(fs, update, ".where('id', current.id).ownedBy('user_id', user.id).update(", ".where('id', current.id).update(");
+    edit(fs, store, 'insert({ ...data, user_id: userOf(ctx).id,', 'insert({ ...data,');
+    const m = adopt(adopt(adopt(manifest, index), update), store);
+    expect(kinds(await checkSemantics(fs, '', spec, m)).sort()).toEqual([
+      ['query_unscoped', index, 'error'],
+      ['query_unscoped', store, 'error'],
+      ['query_unscoped', update, 'error'],
+    ]);
+  });
+
+  it('C7: an adopted test file that lost a generated security test', async () => {
+    const { fs, manifest } = await app();
+    const path = 'tests/booking.test.ts';
+    fs.files.set('app.json', JSON.stringify(spec));
+    edit(fs, path, "it('another user gets 404 and never sees the row'", "it.skip('maybe later'");
+    fs.files.set(MANIFEST_PATH, serializeManifest(adopt(manifest, path)));
+    const found = (await verify(fs, '')).filter((f) => f.kind === 'security_tests_missing');
+    expect(found).toMatchObject([{ path, params: { tests: 'another user gets 404 and never sees the row' } }]);
   });
 });

@@ -159,6 +159,10 @@ export type FindingKind =
   | 'route_unauthenticated' // verify (P24-180): a route outside `auth` that app.json does not declare public
   | 'request_unauthorized' // verify (P24-180): a FormRequest of a non-public action whose authorize returns true
   | 'mass_assignment' // verify (P24-180): raw input written without pick(…fillable), or a fillable with the owner column
+  | 'policy_permissive' // verify (P24-180): an owned model's show/update/destroy ability that does not check the owner
+  | 'fk_unscoped' // verify (P24-180): a key to an owned model validated without ownedBy(…)
+  | 'query_unscoped' // verify (P24-180): an owned model listed, written or inserted outside the owner's rows
+  | 'security_tests_missing' // verify (P24-180): an adopted test file lost a generated security test
   | 'semantic_unchecked' // verify (advisory): the semantic checks could not run (no typescript)
   | 'spec_invalid';
 

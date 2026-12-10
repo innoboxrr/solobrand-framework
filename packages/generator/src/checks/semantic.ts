@@ -11,6 +11,15 @@
  *                         app.json `public.requests` does not list.
  *  mass_assignment        a FormRequest that writes its raw input (`input`, `ctx.body()`) without
  *                         `pick(…)`, or a model whose `fillable` lists its owner column.
+ *  policy_permissive      an owned model's policy whose show/update/destroy ability does not check
+ *                         the owner (`owns(…)` or the owner column).
+ *  fk_unscoped            a write request whose rule for a key to an owned model lacks `ownedBy(…)`:
+ *                         a row could point at another user's row.
+ *  query_unscoped         an owned model's request that lists without `.ownedBy(owner, …)`, writes
+ *                         (`update`/`delete`) without it, or inserts without setting the owner.
+ *  security_tests_missing an adopted test file that lost a security test the generator writes
+ *                         (401 for a guest, 404 for another user, owner from the session, keys
+ *                         to the same user's rows).
  *
  * A finding is an error in an adopted file (the app took the framework's file and must keep what it
  * promised) and everywhere under `--strict` (SoloBrand's push check: what is open is declared in
@@ -18,7 +27,7 @@
  * (the app's, or the verifier's); without it, one advisory `semantic_unchecked`.
  */
 import type ts from 'typescript';
-import type { AppSpec, FileSystem, Manifest } from '../contracts.js';
+import type { AppSpec, FileSystem, GeneratedFile, Manifest } from '../contracts.js';
 import { joinPath, listFiles } from '../engine/fs.js';
 import { modelInfo, type ModelInfo } from '../pieces/backend/info.js';
 import { finding, type CheckFinding } from './support.js';
@@ -132,6 +141,7 @@ function checkRequests({ t, path, source, models, report, all, publicRequests }:
       const action = m === null ? null : (ACTIONS[m[1] ?? ''] ?? null);
       const model = m === null ? undefined : models.find((x) => x.name === m[2]);
       const isPublic = action !== null && model !== undefined && model.publicActions.includes(action as never);
+      if (action !== null && model !== undefined) checkScoping(t, path, source, cls, action, model, node.members, report);
       for (const member of node.members) {
         if (!t.isMethodDeclaration(member) || member.name === undefined || !t.isIdentifier(member.name)) continue;
         const judged = model !== undefined ? !isPublic : all && !publicRequests.has(cls);
@@ -178,8 +188,96 @@ function checkModel({ t, path, source, models, report }: Judge): void {
   visit(source);
 }
 
+
+/** The text of `node` as written. */
+const textOf = (source: ts.SourceFile, node: ts.Node): string => node.getText(source);
+
+/** Whether an action of `model` is scoped to its owner: owned, not public, no other scope. */
+const ownerScoped = (model: ModelInfo, action: string): boolean => model.owner !== null && !model.publicActions.includes(action as never) && model.scopes[action as never] === undefined;
+
+function checkPolicy({ t, path, source, models, report }: Judge): void {
+  const visit = (node: ts.Node): void => {
+    if (t.isVariableDeclaration(node) && t.isIdentifier(node.name) && node.name.text.endsWith('Policy') && node.initializer !== undefined && t.isObjectLiteralExpression(node.initializer)) {
+      const model = models.find((m) => `${m.name}Policy` === (node.name as ts.Identifier).text);
+      if (model !== undefined && model.owner !== null) {
+        for (const p of node.initializer.properties) {
+          const name = p.name !== undefined && (t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) ? p.name.text : null;
+          if (name === null || !['show', 'update', 'destroy'].includes(name) || !ownerScoped(model, name)) continue;
+          const body = textOf(source, p);
+          if (!/\bowns\s*\(/.test(body) && !new RegExp(`\\.${model.owner}\\b`).test(body)) {
+            report(finding('policy_permissive', path, 'generator.finding.policy_permissive', { model: model.name, ability: name, column: model.owner }, lineOf(source, p)));
+          }
+        }
+      }
+    }
+    t.forEachChild(node, visit);
+  };
+  visit(source);
+}
+
+/** Calls named `method` inside `body`. */
+function callsNamed(t: Ts, body: ts.Node, method: string): ts.CallExpression[] {
+  const out: ts.CallExpression[] = [];
+  const scan = (n: ts.Node): void => {
+    if (t.isCallExpression(n) && t.isPropertyAccessExpression(n.expression) && n.expression.name.text === method) out.push(n);
+    t.forEachChild(n, scan);
+  };
+  scan(body);
+  return out;
+}
+
+/** C5 and C6 on one FormRequest class of an app.json model. */
+function checkScoping(t: Ts, path: string, source: ts.SourceFile, cls: string, action: string, model: ModelInfo, members: ts.NodeArray<ts.ClassElement>, report: (f: CheckFinding) => void): void {
+  for (const member of members) {
+    if (!t.isMethodDeclaration(member) || member.body === undefined || member.name === undefined || !t.isIdentifier(member.name)) continue;
+    // C5: a key to an owned model must be checked with ownedBy(…).
+    if (member.name.text === 'rules' && (action === 'store' || action === 'update')) {
+      const scan = (n: ts.Node): void => {
+        if (t.isObjectLiteralExpression(n)) {
+          for (const p of n.properties) {
+            if (!t.isPropertyAssignment(p) || p.name === undefined || !(t.isIdentifier(p.name) || t.isStringLiteralLike(p.name))) continue;
+            const key = p.name.text;
+            const rel = model.belongsTo.find((b) => b.foreignKey === key && b.relatedOwner !== null);
+            if (rel !== undefined && !/\bownedBy\s*\(/.test(textOf(source, p.initializer))) report(finding('fk_unscoped', path, 'generator.finding.fk_unscoped', { request: cls, key, model: rel.model }, lineOf(source, p)));
+          }
+        }
+        t.forEachChild(n, scan);
+      };
+      scan(member.body);
+    }
+    // C6: reads and writes of an owned model stay inside the owner's rows.
+    if (member.name.text === 'handle' && ownerScoped(model, action)) {
+      const owner = model.owner ?? '';
+      const scopedBy = (call: ts.Node): boolean => new RegExp(`\\.ownedBy\\s*\\(\\s*['"]${owner}['"]`).test(textOf(source, call));
+      const onModel = (call: ts.CallExpression): boolean => new RegExp(`\\b${model.name}\\s*\\.\\s*query\\b`).test(textOf(source, call.expression));
+      if (action === 'index' && !callsNamed(t, member.body, 'ownedBy').some((c) => scopedBy(c))) {
+        report(finding('query_unscoped', path, 'generator.finding.query_unscoped', { request: cls, column: owner }, lineOf(source, member)));
+      }
+      if (action === 'update' || action === 'destroy') {
+        for (const c of [...callsNamed(t, member.body, 'update'), ...callsNamed(t, member.body, 'delete')]) {
+          if (onModel(c) && !scopedBy(c)) report(finding('query_unscoped', path, 'generator.finding.query_unscoped', { request: cls, column: owner }, lineOf(source, c)));
+        }
+      }
+      if (action === 'store') {
+        for (const c of callsNamed(t, member.body, 'insert')) {
+          const arg = c.arguments[0];
+          const sets = arg !== undefined && t.isObjectLiteralExpression(arg) && arg.properties.some((p) => (t.isPropertyAssignment(p) || t.isShorthandPropertyAssignment(p)) && p.name !== undefined && (t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) && p.name.text === owner);
+          if (onModel(c) && !sets) report(finding('query_unscoped', path, 'generator.finding.owner_unset', { request: cls, column: owner }, lineOf(source, c)));
+        }
+      }
+    }
+  }
+}
+
+const SECURITY_TEST = /^(?:a guest gets 401|another user gets 404 and never sees the row|.+ comes from the session, never from the input|.+ must be a .+ of the same user)$/;
+
+/** The security test titles of a test file's text (`it('…'`). */
+function securityTitles(text: string): string[] {
+  return [...text.matchAll(/\bit\(\s*(['"`])((?:(?!\1).)+)\1/g)].map((m) => m[2] ?? '').filter((title) => SECURITY_TEST.test(title));
+}
+
 /** The semantic findings of app/routes, app/http/requests and app/models (P24-180). */
-export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean } = {}): Promise<CheckFinding[]> {
+export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean; readonly generated?: readonly GeneratedFile[] } = {}): Promise<CheckFinding[]> {
   const strictAll = options.strict === true;
   const publicRoutes = new Set(spec.public?.routes ?? []);
   const publicRequests = new Set(spec.public?.requests ?? []);
@@ -191,6 +289,7 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
     ['app/routes', checkRoutes],
     ['app/http/requests', checkRequests],
     ['app/models', checkModel],
+    ['app/policies', checkPolicy],
   ];
   for (const [dir, check] of dirs) {
     for (const path of (await listFiles(fs, root, dir)).filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
@@ -200,6 +299,15 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
       check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests });
     }
+  }
+  // C7: an adopted test file keeps every security test the generator writes for it.
+  for (const f of options.generated ?? []) {
+    if (manifest.files[f.path]?.kind !== 'adopted') continue;
+    const current = await fs.read(joinPath(root, f.path));
+    if (current === null) continue;
+    const have = new Set(securityTitles(current));
+    const lost = securityTitles(f.contents).filter((title) => !have.has(title));
+    if (lost.length > 0) out.push(finding('security_tests_missing', f.path, 'generator.finding.security_tests_missing', { tests: lost.join('; ') }));
   }
   return out;
 }

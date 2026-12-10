@@ -42,7 +42,7 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
   if (!spec.ok) return sortFindings([...out, ...spec.findings]);
 
   if ((await specHash(spec.spec)) !== manifest.spec) out.push(finding('stale', SPEC_PATH, 'generator.finding.stale'));
-  out.push(...(await checkSemantics(fs, root, spec.spec, manifest, options)));
+  out.push(...(await checkSemantics(fs, root, spec.spec, manifest, { ...options, generated: collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest)) })));
   const files = collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest));
   const produced = new Set<string>();
   for (const f of files) {
