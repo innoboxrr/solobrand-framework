@@ -131,6 +131,10 @@ npx sb fix
 Rehace los esqueletos desde `app.json` conservando el código de los huecos, y dice qué
 arregló y qué queda por arreglar a mano.
 
+### `sb adopt <archivo…>` / `sb adopt --edited` {#sb-adopt}
+
+Hace de la app un archivo generado que editaste fuera de sus huecos (ownership@1, desde 0.1.51): `sb guard` deja de marcarlo, las comprobaciones semánticas de `sb verify` lo juzgan como error y `sb upgrade` le fusionará los cambios del framework. Escribe el texto del framework en `.solobrand/base/<archivo>` y cambia su entrada del manifiesto a `adopted`; súbelos en el mismo commit que la edición. Rechaza, sin escribir nada, una ruta protegida (`.github/**`, el manifiesto, `src/worker.ts`, secretos), un archivo que el generador no escribe, o un app.json que cambió desde el último `sb generate`. `--edited` adopta todos los generados editados fuera de sus huecos. La misma función se exporta como `adopt(fs, root, paths)` de `@solobrand/generator` para el Estudio.
+
 ### `sb dev` <Badge type="warning" text="en construcción" /> {#sb-dev}
 
 ```bash

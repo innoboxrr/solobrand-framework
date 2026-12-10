@@ -11,7 +11,7 @@ function io(extra: { isTTY?: boolean; env?: Record<string, string>; commands?: r
   return { out, err, io: { cwd: tempDir(), env: extra.env ?? {}, isTTY: extra.isTTY ?? false, stdout: (s: string) => out.push(s), stderr: (s: string) => err.push(s), ...(extra.commands ? { commands: extra.commands } : {}) } };
 }
 
-const CONTRACT = ['new', 'make:model', 'make:request', 'make:policy', 'make:migration', 'make:provider', 'make:middleware', 'make:test', 'make:plugin', 'make:theme', 'generate', 'import', 'verify', 'guard', 'audit', 'fix', 'huecos', 'edit', 'dev', 'migrate', 'test', 'build', 'deploy', 'add', 'outdated', 'upgrade', 'doctor'];
+const CONTRACT = ['new', 'make:model', 'make:request', 'make:policy', 'make:migration', 'make:provider', 'make:middleware', 'make:test', 'make:plugin', 'make:theme', 'generate', 'import', 'verify', 'guard', 'audit', 'fix', 'adopt', 'huecos', 'edit', 'dev', 'migrate', 'test', 'build', 'deploy', 'add', 'outdated', 'upgrade', 'doctor'];
 
 describe('the sb registry', () => {
   it('has every command of the contract, once, each with a translated description in es and en', () => {

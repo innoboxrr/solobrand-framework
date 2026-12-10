@@ -71,6 +71,7 @@ export {
   type HuecoScan,
 } from './engine/index.js';
 
+export { adopt, adoptWith, editedFiles, assertAdopted, type AdoptResult, type AdoptRefusal } from './ownership/adopt.js';
 export { OWNERSHIP_CONTRACT, PROTECTED_PATHS, BASE_DIR, MERGES_DIR, protectedPattern, isProtectedPath, basePath, mergePath, ownershipState, baseHash, type OwnershipState } from './ownership/ownership.js';
 export { sha256, skeletonHash, specHash, manifestEntry, buildManifest, serializeManifest, parseManifest, generatorVersion, GENERATOR_VERSION } from './manifest/index.js';
 

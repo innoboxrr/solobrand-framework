@@ -81,6 +81,10 @@ Reports files in `app/routes`, `app/http/requests` and `app/policies` that the m
 
 Regenerates the skeletons from `app.json`, keeping every hueco's code, and lists what it fixed and what remains.
 
+### `sb adopt <file…>` / `sb adopt --edited`
+
+Makes a generated file you edited outside its huecos the app's (ownership@1, since 0.1.51): `sb guard` stops reporting it, the semantic checks of `sb verify` judge it as errors, and `sb upgrade` will merge the framework's changes into it. It writes the framework's text to `.solobrand/base/<file>` and turns the file's manifest entry into `adopted`; commit both with the edit. It refuses, writing nothing, a protected path (`.github/**`, the manifest, `src/worker.ts`, secrets), a file the generator does not write, or an app.json that changed since the last `sb generate`. `--edited` adopts every generated file edited outside its huecos. The same function is exported as `adopt(fs, root, paths)` of `@solobrand/generator` for the Studio.
+
 ### `sb dev` <Badge type="warning" text="under construction" />
 
 Builds `web/` with the same Vite build as `sb build` into the folder `wrangler.jsonc` serves (`assets.directory`, `web/dist` in the template), then runs the Worker locally with a local D1 (`wrangler dev`, version 4 or later) on `http://localhost:8787`. The frontend is built once per run: run `sb dev` again to see frontend changes. It refuses an `assets.directory` that is not a build folder inside the app (Vite empties it first). It also writes a `.dev.vars` with a random `APP_KEY` when there is none.

@@ -210,6 +210,21 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     expect(await makeCheckCommand('verify', async () => [unchecked]).run(strict)).toBe(1);
   });
 
+  it('sb adopt --edited: guard is clean after; a protected path is refused (exit 1); no argument is a usage error', async () => {
+    const cwd = app();
+    await cmd('generate').run(makeCtx(cwd));
+    const file = join(cwd, 'app/policies/ServicePolicy.ts');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('update: (user, row) => owns(user, row)', 'update: (user, row) => owns(user, row) && row.id !== 0'));
+    expect(await cmd('guard').run(makeCtx(cwd))).toBe(1);
+    const ctx = makeCtx(cwd, [], { edited: true });
+    expect(await cmd('adopt').run(ctx)).toBe(0);
+    expect(ctx.text()).toContain('app/policies/ServicePolicy.ts');
+    expect(existsSync(join(cwd, '.solobrand/base/app/policies/ServicePolicy.ts'))).toBe(true);
+    expect(await cmd('guard').run(makeCtx(cwd))).toBe(0);
+    expect(await cmd('adopt').run(makeCtx(cwd, ['src/worker.ts']))).toBe(1);
+    expect(await cmd('adopt').run(makeCtx(cwd))).toBe(1);
+  });
+
   it('a check with injected findings prints them and reports them in --json data', async () => {
     const c = makeCheckCommand('audit', () => Promise.resolve([{ kind: 'hand_rolled_without_mark', path: 'a.ts', line: 1, message: 'm', messageKey: 'generator.spec_invalid', params: {} }]));
     const ctx = makeCtx(tempDir());

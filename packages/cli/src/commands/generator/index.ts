@@ -3,7 +3,7 @@
  * the generator (@solobrand/generator) on the app's real files.
  * Findings print as `path:line  message  [kind]`; any finding exits 1.
  */
-import { GENERATOR_VERSION, audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
+import { GENERATOR_VERSION, adopt, audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
@@ -204,6 +204,32 @@ export function makeFixCommand(fs?: FileSystem): Command {
   };
 }
 
+/** `sb adopt <file…>` / `sb adopt --edited` (P24-180): the app takes generated files over. */
+export function makeAdoptCommand(fs?: FileSystem): Command {
+  return {
+    name: 'adopt',
+    description: 'cli.adopt.description',
+    usage: 'sb adopt <file…> | sb adopt --edited',
+    async run(ctx) {
+      const edited = ctx.flags['edited'] === true;
+      if (!edited && ctx.args.length === 0) {
+        ctx.out.error(t('cli.adopt.usage'));
+        return 1;
+      }
+      const r = await adopt(fs ?? nodeFileSystem(), posixRoot(ctx.cwd), edited ? 'edited' : ctx.args.map((a) => a.replace(/\\/g, '/').replace(/^\.\//, '')));
+      setData(ctx, { adopted: r.adopted, already: r.already, refused: r.refused, written: r.written });
+      for (const p of r.already) ctx.out.info(t('cli.adopt.already', { path: p }));
+      if (r.refused.length > 0) {
+        for (const x of r.refused) ctx.out.error(renderMessage(`generator.adopt.${x.reason}`, { path: x.path }, locale()));
+        return 1;
+      }
+      if (r.adopted.length === 0) ctx.out.success(t('cli.adopt.nothing'));
+      else ctx.out.success(t('cli.adopt.done', { count: r.adopted.length, paths: r.adopted.join(', ') }));
+      return 0;
+    },
+  };
+}
+
 export const generatorCommands: readonly Command[] = [
   makeGenerateCommand('generate'),
   makeGenerateCommand('import'),
@@ -211,6 +237,7 @@ export const generatorCommands: readonly Command[] = [
   makeCheckCommand('guard', guard),
   makeCheckCommand('audit', audit),
   makeFixCommand(),
+  makeAdoptCommand(),
   makeHuecosCommand(),
   makeEditCommand(),
 ];
