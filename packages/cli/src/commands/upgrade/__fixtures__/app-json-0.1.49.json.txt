@@ -1,0 +1,14 @@
+{
+  "$schema": "https://solobrand.dev/schema/app.json",
+  "app": "{{app_name}}",
+  "framework": "^{{framework_version}}",
+  "locales": ["es", "en"],
+  "naming": "en",
+  "auth": {
+    "sessions": true,
+    "api_tokens": false,
+    "verify_email": false,
+    "registration": "open"
+  },
+  "models": {}
+}
