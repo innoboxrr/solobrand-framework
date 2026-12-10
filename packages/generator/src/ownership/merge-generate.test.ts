@@ -8,7 +8,7 @@ import { generate } from '../engine/index.js';
 import { memoryFileSystem } from '../engine/fs.js';
 import { parseManifest } from '../manifest/manifest.js';
 import { verify } from '../checks/checks.js';
-import { adopt } from './adopt.js';
+import { adopt, resolve } from './adopt.js';
 import { baseHash, basePath, mergePath, ownershipState } from './ownership.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -68,5 +68,26 @@ describe('generate merges into adopted files', () => {
     expect(fs.files.has(mergePath(POLICY))).toBe(false);
     expect(fs.files.get(basePath(POLICY))).toBe(generated);
     expect((await verify(fs, '')).filter((f) => f.path === POLICY)).toEqual([]);
+  });
+
+  it('resolve: the person keeps the framework line plus their own change; the base moves and the merge does not come back (A.4)', async () => {
+    const mine = '/** Deny by default, and the app says so its own way. */';
+    const { fs, generated } = await adopted((t) => t.replace(PREVIOUS, mine).replace(OLD_LINE, mine));
+    expect((await generate(spec, fs, { root: '' })).conflicts).toEqual([POLICY]);
+    // Not resolved yet: markers left in the file are refused, and so is a file with no merge.
+    fs.files.set(POLICY, fs.files.get(mergePath(POLICY)) ?? '');
+    expect((await resolve(fs, '', [POLICY])).refused).toEqual([{ path: POLICY, reason: 'markers_left' }]);
+    expect((await resolve(fs, '', ['app/policies/CustomerPolicy.ts'])).refused).toEqual([{ path: 'app/policies/CustomerPolicy.ts', reason: 'not_adopted' }]);
+    // The answer: the framework's line, with the app's own comment on it.
+    const answer = generated.replace(OLD_LINE, `${OLD_LINE} // mía`);
+    fs.files.set(POLICY, answer);
+    const r = await resolve(fs, '', [POLICY]);
+    expect(r).toMatchObject({ resolved: [POLICY], refused: [], removed: [mergePath(POLICY)] });
+    expect(fs.files.has(mergePath(POLICY))).toBe(false);
+    expect(fs.files.get(basePath(POLICY))).toBe(generated);
+    expect(await generate(spec, fs, { root: '' })).toMatchObject({ merged: [], conflicts: [] });
+    expect(fs.files.get(POLICY)).toBe(answer);
+    expect((await verify(fs, '')).filter((f) => f.path === POLICY)).toEqual([]);
+    expect((await resolve(fs, '', [POLICY])).refused).toEqual([{ path: POLICY, reason: 'no_merge' }]);
   });
 });

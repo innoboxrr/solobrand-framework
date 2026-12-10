@@ -3,7 +3,7 @@
  * the generator (@solobrand/generator) on the app's real files.
  * Findings print as `path:line  message  [kind]`; any finding exits 1.
  */
-import { GENERATOR_VERSION, adopt, audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
+import { GENERATOR_VERSION, adopt, resolve, audit, composeAppPlugins, fix, generate, generatorMessages, guard, readSpec, renderMessage, verify, type AppSpec, type CheckFinding, type EngineReport, type FileSystem, type Finding, type GeneratorMessageKey } from '@solobrand/generator';
 import type { Command, CommandContext } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { locale, t } from '../../output/messages.js';
@@ -232,6 +232,29 @@ export function makeAdoptCommand(fs?: FileSystem): Command {
   };
 }
 
+/** `sb resolve <file…>` (P24-180): the person resolved a merge; the file as it is now is the answer. */
+export function makeResolveCommand(fs?: FileSystem): Command {
+  return {
+    name: 'resolve',
+    description: 'cli.resolve.description',
+    usage: 'sb resolve <file…>',
+    async run(ctx) {
+      if (ctx.args.length === 0) {
+        ctx.out.error(t('cli.resolve.usage'));
+        return 1;
+      }
+      const r = await resolve(fs ?? nodeFileSystem(), posixRoot(ctx.cwd), ctx.args.map((a) => a.replace(/\\/g, '/').replace(/^\.\//, '')));
+      setData(ctx, { resolved: r.resolved, refused: r.refused, written: r.written, removed: r.removed });
+      if (r.refused.length > 0) {
+        for (const x of r.refused) ctx.out.error(renderMessage(`generator.resolve.${x.reason}`, { path: x.path }, locale()));
+        return 1;
+      }
+      ctx.out.success(t('cli.resolve.done', { count: r.resolved.length, paths: r.resolved.join(', ') }));
+      return 0;
+    },
+  };
+}
+
 export const generatorCommands: readonly Command[] = [
   makeGenerateCommand('generate'),
   makeGenerateCommand('import'),
@@ -240,6 +263,7 @@ export const generatorCommands: readonly Command[] = [
   makeCheckCommand('audit', audit),
   makeFixCommand(),
   makeAdoptCommand(),
+  makeResolveCommand(),
   makeHuecosCommand(),
   makeEditCommand(),
 ];
