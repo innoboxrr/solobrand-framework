@@ -1,5 +1,11 @@
 # @solobrand/validation
 
+## 0.1.47
+
+### Patch Changes
+
+- @solobrand/core@0.1.47
+
 ## 0.1.46
 
 ### Patch Changes
