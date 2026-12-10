@@ -1,5 +1,15 @@
 # @solobrand/buyers
 
+## 0.1.53
+
+### Patch Changes
+
+- @solobrand/auth@0.1.53
+- @solobrand/core@0.1.53
+- @solobrand/db@0.1.53
+- @solobrand/http@0.1.53
+- @solobrand/platform@0.1.53
+
 ## 0.1.52
 
 ### Patch Changes
