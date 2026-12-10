@@ -1,0 +1,232 @@
+{
+  "contract": "ownership@1",
+  "about": "Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a \"/\" matches the whole repository-relative POSIX path, one without matches the file name at any depth; \"**/\" is any number of leading segments (and \"/**\" anything below), \"*\" any characters inside one segment; case-sensitive. A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework's last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. The Studio uses this as a warning; `sb guard` and SoloBrand's push check are the authority.",
+  "protected": [
+    ".github/**",
+    ".solobrand/manifest.json",
+    "src/worker.ts",
+    ".dev.vars*",
+    ".env*",
+    "*.pem"
+  ],
+  "base_dir": ".solobrand/base",
+  "merges_dir": ".solobrand/merges",
+  "paths": [
+    {
+      "path": ".github/workflows/solobrand-build.yml",
+      "protected": ".github/**"
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "protected": ".github/**"
+    },
+    {
+      "path": "docs/.github/x.yml",
+      "protected": null
+    },
+    {
+      "path": ".solobrand/manifest.json",
+      "protected": ".solobrand/manifest.json"
+    },
+    {
+      "path": ".solobrand/base/app/routes/index.ts",
+      "protected": null
+    },
+    {
+      "path": "src/worker.ts",
+      "protected": "src/worker.ts"
+    },
+    {
+      "path": "web/src/worker.ts",
+      "protected": null
+    },
+    {
+      "path": ".dev.vars",
+      "protected": ".dev.vars*"
+    },
+    {
+      "path": ".dev.vars.production",
+      "protected": ".dev.vars*"
+    },
+    {
+      "path": "config/.env.local",
+      "protected": ".env*"
+    },
+    {
+      "path": ".env",
+      "protected": ".env*"
+    },
+    {
+      "path": "keys/server.pem",
+      "protected": "*.pem"
+    },
+    {
+      "path": "server.pem.txt",
+      "protected": null
+    },
+    {
+      "path": "app/routes/index.ts",
+      "protected": null
+    },
+    {
+      "path": "wrangler.jsonc",
+      "protected": null
+    },
+    {
+      "path": "package.json",
+      "protected": null
+    }
+  ],
+  "locations": [
+    {
+      "path": "app/routes/index.ts",
+      "base": ".solobrand/base/app/routes/index.ts",
+      "merge": ".solobrand/merges/app/routes/index.ts"
+    }
+  ],
+  "states": [
+    {
+      "name": "protected wins over any entry",
+      "path": "src/worker.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "generated",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ]
+      },
+      "current": "// Generated\nexport const x = 1;\n// @hueco a\n// @fin-hueco\n",
+      "merge_pending": false,
+      "state": "protected"
+    },
+    {
+      "name": "no manifest entry: the app’s",
+      "path": "app/services/pricing.ts",
+      "entry": null,
+      "current": "export {};\n",
+      "merge_pending": false,
+      "state": "app"
+    },
+    {
+      "name": "once: the app’s",
+      "path": "config/app.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "once",
+        "generator": "config",
+        "huecos": []
+      },
+      "current": "changed\n",
+      "merge_pending": false,
+      "state": "app"
+    },
+    {
+      "name": "generated, untouched",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "generated",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ]
+      },
+      "current": "// Generated\nexport const x = 1;\n// @hueco a\n// @fin-hueco\n",
+      "merge_pending": false,
+      "state": "generated"
+    },
+    {
+      "name": "generated, code inside a hueco",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "generated",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ]
+      },
+      "current": "// Generated\nexport const x = 1;\n// @hueco a\nmine();\n// @fin-hueco\n",
+      "merge_pending": false,
+      "state": "generated"
+    },
+    {
+      "name": "generated, crlf only",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "generated",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ]
+      },
+      "current": "// Generated\r\nexport const x = 1;\r\n// @hueco a\r\n// @fin-hueco\r\n",
+      "merge_pending": false,
+      "state": "generated"
+    },
+    {
+      "name": "generated, edited outside its huecos",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "generated",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ]
+      },
+      "current": "// Generated\nexport const x = 2;\n// @hueco a\n// @fin-hueco\n",
+      "merge_pending": false,
+      "state": "edited"
+    },
+    {
+      "name": "generated, missing on disk",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "generated",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ]
+      },
+      "current": null,
+      "merge_pending": false,
+      "state": "generated"
+    },
+    {
+      "name": "adopted",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "adopted",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ],
+        "base": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e"
+      },
+      "current": "anything\n",
+      "merge_pending": false,
+      "state": "adopted"
+    },
+    {
+      "name": "adopted, a merge waits",
+      "path": "app/routes/index.ts",
+      "entry": {
+        "hash": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e",
+        "kind": "adopted",
+        "generator": "routes",
+        "huecos": [
+          "a"
+        ],
+        "base": "52deff5830eb464247c0aa1533d9628bd896a6aef8ac59f3833b4ef9f86fc86e"
+      },
+      "current": "anything\n",
+      "merge_pending": true,
+      "state": "merge_pending"
+    }
+  ]
+}

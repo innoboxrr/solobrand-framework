@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MANIFEST_PATH, type AppSpec, type GeneratedFile, type PieceGenerator } from '../contracts.js';
-import { parseManifest, sha256 } from '../manifest/manifest.js';
+import { parseManifest, serializeManifest, sha256 } from '../manifest/manifest.js';
 import { GENERATOR_VERSION } from '../manifest/version.js';
 import { canonicalJson } from '../spec/canonical.js';
 import { generate, generateWith, orphanPath } from './generate.js';
@@ -163,6 +163,22 @@ describe('generate', () => {
     expect(m?.files['app/Product.ts']).toEqual({ hash: await sha256(emptyHuecos(file)), kind: 'generated', generator: 'fake', huecos: ['name.body', 'total.body'] });
     expect(m?.files['README.md']?.kind).toBe('once');
     expect(fs.files.get(MANIFEST_PATH)?.endsWith('\n')).toBe(true);
+  });
+
+  it('an adopted file (ownership@1) is left as the app wrote it, and keeps its manifest entry', async () => {
+    const fs = memoryFileSystem();
+    await generateWith(spec(), fs, { root: '' }, [fake]);
+    const m = parseManifest(fs.files.get(MANIFEST_PATH) ?? null);
+    const entry = m?.files['app/Product.ts'];
+    if (m === null || entry === undefined) throw new Error('no manifest');
+    const adopted = { ...entry, kind: 'adopted' as const, base: 'b'.repeat(64) };
+    fs.files.set(MANIFEST_PATH, serializeManifest({ ...m, files: { ...m.files, 'app/Product.ts': adopted } }));
+    fs.files.set('app/Product.ts', 'the app rewrote this file\n');
+    const r = await generateWith(spec(), fs, { root: '' }, [fake]);
+    expect(r.refused).toEqual([]);
+    expect(r.unchanged).toContain('app/Product.ts');
+    expect(fs.files.get('app/Product.ts')).toBe('the app rewrote this file\n');
+    expect(parseManifest(fs.files.get(MANIFEST_PATH) ?? null)?.files['app/Product.ts']).toEqual(adopted);
   });
 
   it('runs the registered pieces (backend) on the bookings fixture, byte-identical twice', async () => {

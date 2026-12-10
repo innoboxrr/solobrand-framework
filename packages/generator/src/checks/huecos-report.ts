@@ -31,8 +31,11 @@ export interface HuecoInfo {
 
 export interface HuecosFile {
   readonly path: string;
-  /** `generated`: rewritten on every `sb generate`, only its huecos are the app's. `once`: written once, then the app's. */
-  readonly kind: 'generated' | 'once';
+  /**
+   * `generated`: rewritten on every `sb generate`, only its huecos are the app's. `once`: written once,
+   * then the app's. `adopted`: a generated file the app took over (ownership@1); every line is the app's.
+   */
+  readonly kind: 'generated' | 'once' | 'adopted';
   /** False when the file is in the manifest but not on disk. */
   readonly exists: boolean;
   readonly huecos: readonly HuecoInfo[];
@@ -79,7 +82,7 @@ export async function huecosReport(fs: FileSystem, root: string): Promise<Huecos
   for (const path of Object.keys(manifest.files).sort()) {
     const entry = manifest.files[path];
     if (entry === undefined) continue;
-    const kind = entry.kind === 'once' ? 'once' : 'generated';
+    const kind = entry.kind;
     const text = await fs.read(joinPath(root, path));
     if (text === null) {
       files.push({ path, kind, exists: false, huecos: [], problems: [], unknown: [], missing: [...entry.huecos], edited: false });

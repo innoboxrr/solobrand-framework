@@ -114,11 +114,19 @@ export interface PieceGenerator {
   generate(app: AppSpec, model: { name: string; spec: ModelSpec } | null): GeneratedFile[];
 }
 
+/**
+ * A manifest entry's kind: what the generator writes (`generated`, `once`), or `adopted`: a generated
+ * file the app took over by editing it outside its huecos (ownership@1, P24-180).
+ */
+export type ManifestKind = FileKind | 'adopted';
+
 export interface ManifestEntry {
-  readonly hash: string; // sha256 of contents with huecos emptied
-  readonly kind: FileKind;
+  readonly hash: string; // sha256 of contents with huecos emptied (adopted: of the framework's last text)
+  readonly kind: ManifestKind;
   readonly generator: string;
   readonly huecos: readonly string[];
+  /** Adopted only: sha256 (LF) of the framework's last text, kept in `.solobrand/base/<path>`. */
+  readonly base?: string;
 }
 
 export interface Manifest {

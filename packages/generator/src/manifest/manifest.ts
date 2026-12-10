@@ -3,7 +3,7 @@
  * contents with huecos emptied, its kind, generator and hueco names; plus the
  * sha256 of app.json (canonical) and the generator version that wrote it.
  */
-import type { FileKind, GeneratedFile, Manifest, ManifestEntry } from '../contracts.js';
+import type { GeneratedFile, Manifest, ManifestEntry, ManifestKind } from '../contracts.js';
 import { emptyHuecos, scanHuecos, toLf } from '../engine/huecos.js';
 import { canonicalJson } from '../spec/canonical.js';
 import { GENERATOR_VERSION } from './version.js';
@@ -48,12 +48,12 @@ export function serializeManifest(m: Manifest): string {
   const files: Record<string, ManifestEntry> = {};
   for (const path of Object.keys(m.files).sort()) {
     const e = m.files[path];
-    if (e) files[path] = { hash: e.hash, kind: e.kind, generator: e.generator, huecos: [...e.huecos] };
+    if (e) files[path] = { hash: e.hash, kind: e.kind, generator: e.generator, huecos: [...e.huecos], ...(e.kind === 'adopted' && e.base !== undefined ? { base: e.base } : {}) };
   }
   return `${JSON.stringify({ version: m.version, framework: m.framework, spec: m.spec, files }, null, 2)}\n`;
 }
 
-const KINDS: readonly FileKind[] = ['generated', 'once'];
+const KINDS: readonly ManifestKind[] = ['generated', 'once', 'adopted'];
 
 /** Parses a manifest; `null` when missing, unreadable or not version 1. */
 export function parseManifest(text: string | null): Manifest | null {
@@ -73,7 +73,8 @@ export function parseManifest(text: string | null): Manifest | null {
     const e = v as Record<string, unknown>;
     const kind = KINDS.find((k) => k === e.kind);
     if (typeof e.hash !== 'string' || !kind || typeof e.generator !== 'string' || !Array.isArray(e.huecos)) return null;
-    files[path] = { hash: e.hash, kind, generator: e.generator, huecos: e.huecos.filter((h): h is string => typeof h === 'string') };
+    if (kind === 'adopted' && typeof e.base !== 'string') return null;
+    files[path] = { hash: e.hash, kind, generator: e.generator, huecos: e.huecos.filter((h): h is string => typeof h === 'string'), ...(kind === 'adopted' ? { base: e.base as string } : {}) };
   }
   return { version: 1, framework: r.framework, spec: r.spec, files };
 }

@@ -191,7 +191,14 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   // run is known to be allowed (AUD-41) and every target to land inside the app (SEC-019).
   const writes: PendingWrite[] = [];
 
+  // An adopted file is the app's (ownership@1): left as it is until the three-way merge lands.
+  const adopted = new Set(planned.filter((p) => previous?.files[p.file.path]?.kind === 'adopted' && p.current !== null).map((p) => p.file.path));
+
   for (const p of planned) {
+    if (adopted.has(p.file.path)) {
+      unchanged.push(p.file.path);
+      continue;
+    }
     for (const o of p.orphans) {
       // An empty hueco holds no code: nothing to keep.
       if (o.lines.every((l) => l.trim() === '')) continue;
@@ -231,7 +238,8 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   if (refused.length > 0) return { written: [], unchanged, skipped, orphans: [], obsolete, files: files.map((f) => f.path), refused };
 
   // The manifest describes the files as they now are on disk (once files: as they were generated).
-  const manifest = await buildManifest(spec, files);
+  const built = await buildManifest(spec, files);
+  const manifest = adopted.size === 0 ? built : { ...built, files: Object.fromEntries(Object.entries(built.files).map(([path, e]) => [path, adopted.has(path) ? (previous?.files[path] ?? e) : e])) };
   const text = serializeManifest(manifest);
   const manifestPath = joinPath(root, MANIFEST_PATH);
   if ((await fs.read(manifestPath)) !== text) {

@@ -13,6 +13,7 @@
     },
     "./schema/app.schema.json": "./schema/app.schema.json",
     "./conformance/huecos.json": "./conformance/huecos.json",
+    "./conformance/ownership.json": "./conformance/ownership.json",
     "./package.json": "./package.json"
   },
   "files": [
