@@ -1,5 +1,20 @@
 # @solobrand/cli
 
+## 0.1.49
+
+### Patch Changes
+
+- 15f57cc: `sb deploy` uploads nothing: it posted to `/api/v1/apps/{app}/bundles`, which SoloBrand does not have. SoloBrand deploys an app itself, from a push to main (once its checks pass) or from the Studio, so the command says so and exits 1 (a script that still calls it never reads a deploy as a success). The upload code, `templates/github-actions/solobrand-deploy.yml` and the template's `deploy` script are gone; `sb build`, `verifyBuild` and `parseBundle` stay. Docs en/es.
+- ced1704: `sb verify --strict` and `sb guard --strict` (P24-180): a check that could not run (`semantic_unchecked`) fails instead of passing, for SoloBrand's own verifier, and the `--json` data carries `framework`, the generator version that judged.
+
+  `conformance/ownership.json` adds `manifest_entries`: how a manifest entry is read (an `adopted` entry needs `base`; an unknown kind or a refused entry refuses the whole manifest), so SoloBrand's FileOwnership reads `adopted` exactly as `parseManifest`.
+
+- Updated dependencies [ced1704]
+  - @solobrand/generator@0.1.49
+  - @solobrand/core@0.1.49
+  - @solobrand/db@0.1.49
+  - @solobrand/plugins@0.1.49
+
 ## 0.1.48
 
 ### Patch Changes
