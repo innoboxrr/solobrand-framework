@@ -12,7 +12,7 @@ import { lintHuecos } from './lint.js';
 import { checkPageSecurity } from './page-security.js';
 import { checkSchemaIdentifiers } from './schema-english.js';
 import { checkSemantics } from './semantic.js';
-import { mergePath } from '../ownership/ownership.js';
+import { baseHash, basePath, mergePath } from '../ownership/ownership.js';
 import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
 
 /**
@@ -51,8 +51,17 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
     const entry = manifest.files[f.path];
     if (!entry) out.push(finding('stale', f.path, 'generator.finding.not_generated'));
     else if (entry.kind === 'adopted') {
-      // An adopted file is the app's: what is left is a merge that waits for a person (P24-180).
-      if ((await fs.read(joinPath(root, mergePath(f.path)))) !== null) out.push(finding('merge_pending', f.path, 'generator.finding.merge_pending', { merge: mergePath(f.path), path: f.path }));
+      // An adopted file is the app's (P24-180). The manifest must still tell the truth: only a
+      // generated file is adopted, and its base is the framework's text the entry records.
+      const base = await fs.read(joinPath(root, basePath(f.path)));
+      if (f.kind !== 'generated' || base === null || (await baseHash(base)) !== entry.base || (await skeletonHash(base)) !== entry.hash) {
+        out.push(finding('manifest_mismatch', f.path, 'generator.finding.manifest_mismatch', { kind: entry.kind }));
+      } else if ((await fs.read(joinPath(root, mergePath(f.path)))) !== null) {
+        out.push(finding('merge_pending', f.path, 'generator.finding.merge_pending', { merge: mergePath(f.path), path: f.path }));
+      } else if (entry.hash !== (await skeletonHash(f.contents))) out.push(finding('stale', f.path, 'generator.finding.stale'));
+    } else if (entry.kind !== f.kind) {
+      // A generated file listed as `once` would escape guard without being adopted.
+      out.push(finding('manifest_mismatch', f.path, 'generator.finding.manifest_mismatch', { kind: entry.kind }));
     } else if (f.kind === 'generated' && entry.hash !== (await skeletonHash(f.contents))) out.push(finding('stale', f.path, 'generator.finding.stale'));
   }
   for (const path of Object.keys(manifest.files)) if (!produced.has(path)) out.push(finding('stale', path, 'generator.finding.obsolete'));

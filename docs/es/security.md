@@ -290,6 +290,7 @@ revisa esas garantías en el código, con el `typescript` de la app:
 | `fk_unscoped` | Un request de alta o edición cuya regla para una llave a un modelo con dueño no lleva `ownedBy(…)`: la fila podría apuntar a la de otro usuario. |
 | `query_unscoped` | Un request de un modelo con dueño que lista sin `.ownedBy(dueño, …)`, edita o borra sin él, o inserta sin tomar el dueño de la sesión. |
 | `security_tests_missing` | Un archivo de pruebas adoptado que perdió una prueba de seguridad que escribe el generador (401 a un invitado, 404 a otro usuario, dueño desde la sesión, llaves a filas del mismo usuario). |
+| `manifest_mismatch` | Desde 0.1.57: el manifiesto dice lo que la generación no — un archivo generado listado como `once` (que se saltaría guard) o una entrada adoptada cuya base falta o no es el texto que registra. Con esto, un `sb verify --strict` limpio prueba que el manifiesto es el que escribieron `sb generate`, `sb adopt` y `sb resolve`, y SoloBrand puede aceptar un push que lo cambie. |
 | `semantic_unchecked` | No pudieron correr (no hay `typescript`): aviso. |
 
 Son error en un archivo adoptado, y en todo con `--strict` (desde 0.1.50: lo que corre SoloBrand antes de desplegar un push, para que un push o el chat del Estudio no abra una ruta ni se salte `authorize` por accidente). Sin `--strict`, el código propio de la app recibe avisos y sus rutas a mano no se juzgan.

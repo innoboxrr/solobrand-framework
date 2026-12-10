@@ -214,6 +214,7 @@ on the code itself, with the app's `typescript`:
 | `fk_unscoped` | A store/update request whose rule for a key to an owned model lacks `ownedBy(…)`: the row could point at another user's row. |
 | `query_unscoped` | An owned model's request that lists without `.ownedBy(owner, …)`, updates or deletes without it, or inserts without setting the owner from the session. |
 | `security_tests_missing` | An adopted test file that lost a security test the generator writes (401 for a guest, 404 for another user, owner from the session, keys to the same user's rows). |
+| `manifest_mismatch` | Since 0.1.57: the manifest says what the generation does not — a generated file listed as `once` (which would escape guard), or an adopted entry whose base file is missing or is not the text the entry records. With it, a clean `sb verify --strict` proves the manifest is what `sb generate`, `sb adopt` and `sb resolve` wrote, so SoloBrand can accept a push that changes it. |
 | `semantic_unchecked` | The checks could not run (no `typescript`): advisory. |
 
 They are errors in an adopted file, and everywhere with `--strict` (since 0.1.50: what SoloBrand runs before it deploys a push, so a push or the Studio's chat cannot open a route or skip `authorize` by accident). Without `--strict`, the app's own code gets advisories and its hand routes are not judged.

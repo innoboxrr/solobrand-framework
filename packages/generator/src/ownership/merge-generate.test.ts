@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { MANIFEST_PATH, type AppSpec } from '../contracts.js';
 import { generate } from '../engine/index.js';
 import { memoryFileSystem } from '../engine/fs.js';
-import { parseManifest } from '../manifest/manifest.js';
+import { parseManifest, serializeManifest, skeletonHash } from '../manifest/manifest.js';
 import { verify } from '../checks/checks.js';
 import { adopt, resolve } from './adopt.js';
 import { baseHash, basePath, mergePath, ownershipState } from './ownership.js';
@@ -30,6 +30,11 @@ async function adopted(appEdit: (text: string) => string) {
   const older = generated.replace(OLD_LINE, PREVIOUS);
   fs.files.set(basePath(POLICY), older);
   fs.files.set(POLICY, appEdit(older));
+  // …and the manifest recorded that older base, as an older adopt would have.
+  const m = parseManifest(fs.files.get(MANIFEST_PATH) ?? null);
+  const entry = m?.files[POLICY];
+  if (m === null || entry === undefined) throw new Error('no manifest');
+  fs.files.set(MANIFEST_PATH, serializeManifest({ ...m, files: { ...m.files, [POLICY]: { ...entry, hash: await skeletonHash(older), base: await baseHash(older) } } }));
   return { fs, generated };
 }
 

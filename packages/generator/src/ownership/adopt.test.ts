@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { guard } from '../checks/checks.js';
+import { guard, verify } from '../checks/checks.js';
 import { MANIFEST_PATH, type AppSpec } from '../contracts.js';
 import { generate } from '../engine/index.js';
 import { memoryFileSystem } from '../engine/fs.js';
-import { parseManifest, skeletonHash } from '../manifest/manifest.js';
+import { parseManifest, serializeManifest, skeletonHash } from '../manifest/manifest.js';
 import { adopt } from './adopt.js';
 import { baseHash, basePath, ownershipState } from './ownership.js';
 
@@ -65,5 +65,21 @@ describe('adopt', () => {
     fs.files.set(path, withHueco.replace('override readonly status = 201;', 'override readonly status = 200;'));
     expect((await adopt(fs, '', [path])).adopted).toEqual([path]);
     expect(fs.files.get(basePath(path))).toBe(withHueco);
+  });
+
+  it('verify catches a hand-edited manifest: a generated file listed as once, or an adopted entry whose base does not match', async () => {
+    const fs = await app();
+    const m = parseManifest(fs.files.get(MANIFEST_PATH) ?? null);
+    const entry = m?.files[POLICY];
+    if (m === null || entry === undefined) throw new Error('no manifest');
+    fs.files.set(MANIFEST_PATH, serializeManifest({ ...m, files: { ...m.files, [POLICY]: { ...entry, kind: 'once' } } }));
+    expect((await verify(fs, '')).filter((f) => f.path === POLICY).map((f) => f.kind)).toEqual(['manifest_mismatch']);
+    fs.files.set(MANIFEST_PATH, serializeManifest({ ...m, files: { ...m.files, [POLICY]: { ...entry, kind: 'adopted', base: 'b'.repeat(64) } } }));
+    expect((await verify(fs, '')).filter((f) => f.path === POLICY).map((f) => f.kind)).toEqual(['manifest_mismatch']);
+    // The real thing: adopt writes a manifest verify accepts.
+    fs.files.set(MANIFEST_PATH, serializeManifest(m));
+    fs.files.set(POLICY, (fs.files.get(POLICY) ?? '').replace('index: () => true,', 'index: (user) => user.id > 0,'));
+    await adopt(fs, '', [POLICY]);
+    expect((await verify(fs, '')).filter((f) => f.path === POLICY)).toEqual([]);
   });
 });

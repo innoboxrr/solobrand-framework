@@ -163,6 +163,7 @@ export type FindingKind =
   | 'fk_unscoped' // verify (P24-180): a key to an owned model validated without ownedBy(…)
   | 'query_unscoped' // verify (P24-180): an owned model listed, written or inserted outside the owner's rows
   | 'security_tests_missing' // verify (P24-180): an adopted test file lost a generated security test
+  | 'manifest_mismatch' // verify (P24-180): the manifest says something the generation does not (a kind, an adopted file's base)
   | 'merge_pending' // verify (P24-180): an adopted file's merge with the framework's change waits in .solobrand/merges
   | 'semantic_unchecked' // verify (advisory): the semantic checks could not run (no typescript)
   | 'spec_invalid';
