@@ -22,7 +22,7 @@
  *    writes, all of them are checked before the first one (SEC-019).
  */
 import { AppError } from '@solobrand/core';
-import { MANIFEST_PATH, type AppSpec, type FileSystem, type GenerateOptions, type GenerateReport, type GeneratedFile, type Manifest, type PieceGenerator } from '../contracts.js';
+import { MANIFEST_PATH, type AppSpec, type FileSystem, type GenerateOptions, type GenerateReport, type GeneratedFile, type Manifest, type ManifestEntry, type PieceGenerator } from '../contracts.js';
 import { finding, type CheckFinding } from '../checks/support.js';
 import { buildManifest, parseManifest, serializeManifest, skeletonHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
@@ -30,6 +30,8 @@ import { APP_COMPOSITION, appPluginsPiece, discoverAppPlugins } from '../plugins
 import { specError, validateSpec } from '../spec/parse.js';
 import { isConfined, isSafeRelativePath, joinPath, writeUnder } from './fs.js';
 import { huecoBodies, restoreHuecos, scanHuecos, toLf } from './huecos.js';
+import { merge3 } from './merge.js';
+import { baseHash, basePath, mergePath } from '../ownership/ownership.js';
 
 export const ORPHANS_DIR = '.solobrand/orphans';
 
@@ -66,6 +68,10 @@ export interface EngineReport extends GenerateReport {
    * orphans and regenerate it).
    */
   readonly refused: readonly CheckFinding[];
+  /** Adopted files the framework's change merged into cleanly (P24-180). */
+  readonly merged: readonly string[];
+  /** Adopted files whose merge conflicts: the file is left as it is and the merge waits in `.solobrand/merges/<path>`. */
+  readonly conflicts: readonly string[];
 }
 
 export interface PlannedFile {
@@ -194,9 +200,39 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   // An adopted file is the app's (ownership@1): left as it is until the three-way merge lands.
   const adopted = new Set(planned.filter((p) => previous?.files[p.file.path]?.kind === 'adopted' && p.current !== null).map((p) => p.file.path));
 
+  // Adopted files: the framework's change since the base is merged into the app's text (three-way).
+  const merged: string[] = [];
+  const conflicts: string[] = [];
+  const removes: string[] = [];
+  const adoptedEntries = new Map<string, ManifestEntry>();
+  for (const p of planned) {
+    const path = p.file.path;
+    const prev = previous?.files[path];
+    if (!adopted.has(path) || prev === undefined || p.current === null) continue;
+    adoptedEntries.set(path, prev);
+    const next = p.contents ?? p.file.contents;
+    const base = await fs.read(joinPath(root, basePath(path)));
+    if (base === null || toLf(base) === toLf(next)) continue;
+    const r = merge3(base, p.current, next);
+    if (!r.clean) {
+      conflicts.push(path);
+      writes.push({ path: mergePath(path), contents: r.text });
+      continue;
+    }
+    const text = withEolOf(r.text, p.current);
+    if (text !== p.current) {
+      merged.push(path);
+      writes.push({ path, contents: text });
+    }
+    writes.push({ path: basePath(path), contents: next });
+    adoptedEntries.set(path, { ...prev, hash: await skeletonHash(next), huecos: scanHuecos(next).huecos.map((h) => h.name), base: await baseHash(next) });
+    if ((await fs.read(joinPath(root, mergePath(path)))) !== null) removes.push(mergePath(path));
+  }
+
   for (const p of planned) {
     if (adopted.has(p.file.path)) {
-      unchanged.push(p.file.path);
+      if (merged.includes(p.file.path)) written.push(p.file.path);
+      else unchanged.push(p.file.path);
       continue;
     }
     for (const o of p.orphans) {
@@ -235,11 +271,11 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
     }
   }
 
-  if (refused.length > 0) return { written: [], unchanged, skipped, orphans: [], obsolete, files: files.map((f) => f.path), refused };
+  if (refused.length > 0) return { written: [], unchanged, skipped, orphans: [], obsolete, files: files.map((f) => f.path), refused, merged: [], conflicts: [] };
 
   // The manifest describes the files as they now are on disk (once files: as they were generated).
   const built = await buildManifest(spec, files);
-  const manifest = adopted.size === 0 ? built : { ...built, files: Object.fromEntries(Object.entries(built.files).map(([path, e]) => [path, adopted.has(path) ? (previous?.files[path] ?? e) : e])) };
+  const manifest = adopted.size === 0 ? built : { ...built, files: Object.fromEntries(Object.entries(built.files).map(([path, e]) => [path, adoptedEntries.get(path) ?? e])) };
   const text = serializeManifest(manifest);
   const manifestPath = joinPath(root, MANIFEST_PATH);
   if ((await fs.read(manifestPath)) !== text) {
@@ -252,9 +288,11 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   if (!dryRun) {
     if (isConfined(fs)) for (const w of writes) await fs.assertInside(root, w.path);
     for (const w of writes) await writeUnder(fs, root, w.path, w.contents);
+    // A merge that waited for a person and now merges cleanly is done.
+    if (fs.remove !== undefined) for (const path of removes) await fs.remove(joinPath(root, path));
   }
 
-  return { written, unchanged, skipped, orphans, obsolete, files: files.map((f) => f.path), refused };
+  return { written, unchanged, skipped, orphans, obsolete, files: files.map((f) => f.path), refused, merged, conflicts };
 }
 
 /** What `composeAppPlugins` did. */

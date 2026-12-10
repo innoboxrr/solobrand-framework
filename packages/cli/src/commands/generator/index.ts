@@ -94,6 +94,8 @@ export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFile
   }
   for (const p of report.written) ctx.out.info(`  ${dryRun ? '~' : '+'} ${p}`);
   for (const o of report.orphans) ctx.out.warn(t('cli.generate.orphan', { path: o.path, name: o.name, orphan: o.orphan }));
+  for (const p of report.merged) ctx.out.info(t('cli.generate.merged', { path: p }));
+  for (const p of report.conflicts) ctx.out.warn(t('cli.generate.conflict', { path: p, merge: `.solobrand/merges/${p}` }));
   let pruned: readonly string[] = [];
   // This run's obsolete files and the ones left by an earlier «no» (the manifest no longer lists those).
   const candidates = dryRun ? report.obsolete : [...new Set([...report.obsolete, ...(await readPending(ctx.cwd))])].sort();
@@ -122,7 +124,7 @@ export async function runGenerate(ctx: CommandContext, fs: FileSystem = nodeFile
   ctx.out.success(
     t(dryRun ? 'cli.generate.dry_run' : 'cli.generate.done', { written: report.written.length, unchanged: report.unchanged.length, skipped: report.skipped.length }),
   );
-  setData(ctx, { dryRun, written: report.written, unchanged: report.unchanged, skipped: report.skipped, orphans: report.orphans, obsolete: candidates, pruned });
+  setData(ctx, { dryRun, written: report.written, unchanged: report.unchanged, skipped: report.skipped, orphans: report.orphans, obsolete: candidates, pruned, merged: report.merged, conflicts: report.conflicts });
   return { code: 0, report };
 }
 

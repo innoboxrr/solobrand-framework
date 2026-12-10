@@ -94,6 +94,11 @@ export class MemoryFileSystem implements FileSystem {
     this.files.delete(joinPath(path));
   }
 
+  remove(path: string): Promise<void> {
+    this.files.delete(joinPath(path));
+    return Promise.resolve();
+  }
+
   /** A sorted snapshot, for byte-for-byte comparisons in tests. */
   snapshot(): Record<string, string> {
     return Object.fromEntries([...this.files.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));

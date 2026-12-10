@@ -1,5 +1,5 @@
 /** The generator's FileSystem port on top of node:fs (absolute or cwd-relative POSIX paths). */
-import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ConfinedFileSystem } from '@solobrand/generator';
 
@@ -85,6 +85,9 @@ export function nodeFileSystem(): ConfinedFileSystem {
     async write(path, contents) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, contents);
+    },
+    async remove(path) {
+      await rm(path, { force: true });
     },
     async list(dir) {
       const out: string[] = [];

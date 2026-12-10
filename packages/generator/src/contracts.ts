@@ -163,6 +163,7 @@ export type FindingKind =
   | 'fk_unscoped' // verify (P24-180): a key to an owned model validated without ownedBy(…)
   | 'query_unscoped' // verify (P24-180): an owned model listed, written or inserted outside the owner's rows
   | 'security_tests_missing' // verify (P24-180): an adopted test file lost a generated security test
+  | 'merge_pending' // verify (P24-180): an adopted file's merge with the framework's change waits in .solobrand/merges
   | 'semantic_unchecked' // verify (advisory): the semantic checks could not run (no typescript)
   | 'spec_invalid';
 
@@ -192,4 +193,6 @@ export interface FileSystem {
   read(path: string): Promise<string | null>;
   write(path: string, contents: string): Promise<void>;
   list(dir: string): Promise<string[]>;
+  /** Deletes a file if it exists (a merge a later run resolved). Optional: without it the file stays. */
+  remove?(path: string): Promise<void>;
 }

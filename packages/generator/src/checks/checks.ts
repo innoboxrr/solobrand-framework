@@ -12,6 +12,7 @@ import { lintHuecos } from './lint.js';
 import { checkPageSecurity } from './page-security.js';
 import { checkSchemaIdentifiers } from './schema-english.js';
 import { checkSemantics } from './semantic.js';
+import { mergePath } from '../ownership/ownership.js';
 import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
 
 /**
@@ -49,7 +50,10 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
     produced.add(f.path);
     const entry = manifest.files[f.path];
     if (!entry) out.push(finding('stale', f.path, 'generator.finding.not_generated'));
-    else if (f.kind === 'generated' && entry.hash !== (await skeletonHash(f.contents))) out.push(finding('stale', f.path, 'generator.finding.stale'));
+    else if (entry.kind === 'adopted') {
+      // An adopted file is the app's: what is left is a merge that waits for a person (P24-180).
+      if ((await fs.read(joinPath(root, mergePath(f.path)))) !== null) out.push(finding('merge_pending', f.path, 'generator.finding.merge_pending', { merge: mergePath(f.path) }));
+    } else if (f.kind === 'generated' && entry.hash !== (await skeletonHash(f.contents))) out.push(finding('stale', f.path, 'generator.finding.stale'));
   }
   for (const path of Object.keys(manifest.files)) if (!produced.has(path)) out.push(finding('stale', path, 'generator.finding.obsolete'));
   return sortFindings(out);
