@@ -1,5 +1,11 @@
 # @solobrand/storage
 
+## 0.1.58
+
+### Patch Changes
+
+- @solobrand/core@0.1.58
+
 ## 0.1.57
 
 ### Patch Changes
