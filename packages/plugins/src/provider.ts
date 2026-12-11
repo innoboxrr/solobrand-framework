@@ -78,6 +78,13 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
           db,
           appProvides: Object.fromEntries((options.provides ?? []).map((p) => [p.contract, p.version])),
           ...(linkedServices === undefined ? {} : { linked: (fresh: boolean) => linkedServices(c, fresh) }),
+          // A service's name for people: `plugins.service.<id with _>` in the app's lang/ (es and en).
+          serviceName: (service: string) => {
+            const key = `plugins.service.${service.replace(/\./g, '_')}`;
+            const has = app.i18n.has?.bind(app.i18n);
+            if (has === undefined || !has('es', key) || !has('en', key)) return null;
+            return { es: app.i18n.withLocale('es').t(key), en: app.i18n.withLocale('en').t(key) };
+          },
           validator,
           clock: app.clock,
           secrets: () => {

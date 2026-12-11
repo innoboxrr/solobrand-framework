@@ -267,7 +267,11 @@ With `pluginsProvider({ …, linkedServices: platformLinkedServices })` (from
 (`services.linked`, P24-114):
 
 - A plugin is **not turned on** while any of its `services` is not linked: 409
-  `plugins.errors.service_unlinked` naming the service. Activation asks without cache.
+  `plugins.errors.service_unlinked`. Activation asks without cache. The text names services for
+  people, never by id (since 0.1.58): it uses `plugins.service.<id with _>` from the app's `lang/`
+  in es and en (`"plugins.service.ai_listing_copy": "Textos con IA"`); when a name is missing it
+  says `plugins.errors.service_unlinked_unnamed` (how many, no ids). `params.services` keeps the ids
+  for a screen.
 - `GET /api/plugins` (`states()`) carries per plugin `servicesLinked` (`true`, `false`, or `null`
   when it could not be told), `servicesMissing` and `serviceQuotas`: per service
   `{ calls_per_month, calls_used, credits_per_month, credits_used }` (a `null` limit is no limit),

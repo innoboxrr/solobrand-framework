@@ -134,6 +134,11 @@ export interface RegistryOptions {
    * cache (activation). Absent: no check, and `servicesLinked` is null.
    */
   readonly linked?: (fresh: boolean) => Promise<LinkedServices | null>;
+  /**
+   * A SoloBrand service's name for people, in each language (`ai.listing_copy` → «Textos con IA»),
+   * or null when the app has none. Error texts never show a service id.
+   */
+  readonly serviceName?: (service: string) => { readonly es: string; readonly en: string } | null;
 }
 
 function parseSettings(text: string): Record<string, unknown> {
@@ -270,7 +275,14 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         const { servicesMissing } = serviceView(m, await linkedNow(true));
         if (servicesMissing.length > 0) {
           const self = named([id]);
-          throw new AppError('invalid_state', 'plugins.errors.service_unlinked', { params: { id, service: servicesMissing.join(', '), name_es: self.es, name_en: self.en } });
+          // Names for people, never ids (the owner's rule): with every name known the text lists
+          // them; otherwise it only counts. `services` keeps the ids for a screen to name them.
+          const names = servicesMissing.map((svc) => options.serviceName?.(svc) ?? null);
+          const allNamed = names.every((n) => n !== null);
+          const params = { id, services: servicesMissing.join(','), count: servicesMissing.length, name_es: self.es, name_en: self.en };
+          throw allNamed
+            ? new AppError('invalid_state', 'plugins.errors.service_unlinked', { params: { ...params, services_es: names.map((n) => n?.es ?? '').join(', '), services_en: names.map((n) => n?.en ?? '').join(', ') } })
+            : new AppError('invalid_state', 'plugins.errors.service_unlinked_unnamed', { params });
         }
       }
       const current = all.get(id);

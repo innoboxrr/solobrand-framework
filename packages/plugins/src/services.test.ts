@@ -69,7 +69,7 @@ describe('pluginServices', () => {
 describe('linked services (P24-114)', () => {
   const quota = { calls_per_month: 1000, calls_used: 12, credits_per_month: null, credits_used: 40 };
 
-  async function withLinked(answer: () => Promise<LinkedServices | null>) {
+  async function withLinked(answer: () => Promise<LinkedServices | null>, serviceName?: (s: string) => { es: string; en: string } | null) {
     const db = createDatabase(createSqliteD1());
     await createMigrator(db, [createPluginStatesTable]).migrate();
     const asked: boolean[] = [];
@@ -82,13 +82,15 @@ describe('linked services (P24-114)', () => {
         asked.push(fresh);
         return answer();
       },
+      ...(serviceName === undefined ? {} : { serviceName }),
     });
     return { registry, asked };
   }
 
   it('refuses to turn on a plugin whose services are not all linked, naming the missing one', async () => {
     const { registry, asked } = await withLinked(async () => ({ services: ['ai.chat'], quotas: { 'ai.chat': quota } }));
-    await expect(registry.activate('s.e.ai-search')).rejects.toMatchObject({ code: 'invalid_state', messageKey: 'plugins.errors.service_unlinked', params: { id: 's.e.ai-search', service: 'ai.embed' } });
+    // No names known: the text counts, never shows an id; `services` keeps the ids for a screen.
+    await expect(registry.activate('s.e.ai-search')).rejects.toMatchObject({ code: 'invalid_state', messageKey: 'plugins.errors.service_unlinked_unnamed', params: { id: 's.e.ai-search', services: 'ai.embed', count: 1 } });
     expect(asked).toEqual([true]);
     await registry.activate('s.e.catalogo'); // no services: SoloBrand is not asked
     expect(asked).toEqual([true]);
@@ -96,7 +98,17 @@ describe('linked services (P24-114)', () => {
     expect(states.find((s) => s.id === 's.e.ai-search')).toMatchObject({ active: false, servicesLinked: false, servicesMissing: ['ai.embed'], serviceQuotas: { 'ai.chat': quota, 'ai.embed': null, 'operations.get': null } });
     expect(states.find((s) => s.id === 's.e.catalogo')).toMatchObject({ active: true, servicesLinked: true, servicesMissing: [], serviceQuotas: {} });
     expect(asked).toEqual([true, false]);
-    for (const l of ['es', 'en'] as const) expect(pluginsMessages[l]['plugins.errors.service_unlinked']).toContain('{service}');
+    for (const l of ['es', 'en'] as const) {
+      expect(pluginsMessages[l]['plugins.errors.service_unlinked']).toContain(`{services_${l}}`);
+      expect(pluginsMessages[l]['plugins.errors.service_unlinked_unnamed']).not.toContain('{services');
+    }
+  });
+
+  it('with the names the app gives, the text names the services for people, never by id', async () => {
+    const names: Record<string, { es: string; en: string }> = { 'ai.embed': { es: 'Búsqueda por significado', en: 'Meaning search' } };
+    const { registry } = await withLinked(async () => ({ services: ['ai.chat'], quotas: {} }), (s) => names[s] ?? null);
+    const caught = await registry.activate('s.e.ai-search').then(() => null, (e: unknown) => e);
+    expect(caught).toMatchObject({ messageKey: 'plugins.errors.service_unlinked', params: { services: 'ai.embed', services_es: 'Búsqueda por significado', services_en: 'Meaning search' } });
   });
 
   it('turns it on once every service is linked', async () => {
