@@ -11,13 +11,15 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./upgrade-deps.json": "./upgrade-deps.json"
   },
   "files": [
     "dist",
     "templates",
     "codemods",
-    "README.md"
+    "README.md",
+    "upgrade-deps.json"
   ],
   "bin": {
     "sb": "./dist/bin.js"

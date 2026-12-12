@@ -1,0 +1,11 @@
+{
+  "contract": "upgrade-deps@1",
+  "about": "The dependencies of an app (outside @solobrand/*) that an upgrade changes, per framework version. `requires`: the upgrade to this version (from below it) moves the app to exactly this range, and `sb upgrade` writes it. `allows`: the app may move to exactly this range in the same upgrade, by hand, when it is ready. Ranges are written as the framework writes them in package.json. SoloBrand's push check reads this to accept those changes, and only those, in the push of that upgrade.",
+  "versions": {
+    "0.1.59": {
+      "requires": { "zod": "^4.6.7" },
+      "allows": { "react-router-dom": "^7.18.7" },
+      "why": "GHSA-mrhx-c7xc-m3w5 (zod < 4.6.6, no zod 3 patched); react-router-dom 6.x unpatched advisories (open redirect through \\ in <Link>/useNavigate)."
+    }
+  }
+}
