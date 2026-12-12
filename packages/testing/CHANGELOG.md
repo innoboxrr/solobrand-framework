@@ -1,5 +1,15 @@
 # @solobrand/testing
 
+## 0.1.62
+
+### Patch Changes
+
+- Updated dependencies [ea562f7]
+  - @solobrand/auth@0.1.62
+  - @solobrand/http@0.1.62
+  - @solobrand/core@0.1.62
+  - @solobrand/db@0.1.62
+
 ## 0.1.61
 
 ### Patch Changes

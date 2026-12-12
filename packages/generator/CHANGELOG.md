@@ -1,5 +1,13 @@
 # @solobrand/generator
 
+## 0.1.62
+
+### Patch Changes
+
+- Updated dependencies [ea562f7]
+  - @solobrand/plugins@0.1.62
+  - @solobrand/core@0.1.62
+
 ## 0.1.61
 
 ### Patch Changes
