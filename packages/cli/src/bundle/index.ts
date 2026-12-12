@@ -1,4 +1,4 @@
-export { buildApp, appName, resolveEntry, frameworkVersion, BUILD_DIR, BUILD_INFO, SOURCEMAPS_DIR, DEFAULT_ASSETS_CONFIG, ENTRY_CANDIDATES, MIGRATIONS_FILES } from './build.js';
+export { buildApp, workerSha256, TRUSTED_WORKER_ENTRY, appName, resolveEntry, frameworkVersion, BUILD_DIR, BUILD_INFO, SOURCEMAPS_DIR, DEFAULT_ASSETS_CONFIG, ENTRY_CANDIDATES, MIGRATIONS_FILES } from './build.js';
 export type { BuildOptions, BuildResult, BuildInfo } from './build.js';
 export { verifyBuild, readInside, parseBundle, type VerifiedBuild } from './upload.js';
 export { buildAssetsManifest, assetHash, listFiles, type AssetsManifest } from './manifest.js';

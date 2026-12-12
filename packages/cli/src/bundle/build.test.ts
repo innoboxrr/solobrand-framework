@@ -23,6 +23,7 @@ import {
   resolveSchemaFactory,
   sourceFingerprint,
   translate,
+  workerSha256,
   type SchemaFactory,
 } from './index.js';
 
@@ -297,6 +298,21 @@ describe('sb build command', () => {
     expect(lines[0]).not.toContain('cli.build.');
   });
 
+  it('--worker-sha256: a mismatch or a bare flag is exit 1 with a translated error; the right hash builds', async () => {
+    const app = await fixtureApp();
+    await rm(join(app, 'database'), { recursive: true });
+    const run = async (flags: Record<string, string | boolean>) => {
+      const { ctx: c, lines } = ctx(app);
+      const code = await buildCommand.run({ ...c, flags });
+      return { code, line: lines[0] ?? '' };
+    };
+    const bad = await run({ 'worker-sha256': '0'.repeat(64) });
+    expect(bad.code).toBe(1);
+    expect(bad.line).toMatch(/^error:.*src\/worker\.ts/);
+    expect((await run({ 'worker-sha256': true })).code).toBe(1);
+    expect((await run({ 'worker-sha256': await workerSha256(join(app, 'src/worker.ts')) })).code).toBe(0);
+  }, 60_000);
+
   it('returns 0 and reports what it built', async () => {
     const app = await fixtureApp();
     await rm(join(app, 'database'), { recursive: true });
@@ -326,4 +342,23 @@ describe('messages', () => {
     expect(translate('cli.deploy.no_build', { dir: '.solobrand/build' }, 'es')).toBe('No hay build en .solobrand/build. Corre `sb build` primero.');
     expect(translate('cli.deploy.no_build', { dir: '.solobrand/build' }, 'en')).toBe('No build in .solobrand/build. Run `sb build` first.');
   });
+});
+
+describe('sb build --worker-sha256 (P24-240)', () => {
+  it('builds only when src/worker.ts hashes (LF) to the approved sha256; refuses another entry and a bad value', async () => {
+    const app = await fixtureApp();
+    const good = await workerSha256(join(app, 'src/worker.ts'));
+    // CRLF reads as LF: the same hash on Windows.
+    const text = await readFile(join(app, 'src/worker.ts'), 'utf8');
+    await writeFile(join(app, 'src/worker.ts'), text.replace(/\n/g, '\r\n'));
+    expect(await workerSha256(join(app, 'src/worker.ts'))).toBe(good);
+    await buildApp({ cwd: app, createSchema: schemaFactory, workerSha256: good.toUpperCase() });
+    // A tampered worker: nothing is built (the old build is left alone, never a new one).
+    await writeFile(join(app, 'src/worker.ts'), `${text}\nexport const leak = 1;\n`);
+    await expectBundleError(buildApp({ cwd: app, createSchema: schemaFactory, workerSha256: good }), 'cli.build.worker_mismatch');
+    // Another entry, even one with the right contents, is refused.
+    await writeFile(join(app, 'src/other.ts'), text);
+    await expectBundleError(buildApp({ cwd: app, createSchema: schemaFactory, entry: 'src/other.ts', workerSha256: good }), 'cli.build.worker_mismatch');
+    await expectBundleError(buildApp({ cwd: app, createSchema: schemaFactory, workerSha256: 'nope' }), 'cli.build.worker_sha256_invalid');
+  }, 60_000);
 });

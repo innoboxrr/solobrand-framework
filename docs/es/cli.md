@@ -193,6 +193,7 @@ Escribe el paquete de despliegue (`DeployBundle`) en `.solobrand/build/`:
 | Opción | Qué hace |
 |---|---|
 | `--entry <file>` | El punto de entrada del Worker. Si no lo das: `"solobrand": { "main": … }` de `package.json`, o el primero que exista de `src/worker.ts`, `app/worker.ts`, `worker.ts`, `src/index.ts`. |
+| `--worker-sha256 <hex>` | Desde 0.1.64 (P24-240). El sha256 del `src/worker.ts` aprobado (del archivo con fin de línea LF), que da quien no corre código de la app (el veredicto de SoloBrand, el job de build limpio). Entonces la entrada tiene que ser `src/worker.ts` y dar ese hash; si no, sale con 1 (`cli.build.worker_mismatch`) y no construye nada. Sin la opción, `sb build` construye como siempre. |
 
 Más detalles:
 

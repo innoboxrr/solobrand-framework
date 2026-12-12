@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -43,6 +44,30 @@ export interface BuildOptions {
   readonly web?: WebBuilder;
   readonly createSchema?: SchemaFactory;
   readonly limits?: Limits;
+  /**
+   * P24-240: the sha256 (hex) of `src/worker.ts` with LF line ends, given by whoever does not run
+   * the app's code (SoloBrand's verdict, the clean build job). Then the entry must be
+   * `src/worker.ts` and hash to it, or the build stops before anything is written.
+   */
+  readonly workerSha256?: string;
+}
+
+/** The Worker entry a trusted build compiles: never another file, whatever --entry or package.json say. */
+export const TRUSTED_WORKER_ENTRY = 'src/worker.ts';
+
+/** sha256 hex of a text file read with LF line ends (CRLF/CR → LF), as P24-240 fixes it. */
+export async function workerSha256(path: string): Promise<string> {
+  const text = (await readFile(path, 'utf8')).replace(/\r\n?/g, '\n');
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** Refuses the build unless the entry is src/worker.ts and hashes to `expected` (P24-240). */
+async function checkWorker(cwd: string, entry: string, expected: string): Promise<void> {
+  if (!/^[0-9a-f]{64}$/i.test(expected)) throw new BundleError('cli.build.worker_sha256_invalid', { value: expected.slice(0, 80) });
+  const normalized = entry.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (normalized !== TRUSTED_WORKER_ENTRY) throw new BundleError('cli.build.worker_mismatch', { entry: normalized });
+  const actual = await workerSha256(join(cwd, TRUSTED_WORKER_ENTRY));
+  if (actual !== expected.toLowerCase()) throw new BundleError('cli.build.worker_mismatch', { entry: normalized });
 }
 
 export interface BuildInfo {
@@ -155,6 +180,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const dir = join(cwd, BUILD_DIR);
   const app = await appName(cwd);
   const entry = await resolveEntry(cwd, options.entry);
+  if (options.workerSha256 !== undefined) await checkWorker(cwd, entry, options.workerSha256);
   const fingerprint = await sourceFingerprint(cwd);
   // Read before anything is removed: a bad run_worker_first stops the build with the old one intact.
   const assetsConfig = { ...DEFAULT_ASSETS_CONFIG, run_worker_first: runWorkerFirst(await readWranglerConfig(cwd)) };
