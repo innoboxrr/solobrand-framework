@@ -1,5 +1,15 @@
 # @solobrand/cli
 
+## 0.1.61
+
+### Patch Changes
+
+- 91a76dc: sb new writes web/src/zod-config.ts (zod `jitless`), imported first by web/src/main.tsx: zod 4's `new Function('')` probe no longer trips the page's CSP in the browser. Codemod 0.1.61 adds it to existing apps, unless main.tsx already sets `jitless`.
+  - @solobrand/core@0.1.61
+  - @solobrand/db@0.1.61
+  - @solobrand/generator@0.1.61
+  - @solobrand/plugins@0.1.61
+
 ## 0.1.60
 
 ### Patch Changes

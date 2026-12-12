@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/core",
-  "version": "0.1.60",
+  "version": "0.1.61",
   "description": "Container, service providers, validated config, Result/AppError, events, i18n.",
   "license": "MIT",
   "type": "module",
