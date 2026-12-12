@@ -63,14 +63,14 @@ const labelsSchema = z
   .object({
     title: label.optional(),
     singular: label.optional(),
-    fields: z.record(label).optional(),
-    enum: z.record(z.record(label)).optional(),
+    fields: z.record(z.string(), label).optional(),
+    enum: z.record(z.string(), z.record(z.string(), label)).optional(),
   })
   .strict();
 
 const modelSchema = z
   .object({
-    fields: z.record(z.string()),
+    fields: z.record(z.string(), z.string()),
     belongs_to: z.array(z.string()).optional(),
     has_many: z.array(z.string()).optional(),
     actions: z.array(action).optional(),
@@ -87,7 +87,7 @@ const modelSchema = z
     searchable: z.array(z.string()).optional(),
     ui: z.boolean().optional(),
     plural: z.string().optional(),
-    on_delete: z.record(z.enum(['cascade', 'restrict'])).optional(),
+    on_delete: z.record(z.string(), z.enum(['cascade', 'restrict'])).optional(),
     contact: z.object({ name: z.string().optional(), email: z.string().optional(), phone: z.string().optional() }).strict().optional(),
     labels: z.object({ es: labelsSchema.optional(), en: labelsSchema.optional() }).strict().optional(),
   })
@@ -128,7 +128,7 @@ export const appSpecSchema = z
       })
       .strict()
       .optional(),
-    models: z.record(modelSchema),
+    models: z.record(z.string(), modelSchema),
   })
   .strict();
 
@@ -146,27 +146,28 @@ function issue(path: readonly (string | number)[], key: GeneratorMessageKey, par
   return { path: p, key, params, message: `${p}: ${renderMessage(key, params)}` };
 }
 
+/** zod's path, as the spec's paths are written (a symbol key never comes from JSON). */
+const keys = (path: readonly PropertyKey[]): (string | number)[] => path.map((k) => (typeof k === 'number' ? k : String(k)));
+
 function zodIssues(error: z.ZodError): SpecIssue[] {
   const out: SpecIssue[] = [];
   for (const i of error.issues) {
+    const path = keys(i.path);
     switch (i.code) {
       case 'unrecognized_keys':
-        for (const k of i.keys) out.push(issue([...i.path, k], 'generator.spec.unknown_key', { key: k }));
+        for (const k of i.keys) out.push(issue([...path, k], 'generator.spec.unknown_key', { key: k }));
         break;
       case 'invalid_type':
-        out.push(i.received === 'undefined' ? issue(i.path, 'generator.spec.required') : issue(i.path, 'generator.spec.wrong_type', { expected: i.expected }));
+        out.push(i.input === undefined ? issue(path, 'generator.spec.required') : issue(path, 'generator.spec.wrong_type', { expected: i.expected }));
         break;
-      case 'invalid_enum_value':
-        out.push(issue(i.path, 'generator.spec.invalid_value', { options: i.options.join(', ') }));
+      case 'invalid_value':
+        out.push(issue(path, 'generator.spec.invalid_value', { options: i.values.map((v) => String(v)).join(', ') }));
         break;
       case 'invalid_union':
-        out.push(issue(i.path, 'generator.spec.wrong_type', { expected: 'false or { "scopes": [...] }' }));
-        break;
-      case 'invalid_literal':
-        out.push(issue(i.path, 'generator.spec.invalid_value', { options: String(i.expected) }));
+        out.push(issue(path, 'generator.spec.wrong_type', { expected: 'false or { "scopes": [...] }' }));
         break;
       default:
-        out.push(issue(i.path, 'generator.spec.wrong_type', { expected: i.message }));
+        out.push(issue(path, 'generator.spec.wrong_type', { expected: i.message }));
     }
   }
   return out;
@@ -332,7 +333,7 @@ export function validateSpec(json: unknown): SpecIssue[] {
   const proto: SpecIssue[] = [];
   protoKeys(json, [], proto);
   if (proto.length > 0) return proto;
-  const shape = appSpecSchema.safeParse(json);
+  const shape = appSpecSchema.safeParse(json, { reportInput: true });
   if (!shape.success) return zodIssues(shape.error);
   return semanticIssues(shape.data as AppSpec);
 }

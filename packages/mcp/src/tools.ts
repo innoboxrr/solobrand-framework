@@ -364,7 +364,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: READ_ONLY,
-    args: z.object({ spec: z.union([z.string(), z.record(z.unknown())]).optional(), path: z.string().max(1024).optional(), locale: localeArg }).strict(),
+    args: z.object({ spec: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(), path: z.string().max(1024).optional(), locale: localeArg }).strict(),
     async run({ spec, path }, ctx, locale) {
       let value: unknown = spec;
       if (value === undefined) {

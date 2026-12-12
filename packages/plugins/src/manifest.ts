@@ -102,7 +102,7 @@ const common = {
 export const CONTRACT_NAME = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*)+$/;
 const contractName = z.string().max(80).regex(CONTRACT_NAME);
 const consumed = z.union([range.transform((r) => ({ range: r, optional: false })), z.object({ range, optional: z.boolean().default(false) }).strict()]);
-const hostField = z.record(z.string().max(40).refine(isHostPart, { message: 'host_part' }), consumed).default({});
+const hostField = z.record(z.string().max(40).refine((k): boolean => isHostPart(k), { message: 'host_part' }), consumed).default({});
 
 const pluginSchema = z
   .object({
@@ -117,7 +117,7 @@ const pluginSchema = z
     events: z
       .object({ emits: z.array(z.string().max(120).regex(DOTTED)).default([]), listens: z.array(z.string().max(120).regex(DOTTED)).default([]) })
       .strict()
-      .default({}),
+      .default({ emits: [], listens: [] }),
   })
   .strict();
 

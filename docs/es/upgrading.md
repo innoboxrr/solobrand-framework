@@ -159,3 +159,7 @@ SoloBrand está en su primera versión `0.x` y aún no hay ningún cambio que ro
 paquete que publique un codemod. La primera guía aparecerá aquí con la primera versión que lo
 necesite.
 :::
+
+## 0.1.59: zod 4 y react-router 7
+
+zod 3 tiene un advisory sin parche (GHSA-mrhx-c7xc-m3w5), así que `@solobrand/*` pasó a zod ^4.6.7 y `sb upgrade` (codemod 0.1.59) sube el `zod` de la app con él; corre `npm install` después. Tu propio código de zod sigue funcionando salvo que use algo que zod 4 quitó: `z.record(valor)` con un solo argumento (escribe `z.record(z.string(), valor)`), `errorMap`, o los códigos `invalid_enum_value`/`invalid_literal` (ahora `invalid_value`); `tsc` nombra el archivo. react-router-dom 6 también tiene advisories sin parche (un open redirect con `\` en `<Link>`/`useNavigate`): `@solobrand/react` acepta 6 y 7, `sb new` escribe ^7.18.7, y una app sube con `npm install react-router-dom@^7.18.7` y sus E2E.

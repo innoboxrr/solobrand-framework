@@ -32,7 +32,7 @@
     "@solobrand/db": "0.1.58",
     "@solobrand/http": "0.1.58",
     "@solobrand/validation": "0.1.58",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "repository": {
     "type": "git",

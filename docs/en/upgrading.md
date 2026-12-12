@@ -118,3 +118,7 @@ A codemod must be idempotent (a second run changes nothing), touch only what its
 ## Upgrade guides <Badge type="warning" text="under construction" />
 
 No breaking release has been cut yet, so there is no guide yet. Each new major will come with a guide on this page listing every breaking change, the codemod that handles it, and any manual step.
+
+## 0.1.59: zod 4 and react-router 7
+
+zod 3 has an unpatched advisory (GHSA-mrhx-c7xc-m3w5), so `@solobrand/*` moved to zod ^4.6.7 and `sb upgrade` (codemod 0.1.59) moves the app's `zod` with it; run `npm install` after. Your own zod code keeps working unless it uses something zod 4 removed: a one-argument `z.record(value)` (write `z.record(z.string(), value)`), `errorMap`, or the issue codes `invalid_enum_value`/`invalid_literal` (now `invalid_value`); `tsc` names the file. react-router-dom 6 has unpatched advisories too (an open redirect through `\` in `<Link>`/`useNavigate`): `@solobrand/react` accepts 6 and 7, `sb new` writes ^7.18.7, and an app moves with `npm install react-router-dom@^7.18.7` and its E2E.
