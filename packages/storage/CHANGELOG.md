@@ -1,5 +1,12 @@
 # @solobrand/storage
 
+## 0.1.59
+
+### Patch Changes
+
+- Updated dependencies [8afdea6]
+  - @solobrand/core@0.1.59
+
 ## 0.1.58
 
 ### Patch Changes
