@@ -1,5 +1,13 @@
 # @solobrand/generator
 
+## 0.1.63
+
+### Patch Changes
+
+- 46b3688: P24-177: a fresh `sb new` app is green as created — app.json with no model is valid (`no_models` is gone), `sb new` runs `sb generate` on the new app.json so the copied manifest and generated files match it, and `sb doctor` no longer warns about a missing SOLOBRAND_DEPLOY_TOKEN (only `sb deploy` reads it; SoloBrand apps deploy with a push).
+  - @solobrand/core@0.1.63
+  - @solobrand/plugins@0.1.63
+
 ## 0.1.62
 
 ### Patch Changes
