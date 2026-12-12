@@ -21,13 +21,13 @@ async function upgrade(files: Record<string, string>, module = './codemods/0.1.2
 }
 
 describe('codemod 0.1.29: browser errors reach the app’s logs', () => {
-  it('the 0.1.28 bootstrap and main.tsx become exactly what sb new writes now; twice changes nothing', async () => {
+  it('the 0.1.28 bootstrap and main.tsx become exactly what sb new wrote up to 0.1.60 (0.1.61 adds zod-config, its own codemod); twice changes nothing', async () => {
     const r = await upgrade({ 'bootstrap/app.ts': read(join(FIX, 'bootstrap-0.1.28.ts.txt')), 'web/src/main.tsx': read(join(FIX, 'main-0.1.28.tsx.txt')) });
     expect([...r.changed].sort()).toEqual(['bootstrap/app.ts', 'web/src/main.tsx']);
     // What sb new wrote up to 0.1.41; the 0.1.42 codemod takes it on to today's template.
     expect(read(join(r.cwd, 'bootstrap/app.ts'))).toBe(read(join(FIX, 'bootstrap-app-0.1.41.ts.txt')));
-    expect(read(join(r.cwd, 'web/src/main.tsx'))).toBe(read(join(TPL, 'web/src/main.tsx')));
-    const again = await upgrade({ 'bootstrap/app.ts': read(join(FIX, 'bootstrap-app-0.1.41.ts.txt')), 'web/src/main.tsx': read(join(TPL, 'web/src/main.tsx')) });
+    expect(read(join(r.cwd, 'web/src/main.tsx'))).toBe(read(join(FIX, 'main-0.1.60.tsx.txt')));
+    const again = await upgrade({ 'bootstrap/app.ts': read(join(FIX, 'bootstrap-app-0.1.41.ts.txt')), 'web/src/main.tsx': read(join(FIX, 'main-0.1.60.tsx.txt')) });
     expect(again.changed).toEqual([]);
   });
 

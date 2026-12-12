@@ -1,3 +1,5 @@
+// First: zod without its eval probe, which the page's CSP refuses (zod-config.ts).
+import './zod-config.js';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installErrorReporting } from '@solobrand/react';

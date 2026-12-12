@@ -68,7 +68,8 @@
       "0.1.31": "./codemods/0.1.31-app-json-framework.mjs",
       "0.1.42": "./codemods/0.1.42-plugins-linked-services.mjs",
       "0.1.52": "./codemods/0.1.52-app-json-public.mjs",
-      "0.1.59": "./codemods/0.1.59-zod-4.mjs"
+      "0.1.59": "./codemods/0.1.59-zod-4.mjs",
+      "0.1.61": "./codemods/0.1.61-zod-jitless.mjs"
     }
   }
 }
