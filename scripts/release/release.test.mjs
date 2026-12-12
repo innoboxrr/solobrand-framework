@@ -226,6 +226,11 @@ describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes t
     for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, u);
   });
 
+  it('no job restores or saves an Actions cache (P24-254: cache poisoning)', () => {
+    const lines = yml.split('\n').filter((l) => !l.trimStart().startsWith('#'));
+    assert.deepEqual(lines.filter((l) => /^\s*cache(-dependency-path)?\s*:/.test(l) || /actions\/cache@/.test(l)), []);
+  });
+
   it('every npm ci skips install scripts and no checkout persists credentials', () => {
     assert.doesNotMatch(yml, /npm (ci|install)(?! --ignore-scripts)/);
     const checkouts = yml.match(/actions\/checkout@/g).length;
@@ -383,3 +388,4 @@ describe('commit authorship (scripts/ci/commit-authorship.sh, owner rule)', () =
     assert.match(text, /^ALLOWED='\^c64916fbdf2843849bf8b32e982d5de2fc61968e '$/m);
   });
 });
+

@@ -16,8 +16,8 @@ permissions:
 
 # AUD-46: every action is pinned to a full commit SHA (a moved tag runs nothing new), `npm ci`
 # never runs install scripts (the build is explicit), and the npm cache key is CI's own: setup-node
-# hashes these files into the key, and the release jobs hash only package-lock.json, so a cache a
-# pull request writes here is never the one a release restores.
+# hashes these files into the key. release.yml uses no cache at all (P24-254), so nothing a pull
+# request writes here can reach a release.
 env:
   FORCE_COLOR: '1'
   NPM_CONFIG_FUND: 'false'
