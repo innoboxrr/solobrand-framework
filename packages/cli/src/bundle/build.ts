@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -197,7 +197,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const webDir = join(cwd, 'web');
   if (await exists(join(webDir, 'index.html'))) {
     const outDir = join(dir, 'assets');
-    const web = options.web ?? (options.preview === true ? createViteBuilder({ plugins: [previewPlugin(await loadTypeScript(), cwd)] }) : viteBuilder);
+    const web = options.web ?? (options.preview === true ? createViteBuilder({ plugins: [previewPlugin(await loadTypeScript(), await realpath(cwd))] }) : viteBuilder);
     await web(webDir, outDir);
     assets = { dir: 'assets', manifest: await buildAssetsManifest(outDir, limits) };
   }

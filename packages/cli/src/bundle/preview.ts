@@ -86,7 +86,11 @@ export const PREVIEW_RUNTIME = `(function () {
 const RUNTIME_ID = '\0solobrand-preview-runtime';
 const RUNTIME_URL = '/@solobrand/preview-runtime.js';
 
-/** The Vite plugin of a preview build. `appRoot`: the app's root (paths in the attribute are relative to it). */
+/**
+ * The Vite plugin of a preview build. `appRoot`: the app's root as its REAL path (paths in the
+ * attribute are relative to it): Vite names modules by real path, and on Windows a root spelled
+ * with an 8.3 short name (`C:\\Users\\RUNNER~1\\…`) would put every file "outside" the app.
+ */
 export function previewPlugin(t: Ts, appRoot: string): Plugin {
   return {
     name: 'solobrand:preview',

@@ -1,5 +1,5 @@
 /** `sb build --preview` (P24-212): the Studio's Alt+click → file and line, only in a preview build. */
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +73,12 @@ describe('sb build --preview (real Vite)', () => {
     expect(normal).not.toContain(PREVIEW_ATTRIBUTE);
     expect(normal).not.toContain(PREVIEW_MESSAGE);
 
-    await buildApp({ cwd: app, createSchema: schemaFactory, preview: true });
+    // Built through a link to the app: its path is not its real path, as Windows' 8.3 temp dirs
+    // (C:\\Users\\RUNNER~1\\…) are on GitHub's runners. The attribute still names web/App.tsx.
+    const linked = `${app}-link`;
+    dirs.push(linked);
+    await symlink(app, linked, 'junction');
+    await buildApp({ cwd: linked, createSchema: schemaFactory, preview: true });
     const preview = await builtText(app);
     expect(preview).toContain('web/App.tsx:6:3');
     expect(preview).toContain(PREVIEW_MESSAGE);
