@@ -389,3 +389,21 @@ describe('commit authorship (scripts/ci/commit-authorship.sh, owner rule)', () =
   });
 });
 
+
+describe('every workflow (P24-254: zizmor artipacked, template-injection)', () => {
+  const dir = new URL('../../.github/workflows/', import.meta.url);
+  const files = ['ci.yml', 'docs.yml', 'release.yml'];
+  it('every checkout drops its credentials', () => {
+    for (const f of files) {
+      const yml = readFileSync(new URL(f, dir), 'utf8');
+      assert.equal((yml.match(/persist-credentials: false/g) ?? []).length, (yml.match(/actions\/checkout@/g) ?? []).length, f);
+    }
+  });
+  it('no run: script splices a matrix value in (it goes through env:)', () => {
+    for (const f of files) {
+      const yml = readFileSync(new URL(f, dir), 'utf8');
+      const runs = [...yml.matchAll(/^\s*run:\s*(.*)$/gm)].map((m) => m[1]);
+      assert.deepEqual(runs.filter((r) => /\$\{\{\s*matrix\./.test(r)), [], f);
+    }
+  });
+});

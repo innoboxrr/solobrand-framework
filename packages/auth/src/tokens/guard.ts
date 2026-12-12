@@ -34,6 +34,8 @@ export class TokenGuard implements Guard {
   }
 
   async authenticate(ctx: HttpContext): Promise<Principal | null> {
+    // API tokens off (app.json `auth.api_tokens: false`): no bearer token signs anyone in (P24-249).
+    if (this.o.config.tokens.enabled === false) return null;
     const acting = this.actingAs(ctx);
     if (acting !== null) return acting;
 

@@ -1,8 +1,10 @@
 /** owner-access@1, the app's side (P24-167): the contract docs/es/owner-access.md fixes, once. */
 import { authTokens } from '@solobrand/auth';
 import { ok, err, AppError, type Result } from '@solobrand/core';
+import { dbTokens, type Database } from '@solobrand/db';
+import BetterSqlite3 from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { ownerAccess, OWNER_ACCESS_ENDPOINT, type OwnerAccessContext, type OwnerAccessOwner, type OwnerAccessTeam } from './owner-access.js';
+import { ownerAccess, OWNER_ACCESS_CALLS_TABLE, OWNER_ACCESS_ENDPOINT, type OwnerAccessContext, type OwnerAccessOwner, type OwnerAccessTeam } from './owner-access.js';
 import { signEvent } from './signature.js';
 
 const KEY = 'k'.repeat(32);
@@ -11,6 +13,18 @@ const T = Math.floor(NOW.getTime() / 1000);
 const CALL = '01JDXQ7Z8R6K3M2N4P5Q6R7S8T';
 
 type Link = Result<{ link: string; expires_at: string }>;
+
+/** The part of `Database` the replay ledger uses, over in-memory SQLite (the same SQL D1 runs). */
+function memoryDb(): Database {
+  const raw = new BetterSqlite3(':memory:');
+  return {
+    execute: async (sql: string, params: readonly unknown[] = []) => {
+      const r = raw.prepare(sql).run(...params);
+      return { changes: r.changes, lastRowId: Number(r.lastInsertRowid) };
+    },
+    first: async (sql: string, params: readonly unknown[] = []) => (raw.prepare(sql).get(...params) as Record<string, unknown> | undefined) ?? null,
+  } as unknown as Database;
+}
 
 interface Fake {
   ctx: (body: string, headers?: Record<string, string>) => OwnerAccessContext;
@@ -24,16 +38,19 @@ const OWNERS: OwnerAccessOwner[] = [
   { id: 9, email: 'old@example.com', name: null, active: false, titular: false, since: '2026-11-30T11:00:00.000Z' },
 ];
 
-function setup(opts: { env?: Record<string, unknown>; link?: ((id: number) => Promise<Link>) | null } = {}): Fake & { oa: ReturnType<typeof ownerAccess> } {
+function setup(opts: { env?: Record<string, unknown>; link?: ((id: number) => Promise<Link>) | null; now?: Date } = {}): Fake & { oa: ReturnType<typeof ownerAccess>; db: Database; clock: { at: Date } } {
   const audits: unknown[] = [];
+  const db = memoryDb();
+  const clock = { at: opts.now ?? NOW };
   const revoked: number[] = [];
   const accounts = opts.link === null ? {} : { issuePasswordResetLink: opts.link ?? (async () => ok({ link: 'https://app.example.com/auth/reset-password?token=x', expires_at: '2026-12-08T13:00:00.000Z' })) };
   const ctx = (body: string, headers: Record<string, string> = {}): OwnerAccessContext => ({
     request: new Request(`https://app.example.com${OWNER_ACCESS_ENDPOINT}`, { method: 'POST', body, headers }),
-    app: { env: { SOLOBRAND_OWNER_ACCESS_KEY: KEY, APP_URL: 'https://app.example.com/x', ...(opts.env ?? {}) }, clock: { now: () => NOW } } as OwnerAccessContext['app'],
+    app: { env: { SOLOBRAND_OWNER_ACCESS_KEY: KEY, APP_URL: 'https://app.example.com/x', ...(opts.env ?? {}) }, clock: { now: () => clock.at } } as OwnerAccessContext['app'],
     container: {
       make: ((t: unknown) => {
         if (t === authTokens.accounts) return accounts;
+        if (t === dbTokens.database) return db;
         throw new Error('unexpected token');
       }) as OwnerAccessContext['container']['make'],
     },
@@ -59,10 +76,13 @@ function setup(opts: { env?: Record<string, unknown>; link?: ((id: number) => Pr
       audits.push({ action: 'team.access_link', owner: owner.id, call, expiresAt });
     },
   };
-  return { oa: ownerAccess(team), ctx, audits, revoked };
+  return { oa: ownerAccess(team), ctx, audits, revoked, db, clock };
 }
 
-async function call(f: ReturnType<typeof setup>, payload: unknown, opts: { key?: string; t?: number; raw?: string } = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+async function call(f: ReturnType<typeof setup>, payload: unknown, opts: { key?: string; t?: number; raw?: string; keepCalls?: boolean } = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  // The fixtures reuse one id (CALL) for what are separate SoloBrand calls: forget it between them,
+  // except where a test is about the replay ledger itself (keepCalls).
+  if (opts.keepCalls !== true) await f.db.execute(`DELETE FROM ${OWNER_ACCESS_CALLS_TABLE}`).catch(() => undefined);
   const raw = opts.raw ?? JSON.stringify(payload);
   const sig = await signEvent(opts.key ?? KEY, opts.t ?? T, raw);
   const res = await f.oa.handle(f.ctx(raw, { 'X-SoloBrand-Signature': sig, 'Content-Type': 'application/json' }));
@@ -163,5 +183,32 @@ describe('owner-access@1 operations', () => {
     expect((await call(other, { v: 1, op: 'owners.access_link', id: CALL, owner: 1 })).status).toBe(422);
     const none = setup({ link: null });
     expect((await call(none, { v: 1, op: 'owners.access_link', id: CALL, owner: 1 })).body).toEqual({ error: { code: 'owner_access.unknown_op' } });
+  });
+});
+
+describe('owner-access@1: each call id runs once (P24-249)', () => {
+  it('a replayed signed call is refused with 409 replayed and runs nothing; another id runs', async () => {
+    const f = setup();
+    const first = await call(f, { v: 1, op: 'owners.access_link', id: CALL, owner: 7 }, { keepCalls: true });
+    expect(first.status).toBe(200);
+    const again = await call(f, { v: 1, op: 'owners.access_link', id: CALL, owner: 7 }, { keepCalls: true });
+    expect(again).toEqual({ status: 409, body: { error: { code: 'owner_access.replayed' } } });
+    expect(f.audits).toHaveLength(1);
+    expect((await call(f, { v: 1, op: 'owners.access_link', id: '01JDXQ7Z8R6K3M2N4P5Q6R7S8V', owner: 7 }, { keepCalls: true })).status).toBe(200);
+  });
+
+  it('a bad signature records nothing: the real call with that id still runs', async () => {
+    const f = setup();
+    expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { key: 'x'.repeat(32), keepCalls: true })).status).toBe(401);
+    expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { keepCalls: true })).status).toBe(200);
+  });
+
+  it('an id is forgotten only once no signature could carry it any more (twice the 300 s window)', async () => {
+    const f = setup();
+    expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { keepCalls: true })).status).toBe(200);
+    f.clock.at = new Date(NOW.getTime() + 600_000);
+    expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { t: T + 600, keepCalls: true })).status).toBe(409);
+    f.clock.at = new Date(NOW.getTime() + 601_000);
+    expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { t: T + 601, keepCalls: true })).status).toBe(200);
   });
 });

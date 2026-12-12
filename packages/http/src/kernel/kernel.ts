@@ -108,6 +108,24 @@ function stripBody(res: Response): Response {
   return new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
+/**
+ * A response to a signed-in request (`ctx.user`) is that user's: without a `Cache-Control` of its
+ * own it gets `private, no-store` (P24-249), so no shared cache or browser back-forward cache keeps
+ * one user's data for the next. A handler that set its own `Cache-Control` keeps it.
+ */
+export function privateWhenSignedIn(res: Response, ctx: { readonly user: unknown }): Response {
+  if (ctx.user === null || ctx.user === undefined || res.headers.has('Cache-Control')) return res;
+  try {
+    res.headers.set('Cache-Control', 'private, no-store');
+    return res;
+  } catch {
+    // Immutable headers (a fetched Response): the same response with a copy of them.
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', 'private, no-store');
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+}
+
 export function createKernel(options: KernelOptions): Kernel {
   const app: Application = options.app;
   registerHttpMessages(app);
@@ -213,7 +231,7 @@ export function createKernel(options: KernelOptions): Kernel {
         // through `next()`, so secureHeaders & co. decorate them (SEC-008).
         const inner = routable ? () => dispatch(ctx, kernel) : () => unrouted(ctx, kernel);
         const res = await runPipeline(kernel.global, ctx, () => inner().catch(render), render);
-        return finish(res);
+        return finish(privateWhenSignedIn(res, ctx));
       } catch (error) {
         return finish(render(error));
       }

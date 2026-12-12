@@ -16,7 +16,8 @@
  */
 import { authTokens } from '@solobrand/auth';
 import type { Application, Container } from '@solobrand/core';
-import { SIGNATURE_HEADER, verifyEventSignature } from './signature.js';
+import { dbTokens, type Database } from '@solobrand/db';
+import { SIGNATURE_HEADER, SIGNATURE_TOLERANCE_SECONDS, verifyEventSignature } from './signature.js';
 
 export const OWNER_ACCESS_VERSION = 1;
 export const OWNER_ACCESS_ENDPOINT = '/api/solobrand/owner-access';
@@ -24,6 +25,27 @@ export const OWNER_ACCESS_KEY_ENV = 'SOLOBRAND_OWNER_ACCESS_KEY';
 /** A shorter key is guessable: the capability then reports itself as not configured. */
 export const OWNER_ACCESS_KEY_MIN = 32;
 export const OWNER_ACCESS_MAX_BODY = 8_192;
+/**
+ * Every call's `id`, for as long as its signature could still be accepted (P24-249): a signed call
+ * replayed within the window would otherwise run again — and `owners.access_link` answers with a
+ * fresh sign-in link. Created on first use (`CREATE TABLE IF NOT EXISTS`), no migration to list.
+ */
+export const OWNER_ACCESS_CALLS_TABLE = 'sb_owner_access_calls';
+const CALLS_DDL = `CREATE TABLE IF NOT EXISTS ${OWNER_ACCESS_CALLS_TABLE} (id TEXT PRIMARY KEY NOT NULL, seen_at INTEGER NOT NULL)`;
+/** A signature dated `t` passes from t - tolerance to t + tolerance: an id is kept twice that. */
+const CALLS_KEEP_SECONDS = 2 * SIGNATURE_TOLERANCE_SECONDS;
+const callsReady = new WeakSet<object>();
+
+/** True the first time this `id` is seen within the window; false for a replay. */
+async function firstCall(db: Database, id: string, now: number): Promise<boolean> {
+  if (!callsReady.has(db)) {
+    await db.execute(CALLS_DDL);
+    callsReady.add(db);
+  }
+  await db.execute(`DELETE FROM ${OWNER_ACCESS_CALLS_TABLE} WHERE seen_at < ?`, [now - CALLS_KEEP_SECONDS]);
+  const inserted = await db.execute(`INSERT INTO ${OWNER_ACCESS_CALLS_TABLE} (id, seen_at) VALUES (?, ?) ON CONFLICT(id) DO NOTHING`, [id, now]);
+  return inserted.changes === 1;
+}
 
 /** What the handler reads of a request context (an `HttpContext` is one). */
 export interface OwnerAccessContext {
@@ -212,6 +234,8 @@ export function ownerAccess<C extends OwnerAccessContext>(team: OwnerAccessTeam<
       if (body['v'] !== OWNER_ACCESS_VERSION) return fail(409, 'owner_access.version');
       const id = body['id'];
       if (typeof id !== 'string' || !/^[0-9A-Za-z_-]{10,64}$/.test(id)) return fail(422, 'owner_access.invalid', { id: 'invalid' });
+      // Each id runs once: a replay inside the signature's window is refused before any op runs.
+      if (!(await firstCall(ctx.container.make(dbTokens.database), id, now))) return fail(409, 'owner_access.replayed');
 
       switch (body['op']) {
         case 'owners.list':

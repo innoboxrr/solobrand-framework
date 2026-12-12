@@ -28,7 +28,15 @@ function makeSet(): PluginSet {
       {
         manifest: JSON.parse(JSON.stringify(plugin('s.e.catalogo', { settings: { token: 'secret|required|string' } }))) as unknown,
         app: defineAppPlugin({
-          routes: (r) => r.get('/api/catalogo', () => respond({ items: [] })),
+          routes: (r) => {
+            r.get('/api/catalogo', () => respond({ items: [] }));
+            r.get('/api/public/catalogo', () => respond({ open: true }));
+            r.group({ prefix: '/api/buyer/catalogo' }, (g) => g.get('/', () => respond({ buyer: true })));
+            r.group({ prefix: '/api/catalogo-admin', middleware: ['auth'] }, (g) => g.get('/', () => respond({ admin: true })));
+            r.post('/api/catalogo/import', () => respond({ imported: true })).middleware('auth');
+            r.resource('catalogo-items', { index: () => respond({ resource: true }) });
+          },
+          publicRoutes: (r) => r.post('/webhooks/catalogo', () => respond({ hook: true })),
           listeners: { 'pedido.pagado': ((payload: unknown) => void heard.push(payload)) as never },
           register: () => void registered++,
         }),
@@ -48,15 +56,22 @@ function kernel(set: PluginSet, admin: boolean) {
       messages: { es: { 'catalogo.titulo': 'Nuestra tienda' } },
       providers: [databaseProvider, pluginsProvider(admin ? { set, authorize: (ctx) => ctx.request.headers.get('x-admin') === 'yes' } : { set, prefix: '/plugins' })],
     });
-    return { kernel: createKernel({ app, routes: () => {} }), app };
+    // A stand-in for @solobrand/auth's `auth`: a session is the header `x-user`; it counts its runs.
+    const auth = async (ctx: { request: Request }, next: () => Promise<Response>): Promise<Response> => {
+      authRuns++;
+      return ctx.request.headers.get('x-user') === null ? new Response(null, { status: 401 }) : next();
+    };
+    return { kernel: createKernel({ app, routes: () => {}, middleware: { auth } }), app };
   };
 }
+let authRuns = 0;
 
 const boot = async (admin = true) => {
   const set = makeSet();
   return createTestApp({ kernel: kernel(set, admin), migrations: set.migrations, env: { APP_URL: 'https://app.test', APP_KEY: 'k'.repeat(48) } });
 };
 const asAdmin = { headers: { 'x-admin': 'yes' } };
+const signedIn = { headers: { 'x-user': '1' } };
 
 describe('pluginsProvider', () => {
   it('an inactive plugin route is a 404; active, it answers', async () => {
@@ -64,7 +79,7 @@ describe('pluginsProvider', () => {
     expect(registered).toBeGreaterThan(0);
     await assertStatus(await t.request('/api/catalogo'), 404);
     await t.app.make(pluginsToken).activate('s.e.catalogo');
-    const res = await t.request('/api/catalogo');
+    const res = await t.request('/api/catalogo', signedIn);
     await assertStatus(res, 200);
     await assertJsonPath(res, 'data.items', []);
   });
@@ -145,5 +160,30 @@ describe('pluginsProvider', () => {
     const bare = createApplication({ env: {}, providers: [pluginsProvider({ set })] });
     await bare.boot();
     expect(() => bare.make(pluginsToken)).toThrow('plugins.errors.database_missing');
+  });
+});
+
+describe('pluginsProvider: a plugin’s routes are born signed-in (P24-249)', () => {
+  it('outside /api/public and /api/buyer every route needs a session; publicRoutes is the explicit exception', async () => {
+    const t = await boot();
+    // Inactive: still a 404 before anything asks for a session.
+    await assertStatus(await t.request('/api/catalogo'), 404);
+    await t.app.make(pluginsToken).activate('s.e.catalogo');
+    for (const path of ['/api/catalogo', '/api/catalogo-admin', '/catalogo-items']) {
+      await assertStatus(await t.request(path), 401);
+      await assertStatus(await t.request(path, signedIn), 200);
+    }
+    await assertStatus(await t.request('/api/catalogo/import', { method: 'POST' }), 401);
+    await assertStatus(await t.request('/api/public/catalogo'), 200);
+    await assertStatus(await t.request('/api/buyer/catalogo'), 200);
+    await assertStatus(await t.request('/webhooks/catalogo', { method: 'POST' }), 200);
+  });
+
+  it('a route that asks for auth itself is not checked twice', async () => {
+    const t = await boot();
+    await t.app.make(pluginsToken).activate('s.e.catalogo');
+    authRuns = 0;
+    await assertStatus(await t.request('/api/catalogo/import', { method: 'POST', ...signedIn }), 200);
+    expect(authRuns).toBe(1);
   });
 });

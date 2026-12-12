@@ -15,8 +15,17 @@ import { resolvePlugins, type ResolveContext } from './resolve.js';
 
 /** What a plugin's `app/index.ts` exports by default. */
 export interface AppPluginEntry {
-  /** Its routes. They are mounted behind `plugin:<id>`: inactive ⇒ 404, without the plugin doing anything. */
+  /**
+   * Its routes. They are mounted behind `plugin:<id>`: inactive ⇒ 404, without the plugin doing anything.
+   * Born signed-in (P24-249): every route outside `/api/public/…` and `/api/buyer/…` that its group
+   * does not already sign in (`auth`, `auth:<guard>`, `buyer`) gets `auth`.
+   */
   readonly routes?: (router: Router) => void;
+  /**
+   * Routes that must answer without a session OUTSIDE `/api/public/…` (a provider's webhook, a file at
+   * the site's root): mounted as written, behind `plugin:<id>` too. The exception, spelled out.
+   */
+  readonly publicRoutes?: (router: Router) => void;
   /** Event → listener. A listener only runs while the plugin is active. */
   readonly listeners?: Readonly<Record<string, Listener<never>>>;
   /** Bindings, always registered. They must not do work by themselves (an inactive plugin still registers). */

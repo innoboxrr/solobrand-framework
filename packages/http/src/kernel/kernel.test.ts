@@ -772,3 +772,27 @@ describe('kernel: actingAs() flag warning at boot (SEC-013)', () => {
     }
   });
 });
+
+describe('kernel: a signed-in response is private (P24-249)', () => {
+  const signIn: Middleware = async (ctx, next) => {
+    (ctx as { user: unknown }).user = { id: 1, via: 'session' };
+    return next();
+  };
+  it('gets Cache-Control: private, no-store with a user, nothing without one, and a handler’s own wins', async () => {
+    const { call } = kernel(
+      (r) => {
+        r.get('/me', () => Response.json({ data: 1 })).middleware('signin');
+        r.get('/open', () => Response.json({ data: 1 }));
+        r.get('/own', () => new Response('x', { headers: { 'Cache-Control': 'private, max-age=60' } })).middleware('signin');
+        r.get('/fail', () => {
+          throw new AppError('not_found');
+        }).middleware('signin');
+      },
+      { middleware: { signin: signIn } },
+    );
+    expect((await call('/me')).headers.get('cache-control')).toBe('private, no-store');
+    expect((await call('/open')).headers.get('cache-control')).toBeNull();
+    expect((await call('/own')).headers.get('cache-control')).toBe('private, max-age=60');
+    expect((await call('/fail')).headers.get('cache-control')).toBe('private, no-store');
+  });
+});

@@ -121,7 +121,7 @@ export interface AuthProviderOptions extends AuthKernelOptions {
 export function registerAuthKernel(app: Application, config: AuthConfig, options: AuthKernelOptions = {}): void {
   const k = kernelRegistry(app);
   k.routes((router) => {
-    if (!authRoutesMounted(router)) authRoutes(router, { verificationRequired: config.verification.required });
+    if (!authRoutesMounted(router)) authRoutes(router, { verificationRequired: config.verification.required, tokens: config.tokens.enabled });
   });
   k.middleware('auth', authMiddleware.auth);
   k.middleware('verified', authMiddleware.verified);

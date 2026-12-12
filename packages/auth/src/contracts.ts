@@ -16,6 +16,12 @@ export interface AuthConfig {
     readonly sameSite: 'Lax' | 'Strict';
   };
   readonly tokens: {
+    /**
+     * Whether the app has API tokens at all (app.json `auth.api_tokens`; default true). False
+     * (P24-249): no `/auth/tokens` routes, and the `token` guard accepts no bearer token, even one
+     * already in the table.
+     */
+    readonly enabled: boolean;
     /** Scopes an API token may carry. A token with an undeclared scope is refused at creation. */
     readonly scopes: readonly string[];
     readonly defaultTtlDays: number | null; // null = no expiry (discouraged)
@@ -82,6 +88,8 @@ export interface IssuedToken {
 export interface TokenManager {
   issue(userId: number, name: string, scopes: readonly string[], ttlDays?: number | null): Promise<Result<IssuedToken>>;
   revoke(userId: number, tokenId: number): Promise<boolean>;
+  /** Revokes every live token of a user (call it when a team member is deactivated). Returns how many. */
+  revokeAll(userId: number): Promise<number>;
   list(userId: number): Promise<readonly { id: number; name: string; scopes: readonly string[]; lastUsedAt: string | null; expiresAt: string | null }[]>;
 }
 

@@ -26,6 +26,8 @@ const schema = z.object({
     sameSite: z.enum(['Lax', 'Strict']),
   }),
   tokens: z.object({
+    /** app.json `auth.api_tokens`: false (or absent) = no /auth/tokens and no bearer token signs in. */
+    enabled: z.boolean(),
     /** Scopes an API token may carry (app.json `auth.api_tokens.scopes`). */
     scopes: z.array(z.string().regex(/^[a-z][a-z0-9_.-]*:[a-z][a-z0-9_.-]*$/)),
     defaultTtlDays: z.number().int().positive().nullable(),
@@ -56,7 +58,7 @@ export type AuthSettings = z.output<typeof schema>;
 export const authConfig = defineConfig('auth', schema, (env) => ({
   appUrl: typeof env['APP_URL'] === 'string' ? env['APP_URL'] : 'http://localhost:8787',
   session: { idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' as const },
-  tokens: { scopes: declaredScopes, defaultTtlDays: 90 },
+  tokens: { enabled: declared.api_tokens !== undefined && declared.api_tokens !== false, scopes: declaredScopes, defaultTtlDays: 90 },
   // The framework's default: 8 characters, any password. Raise it here (e.g. 12 + rejectCommon: true).
   passwords: { minLength: 8, rejectCommon: false },
   verification: { required: declared.verify_email === true, ttlMinutes: 24 * 60 },

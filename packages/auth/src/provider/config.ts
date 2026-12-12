@@ -6,7 +6,7 @@ import { DEFAULT_SESSION_CONFIG } from '../sessions/index.js';
 /** Defaults. `passwords.iterations` is 100 000, the Workers PBKDF2 cap (see CONTRACT-CHANGES.md). */
 export const DEFAULT_AUTH_CONFIG: Omit<AuthConfig, 'appUrl'> = {
   session: DEFAULT_SESSION_CONFIG,
-  tokens: { scopes: [], defaultTtlDays: 90, prefix: 'sb_' },
+  tokens: { enabled: true, scopes: [], defaultTtlDays: 90, prefix: 'sb_' },
   passwords: { minLength: 8, rejectCommon: false, iterations: DEFAULT_PBKDF2_ITERATIONS },
   verification: { required: false, ttlMinutes: 24 * 60 },
   reset: { ttlMinutes: 60 },
@@ -66,6 +66,7 @@ function validate(c: Record<string, unknown>): AuthConfig {
   if (session.sameSite !== 'Lax' && session.sameSite !== 'Strict') invalid('session.sameSite');
 
   const tokens = c.tokens as Record<string, unknown>;
+  if (typeof tokens.enabled !== 'boolean') invalid('tokens.enabled');
   if (!Array.isArray(tokens.scopes) || !tokens.scopes.every((s) => typeof s === 'string' && /^[A-Za-z0-9_.:*-]{1,64}$/.test(s))) invalid('tokens.scopes');
   if (tokens.defaultTtlDays !== null) positiveInt(tokens.defaultTtlDays, 'tokens.defaultTtlDays', 3650);
   if (typeof tokens.prefix !== 'string' || !/^[a-z][a-z0-9]{0,15}_$/.test(tokens.prefix)) invalid('tokens.prefix');

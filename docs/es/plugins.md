@@ -168,6 +168,11 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
 `pluginsProvider`:
 
 - monta las rutas de cada plugin detrás de `plugin:<id>` (un plugin no puede olvidarlo);
+- las hace con sesión por omisión (P24-249, desde 0.1.62): toda ruta fuera de `/api/public/…` y
+  `/api/buyer/…` cuyo grupo no pida ya sesión (`auth`, `auth:<guard>`, `buyer`) recibe `auth`, después
+  de `plugin:<id>` (apagado sigue siendo 404, no 401). Una ruta que deba responder sin sesión en otro
+  lugar (el webhook de un proveedor, un archivo en la raíz del sitio) va en `publicRoutes` de la
+  entrada, que se monta tal cual: `defineAppPlugin({ routes, publicRoutes: (r) => r.post('/webhooks/x', hook) })`;
 - registra sus oyentes y sólo los llama mientras está activo;
 - expone `GET /api/plugins/active` (público: qué plugins están encendidos, nada más), para que el
   frontend esconda lo apagado;

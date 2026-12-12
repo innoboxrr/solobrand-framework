@@ -7,7 +7,8 @@ import { tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { runCodemods, type CodemodStep } from './codemods.js';
 
 const CLI = fileURLToPath(new URL('../../../', import.meta.url));
-const TEMPLATE = readFileSync(join(CLI, '../../templates/app/config/auth.ts'), 'utf8');
+// The template as of 0.1.61 (0.1.62 adds tokens.enabled with its own codemod).
+const TEMPLATE = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/config-auth-0.1.61.ts.txt'), 'utf8');
 const OLD_LINE = '  passwords: { minLength: 12, rejectCommon: true },';
 /** config/auth.ts as sb new (or the 0.1.20 codemod) wrote it up to 0.1.23. */
 const OLD = TEMPLATE.replace(/  \/\/ The framework's default: .*\n  passwords: \{ minLength: 8, rejectCommon: false \},/, OLD_LINE);

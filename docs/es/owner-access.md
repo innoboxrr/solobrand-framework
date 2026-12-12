@@ -91,9 +91,13 @@ X-SoloBrand-Signature: t=1795000000,v1=<hex HMAC-SHA256(llave, `${t}.${cuerpo}`)
   constante, y rechaza un `t` con más de 300 s de diferencia.
 - El cuerpo siempre trae `v` (la versión, `1`), `op` (la operación) e `id`, un ULID que SoloBrand
   genera por llamada. La app lo devuelve en la respuesta y lo escribe en su auditoría.
-- Reenviar la misma llamada dentro de la ventana no hace daño. Las lecturas no cambian nada; crear
-  una invitación para el mismo correo reemplaza la anterior; revocar dos veces da el mismo
-  resultado.
+- Cada `id` corre una sola vez (desde 0.1.62): la app guarda el `id` de cada llamada 600 s (dos
+  veces la ventana de la firma) y responde `409 owner_access.replayed`, sin ejecutarla, a una
+  llamada cuyo `id` ya vio. Una llamada firmada que alguien capture y reenvíe ya no obtiene un
+  enlace de acceso nuevo con `owners.access_link`. Para reintentar, SoloBrand firma una llamada
+  nueva con otro `id`; así las operaciones siguen sin hacer daño al repetirse: las lecturas no
+  cambian nada, crear una invitación para el mismo correo reemplaza la anterior y revocar dos
+  veces da el mismo resultado.
 
 Respuestas de error (cuerpo `{ "error": { "code": "…" } }`):
 
@@ -102,6 +106,7 @@ Respuestas de error (cuerpo `{ "error": { "code": "…" } }`):
 | 401 | `owner_access.bad_signature` | Falta la firma, es inválida o el `t` está fuera de la ventana |
 | 404 | `owner_access.unknown_op` | `op` no existe en esta versión |
 | 409 | `owner_access.version` | `v` no es una versión que la app hable |
+| 409 | `owner_access.replayed` | La app ya ejecutó una llamada con ese `id` (un reenvío); no se ejecutó nada |
 | 422 | `owner_access.invalid` | Un campo falta o es inválido (`errors` dice cuál) |
 | 503 | `owner_access.not_configured` | La app declara la capacidad pero no tiene la llave |
 | 503 | `owner_access.no_app_url` | La app no tiene dirección pública para armar un enlace (falta `APP_URL`, o sigue en `localhost` en una app desplegada). Sólo en operaciones que devuelven un enlace |

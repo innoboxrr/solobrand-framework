@@ -24,7 +24,7 @@ const DAY = 86_400_000;
 function setup(opts: { scopes?: string[]; ttl?: number | null; foreignKeys?: boolean; crypto?: TokenCrypto } = {}) {
   const db = sqliteDb(opts.foreignKeys === undefined ? {} : { foreignKeys: opts.foreignKeys });
   const clock = new TestClock();
-  const config = { tokens: { scopes: opts.scopes ?? ['posts:read', 'posts:write'], defaultTtlDays: opts.ttl === undefined ? 30 : opts.ttl, prefix: 'sb_' } };
+  const config = { tokens: { enabled: true, scopes: opts.scopes ?? ['posts:read', 'posts:write'], defaultTtlDays: opts.ttl === undefined ? 30 : opts.ttl, prefix: 'sb_' } };
   const base = { db, clock, config, ...(opts.crypto ? { crypto: opts.crypto } : {}) };
   const manager = createTokenManager(base);
   const guard = createTokenGuard(base);
@@ -317,7 +317,7 @@ describe('TokenGuard', () => {
     it('scope escalation: a scope removed from the config stops working at once, * included', async () => {
       const { manager, userId, db, clock } = setup({ scopes: ['posts:read', 'posts:write', '*'] });
       const t = await issue(manager, userId, ['posts:write', '*']);
-      const narrower = createTokenGuard({ db, clock, config: { tokens: { scopes: ['posts:read'], defaultTtlDays: 30, prefix: 'sb_' } } });
+      const narrower = createTokenGuard({ db, clock, config: { tokens: { enabled: true, scopes: ['posts:read'], defaultTtlDays: 30, prefix: 'sb_' } } });
       const p = await narrower.authenticate(bearer(t.plainText));
       expect(p?.scopes).toEqual([]);
       expect(principalHasScope(p!, 'posts:write')).toBe(false);

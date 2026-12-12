@@ -23,6 +23,8 @@ export interface AuthRoutesOptions {
   readonly prefix?: string;
   /** When true, minting API tokens also needs a verified e-mail. */
   readonly verificationRequired?: boolean;
+  /** False: no `/tokens` routes (the app has no API tokens, P24-249). Default true. */
+  readonly tokens?: boolean;
 }
 
 /**
@@ -64,6 +66,7 @@ export function authRoutes(router: Router, options: AuthRoutesOptions = {}): voi
     r.get('/me', MeRequest).name('me').middleware('auth');
     r.get('/session', SessionStateRequest).name('session');
     r.get('/csrf', CsrfRequest).name('csrf');
+    if (options.tokens === false) return;
     r.get('/tokens', ListTokensRequest).name('tokens.index').middleware(...tokenMiddleware);
     r.post('/tokens', CreateTokenRequest).name('tokens.store').middleware(...tokenMiddleware);
     r.delete('/tokens/:id(\\d+)', RevokeTokenRequest).name('tokens.destroy').middleware(...tokenMiddleware);

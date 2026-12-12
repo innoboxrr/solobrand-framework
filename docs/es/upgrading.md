@@ -169,3 +169,10 @@ Las dependencias que un upgrade cambia se publican como dato: `@solobrand/cli/up
 ## 0.1.61: zod sin su prueba de eval en el navegador
 
 zod 4 prueba `new Function('')` en su primer parse. La CSP de la página (`createPageSecurity`, sin `'unsafe-eval'`) lo rechaza, y el navegador envía un informe de violación de CSP en cada carga donde corre zod (el código `shared/` de un plugin, por ejemplo). `sb new` escribe `web/src/zod-config.ts` (`config({ jitless: true })`), importado primero por `web/src/main.tsx`; `sb upgrade` (codemod 0.1.61) añade ambos a una app existente, y deja intacto un `main.tsx` que ya fija `jitless`.
+
+## 0.1.62: cuatro valores por omisión que nacen cerrados (P24-249)
+
+- **Las rutas de un plugin piden sesión por omisión.** Toda ruta fuera de `/api/public/…` y `/api/buyer/…` cuyo grupo no pida ya sesión (`auth`, `auth:<guard>`, `buyer`) recibe `auth`. Una ruta que deba responder sin sesión en otro lugar (el webhook de un proveedor) pasa a `publicRoutes` de la entrada. Un plugin que ya pone `auth` en sus rutas del equipo no cambia nada.
+- **owner-access: cada `id` de llamada corre una sola vez.** Un `id` repetido dentro de 600 s responde `409 owner_access.replayed` y no ejecuta nada. La tabla (`sb_owner_access_calls`) se crea en el primer uso.
+- **Tokens de API sólo si app.json los declara.** Con `auth.api_tokens: false` (o sin declarar) no hay rutas `/auth/tokens` y ningún token bearer inicia sesión. `sb upgrade` (codemod 0.1.62) añade `tokens.enabled` a `config/auth.ts`. Al desactivar a un miembro del equipo, llama además a `ctx.container.make(authTokens.tokens).revokeAll(userId)`.
+- **Una respuesta con sesión es privada.** Sin un `Cache-Control` propio, toda respuesta a una petición con `ctx.user` lleva `private, no-store`.

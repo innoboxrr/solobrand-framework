@@ -160,7 +160,7 @@ export class CountingHasher implements PasswordHasher {
 
 export const testConfig: AuthConfig = {
   session: { cookie: '__Host-sb_session', idleMinutes: 120, absoluteDays: 30, sameSite: 'Lax' },
-  tokens: { scopes: ['posts:read', 'posts:write'], defaultTtlDays: 90, prefix: 'sb_' },
+  tokens: { enabled: true, scopes: ['posts:read', 'posts:write'], defaultTtlDays: 90, prefix: 'sb_' },
   passwords: { minLength: 12, rejectCommon: true, iterations: 10_000 },
   verification: { required: true, ttlMinutes: 60 },
   reset: { ttlMinutes: 60 },

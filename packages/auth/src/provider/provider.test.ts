@@ -335,6 +335,19 @@ describe('authProvider through the kernel', () => {
     expect((await w.send('DELETE', `/auth/tokens/${id}`, { as: 'ana' })).status).toBe(404);
   });
 
+  it('API tokens off (app.json api_tokens: false, P24-249): no /auth/tokens and no bearer token signs in', async () => {
+    const w = await world({ fromAppConfig: { tokens: { enabled: false } } });
+    await signUpAndIn(w, 'ana@example.com', 'ana');
+    expect((await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'cli', scopes: ['posts:read'] } })).status).toBe(404);
+    expect((await w.send('GET', '/auth/tokens', { as: 'ana' })).status).toBe(404);
+    // A token already in the table (minted before the switch) is refused too.
+    const me = ((await w.json(await w.send('GET', '/auth/me', { as: 'ana' }))).data as { user: { id: number } }).user;
+    const issued = await w.app.make(authTokens.tokens).issue(me.id, 'old', ['posts:read']);
+    if (!issued.ok) throw new Error('issue failed');
+    expect((await w.send('GET', '/auth/me', { bearer: issued.value.plainText })).status).toBe(401);
+    expect(() => resolveAuthConfig([{ tokens: { enabled: 'no' } }], { APP_URL: APP })).toThrow();
+  });
+
   it("attack: another user's token id cannot be revoked (404, untouched)", async () => {
     const w = await world();
     await signUpAndIn(w, 'ana@example.com', 'ana');

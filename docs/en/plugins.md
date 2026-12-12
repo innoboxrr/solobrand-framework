@@ -168,6 +168,11 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
 `pluginsProvider`:
 
 - mounts every plugin's routes behind `plugin:<id>` (a plugin cannot forget it);
+- makes them signed-in by default (P24-249, since 0.1.62): every route outside `/api/public/…` and
+  `/api/buyer/…` that its group does not already sign in (`auth`, `auth:<guard>`, `buyer`) gets `auth`,
+  after `plugin:<id>` (inactive is still 404, not 401). A route that must answer without a session
+  elsewhere (a provider's webhook, a file at the site's root) goes in the entry's `publicRoutes`,
+  mounted as written: `defineAppPlugin({ routes, publicRoutes: (r) => r.post('/webhooks/x', hook) })`;
 - registers its listeners and only calls them while it is active;
 - exposes `GET /api/plugins/active` (public: which plugins are on, nothing else), so the frontend
   hides what is off;

@@ -71,6 +71,8 @@ jobs:
         node: [22]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: ${{ matrix.node }}
@@ -88,6 +90,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
@@ -106,6 +110,8 @@ jobs:
       list: ${{ steps.ls.outputs.list }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          persist-credentials: false
       - id: ls
         run: echo "list=$(find packages -mindepth 1 -maxdepth 1 -type d -exec test -f '{}/package.json' ';' -printf '%f\n' | sort | jq -R -s -c 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
 
@@ -120,6 +126,8 @@ jobs:
         package: ${{ fromJSON(needs.packages.outputs.list) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
@@ -131,7 +139,10 @@ jobs:
       - name: build (the whole workspace)
         run: npm run build
       - name: test
-        run: npx vitest run "packages/${{ matrix.package }}" --passWithNoTests
+        # Through env, never spliced into the script (zizmor template-injection, P24-254).
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: npx vitest run "packages/$PACKAGE" --passWithNoTests
 
   # The golden app, end to end. Allowed to fail until the integrator flips
   # GOLDEN_REQUIRED to 'true' (then a red golden blocks the merge).
@@ -143,6 +154,8 @@ jobs:
     continue-on-error: ${{ vars.GOLDEN_REQUIRED != 'true' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22
@@ -162,6 +175,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (what v4 points to on 2026-11-28)
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (what v4 points to on 2026-11-28)
         with:
           node-version: 22

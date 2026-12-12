@@ -16,6 +16,7 @@ import type { PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
 import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
+import { guardedRouter } from './guarded-routes.js';
 import { createSecretBox, isStrongAppKey } from './secrets.js';
 
 export const pluginsToken: Token<PluginRegistry> = token<PluginRegistry>('plugins.registry');
@@ -110,7 +111,10 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
       for (const [id, entry] of set.entries) {
         entry.register?.(app);
         const routes = entry.routes;
-        if (routes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, routes));
+        // Born signed-in (P24-249, guarded-routes.ts); `publicRoutes` is the spelled-out exception.
+        if (routes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => routes(guardedRouter(g))));
+        const publicRoutes = entry.publicRoutes;
+        if (publicRoutes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, publicRoutes));
         for (const [event, listener] of Object.entries(entry.listeners ?? {})) {
           app.events.on(event, async (payload, a) => {
             if (await a.make(pluginsToken).isActive(id)) await (listener as (p: unknown, app: Application) => void | Promise<void>)(payload, a);

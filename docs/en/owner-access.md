@@ -90,8 +90,12 @@ X-SoloBrand-Signature: t=1795000000,v1=<hex HMAC-SHA256(key, `${t}.${body}`)>
   time, and rejects a `t` more than 300 s off.
 - The body always carries `v` (the version, `1`), `op` (the operation) and `id`, a ULID SoloBrand
   generates per call. The app echoes it in the response and writes it to its audit log.
-- Sending the same call again inside the window does no harm. Reads change nothing; creating an
-  invitation for the same email replaces the previous one; revoking twice gives the same result.
+- Each `id` runs once (since 0.1.62): the app keeps every call's `id` for 600 s (twice the
+  signature window) and answers a call whose `id` it has already seen with `409
+  owner_access.replayed`, without running it. A signed call captured and sent again can no longer
+  get a fresh sign-in link from `owners.access_link`. To retry, SoloBrand signs a new call with a
+  new `id`; the operations stay harmless to repeat that way: reads change nothing, creating an
+  invitation for the same email replaces the previous one, revoking twice gives the same result.
 
 Error responses (body `{ "error": { "code": "…" } }`):
 
@@ -100,6 +104,7 @@ Error responses (body `{ "error": { "code": "…" } }`):
 | 401 | `owner_access.bad_signature` | The signature is missing or invalid, or `t` is outside the window |
 | 404 | `owner_access.unknown_op` | `op` does not exist in this version |
 | 409 | `owner_access.version` | `v` is not a version the app speaks |
+| 409 | `owner_access.replayed` | The app already ran a call with this `id` (a replay); nothing ran |
 | 422 | `owner_access.invalid` | A field is missing or invalid (`errors` says which) |
 | 503 | `owner_access.not_configured` | The app declares the capability but has no key |
 | 503 | `owner_access.no_app_url` | The app has no public address to build a link with (`APP_URL` missing, or still `localhost` in a deployed app). Only operations that return a link |
