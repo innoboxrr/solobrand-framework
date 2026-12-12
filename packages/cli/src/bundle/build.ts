@@ -10,7 +10,8 @@ import { LIMITS, type Limits } from './limits.js';
 import { buildAssetsManifest } from './manifest.js';
 import { BundleError } from './messages.js';
 import { collectMigrations, compileMigrations, loadMigrationsModule, resolveSchemaFactory, type SchemaFactory } from './migrations.js';
-import { viteBuilder, type WebBuilder } from './web.js';
+import { loadTypeScript, previewPlugin } from './preview.js';
+import { createViteBuilder, viteBuilder, type WebBuilder } from './web.js';
 import { bundleWorker } from './worker.js';
 import { readWranglerConfig, REQUIRED_RUN_WORKER_FIRST, runWorkerFirst } from './wrangler.js';
 
@@ -50,6 +51,8 @@ export interface BuildOptions {
    * `src/worker.ts` and hash to it, or the build stops before anything is written.
    */
   readonly workerSha256?: string;
+  /** P24-212: the Studio's preview build (`data-sb-src` on the app's JSX + the Alt+click runtime). Never for production. */
+  readonly preview?: boolean;
 }
 
 /** The Worker entry a trusted build compiles: never another file, whatever --entry or package.json say. */
@@ -194,7 +197,8 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const webDir = join(cwd, 'web');
   if (await exists(join(webDir, 'index.html'))) {
     const outDir = join(dir, 'assets');
-    await (options.web ?? viteBuilder)(webDir, outDir);
+    const web = options.web ?? (options.preview === true ? createViteBuilder({ plugins: [previewPlugin(await loadTypeScript(), cwd)] }) : viteBuilder);
+    await web(webDir, outDir);
     assets = { dir: 'assets', manifest: await buildAssetsManifest(outDir, limits) };
   }
 

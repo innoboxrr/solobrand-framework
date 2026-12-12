@@ -10,3 +10,4 @@ export { sourceFingerprint } from './fingerprint.js';
 export { parseJsonc, readWranglerConfig, runWorkerFirst, reachesWorker, assetsDirectory, safeDevOutDir, REQUIRED_RUN_WORKER_FIRST } from './wrangler.js';
 export { LIMITS, type Limits } from './limits.js';
 export { BundleError, bundleMessages, translate, terminalLocale, type BundleMessageKey, type BundleLocale } from './messages.js';
+export { annotateJsx, previewPlugin, PREVIEW_ATTRIBUTE, PREVIEW_MESSAGE, PREVIEW_RUNTIME } from './preview.js';

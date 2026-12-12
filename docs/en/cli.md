@@ -118,6 +118,7 @@ npx sb build --entry src/worker.ts
 |---|---|
 | `--entry <file>` | The Worker entry. Otherwise `"solobrand": { "main": … }` in `package.json`, else the first of `src/worker.ts`, `app/worker.ts`, `worker.ts`, `src/index.ts`. |
 | `--worker-sha256 <hex>` | Since 0.1.64 (P24-240). The approved `src/worker.ts`'s sha256 (of the file with LF line ends), given by whoever does not run the app's code (SoloBrand's verdict, the clean build job). The entry must then be `src/worker.ts` and hash to it; otherwise exit 1 (`cli.build.worker_mismatch`) and nothing is built. Without it, `sb build` builds as before. |
+| `--preview` | Since 0.1.65 (P24-212), the Studio's preview build, never production: every native element of the app's own JSX gets `data-sb-src="<path>:<line>:<column>"` (1-based, from the app's root; not node_modules), and a runtime posts `{ type: 'solobrand:studio:reveal', path, line, column, tag }` to the parent frame on Alt+click, at the origin of `document.referrer` only. Reads JSX with the app's `typescript`. A build without it has neither. |
 
 The build directory is wiped first, so a failed build never leaves a deployable bundle. Bundle layout and limits: [Deploying to SoloBrand](./deployment).
 
