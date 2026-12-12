@@ -1,5 +1,13 @@
 # @solobrand/platform
 
+## 0.1.60
+
+### Patch Changes
+
+- @solobrand/auth@0.1.60
+- @solobrand/core@0.1.60
+- @solobrand/db@0.1.60
+
 ## 0.1.59
 
 ### Patch Changes

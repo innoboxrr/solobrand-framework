@@ -1,5 +1,12 @@
 # @solobrand/mcp
 
+## 0.1.60
+
+### Patch Changes
+
+- @solobrand/core@0.1.60
+- @solobrand/generator@0.1.60
+
 ## 0.1.59
 
 ### Patch Changes
