@@ -7,12 +7,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { generateAppKey as coreGenerateAppKey } from '@solobrand/core';
+import { generate, readSpec } from '@solobrand/generator';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from '../../index.js';
 import { setData } from '../../output/index.js';
 import { t } from '../../output/messages.js';
 import { stringFlag } from '../support/args.js';
+import { nodeFileSystem, posixRoot } from '../support/fs.js';
 
 /** The template's own folders that never travel. */
 const SKIP = new Set(['node_modules', '.wrangler', 'dist', 'coverage', '.git']);
@@ -130,6 +132,21 @@ async function copyTemplate(src: string, dest: string, values: Readonly<Record<s
   }
 }
 
+/** `sb generate` on the new app, quietly. False when it could not (the app is still usable: run it by hand). */
+async function generateFresh(dest: string): Promise<boolean> {
+  if (!existsSync(join(dest, 'app.json'))) return true;
+  try {
+    const fs = nodeFileSystem();
+    const root = posixRoot(dest);
+    const spec = await readSpec(fs, root);
+    if (!spec.ok) return false;
+    const report = await generate(spec.spec, fs, { root });
+    return report.refused.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 export function makeNewCommand(deps: NewDeps = {}): Command {
   return {
     name: 'new',
@@ -163,6 +180,11 @@ export function makeNewCommand(deps: NewDeps = {}): Command {
         const examplePath = join(dest, '.dev.vars.example');
         await writeFile(devVarsPath, devVars(existsSync(examplePath) ? await readFile(examplePath, 'utf8') : null));
       }
+      // The copy carries the template's generated files and manifest, written for the template's own
+      // app.json: generate once for THIS app.json, so a fresh app starts with `sb verify` and
+      // `sb doctor` green (P24-177), whatever the template's generated files lag behind.
+      const generated = await generateFresh(dest);
+      if (!generated) ctx.out.warn(t('cli.new.generate_failed'));
       for (const s of report.symlinks) ctx.out.warn(t('cli.new.symlink_skipped', { path: s }));
       if (report.unknown.size > 0) ctx.out.warn(t('cli.new.unknown_placeholders', { list: [...report.unknown].join(', ') }));
       ctx.out.success(t('cli.new.done', { name, files: report.files }));

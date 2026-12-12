@@ -66,11 +66,11 @@ describe('sb doctor', () => {
     expect(s['manifest']).toBe('fail');
   });
 
-  it('warnings do not fail: no wrangler, no token, no app.json', async () => {
+  it('warnings do not fail: no wrangler, no app.json (no token is not even a warning, P24-177)', async () => {
     const cwd = app();
     const ctx = makeCtx(cwd);
     expect(await makeDoctorCommand({ nodeVersion: '22.0.0', env: {}, resolve: () => null }).run(ctx)).toBe(0);
-    expect(ctx.out.messages.filter((m) => m.level === 'warn')).toHaveLength(3);
+    expect(ctx.out.messages.filter((m) => m.level === 'warn')).toHaveLength(2);
   });
 
   it('no package.json: one failing check', async () => {
@@ -84,5 +84,12 @@ describe('sb doctor', () => {
     expect(ignores('/.dev.vars\n', '.dev.vars')).toBe(true);
     expect(ignores('.dev.vars*\n', '.dev.vars')).toBe(true);
     expect(ignores('.dev\n', '.dev.vars')).toBe(false);
+  });
+});
+
+describe('sb doctor: the deploy token (P24-177)', () => {
+  it('says nothing when SOLOBRAND_DEPLOY_TOKEN is not set: a SoloBrand app deploys with a push', async () => {
+    expect((await status(app(), { ...deps, env: {} }))['deploy_token']).toBeUndefined();
+    expect((await status(app()))['deploy_token']).toBe('ok');
   });
 });

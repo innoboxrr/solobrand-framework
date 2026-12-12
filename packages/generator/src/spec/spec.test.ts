@@ -68,7 +68,8 @@ describe('parseSpec', () => {
     for (const bad of ['Store', 'mi_store', 'mi--store', '-x', 'x-', '1x', '']) expect(paths(base({ app: bad }))).toEqual(['app']);
     for (const ok of ['Booking', 'ExtraService', 'Item2']) expect(paths(base({}, { [ok]: { fields: { a: 'string' } } }))).toEqual([]);
     for (const bad of ['booking', 'Service_Extra', 'SERVICE', 'User']) expect(paths(base({}, { [bad]: { fields: { a: 'string' } } }))).toEqual([`models.${bad}`]);
-    expect(paths(base({}, {}))).toEqual(['models']);
+    // No model is a valid app: what `sb new` writes, and an app made of plugins (P24-177).
+    expect(paths(base({}, {}))).toEqual([]);
   });
 
   it('relations must reference declared models (User is the auth table)', () => {

@@ -203,7 +203,7 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
   duplicates(scopes, ['auth', 'api_tokens', 'scopes'], out);
 
   const names = Object.keys(spec.models);
-  if (names.length === 0) out.push(issue(['models'], 'generator.spec.no_models'));
+  // No model is a valid app (what `sb new` writes; an app made of plugins): P24-177.
   const known = names.join(', ') || '-';
 
   // AUD-43: Windows and macOS file systems ignore case, so `UserProfile` and `Userprofile`

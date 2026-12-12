@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { generatorCommands } from '../generator/index.js';
 import { makeCtx, tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { appTitle, cliVersion, defaultTemplateCandidates, devVars, fillPlaceholders, generateAppKey, isAppName, isFrameworkCheckout, makeNewCommand } from './index.js';
 
@@ -33,7 +34,8 @@ describe('sb new', () => {
     expect(JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))).toEqual({ name: 'my-shop', dependencies: { '@solobrand/core': '1.2.3' } });
     expect(readFileSync(join(app, 'README.md'), 'utf8')).toBe('# My Shop\n');
     expect(readFileSync(join(app, '.gitignore'), 'utf8')).toBe('node_modules/\n');
-    expect(readFileSync(join(app, '.solobrand/manifest.json'), 'utf8')).toContain('1.2.3');
+    // `sb generate` ran on the new app.json (P24-177): the manifest is the generator's, not the template's copy.
+    expect(JSON.parse(readFileSync(join(app, '.solobrand/manifest.json'), 'utf8')).version).toBe(1);
     expect([...readFileSync(join(app, 'logo.png'))]).toEqual([0x89, 0x50, 0x00, 0x7b, 0x7b]);
     expect(existsSync(join(app, 'node_modules'))).toBe(false);
     expect(existsSync(join(app, '.solobrand/build'))).toBe(false);
@@ -86,6 +88,10 @@ describe('sb new', () => {
     expect(await makeNewCommand({ env: {} }).run(ctx)).toBe(0);
     expect(ctx.out.messages.filter((m) => m.level === 'warn')).toEqual([]);
     expect(JSON.parse(readFileSync(join(cwd, 'bookings/app.json'), 'utf8')).app).toBe('bookings');
+    // P24-177: a fresh app (no model yet) passes `sb verify` as created, so `sb doctor` starts green.
+    const verify = generatorCommands.find((c) => c.name === 'verify');
+    const vctx = makeCtx(join(cwd, 'bookings'));
+    expect(await verify?.run(vctx)).toBe(0);
   });
 
   it('AUD-44: outside this monorepo only the shipped copy is a candidate (never node_modules/templates/app)', () => {

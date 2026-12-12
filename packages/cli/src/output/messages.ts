@@ -23,6 +23,7 @@ export const cliMessages = {
     'cli.new.symlink_skipped': 'La plantilla tiene un enlace simbólico en «{path}»; no lo copio.',
     'cli.new.unknown_placeholders': 'Quedaron marcadores sin valor: {list}',
     'cli.new.done': 'App «{name}» creada ({files} archivos).',
+    'cli.new.generate_failed': 'No pude correr `sb generate` sobre la app nueva; córrelo tú antes de `sb verify`.',
     'cli.new.next': 'Siguientes pasos:',
 
     'cli.make.model.description': 'Crea un modelo en app/models/.',
@@ -169,7 +170,6 @@ export const cliMessages = {
     'cli.doctor.vars_ok': 'wrangler.jsonc no guarda secretos en vars',
     'cli.doctor.vars_secret': 'wrangler.jsonc guarda en vars algo que parece un secreto ({list}): muévelo a .dev.vars y a los secretos de SoloBrand.',
     'cli.doctor.token_ok': 'SOLOBRAND_DEPLOY_TOKEN definido',
-    'cli.doctor.token_missing': 'SOLOBRAND_DEPLOY_TOKEN no está definido (sólo hace falta para `sb deploy`).',
     'cli.doctor.failed': '{count} revisión(es) fallaron.',
     'cli.doctor.healthy': 'Todo en orden.',
   },
@@ -190,6 +190,7 @@ export const cliMessages = {
     'cli.new.symlink_skipped': 'The template has a symbolic link at "{path}"; not copied.',
     'cli.new.unknown_placeholders': 'Placeholders left without a value: {list}',
     'cli.new.done': 'App "{name}" created ({files} files).',
+    'cli.new.generate_failed': 'Could not run `sb generate` on the new app; run it yourself before `sb verify`.',
     'cli.new.next': 'Next steps:',
 
     'cli.make.model.description': 'Creates a model in app/models/.',
@@ -336,7 +337,6 @@ export const cliMessages = {
     'cli.doctor.vars_ok': 'wrangler.jsonc keeps no secrets in vars',
     'cli.doctor.vars_secret': 'wrangler.jsonc keeps something that looks like a secret in vars ({list}): move it to .dev.vars and to SoloBrand secrets.',
     'cli.doctor.token_ok': 'SOLOBRAND_DEPLOY_TOKEN is set',
-    'cli.doctor.token_missing': 'SOLOBRAND_DEPLOY_TOKEN is not set (only `sb deploy` needs it).',
     'cli.doctor.failed': '{count} check(s) failed.',
     'cli.doctor.healthy': 'All good.',
   },

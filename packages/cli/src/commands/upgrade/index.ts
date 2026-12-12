@@ -176,7 +176,9 @@ async function regenerate(ctx: CommandContext, runner: Runner, running: string, 
   const spec = existsSync(join(ctx.cwd, 'app.json')) ? await readSpec(nodeFileSystem(), posixRoot(ctx.cwd)) : null;
   // A new app with no model yet (as sb new leaves it) still has a plugin composition stamped
   // with the framework version: only that is regenerated (`sb generate --plugins`).
-  const modelless = spec !== null && !spec.ok && spec.findings.every((f) => f.messageKey === 'generator.spec.no_models');
+  // (Since 0.1.63 no model is a valid app.json; an older generator reported it as `no_models`.)
+  const modelless =
+    spec !== null && (spec.ok ? Object.keys(spec.spec.models).length === 0 : spec.findings.every((f) => f.messageKey === 'generator.spec.no_models'));
   const composable = modelless && existsSync(join(ctx.cwd, '.solobrand', 'manifest.json'));
   if (modelless && !composable) {
     ctx.out.info(t('cli.upgrade.nothing_to_generate'));

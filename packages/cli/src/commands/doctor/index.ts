@@ -109,8 +109,10 @@ export async function runChecks(ctx: CommandContext, deps: DoctorDeps = {}): Pro
   const leaked = wranglerVars(wranglerText).filter((k) => SECRET_NAME.test(k));
   add('secrets.wrangler', leaked.length === 0 ? 'ok' : 'fail', leaked.length === 0 ? 'cli.doctor.vars_ok' : 'cli.doctor.vars_secret', { list: leaked.join(', ') });
 
+  // Only `sb deploy` reads it, and an app on SoloBrand deploys with a push: its absence is not a
+  // problem to report (P24-177). When it is set, doctor says so.
   const token = env['SOLOBRAND_DEPLOY_TOKEN'];
-  add('deploy_token', token !== undefined && token !== '' ? 'ok' : 'warn', token !== undefined && token !== '' ? 'cli.doctor.token_ok' : 'cli.doctor.token_missing');
+  if (token !== undefined && token !== '') add('deploy_token', 'ok', 'cli.doctor.token_ok');
   return checks;
 }
 
