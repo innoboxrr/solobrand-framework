@@ -1,5 +1,15 @@
 # @solobrand/cli
 
+## 0.1.65
+
+### Patch Changes
+
+- ba6fc71: P24-212: `sb build --preview`, the Studio's preview build — `data-sb-src="<path>:<line>:<column>"` on every native element of the app's own JSX and an Alt+click runtime that posts `solobrand:studio:reveal` to the parent frame (origin of document.referrer only). A build without the flag has neither (tested).
+  - @solobrand/core@0.1.65
+  - @solobrand/db@0.1.65
+  - @solobrand/generator@0.1.65
+  - @solobrand/plugins@0.1.65
+
 ## 0.1.64
 
 ### Patch Changes
