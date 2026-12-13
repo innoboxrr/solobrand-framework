@@ -1,5 +1,14 @@
 # @solobrand/platform
 
+## 0.1.66
+
+### Patch Changes
+
+- c3b9326: P24-262 Autopost: `socialService(client)` — targets, formats, compose and post over `social.post` / `social.compose`, every answer checked and every request checked first with the contract's limits (per-field `validation_failed`). A service error now keeps its `detail` code in `params.detail` (`no_social_accounts`, `direct_posting_off`, `service_not_linked`, `not_publishable`); free text is never kept.
+  - @solobrand/auth@0.1.66
+  - @solobrand/core@0.1.66
+  - @solobrand/db@0.1.66
+
 ## 0.1.65
 
 ### Patch Changes
