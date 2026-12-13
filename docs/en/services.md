@@ -99,6 +99,23 @@ register(app: Application): void {
 
 Mail texts are translation keys rendered in `es` or `en`.
 
+### Autopost: `socialService` (P24-262, since 0.1.66)
+
+Publishing to the owner's social networks, through `social.post` and `social.compose` with the app's token. Server-side only (the token never reaches the browser): the app exposes its own routes to its panel.
+
+```ts
+import { socialService } from '@solobrand/platform';
+const social = socialService(ctx.container.make(platformToken));
+const targets = await social.targets();   // [{ account_id, platform, name, placements }]
+const formats = await social.formats();   // per platform: caption_max, max_images, placements…
+const text = await social.compose({ about: { title, price }, platforms: ['instagram'], locale: 'es' }); // metered, may be off (503)
+const sent = await social.post({ targets: [{ account_id: 7, placement: 'feed' }], caption, hashtags, media, when: 'draft', ref: `listing-${id}` });
+```
+
+- Every answer is checked; a post or compose request outside the contract's limits (1–20 targets, caption ≤ 5000, ≤ 30 hashtags without `#`, ≤ 10 https media, `scheduled_at` with `schedule`, `ref` `[A-Za-z0-9:._-]{1,100}`) is refused with `validation_failed` and per-field `errors` before anything is sent.
+- `when` defaults to `draft`. The same `ref` twice does not post twice.
+- `error.params.detail` says which case a refusal is: `no_social_accounts` (409: «connect your networks in SoloBrand's Publishing»), `direct_posting_off` (403 for `when: 'now'`), `service_not_linked`, `not_publishable` (422, with SoloBrand's per-field messages, already worded for people; nothing is created).
+
 ## Testing with fakes
 
 Because mail is a port, tests replace it with `memoryMailer()`, which keeps every message:

@@ -139,13 +139,19 @@ function stringArrays(value: unknown): Record<string, readonly string[]> | undef
   return out;
 }
 
+const DETAIL = /^[a-z][a-z0-9_]{0,63}$/;
+
 function errorForReason(body: Record<string, unknown>, status: number, service: string): AppErrorShape {
   const reason = typeof body['reason'] === 'string' ? body['reason'] : undefined;
   const mapped = reason !== undefined ? REASONS[reason] : undefined;
   if (mapped) {
     const [code, key] = mapped;
     const errors = code === 'validation_failed' ? stringArrays(body['errors']) : undefined;
-    return appError(code, key, key === 'platform.service_not_found' ? { params: { service } } : errors ? { errors } : {});
+    // A service's `detail` (`no_social_accounts`, `direct_posting_off`…) says which case it is: only
+    // a snake_case word is kept (a code, never text), so a caller can branch on it (P24-262).
+    const detail = typeof body['detail'] === 'string' && DETAIL.test(body['detail']) ? body['detail'] : undefined;
+    const params: Record<string, string> = { ...(key === 'platform.service_not_found' ? { service } : {}), ...(detail !== undefined ? { detail } : {}) };
+    return appError(code, key, { ...(Object.keys(params).length > 0 ? { params } : {}), ...(errors ? { errors } : {}) });
   }
   if (status >= 400) return errorForStatus(status, service);
   return appError('unavailable', 'platform.service_failed');

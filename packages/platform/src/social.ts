@@ -1,0 +1,290 @@
+/**
+ * Autopost (P24-262): publish to the owner's social networks through SoloBrand's services, with
+ * the app's token (`services.call`). docs/apps-services.md §Autopost in brandai is the contract.
+ *
+ *   const social = socialService(client);
+ *   const targets = await social.targets();            // the connected accounts
+ *   const text = await social.compose({ about, platforms: ['instagram'] });   // metered, may be off
+ *   const sent = await social.post({ targets: [{ account_id: 7 }], caption, media, ref: 'listing-42' });
+ *
+ * Every answer is checked before it is returned (`platform.bad_response` otherwise), and a post is
+ * checked here first with the contract's limits: a bad one never leaves the app. SoloBrand is still
+ * the authority (it answers 422 `invalid_input` with `detail: 'not_publishable'` and per-field
+ * errors, already worded for people, and creates nothing when one fails). The error's
+ * `params.detail` says which case it is: `no_social_accounts` (409), `direct_posting_off` (403 for
+ * `when: 'now'`), `service_not_linked`, `not_publishable`.
+ *
+ * Runtime-pure (Workers): the platform client, nothing else.
+ */
+import { err, ok, type Result } from '@solobrand/core';
+import { appError } from './client.js';
+import type { PlatformClient, ServiceCallOptions } from './index.js';
+
+export const SOCIAL_POST_SERVICE = 'social.post';
+export const SOCIAL_COMPOSE_SERVICE = 'social.compose';
+
+export const SOCIAL_PLATFORMS = ['instagram', 'facebook', 'x', 'linkedin', 'threads', 'pinterest', 'tiktok'] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+export const SOCIAL_PLACEMENTS = ['feed', 'story', 'reel'] as const;
+export type SocialPlacement = (typeof SOCIAL_PLACEMENTS)[number];
+
+/** The contract's limits (a post over any of them is refused before it is sent). */
+export const SOCIAL_LIMITS = { targets: 20, caption: 5000, hashtags: 30, media: 10, ref: 100, about: 6000, maxHashtags: 30 } as const;
+
+export interface SocialTarget {
+  readonly account_id: number;
+  readonly platform: SocialPlatform;
+  readonly name: string;
+  readonly placements: readonly SocialPlacement[];
+}
+
+export interface SocialPlacementFormat {
+  readonly media: readonly ('image' | 'video')[];
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly min_ratio: number | null;
+  readonly max_ratio: number | null;
+  readonly video_min_sec: number | null;
+  readonly video_max_sec: number | null;
+  readonly image_max_mb: number | null;
+  readonly video_max_mb: number | null;
+}
+
+export interface SocialFormat {
+  readonly caption_max: number;
+  readonly max_images: number;
+  readonly placements: Readonly<Partial<Record<SocialPlacement, SocialPlacementFormat>>>;
+}
+
+export interface SocialComposeInput {
+  /** The app's data about what is published (a listing, a product): ≤ 6000 bytes as JSON. */
+  readonly about: Readonly<Record<string, unknown>>;
+  readonly platforms: readonly SocialPlatform[];
+  readonly locale?: 'es' | 'en';
+  readonly tone?: string;
+  /** 0–30. */
+  readonly max_hashtags?: number;
+}
+
+export interface SocialComposed {
+  readonly captions: Readonly<Partial<Record<SocialPlatform, { readonly caption: string; readonly hashtags: readonly string[] }>>>;
+  readonly usage: unknown;
+  readonly credits: unknown;
+}
+
+export interface SocialPostInput {
+  /** 1–20 accounts, each with its placement (default `feed`). */
+  readonly targets: readonly { readonly account_id: number; readonly placement?: SocialPlacement }[];
+  /** ≤ 5000 characters. */
+  readonly caption?: string;
+  /** ≤ 30, without `#`. */
+  readonly hashtags?: readonly string[];
+  /** ≤ 10 public https URLs. */
+  readonly media?: readonly string[];
+  /** Default `draft`. `now` needs the owner's «direct posting» switch for this app. */
+  readonly when?: 'draft' | 'schedule' | 'now';
+  /** ISO 8601; required with `schedule`. */
+  readonly scheduled_at?: string;
+  /** IANA time zone. */
+  readonly timezone?: string;
+  /** The entity's id (`listing-42`): the same ref twice does not post twice. */
+  readonly ref?: string;
+}
+
+export interface SocialPostResult {
+  readonly platform: SocialPlatform;
+  readonly placement: SocialPlacement;
+  readonly account_ids: readonly number[];
+  readonly ok: boolean;
+  readonly post_id: string | null;
+  readonly status: 'draft' | 'scheduled' | 'failed';
+  readonly scheduled_at: string | null;
+  readonly reason: string | null;
+  readonly message: string | null;
+}
+
+export interface SocialService {
+  targets(options?: ServiceCallOptions): Promise<Result<readonly SocialTarget[]>>;
+  formats(options?: ServiceCallOptions): Promise<Result<Readonly<Partial<Record<SocialPlatform, SocialFormat>>>>>;
+  compose(input: SocialComposeInput, options?: ServiceCallOptions): Promise<Result<SocialComposed>>;
+  post(input: SocialPostInput, options?: ServiceCallOptions): Promise<Result<readonly SocialPostResult[]>>;
+}
+
+type Obj = Readonly<Record<string, unknown>>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isPlatform = (v: unknown): v is SocialPlatform => typeof v === 'string' && (SOCIAL_PLATFORMS as readonly string[]).includes(v);
+const isPlacement = (v: unknown): v is SocialPlacement => typeof v === 'string' && (SOCIAL_PLACEMENTS as readonly string[]).includes(v);
+const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+const bad = () => err(appError('unavailable', 'platform.bad_response'));
+
+/** `value.items` of `social.post {op:'targets'}`, checked; null when it is not that shape. */
+export function readSocialTargets(v: unknown): SocialTarget[] | null {
+  if (!isObj(v) || !Array.isArray(v['items'])) return null;
+  const out: SocialTarget[] = [];
+  for (const item of v['items'] as unknown[]) {
+    if (!isObj(item) || !isId(item['account_id']) || !isPlatform(item['platform']) || typeof item['name'] !== 'string' || !Array.isArray(item['placements'])) return null;
+    const placements = (item['placements'] as unknown[]).filter(isPlacement);
+    out.push({ account_id: item['account_id'], platform: item['platform'], name: item['name'], placements });
+  }
+  return out;
+}
+
+function readPlacementFormat(v: unknown): SocialPlacementFormat | null {
+  if (!isObj(v) || !Array.isArray(v['media'])) return null;
+  const media = (v['media'] as unknown[]).filter((m): m is 'image' | 'video' => m === 'image' || m === 'video');
+  return {
+    media,
+    width: num(v['width']),
+    height: num(v['height']),
+    min_ratio: num(v['min_ratio']),
+    max_ratio: num(v['max_ratio']),
+    video_min_sec: num(v['video_min_sec']),
+    video_max_sec: num(v['video_max_sec']),
+    image_max_mb: num(v['image_max_mb']),
+    video_max_mb: num(v['video_max_mb']),
+  };
+}
+
+/** `value.formats` of `social.post {op:'formats'}`, checked (unknown platforms and placements dropped). */
+export function readSocialFormats(v: unknown): Partial<Record<SocialPlatform, SocialFormat>> | null {
+  if (!isObj(v) || !isObj(v['formats'])) return null;
+  const out: Partial<Record<SocialPlatform, SocialFormat>> = {};
+  for (const [platform, f] of Object.entries(v['formats'])) {
+    if (!isPlatform(platform)) continue;
+    if (!isObj(f) || num(f['caption_max']) === null || num(f['max_images']) === null || !isObj(f['placements'])) return null;
+    const placements: Partial<Record<SocialPlacement, SocialPlacementFormat>> = {};
+    for (const [placement, pf] of Object.entries(f['placements'])) {
+      if (!isPlacement(placement)) continue;
+      const read = readPlacementFormat(pf);
+      if (read === null) return null;
+      placements[placement] = read;
+    }
+    out[platform] = { caption_max: num(f['caption_max']) ?? 0, max_images: num(f['max_images']) ?? 0, placements };
+  }
+  return out;
+}
+
+/** The value of `social.compose`, checked. */
+export function readSocialComposed(v: unknown): SocialComposed | null {
+  if (!isObj(v) || !isObj(v['captions'])) return null;
+  const captions: Partial<Record<SocialPlatform, { caption: string; hashtags: string[] }>> = {};
+  for (const [platform, c] of Object.entries(v['captions'])) {
+    if (!isPlatform(platform)) continue;
+    if (!isObj(c) || typeof c['caption'] !== 'string' || !Array.isArray(c['hashtags'])) return null;
+    captions[platform] = { caption: c['caption'], hashtags: (c['hashtags'] as unknown[]).filter((h): h is string => typeof h === 'string') };
+  }
+  return { captions, usage: v['usage'] ?? null, credits: v['credits'] ?? null };
+}
+
+/** `value.posts` of `social.post {op:'create'}`, checked. */
+export function readSocialPosts(v: unknown): SocialPostResult[] | null {
+  if (!isObj(v) || !Array.isArray(v['posts'])) return null;
+  const out: SocialPostResult[] = [];
+  for (const p of v['posts'] as unknown[]) {
+    if (!isObj(p) || !isPlatform(p['platform']) || !Array.isArray(p['account_ids']) || typeof p['ok'] !== 'boolean') return null;
+    const status = p['status'];
+    if (status !== 'draft' && status !== 'scheduled' && status !== 'failed') return null;
+    out.push({
+      platform: p['platform'],
+      placement: isPlacement(p['placement']) ? p['placement'] : 'feed',
+      account_ids: (p['account_ids'] as unknown[]).filter(isId),
+      ok: p['ok'],
+      post_id: p['post_id'] === null || p['post_id'] === undefined ? null : String(p['post_id']),
+      status,
+      scheduled_at: str(p['scheduled_at']),
+      reason: str(p['reason']),
+      message: str(p['message']),
+    });
+  }
+  return out;
+}
+
+const HTTPS = (u: unknown): boolean => {
+  if (typeof u !== 'string' || u.length > 2048) return false;
+  try {
+    return new URL(u).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+const REF = /^[A-Za-z0-9:._-]{1,100}$/;
+
+/** The contract's checks on a post, per field (`targets.0.account_id`, `media.2`…): empty when it is fine. */
+export function checkSocialPost(input: SocialPostInput): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+  const add = (field: string, code: string) => void (errors[field] ??= []).push(code);
+  const targets = Array.isArray(input.targets) ? input.targets : [];
+  if (targets.length === 0 || targets.length > SOCIAL_LIMITS.targets) add('targets', 'count');
+  targets.forEach((t, i) => {
+    if (!isObj(t) || !isId(t.account_id)) add(`targets.${i}.account_id`, 'invalid');
+    if (isObj(t) && t.placement !== undefined && !isPlacement(t.placement)) add(`targets.${i}.placement`, 'invalid');
+  });
+  if (input.caption !== undefined && (typeof input.caption !== 'string' || [...input.caption].length > SOCIAL_LIMITS.caption)) add('caption', 'too_long');
+  if (input.hashtags !== undefined) {
+    if (!Array.isArray(input.hashtags) || input.hashtags.length > SOCIAL_LIMITS.hashtags) add('hashtags', 'count');
+    else input.hashtags.forEach((h, i) => (typeof h !== 'string' || h === '' || h.startsWith('#') || /\s/.test(h)) && add(`hashtags.${i}`, 'invalid'));
+  }
+  if (input.media !== undefined) {
+    if (!Array.isArray(input.media) || input.media.length > SOCIAL_LIMITS.media) add('media', 'count');
+    else input.media.forEach((m, i) => !HTTPS(m) && add(`media.${i}`, 'not_https'));
+  }
+  const when = input.when ?? 'draft';
+  if (when !== 'draft' && when !== 'schedule' && when !== 'now') add('when', 'invalid');
+  if (when === 'schedule' && (typeof input.scheduled_at !== 'string' || Number.isNaN(Date.parse(input.scheduled_at)))) add('scheduled_at', 'required');
+  if (input.scheduled_at !== undefined && when !== 'schedule') add('scheduled_at', 'only_with_schedule');
+  if (input.timezone !== undefined && (typeof input.timezone !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(input.timezone))) add('timezone', 'invalid');
+  if (input.ref !== undefined && (typeof input.ref !== 'string' || !REF.test(input.ref))) add('ref', 'invalid');
+  return errors;
+}
+
+/** The contract's checks on a compose request, per field. */
+export function checkSocialCompose(input: SocialComposeInput): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+  const add = (field: string, code: string) => void (errors[field] ??= []).push(code);
+  if (!isObj(input.about)) add('about', 'invalid');
+  else if (new TextEncoder().encode(JSON.stringify(input.about)).length > SOCIAL_LIMITS.about) add('about', 'too_large');
+  if (!Array.isArray(input.platforms) || input.platforms.length === 0 || !input.platforms.every(isPlatform)) add('platforms', 'invalid');
+  if (input.locale !== undefined && input.locale !== 'es' && input.locale !== 'en') add('locale', 'invalid');
+  if (input.tone !== undefined && (typeof input.tone !== 'string' || input.tone.length > 200)) add('tone', 'invalid');
+  if (input.max_hashtags !== undefined && (!Number.isInteger(input.max_hashtags) || input.max_hashtags < 0 || input.max_hashtags > SOCIAL_LIMITS.maxHashtags)) add('max_hashtags', 'invalid');
+  return errors;
+}
+
+const refused = (errors: Record<string, string[]>) => err(appError('validation_failed', 'platform.invalid_input', { errors }));
+
+/** Autopost over the app's platform client. */
+export function socialService(client: PlatformClient): SocialService {
+  const call = (service: string, input: Obj, options?: ServiceCallOptions) => client.services.call(service, input, options);
+  return {
+    async targets(options) {
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'targets' }, options);
+      if (!r.ok) return r;
+      const items = readSocialTargets(r.value);
+      return items === null ? bad() : ok(items);
+    },
+    async formats(options) {
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'formats' }, options);
+      if (!r.ok) return r;
+      const formats = readSocialFormats(r.value);
+      return formats === null ? bad() : ok(formats);
+    },
+    async compose(input, options) {
+      const errors = checkSocialCompose(input);
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_COMPOSE_SERVICE, { ...input }, options);
+      if (!r.ok) return r;
+      const composed = readSocialComposed(r.value);
+      return composed === null ? bad() : ok(composed);
+    },
+    async post(input, options) {
+      const errors = checkSocialPost(input);
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'create', ...input, when: input.when ?? 'draft' }, options);
+      if (!r.ok) return r;
+      const posts = readSocialPosts(r.value);
+      return posts === null ? bad() : ok(posts);
+    },
+  };
+}

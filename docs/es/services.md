@@ -193,6 +193,23 @@ Las integraciones que escribes tú (un cliente de otro servicio, una ayuda que e
 importarlo. Si es un servicio que usan varias partes de la app, regístralo como singleton en tu
 `AppServiceProvider` (ver [Contenedor y proveedores](./container)).
 
+### Autopost: `socialService` (P24-262, desde 0.1.66)
+
+Publicar en las redes sociales del dueño, con `social.post` y `social.compose` y el token de la app. Sólo en el servidor (el token nunca llega al navegador): la app expone sus propias rutas a su panel.
+
+```ts
+import { socialService } from '@solobrand/platform';
+const social = socialService(ctx.container.make(platformToken));
+const targets = await social.targets();   // [{ account_id, platform, name, placements }]
+const formats = await social.formats();   // por red: caption_max, max_images, placements…
+const text = await social.compose({ about: { title, price }, platforms: ['instagram'], locale: 'es' }); // medido, puede estar apagado (503)
+const sent = await social.post({ targets: [{ account_id: 7, placement: 'feed' }], caption, hashtags, media, when: 'draft', ref: `listing-${id}` });
+```
+
+- Cada respuesta se revisa; una publicación o un pedido de texto fuera de los límites del contrato (1–20 cuentas, texto ≤ 5000, ≤ 30 hashtags sin `#`, ≤ 10 medios https, `scheduled_at` con `schedule`, `ref` `[A-Za-z0-9:._-]{1,100}`) se rechaza con `validation_failed` y `errors` por campo antes de enviar nada.
+- `when` es `draft` por omisión. El mismo `ref` dos veces no publica dos veces.
+- `error.params.detail` dice qué caso es un rechazo: `no_social_accounts` (409: «conecta tus redes en Publicación de SoloBrand»), `direct_posting_off` (403 con `when: 'now'`), `service_not_linked`, `not_publishable` (422, con los mensajes por campo de SoloBrand, ya redactados para la persona; no se crea nada).
+
 ## Probar con dobles
 
 En una prueba no quieres llamar a SoloBrand ni gastar créditos. `@solobrand/platform` no trae un

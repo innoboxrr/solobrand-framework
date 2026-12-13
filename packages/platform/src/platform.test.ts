@@ -353,6 +353,18 @@ describe('services.call', () => {
     expect(t.lines[0]).toMatchObject({ level: 'warn', message: 'platform.service_failed', context: { service: 'svc', status } });
   });
 
+  it('keeps a service detail that is a code (P24-262), never free text', async () => {
+    const t = harness([
+      json({ ok: false, reason: 'unavailable', detail: 'no_social_accounts' }, 409),
+      json({ ok: false, reason: 'forbidden', detail: 'direct_posting_off' }, 403),
+      json({ ok: false, reason: 'forbidden', detail: 'Ana <ana@example.com> has no access' }, 403),
+    ]);
+    expect(await t.client.services.call('social.post', {})).toMatchObject({ ok: false, error: { code: 'unavailable', params: { detail: 'no_social_accounts' } } });
+    expect(await t.client.services.call('social.post', {})).toMatchObject({ ok: false, error: { code: 'forbidden', params: { detail: 'direct_posting_off' } } });
+    const r = await t.client.services.call('social.post', {});
+    expect(r.ok || r.error.params).toBeUndefined();
+  });
+
   it('passes validation errors through when well-formed', async () => {
     const t = harness([json({ ok: false, reason: 'invalid_input', errors: { to: ['validation.email'] } }, 422), json({ ok: false, reason: 'invalid_input', errors: { to: 5 } }, 422)]);
     expect(await t.client.services.call('mail.send', {})).toMatchObject({ ok: false, error: { code: 'validation_failed', status: 422, errors: { to: ['validation.email'] } } });
