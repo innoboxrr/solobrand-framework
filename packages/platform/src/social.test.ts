@@ -5,17 +5,22 @@ import { appError } from './client.js';
 import type { PlatformClient } from './index.js';
 import { checkSocialPost, socialService } from './social.js';
 
-function client(answer: (service: string, input: Readonly<Record<string, unknown>>) => Result<unknown>) {
+function client(answer: (service: string, input: Readonly<Record<string, unknown>>) => Result<unknown>, waited: (id: string) => Result<unknown> = () => err(appError('unavailable', 'platform.pending'))) {
   const calls: { service: string; input: Readonly<Record<string, unknown>> }[] = [];
+  const waits: string[] = [];
   const c = {
     services: {
       async call(service: string, input: Readonly<Record<string, unknown>>) {
         calls.push({ service, input });
         return answer(service, input);
       },
+      async wait(id: string) {
+        waits.push(id);
+        return waited(id);
+      },
     },
   } as unknown as PlatformClient;
-  return { c, calls };
+  return { c, calls, waits };
 }
 
 const TARGETS = { items: [{ account_id: 7, platform: 'instagram', name: 'Mi Inmobiliaria', placements: ['feed', 'story', 'odd'] }] };
@@ -36,6 +41,23 @@ describe('socialService', () => {
     ]);
     const broken = socialService(client(() => ok({ items: [{ account_id: 'x' }] })).c);
     expect(await broken.targets()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
+  });
+
+  it('a slow post (SoloBrand answers pending after ~8 s) is waited for, not read as a bad answer', async () => {
+    const POSTS = { status: 'succeeded', operation_id: '80', posts: [{ platform: 'facebook', placement: 'feed', account_ids: [90], ok: true, post_id: 115, status: 'scheduled', scheduled_at: '2026-12-15T05:22:19+00:00', reason: null, message: 'ok' }] };
+    const { c, waits } = client(() => ok({ status: 'pending', operation_id: '80' }), () => ok(POSTS));
+    const r = await socialService(c).post({ targets: [{ account_id: 90 }], caption: 'Casa', media: ['https://cdn.example.com/a.jpg'], when: 'now', ref: 'listing-5' });
+    expect(waits).toEqual(['80']);
+    expect(r).toMatchObject({ ok: true, value: [{ platform: 'facebook', post_id: '115', status: 'scheduled' }] });
+
+    // Still running when the wait ends: platform.pending (call again later), never a bad answer.
+    const still = await socialService(client(() => ok({ status: 'pending', operation_id: 81 })).c).compose({ about: { title: 'Casa' }, platforms: ['facebook'] });
+    expect(still).toMatchObject({ ok: false, error: { messageKey: 'platform.pending' } });
+    // A pending answer with no operation id cannot be waited for: a bad answer.
+    expect(await socialService(client(() => ok({ status: 'pending' })).c).targets()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
+    // The failed operation keeps its detail.
+    const failed = await socialService(client(() => ok({ status: 'pending', operation_id: '82' }), () => err(appError('conflict', 'platform.conflict', { params: { detail: 'no_social_accounts' } }))).c).targets();
+    expect(failed).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });
   });
 
   it('no connected accounts: the 409 with detail no_social_accounts comes through as is', async () => {

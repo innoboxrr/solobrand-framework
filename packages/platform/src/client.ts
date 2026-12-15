@@ -532,7 +532,8 @@ export function buildPlatformClient(
       if (status === 'succeeded') return ok(value as O);
       if (status === 'failed') {
         logger.warn('platform.operation_failed', { operation_id: operationId, reason: typeof value['reason'] === 'string' ? value['reason'] : 'unknown' });
-        return err(errorForReason({ reason: value['reason'] }, 200, 'operations.get'));
+        // The failed operation's `detail` (`no_social_accounts`…) still says which case it was.
+        return err(errorForReason({ reason: value['reason'], detail: value['detail'] }, 200, 'operations.get'));
       }
       if (clock.now().getTime() - started + interval > timeout) {
         return err(appError('unavailable', 'platform.pending', { params: { operation_id: String(operationId) } }));

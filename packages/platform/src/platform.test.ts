@@ -447,6 +447,16 @@ describe('services: idempotency and wait (P24-76)', () => {
     expect(t.sleeps).toEqual([]);
   });
 
+  it('wait() keeps a failed operation\'s detail code (P24-262), and drops one that is not a code', async () => {
+    const t = harness([
+      json({ ok: true, value: { status: 'failed', operation_id: '11', reason: 'unavailable', detail: 'no_social_accounts' } }),
+      json({ ok: true, value: { status: 'failed', operation_id: '12', reason: 'unavailable', detail: 'Not <a code>' } }),
+    ]);
+    expect(await t.client.services.wait('11')).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });
+    const r = await t.client.services.wait('12');
+    expect(!r.ok && r.error.params?.['detail']).toBeFalsy();
+  });
+
   it('wait() refuses an id that is not a positive integer, without a fetch', async () => {
     const t = harness();
     expect(await t.client.services.wait('../x')).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });

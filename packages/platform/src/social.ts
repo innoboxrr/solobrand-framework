@@ -256,7 +256,16 @@ const refused = (errors: Record<string, string[]>) => err(appError('validation_f
 
 /** Autopost over the app's platform client. */
 export function socialService(client: PlatformClient): SocialService {
-  const call = (service: string, input: Obj, options?: ServiceCallOptions) => client.services.call(service, input, options);
+  // SoloBrand holds a call ~8 s and then answers `{ status: 'pending', operation_id }` (a post that
+  // adapts several photos takes longer): wait for that operation instead of reading the pending
+  // answer as a bad one — the post was made, and the person must not be told SoloBrand never answered.
+  const call = async (service: string, input: Obj, options?: ServiceCallOptions): Promise<Result<unknown>> => {
+    const r = await client.services.call(service, input, options);
+    if (!r.ok || !isObj(r.value) || r.value['status'] !== 'pending') return r;
+    const id = r.value['operation_id'];
+    if ((typeof id !== 'string' && typeof id !== 'number') || String(id) === '') return bad();
+    return client.services.wait(String(id));
+  };
   return {
     async targets(options) {
       const r = await call(SOCIAL_POST_SERVICE, { op: 'targets' }, options);
