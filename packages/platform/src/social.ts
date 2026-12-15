@@ -97,7 +97,7 @@ export interface SocialPostResult {
   readonly account_ids: readonly number[];
   readonly ok: boolean;
   readonly post_id: string | null;
-  readonly status: 'draft' | 'scheduled' | 'failed';
+  readonly status: SocialPostStatus;
   readonly scheduled_at: string | null;
   readonly reason: string | null;
   readonly message: string | null;
@@ -178,6 +178,15 @@ export function readSocialComposed(v: unknown): SocialComposed | null {
   return { captions, usage: v['usage'] ?? null, credits: v['credits'] ?? null };
 }
 
+/**
+ * A post's state in SoloBrand's Publishing (its `ScheduledPostStatus`): `draft` and `scheduled` as
+ * created, `publishing`/`published`/`partially_published` once `now` went out (or the same `ref`
+ * was already sent), `failed`, `cancelled`.
+ */
+export const SOCIAL_POST_STATUSES = ['draft', 'scheduled', 'publishing', 'published', 'partially_published', 'failed', 'cancelled'] as const;
+export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
+const isPostStatus = (v: unknown): v is SocialPostStatus => typeof v === 'string' && (SOCIAL_POST_STATUSES as readonly string[]).includes(v);
+
 /** `value.posts` of `social.post {op:'create'}`, checked. */
 export function readSocialPosts(v: unknown): SocialPostResult[] | null {
   if (!isObj(v) || !Array.isArray(v['posts'])) return null;
@@ -185,7 +194,7 @@ export function readSocialPosts(v: unknown): SocialPostResult[] | null {
   for (const p of v['posts'] as unknown[]) {
     if (!isObj(p) || !isPlatform(p['platform']) || !Array.isArray(p['account_ids']) || typeof p['ok'] !== 'boolean') return null;
     const status = p['status'];
-    if (status !== 'draft' && status !== 'scheduled' && status !== 'failed') return null;
+    if (!isPostStatus(status)) return null;
     out.push({
       platform: p['platform'],
       placement: isPlacement(p['placement']) ? p['placement'] : 'feed',

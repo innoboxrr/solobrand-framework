@@ -60,6 +60,18 @@ describe('socialService', () => {
     expect(failed).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });
   });
 
+  it('a post sent now comes back published (the real answer of SoloBrand, call 90): every Publishing state is read, an unknown one is not', async () => {
+    const PUBLISHED = { posts: [{ ok: true, reason: null, status: 'published', message: 'Esa publicación ya existía; no se creó otra.', post_id: 115, platform: 'facebook', placement: 'feed', account_ids: [91], scheduled_at: '2026-12-15T05:22:19+00:00' }] };
+    const r = await socialService(client(() => ok(PUBLISHED)).c).post({ targets: [{ account_id: 91 }], caption: 'Casa', media: ['https://cdn.example.com/a.jpg'], when: 'now', ref: 'listing-5' });
+    expect(r).toMatchObject({ ok: true, value: [{ post_id: '115', status: 'published' }] });
+    for (const status of ['publishing', 'partially_published', 'cancelled']) {
+      const one = await socialService(client(() => ok({ posts: [{ ...PUBLISHED.posts[0], status }] })).c).post({ targets: [{ account_id: 91 }], media: [] });
+      expect(one).toMatchObject({ ok: true, value: [{ status }] });
+    }
+    const odd = await socialService(client(() => ok({ posts: [{ ...PUBLISHED.posts[0], status: 'exploded' }] })).c).post({ targets: [{ account_id: 91 }], media: [] });
+    expect(odd).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
+  });
+
   it('no connected accounts: the 409 with detail no_social_accounts comes through as is', async () => {
     const s = socialService(client(() => err(appError('unavailable', 'platform.unavailable', { params: { detail: 'no_social_accounts' } }))).c);
     expect(await s.targets()).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });

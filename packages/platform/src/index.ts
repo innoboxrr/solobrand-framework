@@ -185,6 +185,7 @@ export {
   SOCIAL_PLACEMENTS,
   SOCIAL_PLATFORMS,
   SOCIAL_POST_SERVICE,
+  SOCIAL_POST_STATUSES,
   checkSocialCompose,
   checkSocialPost,
   readSocialComposed,
@@ -200,6 +201,7 @@ export {
   type SocialPlatform,
   type SocialPostInput,
   type SocialPostResult,
+  type SocialPostStatus,
   type SocialService,
   type SocialTarget,
 } from './social.js';
