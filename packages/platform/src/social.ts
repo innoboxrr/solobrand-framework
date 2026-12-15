@@ -276,6 +276,18 @@ export interface SocialService {
   series(input?: { readonly ref_prefix?: string }, options?: ServiceCallOptions): Promise<Result<readonly SocialSeries[]>>;
   /** Stops one series or every one under `ref_prefix` (the listing that sold). */
   stopSeries(input: { readonly ref_prefix?: string; readonly series_id?: number; readonly reason?: string }, options?: ServiceCallOptions): Promise<Result<{ readonly stopped: number }>>;
+  /**
+   * Deletes one of this app's posts on the networks and in SoloBrand (P24-274). Irreversible:
+   * call it only after the app's person said yes (`confirmed: true`). Needs direct posting on.
+   * What a network does not let delete through its API (Instagram) comes back in `left_on_network`.
+   */
+  remove(input: { readonly post_id: string | number; readonly confirmed: true }, options?: ServiceCallOptions): Promise<Result<SocialRemoved>>;
+}
+
+export interface SocialRemoved {
+  readonly post_id: string;
+  readonly deleted_on: readonly string[];
+  readonly left_on_network: readonly { readonly platform: string; readonly url: string | null }[];
 }
 
 type Obj = Readonly<Record<string, unknown>>;
@@ -695,6 +707,25 @@ export function socialService(client: PlatformClient): SocialService {
       const v = isObj(r.value) && isObj(r.value['reply']) ? r.value['reply'] : null;
       if (v === null || !isId(v['response_id']) || typeof v['status'] !== 'string') return bad();
       return ok({ response_id: v['response_id'], status: v['status'] });
+    },
+    async remove(input, options) {
+      const errors: Record<string, string[]> = {};
+      const postId = Number(input.post_id);
+      if (!isId(postId)) errors['post_id'] = ['invalid'];
+      if (input.confirmed !== true) errors['confirmed'] = ['required'];
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'delete', post_id: postId, confirmed: true }, options);
+      if (!r.ok) return r;
+      const v = isObj(r.value) && isObj(r.value['deleted']) ? r.value['deleted'] : null;
+      if (v === null || !isId(v['post_id']) || !Array.isArray(v['deleted_on']) || !Array.isArray(v['left_on_network'])) return bad();
+      return ok({
+        post_id: String(v['post_id']),
+        deleted_on: v['deleted_on'].filter((x): x is string => typeof x === 'string'),
+        left_on_network: v['left_on_network'].filter(isObj).map((x) => ({
+          platform: typeof x['platform'] === 'string' ? x['platform'] : '',
+          url: typeof x['url'] === 'string' ? x['url'] : null,
+        })),
+      });
     },
   };
 }

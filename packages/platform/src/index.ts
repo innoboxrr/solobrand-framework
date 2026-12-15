@@ -217,6 +217,7 @@ export {
   type SocialPublication,
   type SocialRepeat,
   type SocialSeries,
+  type SocialRemoved,
   type SocialPostStatus,
   type SocialService,
   type SocialTarget,

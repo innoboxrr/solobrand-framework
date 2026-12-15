@@ -87,6 +87,17 @@ describe('socialService', () => {
     expect(await socialService(client(() => ok({ posts: [{ post_id: 'x' }] })).c).list()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
   });
 
+  it('remove: only with the person\'s yes; goes as op delete with a numeric id and the answer is checked', async () => {
+    const { c, calls } = client(() => ok({ deleted: { post_id: 115, deleted_on: ['facebook', 7], left_on_network: [{ platform: 'instagram', url: 'https://www.instagram.com/p/1' }, 'x'] } }));
+    const s = socialService(c);
+    expect(await s.remove({ post_id: '115', confirmed: true })).toEqual(ok({ post_id: '115', deleted_on: ['facebook'], left_on_network: [{ platform: 'instagram', url: 'https://www.instagram.com/p/1' }] }));
+    expect(calls[0]?.input).toEqual({ op: 'delete', post_id: 115, confirmed: true });
+    expect(await s.remove({ post_id: 'x', confirmed: true })).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    expect(await s.remove({ post_id: 115, confirmed: false as unknown as true })).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    expect(calls).toHaveLength(1);
+    expect(await socialService(client(() => ok({ deleted: { post_id: 115 } })).c).remove({ post_id: 115, confirmed: true })).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
+  });
+
   it('comments and reply: the comments on this app\'s posts, checked; a reply goes as interaction_id and is checked before it leaves', async () => {
     const COMMENTS = { comments: [{ comment_id: 9, post_id: 115, ref: 'listing-5-ab12', platform: 'facebook', post_url: 'https://www.facebook.com/1/posts/2', type: 'comment', parent_id: null, author_name: 'Laura', author_avatar_url: 'http://insecure/a.png', content: '¿Sigue disponible?', is_read: false, created_at: '2026-12-15T10:00:00+00:00', replies: [{ id: 4, content: 'Sí', status: 'sent', source: 'manual', sent_at: '2026-12-15T10:05:00+00:00' }] }] };
     const { c, calls } = client((_s, input) => ok(input['op'] === 'reply' ? { reply: { response_id: 5, status: 'sent' } } : COMMENTS));
