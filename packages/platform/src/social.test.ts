@@ -101,6 +101,27 @@ describe('socialService', () => {
     expect(await socialService(client(() => ok({ comments: [{ comment_id: 'x' }] })).c).comments()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
   });
 
+  it('autoReply, setAutoReply, series and stopSeries: checked both ways (P24-269, P24-270)', async () => {
+    const { c, calls } = client((_s, input) => {
+      if (input['op'] === 'autoreply') return ok({ ai_ready: false, ai_reason: 'not_opted_in', accounts: [{ account_id: 91, platform: 'facebook', name: 'RenoGrove', enabled: true, config: { goal: 'contact', goal_dm: '¿Tu teléfono?', evil: 'x' }, private_replies: true }] });
+      if (input['op'] === 'set_autoreply') return ok({ account: { account_id: 91, enabled: true, config: { goal: 'visit' } } });
+      if (input['op'] === 'series') return ok({ series: [{ series_id: 3, ref: 'listing-5-ab', platform: 'facebook', placement: 'feed', status: 'active', stopped_reason: null, weekdays: [1], time: '09:00', timezone: 'America/Mexico_City', until: null, count: 8, runs: 1, next_run_at: '2026-12-21T15:00:00+00:00', last_error: null, caption: 'Casa' }] });
+      if (input['op'] === 'stop_series') return ok({ stopped: 1 });
+      return ok({ posts: [{ platform: 'facebook', placement: 'feed', account_ids: [91], ok: true, post_id: null, series_id: 3, status: 'series', scheduled_at: '2026-12-21T15:00:00+00:00', reason: null, message: 'ok' }] });
+    });
+    const s = socialService(c);
+    expect(await s.autoReply()).toEqual(ok({ ai_ready: false, ai_reason: 'not_opted_in', accounts: [{ account_id: 91, platform: 'facebook', name: 'RenoGrove', enabled: true, config: { goal: 'contact', goal_dm: '¿Tu teléfono?' }, private_replies: true }] }));
+    expect(await s.setAutoReply({ account_id: 91, enabled: true, config: { goal: 'visit' } })).toEqual(ok({ account_id: 91, enabled: true, config: { goal: 'visit' } }));
+    expect(await s.setAutoReply({ account_id: 91, config: { goal: 'sell' as 'visit' } })).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    expect(await s.series({ ref_prefix: 'listing-5-' })).toMatchObject({ ok: true, value: [{ series_id: 3, weekdays: [1], time: '09:00', count: 8, runs: 1 }] });
+    expect(await s.stopSeries({ ref_prefix: 'listing-5-', reason: 'sold' })).toEqual(ok({ stopped: 1 }));
+    expect(await s.stopSeries({})).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    const repeated = await s.post({ targets: [{ account_id: 91 }], caption: 'Casa', when: 'schedule', scheduled_at: '2026-12-21T15:00:00Z', repeat: { weekdays: [1], time: '09:00', count: 8 } });
+    expect(repeated).toMatchObject({ ok: true, value: [{ status: 'series', series_id: 3 }] });
+    expect(await s.post({ targets: [{ account_id: 91 }], repeat: { weekdays: [8], time: '9am' } })).toMatchObject({ ok: false, error: { errors: { 'repeat.weekdays': ['invalid'], 'repeat.time': ['invalid'] } } });
+    expect(calls.map((x) => x.input['op'])).toEqual(['autoreply', 'set_autoreply', 'series', 'stop_series', 'create']);
+  });
+
   it('no connected accounts: the 409 with detail no_social_accounts comes through as is', async () => {
     const s = socialService(client(() => err(appError('unavailable', 'platform.unavailable', { params: { detail: 'no_social_accounts' } }))).c);
     expect(await s.targets()).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });

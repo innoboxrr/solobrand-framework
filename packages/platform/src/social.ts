@@ -89,6 +89,19 @@ export interface SocialPostInput {
   readonly timezone?: string;
   /** The entity's id (`listing-42`): the same ref twice does not post twice. */
   readonly ref?: string;
+  /** P24-270: repeat it (each run becomes a scheduled post in SoloBrand) instead of posting once. */
+  readonly repeat?: SocialRepeat;
+}
+
+/** «Every Monday at 9:00, until a date / N times / with no end» (P24-270). */
+export interface SocialRepeat {
+  /** ISO weekdays: 1 Monday … 7 Sunday. */
+  readonly weekdays: readonly number[];
+  /** HH:MM in the post's `timezone`. */
+  readonly time: string;
+  readonly starts_at?: string;
+  readonly until?: string;
+  readonly count?: number;
 }
 
 export interface SocialPostResult {
@@ -101,6 +114,8 @@ export interface SocialPostResult {
   readonly scheduled_at: string | null;
   readonly reason: string | null;
   readonly message: string | null;
+  /** P24-270: the series created when the post was sent with `repeat` (status `series`). */
+  readonly series_id?: number | null;
 }
 
 /** The latest metrics SoloBrand fetched for one publication (null where the network gives none). */
@@ -192,6 +207,56 @@ export interface SocialCommentsInput {
   readonly before?: number;
 }
 
+/** An account's comment auto-reply (P24-269). `goal_dm` is the owner's own private message, never the AI's. */
+export interface SocialAutoReplyConfig {
+  readonly goal?: 'none' | 'contact' | 'visit' | 'info';
+  /** This network's prompt (≤ 1000). */
+  readonly instructions?: string;
+  /** The private message for `contact` / `visit` (≤ 900). */
+  readonly goal_dm?: string;
+  readonly tone?: string;
+  readonly max_per_hour?: number;
+  readonly publish_directly?: boolean;
+  readonly create_crm_contact?: boolean;
+}
+
+export interface SocialAutoReplyAccount {
+  readonly account_id: number;
+  readonly platform: SocialPlatform | null;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly config: SocialAutoReplyConfig;
+  /** Whether the network lets the private message go out (Facebook, Instagram). */
+  readonly private_replies: boolean;
+}
+
+export interface SocialAutoReply {
+  /** Whether the workspace's AI can answer today; when not, `ai_reason` says why (`not_opted_in`…). */
+  readonly ai_ready: boolean;
+  readonly ai_reason: string | null;
+  readonly accounts: readonly SocialAutoReplyAccount[];
+}
+
+/** A repeating post of this app (P24-270). */
+export interface SocialSeries {
+  readonly series_id: number;
+  readonly ref: string;
+  readonly platform: SocialPlatform | null;
+  readonly placement: SocialPlacement | null;
+  /** `active`, `stopped` or `finished`. */
+  readonly status: string;
+  readonly stopped_reason: string | null;
+  readonly weekdays: readonly number[];
+  readonly time: string;
+  readonly timezone: string;
+  readonly until: string | null;
+  readonly count: number | null;
+  readonly runs: number;
+  readonly next_run_at: string | null;
+  readonly last_error: string | null;
+  readonly caption: string | null;
+}
+
 export interface SocialService {
   targets(options?: ServiceCallOptions): Promise<Result<readonly SocialTarget[]>>;
   formats(options?: ServiceCallOptions): Promise<Result<Readonly<Partial<Record<SocialPlatform, SocialFormat>>>>>;
@@ -203,6 +268,14 @@ export interface SocialService {
   comments(input?: SocialCommentsInput, options?: ServiceCallOptions): Promise<Result<readonly SocialComment[]>>;
   /** Answers one comment on this app's posts, as a person wrote it. Needs direct posting on (`platform.forbidden` otherwise). */
   reply(input: { readonly comment_id: number; readonly content: string }, options?: ServiceCallOptions): Promise<Result<{ readonly response_id: number; readonly status: string }>>;
+  /** Each account's comment auto-reply and whether the AI can answer today (P24-269). */
+  autoReply(options?: ServiceCallOptions): Promise<Result<SocialAutoReply>>;
+  /** Turns an account's auto-reply on/off and sets its goal, instructions and private message. Needs direct posting on. */
+  setAutoReply(input: { readonly account_id: number; readonly enabled?: boolean; readonly config?: SocialAutoReplyConfig }, options?: ServiceCallOptions): Promise<Result<{ readonly account_id: number; readonly enabled: boolean; readonly config: SocialAutoReplyConfig }>>;
+  /** This app's repeating posts (P24-270); `ref_prefix` narrows them to one entity. */
+  series(input?: { readonly ref_prefix?: string }, options?: ServiceCallOptions): Promise<Result<readonly SocialSeries[]>>;
+  /** Stops one series or every one under `ref_prefix` (the listing that sold). */
+  stopSeries(input: { readonly ref_prefix?: string; readonly series_id?: number; readonly reason?: string }, options?: ServiceCallOptions): Promise<Result<{ readonly stopped: number }>>;
 }
 
 type Obj = Readonly<Record<string, unknown>>;
@@ -278,7 +351,7 @@ export function readSocialComposed(v: unknown): SocialComposed | null {
  * created, `publishing`/`published`/`partially_published` once `now` went out (or the same `ref`
  * was already sent), `failed`, `cancelled`.
  */
-export const SOCIAL_POST_STATUSES = ['draft', 'scheduled', 'publishing', 'published', 'partially_published', 'failed', 'cancelled'] as const;
+export const SOCIAL_POST_STATUSES = ['draft', 'scheduled', 'publishing', 'published', 'partially_published', 'failed', 'cancelled', 'series'] as const;
 export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
 const isPostStatus = (v: unknown): v is SocialPostStatus => typeof v === 'string' && (SOCIAL_POST_STATUSES as readonly string[]).includes(v);
 
@@ -300,6 +373,7 @@ export function readSocialPosts(v: unknown): SocialPostResult[] | null {
       scheduled_at: str(p['scheduled_at']),
       reason: str(p['reason']),
       message: str(p['message']),
+      ...(isId(p['series_id']) ? { series_id: p['series_id'] } : {}),
     });
   }
   return out;
@@ -380,6 +454,56 @@ export function readSocialComments(v: unknown): SocialComment[] | null {
   return out;
 }
 
+const GOALS = ['none', 'contact', 'visit', 'info'] as const;
+
+function readAutoReplyConfig(v: unknown): SocialAutoReplyConfig {
+  if (!isObj(v)) return {};
+  const out: Record<string, unknown> = {};
+  if (typeof v['goal'] === 'string' && (GOALS as readonly string[]).includes(v['goal'])) out['goal'] = v['goal'];
+  for (const k of ['instructions', 'goal_dm', 'tone'] as const) if (typeof v[k] === 'string') out[k] = v[k];
+  if (typeof v['max_per_hour'] === 'number') out['max_per_hour'] = v['max_per_hour'];
+  for (const k of ['publish_directly', 'create_crm_contact'] as const) if (typeof v[k] === 'boolean') out[k] = v[k];
+  return out as SocialAutoReplyConfig;
+}
+
+/** `value` of `social.post {op:'autoreply'}`, checked; null when it is not that shape. */
+export function readSocialAutoReply(v: unknown): SocialAutoReply | null {
+  if (!isObj(v) || typeof v['ai_ready'] !== 'boolean' || !Array.isArray(v['accounts'])) return null;
+  const accounts: SocialAutoReplyAccount[] = [];
+  for (const a of v['accounts'] as unknown[]) {
+    if (!isObj(a) || !isId(a['account_id']) || typeof a['name'] !== 'string' || typeof a['enabled'] !== 'boolean') return null;
+    accounts.push({ account_id: a['account_id'], platform: isPlatform(a['platform']) ? a['platform'] : null, name: a['name'], enabled: a['enabled'], config: readAutoReplyConfig(a['config']), private_replies: a['private_replies'] === true });
+  }
+  return { ai_ready: v['ai_ready'], ai_reason: str(v['ai_reason']), accounts };
+}
+
+/** `value.series` of `social.post {op:'series'}`, checked; null when it is not that shape. */
+export function readSocialSeries(v: unknown): SocialSeries[] | null {
+  if (!isObj(v) || !Array.isArray(v['series'])) return null;
+  const out: SocialSeries[] = [];
+  for (const x of v['series'] as unknown[]) {
+    if (!isObj(x) || !isId(x['series_id']) || typeof x['ref'] !== 'string' || typeof x['status'] !== 'string' || !Array.isArray(x['weekdays']) || typeof x['time'] !== 'string') return null;
+    out.push({
+      series_id: x['series_id'],
+      ref: x['ref'],
+      platform: isPlatform(x['platform']) ? x['platform'] : null,
+      placement: isPlacement(x['placement']) ? x['placement'] : null,
+      status: x['status'],
+      stopped_reason: str(x['stopped_reason']),
+      weekdays: (x['weekdays'] as unknown[]).filter((d): d is number => Number.isInteger(d)),
+      time: x['time'],
+      timezone: str(x['timezone']) ?? 'UTC',
+      until: str(x['until']),
+      count: num(x['count']),
+      runs: num(x['runs']) ?? 0,
+      next_run_at: str(x['next_run_at']),
+      last_error: str(x['last_error']),
+      caption: str(x['caption']),
+    });
+  }
+  return out;
+}
+
 const HTTPS = (u: unknown): boolean => {
   if (typeof u !== 'string' || u.length > 2048) return false;
   try {
@@ -413,6 +537,14 @@ export function checkSocialPost(input: SocialPostInput): Record<string, string[]
   if (when !== 'draft' && when !== 'schedule' && when !== 'now') add('when', 'invalid');
   if (when === 'schedule' && (typeof input.scheduled_at !== 'string' || Number.isNaN(Date.parse(input.scheduled_at)))) add('scheduled_at', 'required');
   if (input.scheduled_at !== undefined && when !== 'schedule') add('scheduled_at', 'only_with_schedule');
+  if (input.repeat !== undefined) {
+    const r = input.repeat;
+    if (!isObj(r) || !Array.isArray(r.weekdays) || r.weekdays.length === 0 || r.weekdays.length > 7 || r.weekdays.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) add('repeat.weekdays', 'invalid');
+    if (!isObj(r) || typeof r.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)) add('repeat.time', 'invalid');
+    if (isObj(r) && r.until !== undefined && (typeof r.until !== 'string' || Number.isNaN(Date.parse(r.until)))) add('repeat.until', 'invalid');
+    if (isObj(r) && r.starts_at !== undefined && (typeof r.starts_at !== 'string' || Number.isNaN(Date.parse(r.starts_at)))) add('repeat.starts_at', 'invalid');
+    if (isObj(r) && r.count !== undefined && (!Number.isInteger(r.count) || r.count < 1 || r.count > 520)) add('repeat.count', 'invalid');
+  }
   if (input.timezone !== undefined && (typeof input.timezone !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(input.timezone))) add('timezone', 'invalid');
   if (input.ref !== undefined && (typeof input.ref !== 'string' || !REF.test(input.ref))) add('ref', 'invalid');
   return errors;
@@ -509,6 +641,47 @@ export function socialService(client: PlatformClient): SocialService {
       if (!r.ok) return r;
       const comments = readSocialComments(r.value);
       return comments === null ? bad() : ok(comments);
+    },
+    async autoReply(options) {
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'autoreply' }, options);
+      if (!r.ok) return r;
+      const v = readSocialAutoReply(r.value);
+      return v === null ? bad() : ok(v);
+    },
+    async setAutoReply(input, options) {
+      const errors: Record<string, string[]> = {};
+      if (!isId(input.account_id)) errors['account_id'] = ['invalid'];
+      const c = input.config;
+      if (c !== undefined) {
+        if (c.goal !== undefined && !(GOALS as readonly string[]).includes(c.goal)) errors['config.goal'] = ['invalid'];
+        if (c.instructions !== undefined && (typeof c.instructions !== 'string' || c.instructions.length > 1000)) errors['config.instructions'] = ['too_long'];
+        if (c.goal_dm !== undefined && (typeof c.goal_dm !== 'string' || c.goal_dm.length > 900)) errors['config.goal_dm'] = ['too_long'];
+      }
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'set_autoreply', account_id: input.account_id, ...(input.enabled !== undefined ? { enabled: input.enabled } : {}), ...(c !== undefined ? { config: { ...c } } : {}) }, options);
+      if (!r.ok) return r;
+      const a = isObj(r.value) && isObj(r.value['account']) ? r.value['account'] : null;
+      if (a === null || !isId(a['account_id']) || typeof a['enabled'] !== 'boolean') return bad();
+      return ok({ account_id: a['account_id'], enabled: a['enabled'], config: readAutoReplyConfig(a['config']) });
+    },
+    async series(input = {}, options) {
+      if (input.ref_prefix !== undefined && !REF.test(input.ref_prefix)) return refused({ ref_prefix: ['invalid'] });
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'series', ...(input.ref_prefix !== undefined ? { ref_prefix: input.ref_prefix } : {}) }, options);
+      if (!r.ok) return r;
+      const v = readSocialSeries(r.value);
+      return v === null ? bad() : ok(v);
+    },
+    async stopSeries(input, options) {
+      const errors: Record<string, string[]> = {};
+      if (input.ref_prefix !== undefined && !REF.test(input.ref_prefix)) errors['ref_prefix'] = ['invalid'];
+      if (input.series_id !== undefined && !isId(input.series_id)) errors['series_id'] = ['invalid'];
+      if (input.ref_prefix === undefined && input.series_id === undefined) errors['ref_prefix'] = ['required'];
+      if (input.reason !== undefined && !/^[a-z_]{1,60}$/.test(input.reason)) errors['reason'] = ['invalid'];
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'stop_series', ...input }, options);
+      if (!r.ok) return r;
+      const stopped = isObj(r.value) ? num(r.value['stopped']) : null;
+      return stopped === null ? bad() : ok({ stopped });
     },
     async reply(input, options) {
       const errors: Record<string, string[]> = {};
