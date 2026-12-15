@@ -1,5 +1,14 @@
 # @solobrand/platform
 
+## 0.1.68
+
+### Patch Changes
+
+- 4b1a875: socialService reads every post state SoloBrand returns (published, publishing, partially_published, cancelled), not only draft/scheduled/failed: a post sent now came back as a bad answer although it went out.
+  - @solobrand/auth@0.1.68
+  - @solobrand/core@0.1.68
+  - @solobrand/db@0.1.68
+
 ## 0.1.67
 
 ### Patch Changes
