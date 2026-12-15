@@ -155,6 +155,43 @@ export interface SocialListInput {
   readonly before?: string | number;
 }
 
+/** A reply already sent (or drafted by SoloBrand's AI, waiting for a person) under a comment. */
+export interface SocialCommentReply {
+  readonly id: number;
+  readonly content: string;
+  /** `draft`, `sent` or `failed`. */
+  readonly status: string;
+  /** `manual`, `agent` or `suggested`. */
+  readonly source: string;
+  readonly sent_at: string | null;
+}
+
+/** A comment on one of this app's posts (P24-268). */
+export interface SocialComment {
+  readonly comment_id: number;
+  readonly post_id: string;
+  readonly ref: string;
+  readonly platform: SocialPlatform | null;
+  readonly post_url: string | null;
+  /** `comment` or `reply`. */
+  readonly type: string;
+  readonly parent_id: number | null;
+  readonly author_name: string | null;
+  readonly author_avatar_url: string | null;
+  readonly content: string | null;
+  readonly is_read: boolean;
+  readonly created_at: string | null;
+  readonly replies: readonly SocialCommentReply[];
+}
+
+export interface SocialCommentsInput {
+  readonly ref_prefix?: string;
+  readonly post_id?: string | number;
+  readonly unread_only?: boolean;
+  readonly limit?: number;
+  readonly before?: number;
+}
+
 export interface SocialService {
   targets(options?: ServiceCallOptions): Promise<Result<readonly SocialTarget[]>>;
   formats(options?: ServiceCallOptions): Promise<Result<Readonly<Partial<Record<SocialPlatform, SocialFormat>>>>>;
@@ -162,6 +199,10 @@ export interface SocialService {
   post(input: SocialPostInput, options?: ServiceCallOptions): Promise<Result<readonly SocialPostResult[]>>;
   /** This app's posts, newest first, with each network's link and latest metrics (P24-267). */
   list(input?: SocialListInput, options?: ServiceCallOptions): Promise<Result<readonly SocialListedPost[]>>;
+  /** The comments on this app's posts, newest first, with what was answered (P24-268). */
+  comments(input?: SocialCommentsInput, options?: ServiceCallOptions): Promise<Result<readonly SocialComment[]>>;
+  /** Answers one comment on this app's posts, as a person wrote it. Needs direct posting on (`platform.forbidden` otherwise). */
+  reply(input: { readonly comment_id: number; readonly content: string }, options?: ServiceCallOptions): Promise<Result<{ readonly response_id: number; readonly status: string }>>;
 }
 
 type Obj = Readonly<Record<string, unknown>>;
@@ -309,6 +350,36 @@ export function readSocialListed(v: unknown): SocialListedPost[] | null {
   return out;
 }
 
+/** `value.comments` of `social.post {op:'comments'}`, checked; null when it is not that shape. */
+export function readSocialComments(v: unknown): SocialComment[] | null {
+  if (!isObj(v) || !Array.isArray(v['comments'])) return null;
+  const out: SocialComment[] = [];
+  for (const c of v['comments'] as unknown[]) {
+    if (!isObj(c) || !isId(c['comment_id']) || !isId(c['post_id']) || typeof c['ref'] !== 'string' || typeof c['type'] !== 'string' || !Array.isArray(c['replies'])) return null;
+    const replies: SocialCommentReply[] = [];
+    for (const r of c['replies'] as unknown[]) {
+      if (!isObj(r) || !isId(r['id']) || typeof r['content'] !== 'string' || typeof r['status'] !== 'string') return null;
+      replies.push({ id: r['id'], content: r['content'], status: r['status'], source: str(r['source']) ?? 'manual', sent_at: str(r['sent_at']) });
+    }
+    out.push({
+      comment_id: c['comment_id'],
+      post_id: String(c['post_id']),
+      ref: c['ref'],
+      platform: isPlatform(c['platform']) ? c['platform'] : null,
+      post_url: HTTPS(c['post_url']) ? (c['post_url'] as string) : null,
+      type: c['type'],
+      parent_id: isId(c['parent_id']) ? c['parent_id'] : null,
+      author_name: str(c['author_name']),
+      author_avatar_url: HTTPS(c['author_avatar_url']) ? (c['author_avatar_url'] as string) : null,
+      content: str(c['content']),
+      is_read: c['is_read'] === true,
+      created_at: str(c['created_at']),
+      replies,
+    });
+  }
+  return out;
+}
+
 const HTTPS = (u: unknown): boolean => {
   if (typeof u !== 'string' || u.length > 2048) return false;
   try {
@@ -414,6 +485,43 @@ export function socialService(client: PlatformClient): SocialService {
       if (!r.ok) return r;
       const posts = readSocialListed(r.value);
       return posts === null ? bad() : ok(posts);
+    },
+    async comments(input = {}, options) {
+      const errors: Record<string, string[]> = {};
+      if (input.ref_prefix !== undefined && !REF.test(input.ref_prefix)) errors['ref_prefix'] = ['invalid'];
+      if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)) errors['limit'] = ['invalid'];
+      const postId = input.post_id === undefined ? undefined : Number(input.post_id);
+      if (postId !== undefined && !isId(postId)) errors['post_id'] = ['invalid'];
+      if (input.before !== undefined && !isId(input.before)) errors['before'] = ['invalid'];
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(
+        SOCIAL_POST_SERVICE,
+        {
+          op: 'comments',
+          ...(input.ref_prefix !== undefined ? { ref_prefix: input.ref_prefix } : {}),
+          ...(postId !== undefined ? { post_id: postId } : {}),
+          ...(input.unread_only === true ? { unread_only: true } : {}),
+          ...(input.limit !== undefined ? { limit: input.limit } : {}),
+          ...(input.before !== undefined ? { before: input.before } : {}),
+        },
+        options,
+      );
+      if (!r.ok) return r;
+      const comments = readSocialComments(r.value);
+      return comments === null ? bad() : ok(comments);
+    },
+    async reply(input, options) {
+      const errors: Record<string, string[]> = {};
+      if (!isId(input.comment_id)) errors['comment_id'] = ['invalid'];
+      const content = typeof input.content === 'string' ? input.content.trim() : '';
+      if (content === '') errors['content'] = ['required'];
+      else if (content.length > 2000) errors['content'] = ['too_long'];
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'reply', interaction_id: input.comment_id, content }, options);
+      if (!r.ok) return r;
+      const v = isObj(r.value) && isObj(r.value['reply']) ? r.value['reply'] : null;
+      if (v === null || !isId(v['response_id']) || typeof v['status'] !== 'string') return bad();
+      return ok({ response_id: v['response_id'], status: v['status'] });
     },
   };
 }

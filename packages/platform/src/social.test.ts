@@ -87,6 +87,20 @@ describe('socialService', () => {
     expect(await socialService(client(() => ok({ posts: [{ post_id: 'x' }] })).c).list()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
   });
 
+  it('comments and reply: the comments on this app\'s posts, checked; a reply goes as interaction_id and is checked before it leaves', async () => {
+    const COMMENTS = { comments: [{ comment_id: 9, post_id: 115, ref: 'listing-5-ab12', platform: 'facebook', post_url: 'https://www.facebook.com/1/posts/2', type: 'comment', parent_id: null, author_name: 'Laura', author_avatar_url: 'http://insecure/a.png', content: '¿Sigue disponible?', is_read: false, created_at: '2026-12-15T10:00:00+00:00', replies: [{ id: 4, content: 'Sí', status: 'sent', source: 'manual', sent_at: '2026-12-15T10:05:00+00:00' }] }] };
+    const { c, calls } = client((_s, input) => ok(input['op'] === 'reply' ? { reply: { response_id: 5, status: 'sent' } } : COMMENTS));
+    const s = socialService(c);
+    const list = await s.comments({ ref_prefix: 'listing-5-', unread_only: true });
+    expect(calls[0]?.input).toEqual({ op: 'comments', ref_prefix: 'listing-5-', unread_only: true });
+    expect(list).toMatchObject({ ok: true, value: [{ comment_id: 9, post_id: '115', author_name: 'Laura', author_avatar_url: null, replies: [{ id: 4, status: 'sent' }] }] });
+    expect(await s.reply({ comment_id: 9, content: '  Sí, ¿te marco?  ' })).toEqual(ok({ response_id: 5, status: 'sent' }));
+    expect(calls[1]?.input).toEqual({ op: 'reply', interaction_id: 9, content: 'Sí, ¿te marco?' });
+    expect(await s.reply({ comment_id: 9, content: '   ' })).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    expect(calls).toHaveLength(2);
+    expect(await socialService(client(() => ok({ comments: [{ comment_id: 'x' }] })).c).comments()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
+  });
+
   it('no connected accounts: the 409 with detail no_social_accounts comes through as is', async () => {
     const s = socialService(client(() => err(appError('unavailable', 'platform.unavailable', { params: { detail: 'no_social_accounts' } }))).c);
     expect(await s.targets()).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });
