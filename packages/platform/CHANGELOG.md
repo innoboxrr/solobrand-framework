@@ -1,5 +1,15 @@
 # @solobrand/platform
 
+## 0.1.69
+
+### Patch Changes
+
+- 7ba0d61: socialService.comments and socialService.reply (P24-268): the comments on this app's posts with what was already answered, and answering one as a person wrote it (SoloBrand asks for direct posting on).
+- 323d117: socialService.list (P24-267): the posts this app made, newest first, with each network's link (https only) and its latest metrics; `ref_prefix` narrows them to one entity (`listing-42-`).
+  - @solobrand/auth@0.1.69
+  - @solobrand/core@0.1.69
+  - @solobrand/db@0.1.69
+
 ## 0.1.68
 
 ### Patch Changes
