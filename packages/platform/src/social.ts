@@ -103,11 +103,65 @@ export interface SocialPostResult {
   readonly message: string | null;
 }
 
+/** The latest metrics SoloBrand fetched for one publication (null where the network gives none). */
+export interface SocialPostMetrics {
+  readonly fetched_at: string | null;
+  readonly impressions: number | null;
+  readonly reach: number | null;
+  readonly engagements: number | null;
+  readonly likes: number | null;
+  readonly comments_count: number | null;
+  readonly shares: number | null;
+  readonly saves: number | null;
+  readonly clicks: number | null;
+  readonly video_views: number | null;
+  readonly engagement_rate: number | null;
+}
+
+/** One account a listed post went to: its state there, its link and its metrics. */
+export interface SocialPublication {
+  readonly account_id: number | null;
+  readonly account_name: string | null;
+  /** `pending`, `publishing`, `published`, `failed`… as SoloBrand reports it. */
+  readonly status: string;
+  readonly url: string | null;
+  readonly published_at: string | null;
+  readonly error: string | null;
+  readonly metrics: SocialPostMetrics | null;
+}
+
+/** A post this app made, as `social.post {op:'list'}` returns it (P24-267). */
+export interface SocialListedPost {
+  readonly post_id: string;
+  /** The `ref` the app sent (`listing-42-…`). */
+  readonly ref: string;
+  readonly platform: SocialPlatform | null;
+  readonly placement: SocialPlacement | null;
+  readonly status: SocialPostStatus;
+  readonly caption: string | null;
+  readonly hashtags: readonly string[];
+  readonly media: readonly string[];
+  readonly scheduled_at: string | null;
+  readonly published_at: string | null;
+  readonly publications: readonly SocialPublication[];
+}
+
+export interface SocialListInput {
+  /** Only posts whose ref starts with this (`listing-42-`); all of the app's when absent. */
+  readonly ref_prefix?: string;
+  /** 1–100, 50 by default. */
+  readonly limit?: number;
+  /** A `post_id`: the page after it (older posts). */
+  readonly before?: string | number;
+}
+
 export interface SocialService {
   targets(options?: ServiceCallOptions): Promise<Result<readonly SocialTarget[]>>;
   formats(options?: ServiceCallOptions): Promise<Result<Readonly<Partial<Record<SocialPlatform, SocialFormat>>>>>;
   compose(input: SocialComposeInput, options?: ServiceCallOptions): Promise<Result<SocialComposed>>;
   post(input: SocialPostInput, options?: ServiceCallOptions): Promise<Result<readonly SocialPostResult[]>>;
+  /** This app's posts, newest first, with each network's link and latest metrics (P24-267). */
+  list(input?: SocialListInput, options?: ServiceCallOptions): Promise<Result<readonly SocialListedPost[]>>;
 }
 
 type Obj = Readonly<Record<string, unknown>>;
@@ -210,6 +264,51 @@ export function readSocialPosts(v: unknown): SocialPostResult[] | null {
   return out;
 }
 
+const METRIC_KEYS = ['impressions', 'reach', 'engagements', 'likes', 'comments_count', 'shares', 'saves', 'clicks', 'video_views', 'engagement_rate'] as const;
+
+function readMetrics(v: unknown): SocialPostMetrics | null {
+  if (!isObj(v)) return null;
+  const out: Record<string, number | string | null> = { fetched_at: str(v['fetched_at']) };
+  for (const k of METRIC_KEYS) out[k] = num(v[k]);
+  return out as unknown as SocialPostMetrics;
+}
+
+/** `value.posts` of `social.post {op:'list'}`, checked; null when it is not that shape. */
+export function readSocialListed(v: unknown): SocialListedPost[] | null {
+  if (!isObj(v) || !Array.isArray(v['posts'])) return null;
+  const out: SocialListedPost[] = [];
+  for (const p of v['posts'] as unknown[]) {
+    if (!isObj(p) || !isId(p['post_id']) || typeof p['ref'] !== 'string' || !isPostStatus(p['status']) || !Array.isArray(p['publications'])) return null;
+    const publications: SocialPublication[] = [];
+    for (const x of p['publications'] as unknown[]) {
+      if (!isObj(x) || typeof x['status'] !== 'string') return null;
+      publications.push({
+        account_id: isId(x['account_id']) ? x['account_id'] : null,
+        account_name: str(x['account_name']),
+        status: x['status'],
+        url: HTTPS(x['url']) ? (x['url'] as string) : null,
+        published_at: str(x['published_at']),
+        error: str(x['error']),
+        metrics: readMetrics(x['metrics']),
+      });
+    }
+    out.push({
+      post_id: String(p['post_id']),
+      ref: p['ref'],
+      platform: isPlatform(p['platform']) ? p['platform'] : null,
+      placement: isPlacement(p['placement']) ? p['placement'] : null,
+      status: p['status'],
+      caption: str(p['caption']),
+      hashtags: Array.isArray(p['hashtags']) ? (p['hashtags'] as unknown[]).filter((h): h is string => typeof h === 'string') : [],
+      media: Array.isArray(p['media']) ? (p['media'] as unknown[]).filter((m): m is string => HTTPS(m)) : [],
+      scheduled_at: str(p['scheduled_at']),
+      published_at: str(p['published_at']),
+      publications,
+    });
+  }
+  return out;
+}
+
 const HTTPS = (u: unknown): boolean => {
   if (typeof u !== 'string' || u.length > 2048) return false;
   try {
@@ -302,6 +401,18 @@ export function socialService(client: PlatformClient): SocialService {
       const r = await call(SOCIAL_POST_SERVICE, { op: 'create', ...input, when: input.when ?? 'draft' }, options);
       if (!r.ok) return r;
       const posts = readSocialPosts(r.value);
+      return posts === null ? bad() : ok(posts);
+    },
+    async list(input = {}, options) {
+      const errors: Record<string, string[]> = {};
+      if (input.ref_prefix !== undefined && !REF.test(input.ref_prefix)) errors['ref_prefix'] = ['invalid'];
+      if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)) errors['limit'] = ['invalid'];
+      const before = input.before === undefined ? undefined : Number(input.before);
+      if (before !== undefined && !isId(before)) errors['before'] = ['invalid'];
+      if (Object.keys(errors).length > 0) return refused(errors);
+      const r = await call(SOCIAL_POST_SERVICE, { op: 'list', ...(input.ref_prefix !== undefined ? { ref_prefix: input.ref_prefix } : {}), ...(input.limit !== undefined ? { limit: input.limit } : {}), ...(before !== undefined ? { before } : {}) }, options);
+      if (!r.ok) return r;
+      const posts = readSocialListed(r.value);
       return posts === null ? bad() : ok(posts);
     },
   };

@@ -72,6 +72,21 @@ describe('socialService', () => {
     expect(odd).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
   });
 
+  it('list: this app\'s posts with each network\'s link and metrics, checked; a bad prefix never leaves the app', async () => {
+    const LISTED = { posts: [{ post_id: 115, ref: 'listing-5-ab12', platform: 'facebook', placement: 'feed', status: 'published', caption: 'Casa', hashtags: ['Renta'], media: ['https://cdn.example.com/a.jpg', 'javascript:alert(1)'], scheduled_at: '2026-12-15T05:22:19+00:00', published_at: '2026-12-15T05:22:25+00:00', publications: [{ account_id: 91, account_name: 'RenoGrove', status: 'published', url: 'https://www.facebook.com/1/posts/2', published_at: '2026-12-15T05:22:25+00:00', error: null, metrics: { fetched_at: '2026-12-15T06:00:00+00:00', reach: 120, likes: 7, comments_count: 3, engagement_rate: 4.2 } }] }] };
+    const { c, calls } = client(() => ok(LISTED));
+    const r = await socialService(c).list({ ref_prefix: 'listing-5-', limit: 20 });
+    expect(calls[0]?.input).toEqual({ op: 'list', ref_prefix: 'listing-5-', limit: 20 });
+    expect(r).toMatchObject({ ok: true, value: [{ post_id: '115', ref: 'listing-5-ab12', status: 'published', media: ['https://cdn.example.com/a.jpg'], publications: [{ account_id: 91, url: 'https://www.facebook.com/1/posts/2', metrics: { reach: 120, likes: 7, comments_count: 3, shares: null, engagement_rate: 4.2 } }] }] });
+    // A link that is not https is dropped, never shown.
+    const evil = await socialService(client(() => ok({ posts: [{ ...LISTED.posts[0], publications: [{ ...LISTED.posts[0]!.publications[0], url: 'javascript:alert(1)' }] }] })).c).list();
+    expect(evil.ok && evil.value[0]?.publications[0]?.url).toBeNull();
+    const none = client(() => ok(LISTED));
+    expect(await socialService(none.c).list({ ref_prefix: 'listing 5' })).toMatchObject({ ok: false, error: { messageKey: 'platform.invalid_input' } });
+    expect(none.calls).toHaveLength(0);
+    expect(await socialService(client(() => ok({ posts: [{ post_id: 'x' }] })).c).list()).toMatchObject({ ok: false, error: { messageKey: 'platform.bad_response' } });
+  });
+
   it('no connected accounts: the 409 with detail no_social_accounts comes through as is', async () => {
     const s = socialService(client(() => err(appError('unavailable', 'platform.unavailable', { params: { detail: 'no_social_accounts' } }))).c);
     expect(await s.targets()).toMatchObject({ ok: false, error: { params: { detail: 'no_social_accounts' } } });
