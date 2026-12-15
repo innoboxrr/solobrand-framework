@@ -1,5 +1,16 @@
 # @solobrand/plugins
 
+## 0.1.70
+
+### Patch Changes
+
+- Updated dependencies [a78f9c2]
+  - @solobrand/platform@0.1.70
+  - @solobrand/core@0.1.70
+  - @solobrand/db@0.1.70
+  - @solobrand/http@0.1.70
+  - @solobrand/validation@0.1.70
+
 ## 0.1.69
 
 ### Patch Changes
