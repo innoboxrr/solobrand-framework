@@ -175,22 +175,16 @@ app's API token, without a SoloBrand account. Design: `docs/propuestas/apps-nace
 §3.4–§3.5; contract: CONTRACT-CHANGES.md A6.
 
 ```ts
-import { appMcp } from '@solobrand/mcp/runtime';
+import { appMcp, mcpCapability } from '@solobrand/mcp/runtime';
 import { actions } from './actions.generated.js';
-
 import { plugins } from './plugins.generated.js';
-import { pluginActionActive } from '@solobrand/plugins';
-import { requestRunnerOptions } from '@solobrand/actions';
 
-const mcp = appMcp({
-  actions: [...actions, ...plugins.actions],
-  name: 'bookings',
-  // A plugin that is off has no actions (gate 1): they leave tools/list too.
-  runnerOptions: (ctx) => ({ ...requestRunnerOptions(ctx), active: pluginActionActive }),
-});
+// A plugin's actions exist only while it is on: the plugins provider binds actionActiveToken
+// (pluginActionActive) and the runner reads it; unbound, a plugin's action does not exist.
+const mcp = appMcp({ actions: [...actions, ...plugins.actions], name: 'bookings' });
 router.post('/mcp', (ctx) => mcp.handle(ctx));
 router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a stateless server
-// /.well-known/solobrand.json → capabilities.mcp = await mcp.capability(ctx)
+// /.well-known/solobrand.json → capabilities.mcp = await mcpCapability(ctx)
 ```
 
 - **Off when the app is born.** The switch lives in the app's D1 (`sb_mcp_settings`), one per

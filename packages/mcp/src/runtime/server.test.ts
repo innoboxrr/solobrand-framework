@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACTION_INVOCATIONS_TABLE, defineAction, requestRunnerOptions } from '@solobrand/actions';
+import { ACTION_INVOCATIONS_TABLE, actionActiveToken, defineAction } from '@solobrand/actions';
 import type { HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import { MCP_PROTOCOL_VERSIONS } from './server.js';
@@ -47,6 +47,11 @@ describe('off when the app is born (and when cloned)', () => {
     }
     const manifest = await (await w.fetch(new Request(`${APP}/.well-known/solobrand.json`))).json();
     expect(manifest).toEqual({ capabilities: { mcp: { version: 1, endpoint: '/mcp', auth: ['token'], enabled: { team: false, customers: false } } } });
+    await w.turn('team', true);
+    const { mcpCapability } = await import('./server.js');
+    const res = await w.fetch(new Request(`${APP}/.well-known/solobrand.json`));
+    expect(((await res.json()) as { capabilities: { mcp: unknown } }).capabilities.mcp).toEqual({ version: 1, endpoint: '/mcp', auth: ['token'], enabled: { team: true, customers: false } });
+    expect(typeof mcpCapability).toBe('function');
   });
 
   it('the switch lives in the D1 only: a new database (a clone) is off even if the template was on', async () => {
@@ -384,17 +389,22 @@ describe('what the door never leaks', () => {
     expect(JSON.stringify(leaked)).not.toMatch(/LEAK/);
   });
 
-  it("a plugin's action is out of tools/list and unknown while its plugin is off (gate 1)", async () => {
+  it("a plugin's action is out of tools/list and unknown unless its plugin is on (gate 1, fail closed)", async () => {
     const plugged = defineAction<HttpContext>(
       'orders.list_orders',
       { label: { es: 'Pedidos', en: 'Orders' }, kind: 'read', who: { user: true, scope: 'notes:read' }, risk: 'safe', undone_by: 'nothing' },
       { handle: () => [] },
       { plugin: 'solobrand.store.orders' },
     );
-    let on = false;
-    const w = await world({ actions: [...notesActions(), plugged], runnerOptions: (ctx) => ({ ...requestRunnerOptions(ctx), active: (d) => d.plugin === null || on }) });
+    const w = await world({ actions: [...notesActions(), plugged] });
     const ana = await w.user('ana@example.test', READ_WRITE);
     await w.turn('team', true);
+    // Nobody said whether the plugin is on (no actionActiveToken): its action does not exist.
+    expect(await listNames(w, ana.token)).not.toContain('orders.list_orders');
+    expect((await callTool(w, ana.token, 'orders.list_orders')).structuredContent).toMatchObject({ error: { code: 'unknown_action' } });
+    // The plugins provider binds it (pluginActionActive): off, still unknown; on, listed and run.
+    let on = false;
+    w.app.instance(actionActiveToken, async (d) => d.plugin === 'solobrand.store.orders' && on);
     expect(await listNames(w, ana.token)).not.toContain('orders.list_orders');
     expect((await callTool(w, ana.token, 'orders.list_orders')).structuredContent).toMatchObject({ error: { code: 'unknown_action' } });
     on = true;

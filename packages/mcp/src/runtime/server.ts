@@ -178,6 +178,20 @@ function bearerId(request: Request): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * `capabilities.mcp` of `/.well-known/solobrand.json`, standalone (for the manifest that
+ * owner-access composes): public, no secrets. The same as `appMcp(...).capability(ctx)`.
+ */
+export async function mcpCapability(ctx: HttpContext, endpoint: string = MCP_ENDPOINT): Promise<McpCapability> {
+  let enabled: McpSwitch = MCP_OFF;
+  try {
+    enabled = await mcpSwitch(ctx.container.make(dbTokens.database));
+  } catch (error) {
+    ctx.app.logger.error('mcp switch unreadable', { error: errorName(error) });
+  }
+  return { version: MCP_VERSION, endpoint, auth: ['token'], enabled };
+}
+
 export function appMcp(options: AppMcpOptions): AppMcp {
   const endpoint = options.endpoint ?? MCP_ENDPOINT;
   const rate = options.ratePerMinute ?? MCP_RATE_PER_MINUTE;
@@ -190,15 +204,8 @@ export function appMcp(options: AppMcpOptions): AppMcp {
   const offered = [...byId.values()];
   const runnerOptions = (ctx: HttpContext): ScreenRunnerOptions => (options.runnerOptions ?? requestRunnerOptions)(ctx);
 
-  async function readSwitch(ctx: HttpContext): Promise<McpSwitch> {
-    try {
-      return await mcpSwitch(ctx.container.make(dbTokens.database));
-    } catch (error) {
-      // Unreadable is off: the door never opens by accident.
-      ctx.app.logger.error('mcp switch unreadable', { error: errorName(error) });
-      return MCP_OFF;
-    }
-  }
+  // Unreadable is off: the door never opens by accident.
+  const readSwitch = async (ctx: HttpContext): Promise<McpSwitch> => (await mcpCapability(ctx, endpoint)).enabled;
 
   async function limited(ctx: HttpContext, key: readonly (string | null)[]): Promise<boolean> {
     const db: Database = ctx.container.make(dbTokens.database);
@@ -312,9 +319,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
   }
 
   return {
-    async capability(ctx) {
-      return { version: MCP_VERSION, endpoint, auth: ['token'], enabled: await readSwitch(ctx) };
-    },
+    capability: (ctx) => mcpCapability(ctx, endpoint),
 
     async handle(ctx) {
       // 1. Off for everyone: the door is not there.

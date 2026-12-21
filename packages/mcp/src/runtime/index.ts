@@ -4,6 +4,7 @@
  */
 export {
   appMcp,
+  mcpCapability,
   audienceOf,
   teamMember,
   MCP_TEAM_ABILITY,
