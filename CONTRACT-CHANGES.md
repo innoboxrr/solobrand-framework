@@ -403,8 +403,9 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   - Al aplicarse (M4): `CreditGate` es `configured(action)` + `hold(call)` (atómico, devuelve
     `CreditHold`) + `release(call, held)`. El tope es por principal y día UTC, en créditos; cada
     llamada retiene `perCall` (la estimación que pone el dueño); aplica en `mcp`, `assistant` y
-    `flow` (lo que gastan los usuarios finales). Tablas `sb_action_credit_caps` y
-    `sb_action_credit_spend`.
+    `flow` (lo que gastan los usuarios finales) y, en cualquier superficie, a compradores (topados) e
+    invitados (no gastan): sólo el equipo en su pantalla y SoloBrand gastan sin tope (SB·6b). Tablas
+    `sb_action_credit_caps` y `sb_action_credit_spend`.
   - Al aplicarse (M5): `who.user` (cualquier miembro del equipo con sesión o llave; el `authorize`
     propio de la acción decide — la política generada) y `ActionHandler.rules` puede devolver `null`
     (el handler valida su entrada: un FormRequest, con el `lookup` de la app). **El CRUD por pantalla

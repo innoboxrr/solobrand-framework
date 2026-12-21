@@ -48,6 +48,14 @@ export const ACTION_STATUS: Readonly<Record<ActionErrorCode, number>> = {
 
 /** Surfaces whose credit spend is the app's end users': a daily cap per principal is mandatory there. */
 const CAPPED_SURFACES = new Set(['mcp', 'assistant', 'flow']);
+
+/**
+ * Whether this call's credits are an end user's (capped per principal and day): every call on the
+ * end-user surfaces, and a buyer's or guest's anywhere — the screen too (SB·6b: a buyer pressing a
+ * button in the app spends the owner's credits just the same). Only the app's own team on its
+ * screen, and SoloBrand itself, spend uncapped.
+ */
+const capped = (surface: string, principal: ActionPrincipal): boolean => CAPPED_SURFACES.has(surface) || principal.kind !== 'user';
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
 const RECORD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DEFAULT_CONFIRMATION_TTL = 600;
@@ -170,7 +178,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         if (!(await exists(decl, opts.context))) continue;
         if (!surfaceOpen(decl, opts)) continue;
         if ((await permitted(decl, opts.principal, opts.context)) !== null) continue;
-        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface) && (opts.principal.kind === 'guest' || !(options.credits && (await options.credits.configured(decl))))) continue;
+        if (decl.credits !== 'none' && capped(opts.surface, opts.principal) && (opts.principal.kind === 'guest' || !(options.credits && (await options.credits.configured(decl))))) continue;
         out.push(decl);
       }
       return out;
@@ -306,7 +314,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
         // Credits: what end users spend is the app owner's, never without a daily cap, and the
         // hold is taken atomically before running (given back if the run does not succeed).
-        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface)) {
+        if (decl.credits !== 'none' && capped(opts.surface, opts.principal)) {
           // Guests share one principal: one of them would spend everyone's cap. They do not spend.
           if (opts.principal.kind === 'guest') return await settle(await finish(fail(locale, 'forbidden'), { input }));
           if (!options.credits) return await settle(await finish(fail(locale, 'credit_cap_missing'), { input }));

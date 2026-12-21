@@ -120,6 +120,21 @@ describe('credit caps (design §6: without a cap it does not switch on)', () => 
     expect((await runner.run('notes.suggest_notes', {}, { principal: member(1), surface: 'mcp', context: null })).ok).toBe(true);
   });
 
+  it('a buyer on the screen is an end user: capped; a guest on the screen never spends (SB·6b)', async () => {
+    const db = memoryDb();
+    await setCreditCap(db, '*', { daily: 2, perCall: 2 }, NOW);
+    const { runner, runs } = app(db, { at: NOW });
+    const screenBuyer = { ...buyer(5), scopes: '*' as const };
+    expect((await runner.run('notes.summarize_notes', {}, { principal: screenBuyer, surface: 'ui', context: null })).ok).toBe(true);
+    expect((await runner.run('notes.summarize_notes', {}, { principal: screenBuyer, surface: 'ui', context: null })).error?.code).toBe('credit_cap_reached');
+    expect(await creditsSpentToday(db, 'buyer:5', NOW)).toBe(2);
+    const open = defineAction('notes.suggest_notes', { label: { es: 'Sugerir', en: 'Suggest' }, kind: 'read', who: { public: true }, risk: 'safe', undone_by: 'nothing', credits: 'metered', services: ['ai.suggest'] }, { handle: () => ({}) });
+    const pub = createActionRunner({ actions: [open], credits: d1CreditGate(db, { now: () => NOW }) });
+    const guest: ActionPrincipal = { kind: 'guest', id: null, scopes: '*', via: { kind: 'app' } };
+    expect((await pub.run('notes.suggest_notes', {}, { principal: guest, surface: 'ui', context: null })).error?.code).toBe('forbidden');
+    expect(runs()).toBe(1);
+  });
+
   it('the screen and SoloBrand itself are not end users: no cap applies there', async () => {
     const db = memoryDb();
     const { runner } = app(db, { at: NOW });
