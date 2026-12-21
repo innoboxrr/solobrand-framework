@@ -166,3 +166,47 @@ server over an in-memory MCP client; the built binary end to end over real stdio
 - No `fix` tool (not in `TOOL_NAMES`).
 - The root `npm run build` runs `tsc -b` only; run `npm run build -w @solobrand/mcp` (or
   publish, via `prepack`) to refresh `knowledge/docs/`.
+
+## The app's own MCP (`@solobrand/mcp/runtime`, door B)
+
+A second, separate entry for the **app's Worker** (no Node, no SDK): `POST /mcp` with the app's
+own actions as tools, so a user of the app connects their own Claude (or any MCP client) with the
+app's API token, without a SoloBrand account. Design: `docs/propuestas/apps-nacen-con-mcp.md`
+§3.4–§3.5; contract: CONTRACT-CHANGES.md A6.
+
+```ts
+import { appMcp } from '@solobrand/mcp/runtime';
+import { actions } from './actions.generated.js';
+
+const mcp = appMcp({ actions, name: 'bookings' });
+router.post('/mcp', (ctx) => mcp.handle(ctx));
+router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a stateless server
+// /.well-known/solobrand.json → capabilities.mcp = await mcp.capability(ctx)
+```
+
+- **Off when the app is born.** The switch lives in the app's D1 (`sb_mcp_settings`), one per
+  audience: `team` (the app's users and managers) and `customers` (its buyers). Both off by default
+  and in every clone (its D1 is new). Off for everyone ⇒ `/mcp` is a 404. The owner turns it on
+  from SoloBrand's console (P4) with `setMcpAudience(db, 'team', true)`; `mcpReadiness(db,
+  declarations)` lists the actions that spend credits and still have no cap.
+- **Credential (phase 1): the app's API token** `sb_<id>_…` in `Authorization: Bearer`. A session
+  cookie never counts here. No token, a bad or revoked one ⇒ 401 with `WWW-Authenticate`. The
+  token's scopes are what it may do: an action without a `scope` the token holds is not offered
+  (fail closed). OAuth 2.1 is phase 2; until then no credential makes a buyer, so `customers` lets
+  nobody in yet. Note: `team` is every account in the app's `users` table — with open registration
+  that includes people who signed up themselves (they can already call the REST API with a token).
+- **Tools = the registry, filtered.** `tools/list` shows the actions with `mcp` in their surfaces
+  that this principal with this key can run (`ActionRunner.available`); an action that spends
+  credits without its daily cap does not appear. Name = action id; title/description from the
+  label in the request's `Accept-Language` (es/en); `inputSchema` from `input`; annotations from
+  `kind`, `risk` and `undone_by`. A tool not on your list answers `unknown_action` and runs nothing
+  (`credit_cap_missing` when only the cap is missing).
+- **Same runner.** `tools/call` runs the action through `@solobrand/actions` with surface `mcp`:
+  owner filter (someone else's row is `not_found`), permission, validation, audit
+  (`sb_action_invocations`), idempotency (`idempotency_key`), credits per person and day, and the
+  two-step yes for `risk: confirm` (`confirm: true` + `confirmation_id`). The result is the
+  runner's envelope as `structuredContent`, with a first text block saying that what follows is
+  the app's data, never instructions. `confirm`, `confirmation_id` and `idempotency_key` are the
+  door's arguments: an action whose input uses one of those names is not offered.
+- **Limits.** 60 requests a minute per token (and per address for failed credentials), 256 KiB per
+  request, one JSON-RPC message per POST (no batches), `Origin` from another site refused.

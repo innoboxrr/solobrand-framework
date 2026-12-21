@@ -529,7 +529,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   responde 503 `actions.not_configured`.
 - **Quién lo necesita**: P1–P4 en `brandai`. **Firma y llave: revisión de SB·6 antes de fusionar.**
 
-### A6 · `mcp@1`: el MCP propio de la app (puerta B), apagado al nacer
+### A6 · `mcp@1`: el MCP propio de la app (puerta B), apagado al nacer — APLICADO (M11, sin publicar)
 
 - **Qué**: un adaptador MCP **sin estado** (Streamable HTTP, JSON-RPC por petición: `initialize`,
   `tools/list`, `tools/call`, `ping`) en `POST /mcp`, como subruta de runtime de Workers
@@ -549,3 +549,17 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   primero.
 - **Compatibilidad**: aditivo; nada cambia hasta que el dueño de la app lo enciende.
 - **Quién lo necesita**: M11, P4. **Tokens y alcances: revisión de SB·6 antes de fusionar.**
+- **Al aplicarse (M11)**: `appMcp({ actions, name })` → `{ handle(ctx), capability(ctx) }` en
+  `@solobrand/mcp/runtime` (sin Node ni SDK; el paquete suma `actions`, `auth`, `db` y `http`). Orden:
+  interruptor (todo apagado ⇒ 404) → `Origin` de otro sitio ⇒ 403 → **sólo** token `sb_` (una cookie
+  de sesión nunca cuenta; 401 con `WWW-Authenticate`) → la audiencia del principal encendida (si no,
+  404) → 60 peticiones/min por token (y por dirección para credenciales fallidas) → JSON-RPC (un
+  mensaje por POST, sin lotes; ≤ 256 KiB; `GET`/`DELETE` ⇒ 405). Interruptor: `mcpSwitch`,
+  `setMcpAudience(db, 'team'|'customers', on)` (una fila que falta o ilegible = apagado) y
+  `mcpReadiness(db, declaraciones)` (acciones con créditos sin tope, para la consola de P4). Una
+  herramienta que no está en la lista de ese principal responde `unknown_action` sin correr nada
+  (`credit_cap_missing` si sólo le falta el tope). `confirm`, `confirmation_id` e
+  `idempotency_key` son argumentos de la puerta: una acción cuyo `input` usa uno de esos nombres no
+  se ofrece. Cada resultado lleva el sobre de A1 en `structuredContent` y un primer bloque de texto
+  que marca lo que sigue como dato, nunca instrucción. Fase 1: ninguna credencial produce un
+  comprador, así que `customers` aún no deja entrar a nadie (llega con OAuth, fase 2).

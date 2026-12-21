@@ -1,7 +1,7 @@
 {
   "name": "@solobrand/mcp",
   "version": "0.1.71",
-  "description": "Development MCP server: recipes, pitfalls, the app.json contract, generate, verify.",
+  "description": "Development MCP server (recipes, pitfalls, the app.json contract, generate, verify) and, at /runtime, the app's own MCP for its Worker.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -31,8 +35,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@solobrand/actions": "0.1.71",
+    "@solobrand/auth": "0.1.71",
     "@solobrand/core": "0.1.71",
+    "@solobrand/db": "0.1.71",
     "@solobrand/generator": "0.1.71",
+    "@solobrand/http": "0.1.71",
     "zod": "^4.6.7"
   },
   "repository": {

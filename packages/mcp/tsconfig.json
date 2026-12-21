@@ -12,7 +12,8 @@
   ],
   "exclude": [
     "src/**/*.test.ts",
-    "src/**/*.test.tsx"
+    "src/**/*.test.tsx",
+    "src/**/*.test-helper.ts"
   ],
   "references": [
     {
@@ -20,6 +21,18 @@
     },
     {
       "path": "../generator"
+    },
+    {
+      "path": "../actions"
+    },
+    {
+      "path": "../auth"
+    },
+    {
+      "path": "../db"
+    },
+    {
+      "path": "../http"
     }
   ]
 }
