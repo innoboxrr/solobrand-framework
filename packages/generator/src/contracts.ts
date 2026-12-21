@@ -105,6 +105,11 @@ export interface AppSpec {
    * CRUD of every model is an action already and is not repeated here.
    */
   readonly actions?: Readonly<Record<string, ActionSpec>>;
+  /**
+   * Write routes that are not actions on purpose, each with its reason (M8): a provider's webhook.
+   * `"POST /api/webhooks/stripe": "Stripe calls it, signed"`. Everything else that writes is an action.
+   */
+  readonly actions_exempt?: Readonly<Record<string, string>>;
 }
 
 // ── What the generator produces ────────────────────────────────────────
@@ -174,6 +179,7 @@ export type FindingKind =
   | 'manifest_mismatch' // verify (P24-180): the manifest says something the generation does not (a kind, an adopted file's base)
   | 'merge_pending' // verify (P24-180): an adopted file's merge with the framework's change waits in .solobrand/merges
   | 'semantic_unchecked' // verify (advisory): the semantic checks could not run (no typescript)
+  | 'write_route_not_action' // verify --strict (M8): a route that writes is not an action, not exempt in app.json, not in the baseline
   | 'spec_invalid';
 
 export interface Finding {

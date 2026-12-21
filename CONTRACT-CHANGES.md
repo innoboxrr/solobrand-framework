@@ -424,7 +424,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Compatibilidad**: paquete nuevo; nadie lo usa hasta M5.
 - **Quién lo necesita**: M2–M12; SoloBrand (P2) lee el mismo sobre por la puerta A.
 
-### A2 · generator: `AppSpec.actions`, `AppSpec.actions_exempt`, `FindingKind` `write_route_not_action` — `AppSpec.actions` APLICADO (M6, sin publicar)
+### A2 · generator: `AppSpec.actions`, `AppSpec.actions_exempt`, `FindingKind` `write_route_not_action` — `AppSpec.actions` APLICADO (M6), `actions_exempt` y `write_route_not_action` estático APLICADOS (M8), sin publicar
 
 - **Qué**: en `packages/generator/src/contracts.ts` y en `schema/app.schema.json`:
   - `AppSpec.actions?: Record<string, ActionSpec>` — las acciones que no son CRUD (mismos campos
@@ -450,6 +450,11 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   existe, rutas fuera de `/api/`, `:id` que falta o sobra y rutas repetidas. La ruta de una acción
   `who.public` cuenta como declarada pública para `--strict`. El ejecutor emite el `events` declarado tras
   el éxito (`emit`, nunca falla la acción).
+- **Al aplicarse el candado (M8)**: bajo `--strict`, cada `post`/`put`/`patch`/`delete`/`any` de `app/routes`
+  debe ser `screenAction(…)` (el CRUD por `resource` ya es acción), estar en `actions_exempt` (con razón de
+  3–300 caracteres) o en `.solobrand/actions-baseline.json` (`{ "version": 1, "routes": [...] }`; una base
+  ilegible cuenta como vacía). Una ruta nueva que escribe fuera de eso falla: la deuda sólo baja. La mitad
+  en ejecución (`Router.routes()`, A3) va con la prueba de contrato (M7).
 
 ### A3 · http: `Router.routes()` y la marca ruta ↔ acción
 

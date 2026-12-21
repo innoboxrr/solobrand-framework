@@ -48,15 +48,44 @@ describe('semantic checks', () => {
     fs.files.set(path, text.replace('export function bookingRoutes(router: Router): void {\n', "export function bookingRoutes(router: Router): void {\n  router.post('/api/hooks/pay', pay);\n  router.group({ prefix: '/api/hooks' }, (r) => r.post('/mail', mail));\n"));
     expect(await checkSemantics(fs, '', spec, adopt(manifest, path))).toMatchObject([
       { kind: 'route_unauthenticated', path, line: 10, messageKey: 'generator.finding.route_not_public', params: { route: 'POST /api/hooks/pay' } },
+      { kind: 'write_route_not_action', path, line: 10, params: { route: 'POST /api/hooks/pay' } },
       { kind: 'route_unauthenticated', path, line: 11, params: { route: 'POST /api/hooks/mail' } },
+      { kind: 'write_route_not_action', path, line: 11, params: { route: 'POST /api/hooks/mail' } },
     ]);
-    const declared = { ...spec, public: { routes: ['POST /api/hooks/pay', 'POST /api/hooks/mail'] } };
+    const declared = { ...spec, public: { routes: ['POST /api/hooks/pay', 'POST /api/hooks/mail'] }, actions_exempt: { 'POST /api/hooks/pay': 'the provider calls it, signed', 'POST /api/hooks/mail': 'the mail provider calls it' } };
     expect(await checkSemantics(fs, '', declared, adopt(manifest, path))).toEqual([]);
     // The app's own hand routes and requests of no model: not judged, unless --strict.
     fs.files.set(path, text);
     fs.files.set('app/routes/hooks.ts', "export function hooks(r: any) {\n  r.post('/api/hooks/pay', pay);\n  r.group({ prefix: '/api/buyer', middleware: ['buyer'] }, (g: any) => g.get('/addresses', list));\n}\n");
     fs.files.set('app/http/requests/public/StorePublicContactRequest.ts', 'export class StorePublicContactRequest extends FormRequest {\n  override authorize(): boolean {\n    return true;\n  }\n}\n');
     expect(await checkSemantics(fs, '', spec, manifest)).toEqual([]);
+  });
+
+  it('M8: under --strict every route that writes is an action, exempt with a reason, or in the baseline (which only shrinks)', async () => {
+    const { fs, manifest } = await app();
+    // The generated app passes: the CRUD (`resource`) and screenAction routes are actions.
+    expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toEqual([]);
+    fs.files.set(
+      'app/routes/api.ts',
+      "// @a-mano\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => {\n    g.post('/reports/rebuild', rebuild);\n    g.delete('/cache', clear);\n    g.get('/reports', list);\n    g.post('/bookings/:id/remind', screenAction(RemindAction));\n  });\n}\n",
+    );
+    const found = await checkSemantics(fs, '', spec, manifest, { strict: true });
+    expect(found).toMatchObject([
+      { kind: 'write_route_not_action', path: 'app/routes/api.ts', line: 4, params: { route: 'POST /api/reports/rebuild' } },
+      { kind: 'write_route_not_action', path: 'app/routes/api.ts', line: 5, params: { route: 'DELETE /api/cache' } },
+    ]);
+    // Not --strict: the app's own code is not judged.
+    expect(await checkSemantics(fs, '', spec, manifest)).toEqual([]);
+    // Exempt with a reason, or listed in the baseline of an app that predates actions.
+    expect(await checkSemantics(fs, '', { ...spec, actions_exempt: { 'DELETE /api/cache': 'operations only' } }, manifest, { strict: true })).toMatchObject([{ params: { route: 'POST /api/reports/rebuild' } }]);
+    fs.files.set('.solobrand/actions-baseline.json', JSON.stringify({ version: 1, routes: ['POST /api/reports/rebuild', 'DELETE /api/cache'] }));
+    expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toEqual([]);
+    // A new write route is not in the baseline: the lock fails as soon as the debt grows.
+    fs.files.set('app/routes/api.ts', (fs.files.get('app/routes/api.ts') ?? '').replace("g.get('/reports', list);", "g.get('/reports', list);\n    g.patch('/reports/:id', touch);"));
+    expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toMatchObject([{ kind: 'write_route_not_action', params: { route: 'PATCH /api/reports/:id' } }]);
+    // A malformed baseline counts as none (fails closed).
+    fs.files.set('.solobrand/actions-baseline.json', '{ nope');
+    expect((await checkSemantics(fs, '', spec, manifest, { strict: true })).length).toBe(3);
   });
 
   it('--strict (SoloBrand’s push check): every file of app/ is judged, as errors; app.json `public` and the buyer middleware open it', async () => {
@@ -66,10 +95,11 @@ describe('semantic checks', () => {
     const strict = await checkSemantics(fs, '', spec, manifest, { strict: true });
     expect(kinds(strict)).toEqual([
       ['route_unauthenticated', 'app/routes/hooks.ts', 'error'],
+      ['write_route_not_action', 'app/routes/hooks.ts', 'error'],
       ['request_unauthorized', 'app/http/requests/public/StorePublicContactRequest.ts', 'error'],
     ]);
-    expect(strict[1]?.messageKey).toBe('generator.finding.request_not_public');
-    const declared = { ...spec, public: { routes: ['POST /api/hooks/pay'], requests: ['StorePublicContactRequest'] } };
+    expect(strict[2]?.messageKey).toBe('generator.finding.request_not_public');
+    const declared = { ...spec, public: { routes: ['POST /api/hooks/pay'], requests: ['StorePublicContactRequest'] }, actions_exempt: { 'POST /api/hooks/pay': 'the provider calls it, signed' } };
     expect(await checkSemantics(fs, '', declared, manifest, { strict: true })).toEqual([]);
   });
 

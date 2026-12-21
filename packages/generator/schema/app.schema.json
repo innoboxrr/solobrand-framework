@@ -118,6 +118,12 @@
         }
       }
     },
+    "actions_exempt": {
+      "type": "object",
+      "description": "Write routes that are not actions on purpose (M8), each with its reason: `\"POST /api/webhooks/stripe\": \"Stripe calls it, signed\"`. Under `sb verify --strict` every other route that writes must be a declared action.",
+      "propertyNames": { "pattern": "^(?:POST|PUT|PATCH|DELETE|ANY) /[^\\s]*$" },
+      "additionalProperties": { "type": "string", "minLength": 3, "maxLength": 300 }
+    },
     "actions": {
       "type": "object",
       "description": "What the app does that is not CRUD (M6): action id (`<module>.<verb>_<noun>`) → its declaration (label es/en, who, risk, undone_by, optional input/output/record/route/events/credits/surfaces). See @solobrand/actions. The CRUD of every model is an action already.",

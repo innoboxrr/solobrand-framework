@@ -186,6 +186,12 @@ describe('app.json actions (M6)', () => {
     expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, undone_by: 'bookings.unconfirm_booking' } }))).toContain('actions.bookings.confirm_booking.undone_by generator.spec.action_unknown');
   });
 
+  it('actions_exempt: a write route with a reason', () => {
+    expect(problems(spec({}, { actions_exempt: { 'POST /api/webhooks/stripe': 'Stripe calls it, signed' } }))).toEqual([]);
+    expect(problems(spec({}, { actions_exempt: { 'GET /api/x': 'reads are not locked' } })).length).toBeGreaterThan(0);
+    expect(problems(spec({}, { actions_exempt: { 'POST /api/x': '' } })).length).toBeGreaterThan(0);
+  });
+
   it('does not declare the CRUD again, and keeps routes under /api, with :id only on a record, and unique', () => {
     expect(problems(spec({ 'bookings.update_booking': { ...confirm, undone_by: 'bookings.update_booking' } }))).toContain('actions.bookings.update_booking generator.spec.action_crud');
     expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, route: 'POST /bookings/:id/confirm' } }))).toContain('actions.bookings.confirm_booking.route generator.spec.action_route_api');
@@ -208,7 +214,7 @@ describe('app.schema.json', () => {
     $defs: { model: { properties: Record<string, unknown> }; fieldSpec: { pattern: string } };
   };
   it('lists the same keys as the parser', () => {
-    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'actions', 'app', 'auth', 'currency', 'framework', 'locales', 'models', 'naming', 'public']);
+    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'actions', 'actions_exempt', 'app', 'auth', 'currency', 'framework', 'locales', 'models', 'naming', 'public']);
     expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'contact', 'events', 'fields', 'has_many', 'labels', 'on_delete', 'plural', 'policy', 'searchable', 'soft_deletes', 'ui']);
   });
   it('its field pattern accepts every field of the fixture and rejects an unknown type', () => {

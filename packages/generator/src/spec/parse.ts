@@ -100,6 +100,9 @@ export const PUBLIC_ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|ANY) \/[^\s]*
 /** `public.requests`: a FormRequest class name. */
 export const PUBLIC_REQUEST = /^[A-Z][A-Za-z0-9]*Request$/;
 
+/** A write route as its routes file writes it (with group prefixes): `POST /api/webhooks/stripe`. */
+const WRITE_ROUTE = /^(?:POST|PUT|PATCH|DELETE|ANY) \/[^\s]*$/;
+
 /** ISO 4217: three capital letters. */
 const CURRENCY = /^[A-Z]{3}$/;
 
@@ -133,6 +136,7 @@ export const appSpecSchema = z
     models: z.record(z.string(), modelSchema),
     // Each declaration is checked by @solobrand/actions (declarationProblems) and against the app below.
     actions: z.record(z.string(), z.unknown()).optional(),
+    actions_exempt: z.record(z.string().regex(WRITE_ROUTE), z.string().trim().min(3).max(300)).optional(),
   })
   .strict();
 

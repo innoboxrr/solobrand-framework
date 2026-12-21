@@ -91,6 +91,8 @@ interface Judge {
   readonly all: boolean;
   readonly publicRoutes: ReadonlySet<string>;
   readonly publicRequests: ReadonlySet<string>;
+  /** Write routes that may stay outside an action: app.json `actions_exempt` and the baseline (M8). */
+  readonly writesAllowed: ReadonlySet<string>;
 }
 
 function propertyNames(t: Ts, node: ts.Expression | undefined): string[] {
@@ -98,7 +100,14 @@ function propertyNames(t: Ts, node: ts.Expression | undefined): string[] {
   return node.properties.flatMap((p) => (p.name !== undefined && (t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) ? [p.name.text] : []));
 }
 
-function checkRoutes({ t, path, source, models, report, all, publicRoutes }: Judge): void {
+const WRITE_VERBS = new Set(['post', 'put', 'patch', 'delete', 'any']);
+
+/** `screenAction(…)`: the screen adapter of a declared action (M6). */
+function isActionAdapter(t: Ts, handler: ts.Expression | undefined): boolean {
+  return handler !== undefined && t.isCallExpression(handler) && t.isIdentifier(handler.expression) && handler.expression.text === 'screenAction';
+}
+
+function checkRoutes({ t, path, source, models, report, all, publicRoutes, writesAllowed }: Judge): void {
   const visit = (node: ts.Node): void => {
     if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) {
       const method = node.expression.name.text;
@@ -110,6 +119,12 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes }: Jud
       } else if (all && VERBS.has(method) && node.arguments.length >= 2 && t.isStringLiteralLike(node.arguments[0] as ts.Expression) && !insideAuth(t, node)) {
         const route = `${method.toUpperCase()} ${fullPath(t, node, (node.arguments[0] as ts.StringLiteral).text)}`;
         if (!publicRoutes.has(route)) report(finding('route_unauthenticated', path, 'generator.finding.route_not_public', { route }, lineOf(source, node)));
+      }
+      // M8: every route that writes is the adapter of a declared action (the CRUD's `resource` is
+      // one already), exempt on purpose in app.json, or in the baseline of an app that predates it.
+      if (all && WRITE_VERBS.has(method) && node.arguments.length >= 2 && t.isStringLiteralLike(node.arguments[0] as ts.Expression) && !isActionAdapter(t, node.arguments[1])) {
+        const route = `${method.toUpperCase()} ${fullPath(t, node, (node.arguments[0] as ts.StringLiteral).text)}`;
+        if (!writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
       }
     }
     t.forEachChild(node, visit);
@@ -285,6 +300,23 @@ function securityTitles(text: string): string[] {
   return [...text.matchAll(/\bit\(\s*(['"`])((?:(?!\1).)+)\1/g)].map((m) => m[2] ?? '').filter((title) => SECURITY_TEST.test(title));
 }
 
+/** Where an app that predates actions lists its write routes that are not actions yet (M8). It only shrinks. */
+export const ACTIONS_BASELINE_PATH = '.solobrand/actions-baseline.json';
+
+/** The baseline's routes (`{ "version": 1, "routes": ["POST /api/x", …] }`); none when absent or malformed. */
+export async function readActionsBaseline(fs: FileSystem, root: string): Promise<string[]> {
+  const text = await fs.read(joinPath(root, ACTIONS_BASELINE_PATH));
+  if (text === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || (parsed as { version?: unknown }).version !== 1) return [];
+    const routes = (parsed as { routes?: unknown }).routes;
+    return Array.isArray(routes) ? routes.filter((r): r is string => typeof r === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The semantic findings of app/routes, app/http/requests and app/models (P24-180). */
 export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean; readonly generated?: readonly GeneratedFile[] } = {}): Promise<CheckFinding[]> {
   const strictAll = options.strict === true;
@@ -292,6 +324,7 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
   // The route of an action app.json declares public (`who.public`) is open on purpose (M6).
   for (const a of Object.values(spec.actions ?? {})) if (a.who.public === true && a.route !== undefined) publicRoutes.add(a.route);
   const publicRequests = new Set(spec.public?.requests ?? []);
+  const writesAllowed = new Set([...Object.keys(spec.actions_exempt ?? {}), ...(await readActionsBaseline(fs, root))]);
   const t = await loadTypeScript();
   if (t === null) return [{ ...finding('semantic_unchecked', 'app', 'generator.finding.semantic_unchecked'), advisory: true }];
   const models = Object.entries(spec.models).map(([name, m]) => modelInfo(spec, name, m));
@@ -308,7 +341,7 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       if (text === null) continue;
       const strict = strictAll || manifest.files[path]?.kind === 'adopted';
       const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
-      check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests });
+      check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests, writesAllowed });
     }
   }
   // C7: an adopted test file keeps every security test the generator writes for it.
