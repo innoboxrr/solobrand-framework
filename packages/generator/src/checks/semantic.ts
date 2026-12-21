@@ -30,6 +30,8 @@ import type ts from 'typescript';
 import type { AppSpec, FileSystem, GeneratedFile, Manifest } from '../contracts.js';
 import { joinPath, listFiles } from '../engine/fs.js';
 import { modelInfo, type ModelInfo } from '../pieces/backend/info.js';
+import { requestClass } from '../pieces/backend/requests.js';
+import { ACTIONS_BASELINE } from '../ownership/ownership.js';
 import { finding, type CheckFinding } from './support.js';
 
 type Ts = typeof ts;
@@ -93,6 +95,8 @@ interface Judge {
   readonly publicRequests: ReadonlySet<string>;
   /** Write routes that may stay outside an action: app.json `actions_exempt` and the baseline (M8). */
   readonly writesAllowed: ReadonlySet<string>;
+  /** Every literal write route seen (to tell baseline entries that no longer exist). */
+  readonly writesSeen: Set<string>;
 }
 
 function propertyNames(t: Ts, node: ts.Expression | undefined): string[] {
@@ -102,12 +106,52 @@ function propertyNames(t: Ts, node: ts.Expression | undefined): string[] {
 
 const WRITE_VERBS = new Set(['post', 'put', 'patch', 'delete', 'any']);
 
-/** `screenAction(…)`: the screen adapter of a declared action (M6). */
-function isActionAdapter(t: Ts, handler: ts.Expression | undefined): boolean {
-  return handler !== undefined && t.isCallExpression(handler) && t.isIdentifier(handler.expression) && handler.expression.text === 'screenAction';
+const RESOURCE_WRITES = new Set(['store', 'update', 'destroy']);
+
+/** Local names bound by `import { … } from <module>` in a file: imported name → local names (and namespaces as `*`). */
+function importsOf(t: Ts, source: ts.SourceFile): Map<string, { module: string; imported: string }> {
+  const out = new Map<string, { module: string; imported: string }>();
+  for (const st of source.statements) {
+    if (!t.isImportDeclaration(st) || !t.isStringLiteralLike(st.moduleSpecifier) || st.importClause === undefined || st.importClause.isTypeOnly) continue;
+    const module = st.moduleSpecifier.text;
+    const bindings = st.importClause.namedBindings;
+    if (bindings === undefined) continue;
+    if (t.isNamespaceImport(bindings)) out.set(bindings.name.text, { module, imported: '*' });
+    else for (const el of bindings.elements) if (!el.isTypeOnly) out.set(el.name.text, { module, imported: (el.propertyName ?? el.name).text });
+  }
+  return out;
 }
 
-function checkRoutes({ t, path, source, models, report, all, publicRoutes, writesAllowed }: Judge): void {
+/**
+ * `screenAction(…)` imported from @solobrand/actions in this file (SB·6b: never by its name alone —
+ * a local function called that would pass).
+ */
+function isActionAdapter(t: Ts, handler: ts.Expression | undefined, imports: Map<string, { module: string; imported: string }>): boolean {
+  if (handler === undefined || !t.isCallExpression(handler)) return false;
+  const callee = handler.expression;
+  if (t.isIdentifier(callee)) {
+    const bound = imports.get(callee.text);
+    return bound !== undefined && bound.module === '@solobrand/actions' && bound.imported === 'screenAction';
+  }
+  if (t.isPropertyAccessExpression(callee) && t.isIdentifier(callee.expression) && callee.name.text === 'screenAction') {
+    const bound = imports.get(callee.expression.text);
+    return bound !== undefined && bound.module === '@solobrand/actions' && bound.imported === '*';
+  }
+  return false;
+}
+
+/** `Store<Model>Request` imported from the generated request of a model that declares that action. */
+function isGeneratedRequest(t: Ts, value: ts.Expression, model: ModelInfo | undefined, action: string, imports: Map<string, { module: string; imported: string }>): boolean {
+  if (model === undefined || !model.actions.includes(action as never) || !t.isIdentifier(value)) return false;
+  const cls = requestClass(model, action as never);
+  const bound = imports.get(value.text);
+  return bound !== undefined && bound.imported === cls && bound.module.endsWith(`/http/requests/${model.kebab}/${cls}.js`);
+}
+
+function checkRoutes({ t, path, source, models, report, all, publicRoutes, writesAllowed, writesSeen }: Judge): void {
+  const imports = importsOf(t, source);
+  const dynamic = (node: ts.Node, method: string): void =>
+    report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method: method.toUpperCase() }, lineOf(source, node)));
   const visit = (node: ts.Node): void => {
     if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) {
       const method = node.expression.name.text;
@@ -120,12 +164,41 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
         const route = `${method.toUpperCase()} ${fullPath(t, node, (node.arguments[0] as ts.StringLiteral).text)}`;
         if (!publicRoutes.has(route)) report(finding('route_unauthenticated', path, 'generator.finding.route_not_public', { route }, lineOf(source, node)));
       }
-      // M8: every route that writes is the adapter of a declared action (the CRUD's `resource` is
-      // one already), exempt on purpose in app.json, or in the baseline of an app that predates it.
-      if (all && WRITE_VERBS.has(method) && node.arguments.length >= 2 && t.isStringLiteralLike(node.arguments[0] as ts.Expression) && !isActionAdapter(t, node.arguments[1])) {
-        const route = `${method.toUpperCase()} ${fullPath(t, node, (node.arguments[0] as ts.StringLiteral).text)}`;
-        if (!writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
+      // M8: every route that writes is the adapter of a declared action (the CRUD's generated
+      // requests through `resource` are), exempt on purpose in app.json, or in the baseline.
+      if (all && WRITE_VERBS.has(method) && node.arguments.length >= 2) {
+        const first = node.arguments[0] as ts.Expression;
+        // A path the check cannot read is never exempt (SB·6b): it could be anything.
+        if (!t.isStringLiteral(first) && !t.isNoSubstitutionTemplateLiteral(first)) dynamic(node, method);
+        else {
+          const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
+          writesSeen.add(route);
+          if (!isActionAdapter(t, node.arguments[1], imports) && !writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
+        }
       }
+      if (all && method === 'resource') {
+        const name = node.arguments[0];
+        const model = name !== undefined && t.isStringLiteralLike(name) ? models.find((m) => m.resource === name.text) : undefined;
+        const map = node.arguments[1];
+        if (map === undefined || !t.isObjectLiteralExpression(map)) dynamic(node, 'resource');
+        else
+          for (const p of map.properties) {
+            const action = p.name !== undefined && (t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) ? p.name.text : null;
+            if (action === null || !t.isPropertyAssignment(p)) {
+              dynamic(p, 'resource');
+              continue;
+            }
+            if (!RESOURCE_WRITES.has(action)) continue;
+            if (!isGeneratedRequest(t, p.initializer, model, action, imports)) {
+              report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route: `${action} ${name !== undefined && t.isStringLiteralLike(name) ? name.text : '?'}` }, lineOf(source, p)));
+            }
+          }
+      }
+    } else if (all && t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
+      // `r['post'](…)` or `r[verb](…)`: a route the check cannot name is refused.
+      const key = node.expression.argumentExpression;
+      const verb = t.isStringLiteralLike(key) ? key.text : '?';
+      if (verb === '?' || VERBS.has(verb) || verb === 'resource') dynamic(node, verb);
     }
     t.forEachChild(node, visit);
   };
@@ -301,7 +374,7 @@ function securityTitles(text: string): string[] {
 }
 
 /** Where an app that predates actions lists its write routes that are not actions yet (M8). It only shrinks. */
-export const ACTIONS_BASELINE_PATH = '.solobrand/actions-baseline.json';
+export const ACTIONS_BASELINE_PATH = ACTIONS_BASELINE;
 
 /** The baseline's routes (`{ "version": 1, "routes": ["POST /api/x", …] }`); none when absent or malformed. */
 export async function readActionsBaseline(fs: FileSystem, root: string): Promise<string[]> {
@@ -324,9 +397,12 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
   // The route of an action app.json declares public (`who.public`) is open on purpose (M6).
   for (const a of Object.values(spec.actions ?? {})) if (a.who.public === true && a.route !== undefined) publicRoutes.add(a.route);
   const publicRequests = new Set(spec.public?.requests ?? []);
-  const writesAllowed = new Set([...Object.keys(spec.actions_exempt ?? {}), ...(await readActionsBaseline(fs, root))]);
+  const baseline = await readActionsBaseline(fs, root);
+  const writesAllowed = new Set([...Object.keys(spec.actions_exempt ?? {}), ...baseline]);
+  const writesSeen = new Set<string>();
   const t = await loadTypeScript();
-  if (t === null) return [{ ...finding('semantic_unchecked', 'app', 'generator.finding.semantic_unchecked'), advisory: true }];
+  // Under --strict nothing passes unseen (SB·6b): without typescript the push check fails.
+  if (t === null) return [{ ...finding('semantic_unchecked', 'app', 'generator.finding.semantic_unchecked'), ...(strictAll ? {} : { advisory: true as const }) }];
   const models = Object.entries(spec.models).map(([name, m]) => modelInfo(spec, name, m));
   const out: CheckFinding[] = [];
   const dirs: readonly [string, (j: Judge) => void][] = [
@@ -341,8 +417,12 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       if (text === null) continue;
       const strict = strictAll || manifest.files[path]?.kind === 'adopted';
       const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
-      check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests, writesAllowed });
+      check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests, writesAllowed, writesSeen });
     }
+  }
+  // A baseline entry whose route is gone would reopen that route for a new handler: say so.
+  if (strictAll) {
+    for (const route of baseline) if (!writesSeen.has(route)) out.push({ ...finding('write_route_not_action', ACTIONS_BASELINE, 'generator.finding.baseline_stale', { route }), advisory: true });
   }
   // C7: an adopted test file keeps every security test the generator writes for it.
   for (const f of options.generated ?? []) {

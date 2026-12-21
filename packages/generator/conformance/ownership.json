@@ -7,7 +7,8 @@
     "src/worker.ts",
     ".dev.vars*",
     ".env*",
-    "*.pem"
+    "*.pem",
+    ".solobrand/actions-baseline.json"
   ],
   "base_dir": ".solobrand/base",
   "merges_dir": ".solobrand/merges",

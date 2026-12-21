@@ -453,8 +453,13 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Al aplicarse el candado (M8)**: bajo `--strict`, cada `post`/`put`/`patch`/`delete`/`any` de `app/routes`
   debe ser `screenAction(…)` (el CRUD por `resource` ya es acción), estar en `actions_exempt` (con razón de
   3–300 caracteres) o en `.solobrand/actions-baseline.json` (`{ "version": 1, "routes": [...] }`; una base
-  ilegible cuenta como vacía). Una ruta nueva que escribe fuera de eso falla: la deuda sólo baja. La mitad
-  en ejecución (`Router.routes()`, A3) va con la prueba de contrato (M7).
+  ilegible cuenta como vacía). Una ruta nueva que escribe fuera de eso falla: la deuda sólo baja. La base
+  está en `PROTECTED_PATHS` (sólo la escriben y la encogen las herramientas del framework, M12); una entrada
+  cuya ruta ya no existe sale como aviso. `screenAction` cuenta sólo si viene importado de
+  `@solobrand/actions` en ese archivo; un camino o verbo no literal (`g.post(P, …)`, plantillas, `g['post']`)
+  es `write_route_not_action` sin exención posible; un `resource` a mano escribe sólo con las clases
+  generadas (importadas de su ruta) de un modelo que declara esa acción; sin `typescript`, `--strict` falla
+  (SB·6b). La mitad en ejecución (`Router.routes()`, A3) va con la prueba de contrato (M7).
 
 ### A3 · http: `Router.routes()` y la marca ruta ↔ acción
 

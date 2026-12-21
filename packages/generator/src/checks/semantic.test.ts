@@ -9,6 +9,7 @@ import { generate } from '../engine/index.js';
 import { memoryFileSystem } from '../engine/fs.js';
 import { parseManifest, serializeManifest } from '../manifest/manifest.js';
 import { verify } from './checks.js';
+import { isProtectedPath } from '../ownership/ownership.js';
 import { checkSemantics } from './semantic.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -63,16 +64,14 @@ describe('semantic checks', () => {
 
   it('M8: under --strict every route that writes is an action, exempt with a reason, or in the baseline (which only shrinks)', async () => {
     const { fs, manifest } = await app();
-    // The generated app passes: the CRUD (`resource`) and screenAction routes are actions.
+    // The generated app passes: the CRUD (`resource` with its generated requests) and screenAction routes are actions.
     expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toEqual([]);
-    fs.files.set(
-      'app/routes/api.ts',
-      "// @a-mano\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => {\n    g.post('/reports/rebuild', rebuild);\n    g.delete('/cache', clear);\n    g.get('/reports', list);\n    g.post('/bookings/:id/remind', screenAction(RemindAction));\n  });\n}\n",
-    );
-    const found = await checkSemantics(fs, '', spec, manifest, { strict: true });
-    expect(found).toMatchObject([
-      { kind: 'write_route_not_action', path: 'app/routes/api.ts', line: 4, params: { route: 'POST /api/reports/rebuild' } },
-      { kind: 'write_route_not_action', path: 'app/routes/api.ts', line: 5, params: { route: 'DELETE /api/cache' } },
+    const api =
+      "// @a-mano\nimport { screenAction } from '@solobrand/actions';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => {\n    g.post('/reports/rebuild', rebuild);\n    g.delete('/cache', clear);\n    g.get('/reports', list);\n    g.post('/bookings/:id/remind', screenAction(RemindAction));\n  });\n}\n";
+    fs.files.set('app/routes/api.ts', api);
+    expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toMatchObject([
+      { kind: 'write_route_not_action', path: 'app/routes/api.ts', line: 5, params: { route: 'POST /api/reports/rebuild' } },
+      { kind: 'write_route_not_action', path: 'app/routes/api.ts', line: 6, params: { route: 'DELETE /api/cache' } },
     ]);
     // Not --strict: the app's own code is not judged.
     expect(await checkSemantics(fs, '', spec, manifest)).toEqual([]);
@@ -81,11 +80,46 @@ describe('semantic checks', () => {
     fs.files.set('.solobrand/actions-baseline.json', JSON.stringify({ version: 1, routes: ['POST /api/reports/rebuild', 'DELETE /api/cache'] }));
     expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toEqual([]);
     // A new write route is not in the baseline: the lock fails as soon as the debt grows.
-    fs.files.set('app/routes/api.ts', (fs.files.get('app/routes/api.ts') ?? '').replace("g.get('/reports', list);", "g.get('/reports', list);\n    g.patch('/reports/:id', touch);"));
+    fs.files.set('app/routes/api.ts', api.replace("g.get('/reports', list);", "g.get('/reports', list);\n    g.patch('/reports/:id', touch);"));
     expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toMatchObject([{ kind: 'write_route_not_action', params: { route: 'PATCH /api/reports/:id' } }]);
+    // A baseline entry whose route is gone is reported (it would reopen that route).
+    fs.files.set('app/routes/api.ts', api.replace("    g.delete('/cache', clear);\n", ''));
+    expect(await checkSemantics(fs, '', spec, manifest, { strict: true })).toMatchObject([{ kind: 'write_route_not_action', path: '.solobrand/actions-baseline.json', advisory: true, messageKey: 'generator.finding.baseline_stale', params: { route: 'DELETE /api/cache' } }]);
     // A malformed baseline counts as none (fails closed).
+    fs.files.set('app/routes/api.ts', api);
     fs.files.set('.solobrand/actions-baseline.json', '{ nope');
-    expect((await checkSemantics(fs, '', spec, manifest, { strict: true })).length).toBe(3);
+    expect((await checkSemantics(fs, '', spec, manifest, { strict: true })).length).toBe(2);
+  });
+
+  it('M8 (SB·6b): the baseline is protected; the lock cannot be opened by a name, a computed path or a hand resource', async () => {
+    expect(isProtectedPath('.solobrand/actions-baseline.json')).toBe(true);
+    const { fs, manifest } = await app();
+    const judge = async (body: string) => {
+      fs.files.set('app/routes/api.ts', body);
+      return (await checkSemantics(fs, '', spec, manifest, { strict: true })).map((f) => f.messageKey);
+    };
+    // A local screenAction is not the framework's.
+    expect(await judge("const screenAction = (h: any) => h;\nexport function api(r: any) {\n  r.group({ middleware: ['auth'] }, (g: any) => g.post('/api/x', screenAction(h)));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
+    // Imported, or through a namespace import, it is.
+    expect(await judge("import { screenAction as act } from '@solobrand/actions';\nexport function api(r: any) {\n  r.group({ middleware: ['auth'] }, (g: any) => g.post('/api/x', act(h)));\n}\n")).toEqual([]);
+    expect(await judge("import * as A from '@solobrand/actions';\nexport function api(r: any) {\n  r.group({ middleware: ['auth'] }, (g: any) => g.post('/api/x', A.screenAction(h)));\n}\n")).toEqual([]);
+    // A path or verb the check cannot read is refused, and cannot be exempted.
+    const exemptAll = { ...spec, actions_exempt: { 'POST /api/x': 'tried' } };
+    for (const body of [
+      "const P = '/api/x';\nexport function api(r: any) {\n  r.group({ middleware: ['auth'] }, (g: any) => g.post(P, h));\n}\n",
+      "export function api(r: any, id: string) {\n  r.group({ middleware: ['auth'] }, (g: any) => g.post(`/api/${id}`, h));\n}\n",
+      "export function api(r: any) {\n  r.group({ middleware: ['auth'] }, (g: any) => g['post']('/api/x', h));\n}\n",
+      "export function api(r: any, verb: string) {\n  r.group({ middleware: ['auth'] }, (g: any) => g[verb]('/api/x', h));\n}\n",
+    ]) {
+      fs.files.set('app/routes/api.ts', body);
+      expect((await checkSemantics(fs, '', exemptAll, manifest, { strict: true })).map((f) => f.messageKey), body).toEqual(['generator.finding.write_route_dynamic']);
+    }
+    // A hand `resource` whose writes are not the generated requests of a model that declares them.
+    expect(await judge("export function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { index: IndexBookingRequest, store: MyStore }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
+    expect(await judge("import { StoreBookingRequest } from '../http/requests/booking/StoreBookingRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { store: StoreBookingRequest }));\n}\n")).toEqual([]);
+    expect(await judge("import { StoreBookingRequest } from './mine.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { store: StoreBookingRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
+    // dining_tables declares no destroy: a destroy there is not an action.
+    expect(await judge("import { UpdateDiningTableRequest } from '../http/requests/dining-table/UpdateDiningTableRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('dining-tables', { destroy: UpdateDiningTableRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
   });
 
   it('--strict (SoloBrand’s push check): every file of app/ is judged, as errors; app.json `public` and the buyer middleware open it', async () => {

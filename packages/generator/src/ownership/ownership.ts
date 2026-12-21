@@ -13,6 +13,12 @@ import { sha256, skeletonHash } from '../manifest/manifest.js';
 
 export const OWNERSHIP_CONTRACT = 'ownership@1';
 
+/**
+ * The write routes of an app that predates actions (M8). Protected: only `sb upgrade` (M12) writes it
+ * and only the framework's tools shrink it — an app that could edit it could add a route to it.
+ */
+export const ACTIONS_BASELINE = '.solobrand/actions-baseline.json';
+
 /** Where the framework's last text of an adopted file is kept: the base of the next three-way merge. */
 export const BASE_DIR = '.solobrand/base';
 /** Where a merge the generator could not finish waits for the person, with conflict markers. */
@@ -23,7 +29,7 @@ export const MERGES_DIR = '.solobrand/merges';
  * repository-relative POSIX path; one without, against the file's name at any depth. `**` is any
  * number of path segments, `*` any run of characters inside one segment. Case-sensitive.
  */
-export const PROTECTED_PATHS: readonly string[] = ['.github/**', MANIFEST_PATH, 'src/worker.ts', '.dev.vars*', '.env*', '*.pem'];
+export const PROTECTED_PATHS: readonly string[] = ['.github/**', MANIFEST_PATH, 'src/worker.ts', '.dev.vars*', '.env*', '*.pem', ACTIONS_BASELINE];
 
 function patternRegex(pattern: string): RegExp {
   let re = '';
