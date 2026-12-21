@@ -519,6 +519,25 @@ describe('audit', () => {
   });
 });
 
+describe('events', () => {
+  it('the declared CRM event goes out after success, redacted (SB·6); a failing emit never fails the action', async () => {
+    const sent: unknown[] = [];
+    const onError = vi.fn();
+    const make = (emit: (c: unknown, e: string, d: unknown) => Promise<void>) =>
+      createActionRunner<Ctx>({
+        actions: [defineAction<Ctx>('keys.rotate_key', { ...base, output: { pin: 'string|secret', api_token: 'string', name: 'string' }, who: { scope: 'keys:write' }, risk: 'safe', undone_by: 'keys.rotate_key', events: 'key.rotated' }, { handle: () => ({ pin: '9876', api_token: 'tok-value', name: 'main' }) })],
+        emit,
+        onError,
+      });
+    const res = await make(async (_c, e, d) => void sent.push([e, d])).run('keys.rotate_key', {}, { principal: user(1, ['keys:write']), surface: 'mcp', context: ctx });
+    expect(res.ok).toBe(true);
+    expect(sent).toEqual([['key.rotated', { pin: '[REDACTED]', api_token: '[REDACTED]', name: 'main' }]]);
+    const failing = await make(async () => Promise.reject(new Error('down'))).run('keys.rotate_key', {}, { principal: user(1, ['keys:write']), surface: 'mcp', context: ctx });
+    expect(failing.ok).toBe(true);
+    expect(onError).toHaveBeenCalledOnce();
+  });
+});
+
 describe('available — what tools/list shows', () => {
   it('only what this principal with this credential can run on this surface', async () => {
     const r = runner();

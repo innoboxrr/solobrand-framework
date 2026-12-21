@@ -333,7 +333,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         }
         if (decl.events !== null && options.emit) {
           try {
-            await options.emit(call, decl.events, data);
+            // What leaves for the CRM never carries a secret (SB·6).
+            await options.emit(call, decl.events, redact(data, secrets));
           } catch (error) {
             options.onError?.(error, decl.id);
           }
