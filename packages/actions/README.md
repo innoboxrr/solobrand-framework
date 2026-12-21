@@ -52,7 +52,9 @@ its declaration → audit (redacted).
 - **D1 (M3)**: `d1ActionStores(db)` — the audit `sb_action_invocations` (redacted, each value cut at
   16 KiB), confirmations `sb_action_confirmations` (only the SHA-256 of the id is kept; the claim is
   one `UPDATE`, so two concurrent uses cannot both win; a wrong try spends it) and idempotency
-  `sb_action_idempotency` (24 h, per action + principal + key, the stored answer redacted).
+  `sb_action_idempotency` (24 h, per action + principal + key, the stored answer redacted; the key is
+  reserved with an atomic put-if-absent right before running, so of two simultaneous calls only one
+  runs, and a failed or abandoned run frees it).
   Tables are created on first use. `pruneActionTables(db, { now })` for the daily cron (audit 90 days).
 - **Left**: the credit gate against
   SoloBrand (M4), wiring the purge into the app's cron (M12), the generated actions (M5, M6), the signed door for SoloBrand (M10) and the app's

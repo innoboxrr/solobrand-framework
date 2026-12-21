@@ -24,6 +24,7 @@ export {
   AUDIT_FIELD_MAX,
   AUDIT_KEEP_DAYS,
   IDEMPOTENCY_KEEP_HOURS,
+  IDEMPOTENCY_PENDING_SECONDS,
   d1ActionStores,
   d1AuditSink,
   d1ConfirmationStore,

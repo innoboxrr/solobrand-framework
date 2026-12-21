@@ -258,12 +258,21 @@ export interface ConfirmationStore {
 
 export interface IdempotencyEntry {
   readonly fingerprint: string;
-  readonly result: ActionResult;
+  /** null: a call with this key is running right now (reserved, not finished). */
+  readonly result: ActionResult | null;
 }
 
 export interface IdempotencyStore {
   get(action: string, principal: string, key: string): Promise<IdempotencyEntry | null>;
-  put(action: string, principal: string, key: string, entry: IdempotencyEntry, now: Date): Promise<void>;
+  /**
+   * Claims the key right before running: true for exactly ONE of several simultaneous callers (an
+   * atomic put-if-absent). Without it two simultaneous calls with one key may both run.
+   */
+  reserve?(action: string, principal: string, key: string, fingerprint: string, now: Date): Promise<boolean>;
+  /** Keeps the answer of a successful run (filling the reservation). */
+  put(action: string, principal: string, key: string, entry: IdempotencyEntry & { readonly result: ActionResult }, now: Date): Promise<void>;
+  /** Frees the reservation of a run that did not succeed, so that a retry can run. */
+  release?(action: string, principal: string, key: string): Promise<void>;
 }
 
 export interface ActionAuditEntry {

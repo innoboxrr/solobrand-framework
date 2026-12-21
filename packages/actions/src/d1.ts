@@ -22,6 +22,8 @@ export const AUDIT_FIELD_MAX = 16_384;
 export const AUDIT_KEEP_DAYS = 90;
 /** How long a stored answer replays a repeated key. */
 export const IDEMPOTENCY_KEEP_HOURS = 24;
+/** A reservation whose run never finished (the Worker died) frees itself after this. */
+export const IDEMPOTENCY_PENDING_SECONDS = 300;
 
 const DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS ${ACTION_INVOCATIONS_TABLE} (
@@ -53,7 +55,7 @@ const DDL: readonly string[] = [
     principal TEXT NOT NULL,
     key TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
-    result TEXT NOT NULL,
+    result TEXT,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (action, principal, key)
   )`,
@@ -126,28 +128,64 @@ export function d1ConfirmationStore(db: Database): ConfirmationStore {
   };
 }
 
-export function d1IdempotencyStore(db: Database, options: { readonly keepHours?: number; readonly now?: () => Date } = {}): IdempotencyStore {
+export function d1IdempotencyStore(db: Database, options: { readonly keepHours?: number; readonly pendingSeconds?: number; readonly now?: () => Date } = {}): IdempotencyStore {
   const keepMs = (options.keepHours ?? IDEMPOTENCY_KEEP_HOURS) * 3_600_000;
+  const pendingMs = (options.pendingSeconds ?? IDEMPOTENCY_PENDING_SECONDS) * 1000;
+  const where = `action = ? AND principal = ? AND key = ?`;
+  /** A row that no longer counts: an answer past its window, or a reservation nobody finished. */
+  const staleSql = `(result IS NOT NULL AND created_at <= ?) OR (result IS NULL AND created_at <= ?)`;
+  const clear = (action: string, principal: string, key: string, now: number) =>
+    db.execute(`DELETE FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE ${where} AND (${staleSql})`, [action, principal, key, now - keepMs, now - pendingMs]);
+
   return {
     async get(action, principal, key) {
       await ensureActionTables(db);
-      const row = await db.first<{ fingerprint: string; result: string; created_at: number }>(
-        `SELECT fingerprint, result, created_at FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE action = ? AND principal = ? AND key = ?`,
+      const row = await db.first<{ fingerprint: string; result: string | null; created_at: number }>(
+        `SELECT fingerprint, result, created_at FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE ${where}`,
         [action, principal, key],
       );
       const now = (options.now ? options.now() : new Date()).getTime();
-      if (row === null || Number(row.created_at) + keepMs <= now) return null;
+      if (row === null) return null;
+      const age = now - Number(row.created_at);
+      if (row.result === null) return age < pendingMs ? { fingerprint: row.fingerprint, result: null } : null;
+      if (age >= keepMs) return null;
       return { fingerprint: row.fingerprint, result: JSON.parse(row.result) as ActionResult };
     },
 
-    async put(action, principal, key, entry: IdempotencyEntry, now: Date) {
+    async reserve(action, principal, key, fingerprint, now) {
       await ensureActionTables(db);
-      // A key older than the window is a new key: replace it; a live one keeps its first answer.
-      await db.execute(`DELETE FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE action = ? AND principal = ? AND key = ? AND created_at <= ?`, [action, principal, key, now.getTime() - keepMs]);
+      await clear(action, principal, key, now.getTime());
+      // Put-if-absent: of simultaneous callers exactly one inserts the row.
+      const inserted = await db.execute(
+        `INSERT INTO ${ACTION_IDEMPOTENCY_TABLE} (action, principal, key, fingerprint, result, created_at) VALUES (?, ?, ?, ?, NULL, ?) ON CONFLICT (action, principal, key) DO NOTHING`,
+        [action, principal, key, fingerprint, now.getTime()],
+      );
+      return inserted.changes === 1;
+    },
+
+    async put(action, principal, key, entry, now) {
+      await ensureActionTables(db);
+      const result = JSON.stringify(entry.result);
+      // Fills our own reservation; without one (a store used without reserve), a put-if-absent.
+      const filled = await db.execute(`UPDATE ${ACTION_IDEMPOTENCY_TABLE} SET result = ?, created_at = ? WHERE ${where} AND result IS NULL AND fingerprint = ?`, [
+        result,
+        now.getTime(),
+        action,
+        principal,
+        key,
+        entry.fingerprint,
+      ]);
+      if (filled.changes === 1) return;
+      await clear(action, principal, key, now.getTime());
       await db.execute(
         `INSERT INTO ${ACTION_IDEMPOTENCY_TABLE} (action, principal, key, fingerprint, result, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (action, principal, key) DO NOTHING`,
-        [action, principal, key, entry.fingerprint, JSON.stringify(entry.result), now.getTime()],
+        [action, principal, key, entry.fingerprint, result, now.getTime()],
       );
+    },
+
+    async release(action, principal, key) {
+      await ensureActionTables(db);
+      await db.execute(`DELETE FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE ${where} AND result IS NULL`, [action, principal, key]);
     },
   };
 }
@@ -171,6 +209,9 @@ export async function pruneActionTables(db: Database, options: { readonly now: D
   if (!Number.isFinite(keepDays) || keepDays < 1) throw new Error('@solobrand/actions: keepDays must be at least 1');
   const invocations = await db.execute(`DELETE FROM ${ACTION_INVOCATIONS_TABLE} WHERE at < ?`, [now - keepDays * 86_400_000]);
   const confirmations = await db.execute(`DELETE FROM ${ACTION_CONFIRMATIONS_TABLE} WHERE expires_at < ? OR used_at IS NOT NULL`, [now]);
-  const idempotency = await db.execute(`DELETE FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE created_at <= ?`, [now - (options.idempotencyHours ?? IDEMPOTENCY_KEEP_HOURS) * 3_600_000]);
+  const idempotency = await db.execute(`DELETE FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE created_at <= ? OR (result IS NULL AND created_at <= ?)`, [
+    now - (options.idempotencyHours ?? IDEMPOTENCY_KEEP_HOURS) * 3_600_000,
+    now - IDEMPOTENCY_PENDING_SECONDS * 1000,
+  ]);
   return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes };
 }

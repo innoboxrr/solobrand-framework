@@ -7,6 +7,7 @@ import { AppError, createTranslator, type Translator } from '@solobrand/core';
 import { createValidator, messages as validationMessages, parseMessageKey, type RuleSet } from '@solobrand/validation';
 import type {
   ActionAuditEntry,
+  IdempotencyEntry,
   ActionCall,
   ActionDeclaration,
   ActionErrorCode,
@@ -210,6 +211,10 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         return result;
       };
 
+      const actionId = decl.id;
+      let reserved: string | null = null;
+      let fingerprintOf: string | null = null;
+
       try {
         // Gates 3, 4 and the permission half of 6.
         const denied = await permitted(decl, opts.principal, opts.context);
@@ -240,6 +245,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         }
         const input = validated.value.data;
         const fingerprint = await sha256Hex(canonicalJson({ action: decl.id, record: recordId, input }));
+        fingerprintOf = fingerprint;
         const binding: ConfirmationBinding = { action: decl.id, principal: who, fingerprint };
 
         const showPreview = async (): Promise<unknown> => redact(handler.preview ? await handler.preview(call, input, record) : { action: decl.id, input }, secrets);
@@ -255,10 +261,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
             return await finish(fail(locale, 'invalid_input', { fields: { idempotency_key: [t(locale, 'validation.regex')] } }), { input });
           }
           const seen = options.idempotency ? await options.idempotency.get(decl.id, who, idemKey) : null;
-          if (seen !== null) {
-            if (seen.fingerprint !== fingerprint) return await finish(fail(locale, 'idempotency_conflict'), { input });
-            return { ...seen.result, replayed: true };
-          }
+          if (seen !== null) return await replay(seen);
         }
 
         // Gate 8: `confirm` asks a human every time. On the screen the person IS pressing the button.
@@ -284,32 +287,61 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
           if (!verdict.ok) return await finish(fail(locale, verdict.code), { input });
         }
 
+        // The key is claimed right before running: of two simultaneous calls with it, one runs.
+        const store = idemKey !== undefined ? options.idempotency : undefined;
+        if (store?.reserve && idemKey !== undefined) {
+          if (!(await store.reserve(decl.id, who, idemKey, fingerprint, now()))) {
+            const other = await store.get(decl.id, who, idemKey);
+            return await replay(other ?? { fingerprint, result: null });
+          }
+          reserved = idemKey;
+        }
+
         // Gate 10.
         const previous = handler.previous ? await handler.previous(call, input, record) : undefined;
         let data: unknown;
         try {
           data = await handler.handle(call, input, record);
         } catch (error) {
-          const result = thrown(locale, error, decl.id);
-          return await finish(result, { input, previous });
+          return await settle(await finish(thrown(locale, error, decl.id), { input, previous }));
         }
         if (decl.output !== null) {
           const checked = await checkOutput(decl, data);
           if (checked === null) {
             options.onError?.(new Error(`@solobrand/actions: "${decl.id}" answered outside its declared output`), decl.id);
-            return await finish(fail(locale, 'output_invalid'), { input, previous });
+            return await settle(await finish(fail(locale, 'output_invalid'), { input, previous }));
           }
           data = checked;
         }
-        const result: ActionResult = { ok: true, status: 200, data };
-        const final = await finish(result, { input, output: data, previous });
-        if (idemKey !== undefined && options.idempotency && final.ok) {
+        const final = await finish({ ok: true, status: 200, data }, { input, output: data, previous });
+        if (store && idemKey !== undefined) {
           // What is kept never carries a secret: a replay shows them redacted (they were delivered once).
-          await options.idempotency.put(decl.id, who, idemKey, { fingerprint, result: redact(final, secrets) as ActionResult }, now());
+          await store.put(decl.id, who, idemKey, { fingerprint, result: redact(final, secrets) as ActionResult }, now());
+          reserved = null;
         }
         return final;
       } catch (error) {
-        return await finish(thrown(locale, error, decl.id));
+        return await settle(await finish(thrown(locale, error, decl.id)));
+      }
+
+      /** A stored entry for this key: its answer, or a conflict (other input, or still running). */
+      async function replay(seen: IdempotencyEntry): Promise<ActionResult> {
+        if (seen.fingerprint !== fingerprintOf) return await finish(fail(locale, 'idempotency_conflict'));
+        if (seen.result === null) return await finish(fail(locale, 'conflict', { messageKey: 'actions.error.idempotency_pending' }));
+        return { ...seen.result, replayed: true };
+      }
+
+      /** A run that did not succeed frees its reservation, so that a retry can run. */
+      async function settle(result: ActionResult): Promise<ActionResult> {
+        if (reserved !== null && options.idempotency?.release) {
+          try {
+            await options.idempotency.release(actionId, who, reserved);
+          } catch (error) {
+            options.onError?.(error, actionId);
+          }
+          reserved = null;
+        }
+        return result;
       }
     },
   };

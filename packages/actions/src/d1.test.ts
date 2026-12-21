@@ -97,6 +97,30 @@ describe('idempotency in D1', () => {
   });
 });
 
+describe('idempotency reservations (SB·6: put-if-absent, not read-then-run)', () => {
+  it('of simultaneous reservations exactly one wins; the key reads as running until filled', async () => {
+    const store = d1IdempotencyStore(memoryDb(), { now: () => NOW });
+    const wins = await Promise.all([1, 2, 3].map(() => store.reserve?.('a.do_it', 'user:1', 'key-000002', 'f1', NOW)));
+    expect(wins.filter(Boolean)).toHaveLength(1);
+    expect(await store.get('a.do_it', 'user:1', 'key-000002')).toEqual({ fingerprint: 'f1', result: null });
+    await store.put('a.do_it', 'user:1', 'key-000002', { fingerprint: 'f1', result: { ok: true, status: 200, data: 1 } }, NOW);
+    expect(await store.get('a.do_it', 'user:1', 'key-000002')).toEqual({ fingerprint: 'f1', result: { ok: true, status: 200, data: 1 } });
+    expect(await store.reserve?.('a.do_it', 'user:1', 'key-000002', 'f1', NOW)).toBe(false);
+  });
+
+  it('a released reservation, or one nobody finished within 5 minutes, frees the key', async () => {
+    let clock = NOW;
+    const store = d1IdempotencyStore(memoryDb(), { now: () => clock });
+    expect(await store.reserve?.('a.do_it', 'user:1', 'key-000003', 'f1', NOW)).toBe(true);
+    await store.release?.('a.do_it', 'user:1', 'key-000003');
+    expect(await store.get('a.do_it', 'user:1', 'key-000003')).toBeNull();
+    expect(await store.reserve?.('a.do_it', 'user:1', 'key-000003', 'f1', NOW)).toBe(true);
+    clock = later(300_000);
+    expect(await store.get('a.do_it', 'user:1', 'key-000003')).toBeNull();
+    expect(await store.reserve?.('a.do_it', 'user:1', 'key-000003', 'f2', clock)).toBe(true);
+  });
+});
+
 describe('audit in D1', () => {
   it('writes one row per entry, and cuts what is too big', async () => {
     const db = memoryDb();
@@ -141,6 +165,43 @@ describe('the runner over D1, end to end', () => {
     ]);
     expect(everything).not.toContain('9876');
     expect(db.raw.prepare(`SELECT code FROM ${ACTION_INVOCATIONS_TABLE} ORDER BY id`).all()).toEqual([{ code: 'needs_confirmation' }, { code: 'ok' }]);
+  });
+});
+
+describe('the runner over D1, simultaneous calls with one key', () => {
+  it('only one runs; the other is told it is still running; a failed run frees the key for a retry', async () => {
+    const db = memoryDb();
+    let runs = 0;
+    let failNext = false;
+    const slow = defineAction(
+      'notes.archive_notes',
+      { label: { es: 'Archivar', en: 'Archive' }, input: { year: 'integer' }, who: { scope: 'notes:write' }, risk: 'safe', undone_by: 'notes.archive_notes' },
+      {
+        handle: async () => {
+          runs++;
+          await new Promise((r) => setTimeout(r, 20));
+          if (failNext) {
+            failNext = false;
+            throw new Error('boom');
+          }
+          return { archived: runs };
+        },
+      },
+    );
+    const runner = createActionRunner({ actions: [slow], ...d1ActionStores(db, { now: () => NOW }), now: () => NOW });
+    const opts = { principal: { kind: 'user' as const, id: 1, scopes: ['notes:write'], via: { kind: 'app' as const } }, surface: 'mcp' as const, context: null, idempotency_key: 'archive-0001', locale: 'en' as const };
+    const [a, b] = await Promise.all([runner.run('notes.archive_notes', { year: 2026 }, opts), runner.run('notes.archive_notes', { year: 2026 }, opts)]);
+    expect(runs).toBe(1);
+    const loser = a.ok ? b : a;
+    expect(loser).toMatchObject({ ok: false, status: 409, error: { code: 'conflict', message: 'A call with that idempotency key is still running. Try again in a moment.' } });
+    expect((await runner.run('notes.archive_notes', { year: 2026 }, opts)).replayed).toBe(true);
+
+    failNext = true;
+    const retryOpts = { ...opts, idempotency_key: 'archive-0002' };
+    expect((await runner.run('notes.archive_notes', { year: 2025 }, retryOpts)).error?.code).toBe('failed');
+    const again = await runner.run('notes.archive_notes', { year: 2025 }, retryOpts);
+    expect(again.ok).toBe(true);
+    expect(again.replayed).toBeUndefined();
   });
 });
 
