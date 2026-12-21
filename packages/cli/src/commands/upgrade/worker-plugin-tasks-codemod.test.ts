@@ -8,7 +8,8 @@ import { runCodemods, type CodemodStep } from './codemods.js';
 
 const CLI = fileURLToPath(new URL('../../../', import.meta.url));
 const FIX = join(CLI, 'src/commands/upgrade/__fixtures__');
-const TEMPLATE = readFileSync(join(CLI, '../../templates/app/src/worker.ts'), 'utf8');
+// The template as it stood before 0.2.0 (whose own codemod adds the actions purge on top).
+const TEMPLATE = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/worker-0.1.71.ts.txt'), 'utf8');
 const OLD = readFileSync(join(FIX, 'worker-0.1.28.ts.txt'), 'utf8');
 const OWN = readFileSync(join(FIX, 'worker-with-own-jobs-0.1.28.ts.txt'), 'utf8');
 const STEP: CodemodStep = { package: '@solobrand/cli', version: '0.1.29', module: './codemods/0.1.29-worker-plugin-tasks.mjs', dir: CLI };

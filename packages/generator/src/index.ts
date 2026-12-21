@@ -79,3 +79,4 @@ export { huecosReport, applyEdits, applyEditsWith, HUECOS_CONTRACT, type HuecosR
 export { verify, verifyWith, guard, guardWith, audit, fix, fixWith, AUDITED_DIRS, HAND_MARK, type VerifyOptions, firstDifference, readSpec, SPEC_PATH, lintHuecos, unbalancedBraces, codeOf, LINTED_FILE, type FixReport, type CheckFinding } from './checks/index.js';
 
 export { registeredPieces, piecesOf, PIECE_MODULES } from './pieces/registry.js';
+export { actionsBaselineFor, readActionsBaseline, ACTIONS_BASELINE_PATH } from './checks/semantic.js';

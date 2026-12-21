@@ -601,3 +601,16 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   `secret` de la declaración y llaves con forma de secreto). Los logs guardan sólo el nombre del
   error. Fase 1: los compradores aún no tienen credencial (OAuth, fase 2), así que `customers` sólo
   deja entrar a usuarios de la app que no son del equipo.
+
+### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
+
+- Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los
+  changesets de la fase son `minor`; si se publica con otra versión, se renombra la clave). Hace tres cosas:
+  dependencia `@solobrand/actions`, `pruneActions(app)` en el cron diario de `src/worker.ts` (lo mismo que escribe
+  `sb new`) y `.solobrand/actions-baseline.json` con las rutas que escriben sin ser acción (`actionsBaselineFor`
+  del generador; nunca toca una base existente; una ruta con camino calculado se reporta y no se agrega).
+- `sb new`: la plantilla nace con la base vacía, y `app/routes/api.ts` explica que lo que cambia datos es una acción.
+- Rutas del framework exentas de fábrica (no pasan por el candado): `/auth/*`, `/api/buyer/*` (`@solobrand/buyers`) y
+  la administración de plugins `/api/plugins/*` (SB·6b, para la doc de M13).
+- Queda para la parte 2, cuando entren M10 y M11: montar en la plantilla la puerta A (`/api/solobrand/actions`,
+  `actions@1` en el manifiesto) y la puerta B (`/mcp`, apagada al nacer y al clonar), y comprobar que un clon no lleva llaves.

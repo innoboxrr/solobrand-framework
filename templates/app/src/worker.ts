@@ -2,6 +2,7 @@
  * The Worker entry. Like Laravel's `public/index.php`: it only hands the
  * request to the HTTP kernel. Nothing to write here.
  */
+import { pruneActions } from '@solobrand/actions';
 import { pruneAuth } from '@solobrand/auth';
 import { dbTokens } from '@solobrand/db';
 import type { Kernel } from '@solobrand/http';
@@ -40,6 +41,7 @@ export default {
     const jobs: Promise<unknown>[] = [flushPlatformOutboxOf(app)];
     if (controller.cron === PRUNE_CRON) {
       jobs.push(pruneAuth(app));
+      jobs.push(pruneActions(app));
       // The database is resolved after the app boots (refreshExchangeRatesOf boots it first).
       jobs.push(refreshExchangeRatesOf(app, () => (app.has(dbTokens.database) ? app.make(dbTokens.database) : null), readAppCurrency(spec), hostCurrencies));
     }
