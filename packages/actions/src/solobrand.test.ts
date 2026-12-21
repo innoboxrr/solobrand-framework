@@ -11,7 +11,7 @@ import { setCreditCap } from './credits.js';
 import { ACTION_INVOCATIONS_TABLE } from './d1.js';
 import { defineAction } from './define.js';
 import { formRequestAction, requestRunnerOptions } from './http.js';
-import { ACTIONS_DOOR_CALLS_TABLE, ACTIONS_DOOR_ENDPOINT, ACTIONS_DOOR_MAX_BODY, actorAmongOwners, solobrandActions, type SolobrandActionsOptions } from './solobrand.js';
+import { ACTIONS_DOOR_CALLS_TABLE, ACTIONS_DOOR_ENDPOINT, ACTIONS_DOOR_MAX_BODY, actorAmongOwners, solobrandActions, type SolobrandActionsOptions, type SolobrandOperationCall } from './solobrand.js';
 
 // Test values only: nothing here has the shape of a real key.
 const KEY = 'prueba-puerta-a-'.padEnd(40, 'x');
@@ -93,7 +93,7 @@ function actionsOf(world: World): RegisteredAction<HttpContext>[] {
   ];
 }
 
-function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOptions['actor']; actions?: (w: World) => RegisteredAction<HttpContext>[]; runnerOptions?: SolobrandActionsOptions['runnerOptions'] } = {}) {
+function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOptions['actor']; actions?: (w: World) => RegisteredAction<HttpContext>[]; runnerOptions?: SolobrandActionsOptions['runnerOptions']; operations?: SolobrandActionsOptions['operations'] } = {}) {
   const world: World = { ran: [], seen: [], plugins: new Set() };
   const logs: unknown[] = [];
   const record = (level: string) => (message: string, context?: Record<string, unknown>) => logs.push({ level, message, context: context === undefined ? null : { ...context, error: String(context['error'] ?? '') } });
@@ -106,6 +106,7 @@ function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOp
   const owners = actorAmongOwners<HttpContext>(async () => OWNERS);
   const door = solobrandActions({
     actions: (opts.actions ?? actionsOf)(world),
+    ...(opts.operations !== undefined ? { operations: opts.operations } : {}),
     actor: async (ctx, actor) => {
       actorCalls.push(actor);
       return (opts.actor ?? owners)(ctx, actor);
@@ -510,6 +511,90 @@ describe('door A: the generated CRUD runs with the owner’s policy', () => {
     expect((await s.run('notes.show_note', { id: 5 })).body.result).toEqual({ ok: true, status: 200, data: { id: 5, by: 1 } });
     expect((await s.run('notes.show_note', { id: 6 })).body.result).toMatchObject({ ok: false, status: 404, error: { code: 'not_found' } });
     expect((await s.run('notes.show_note', { id: 5 }, { actor: s.hilde })).body.result).toMatchObject({ ok: false, status: 404, error: { code: 'not_found' } });
+  });
+});
+
+describe('door A: signed operations (mcp.settings.* and the like)', () => {
+  const seen: SolobrandOperationCall[] = [];
+  const operations: SolobrandActionsOptions['operations'] = {
+    'mcp.settings.get': async (call) => {
+      seen.push(call);
+      return { ok: true, status: 200, data: { enabled: { team: false }, owner: call.user.id, declared: call.declarations.length, api_token: SECRET_INPUT } };
+    },
+    'mcp.settings.set': async (call) => {
+      if (typeof call.input['enabled'] !== 'object') return { ok: false, status: 422, error: { code: 'invalid_input', message: 'x', fields: { enabled: ['x'] } } };
+      return { ok: true, status: 200, data: { enabled: call.input['enabled'] } };
+    },
+    'mcp.settings.break': async () => {
+      throw new Error(`internal ${SECRET_INPUT}`);
+    },
+    'mcp.settings.shape': async () => 'not an envelope' as never,
+  };
+
+  it('runs as the active owner, with the call verified; secret-looking keys never leave; audited', async () => {
+    seen.length = 0;
+    const s = setup({ operations });
+    const { status, body } = await s.op({ op: 'mcp.settings.get', actor: s.ana, extra: 1, locale: 'en' });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ v: 1, result: { ok: true, status: 200, data: { enabled: { team: false }, owner: 1, declared: 8, api_token: '[REDACTED]' } } });
+    expect(seen[0]).toMatchObject({ input: { extra: 1 }, actor: { email: 'ana@example.test', role: 'owner' }, user: { id: 1 }, locale: 'en', principal: { kind: 'user', id: 1, via: { kind: 'solobrand', call: body.id } } });
+    expect(Object.keys(seen[0]?.input ?? {})).toEqual(['extra']);
+    expect(Object.isFrozen(seen[0]?.input)).toBe(true);
+    expect(await seen[0]?.context.body()).toEqual({});
+    const [row] = s.audit();
+    expect(row).toMatchObject({ action: 'mcp.settings.get', principal: 'user:1|solobrand:ana@example.test', surface: 'solobrand', code: 'ok', status: 200 });
+    expect(JSON.stringify(row)).not.toContain(SECRET_INPUT);
+  });
+
+  it("someone who is not the app's owner: forbidden, the operation never runs, the refusal is audited", async () => {
+    seen.length = 0;
+    const s = setup({ operations });
+    const { body } = await s.op({ op: 'mcp.settings.set', actor: { email: 'old@example.test', role: 'owner' }, enabled: { team: true } });
+    expect(body.result).toMatchObject({ ok: false, status: 403, error: { code: 'forbidden' } });
+    expect(s.audit()[0]).toMatchObject({ action: 'mcp.settings.set', principal: 'guest|solobrand:old@example.test', code: 'forbidden' });
+    expect((await s.op({ op: 'mcp.settings.get' })).body.error).toEqual({ code: 'actions.invalid', errors: { actor: 'invalid' } });
+    expect(seen).toEqual([]);
+  });
+
+  it('its own refusals pass through and are audited with their code', async () => {
+    const s = setup({ operations });
+    const { body } = await s.op({ op: 'mcp.settings.set', actor: s.ana, enabled: 'yes' });
+    expect(body.result).toMatchObject({ ok: false, status: 422, error: { code: 'invalid_input' } });
+    expect(s.audit()[0]).toMatchObject({ action: 'mcp.settings.set', code: 'invalid_input', status: 422 });
+  });
+
+  it('what it throws, or an answer outside the envelope, is failed and never leaves', async () => {
+    const s = setup({ operations });
+    for (const op of ['mcp.settings.break', 'mcp.settings.shape']) {
+      const { body } = await s.op({ op, actor: s.ana });
+      expect(body.result).toMatchObject({ ok: false, status: 500, error: { code: 'failed' } });
+      expect(JSON.stringify(body)).not.toContain(SECRET_INPUT);
+    }
+    expect(JSON.stringify(s.logs)).not.toContain('ana@example.test');
+  });
+
+  it('is signed and one-use like everything else: a replay or a bad signature never reaches it', async () => {
+    seen.length = 0;
+    const s = setup({ operations });
+    const body = JSON.stringify({ v: 1, id: '01JDXQ7Z8R6K3M2N4P5Q6ROP01', op: 'mcp.settings.get', actor: s.ana });
+    expect((await s.request(body)).status).toBe(200);
+    expect((await s.request(body)).status).toBe(409);
+    expect((await s.request(body.replace('OP01', 'OP02'), { 'X-SoloBrand-Signature': await signEvent(KEY, T, body) })).status).toBe(401);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('an operation not registered is unknown; nothing inherited from Object is one', async () => {
+    const s = setup({ operations });
+    for (const op of ['mcp.settings.delete', 'constructor', 'toString', '__proto__']) expect((await s.op({ op, actor: s.ana })).body.error?.code).toBe('actions.unknown_op');
+    expect((await setup().op({ op: 'mcp.settings.get', actor: s.ana })).body.error?.code).toBe('actions.unknown_op');
+  });
+
+  it('refuses at boot a name that is not a.b(.c) or that takes the door’s own actions.*', () => {
+    const op = async (): Promise<ActionResult> => ({ ok: true, status: 200 });
+    for (const name of ['actions.list', 'actions.other', 'mcp', 'MCP.settings', 'a.b.c.d', 'mcp settings.get']) {
+      expect(() => solobrandActions({ actions: [], actor: async () => null, operations: { [name]: op } })).toThrow(/signed operation name/);
+    }
+    expect(() => solobrandActions({ actions: [], actor: async () => null, operations: { 'mcp.settings.get': 'nope' as never } })).toThrow(/not a function/);
   });
 });
 

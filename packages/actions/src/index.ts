@@ -81,4 +81,6 @@ export {
   type SolobrandActor,
   type SolobrandActorUser,
   type SolobrandCatalogEntry,
+  type SolobrandOperation,
+  type SolobrandOperationCall,
 } from './solobrand.js';

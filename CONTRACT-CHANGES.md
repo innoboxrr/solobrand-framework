@@ -560,6 +560,11 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     pasa por ella termina en un modelo (SB·6). Un «mostrar una vez» a la persona se abrirá con una
     marca explícita cuando SoloBrand lo tenga.
   - Un actor que no es de la app deja fila en la auditoría (`forbidden`, entrada redactada).
+  - **Operaciones firmadas extra** (aditivo, para P4): `solobrandActions({ …, operations })` suma
+    operaciones con nombre (`mcp.settings.get`/`set`, que da `@solobrand/mcp/runtime`) a la misma
+    puerta: firma, `id` de un solo uso, actor obligatorio resuelto a un dueño activo (si no,
+    `forbidden` sin correrla), auditoría de cada llamada y `200 { v, id, result }`. Nombres `a.b` o
+    `a.b.c`, nunca `actions.*`, validados al arrancar. Vive aquí porque `mcp` depende de `actions`.
 
 ### A6 · `mcp@1`: el MCP propio de la app (puerta B), apagado al nacer — APLICADO (M11, sin publicar)
 

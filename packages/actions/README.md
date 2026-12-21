@@ -127,3 +127,11 @@ that runs **once** (`sb_actions_calls`); a retry signs a new `id` and, for a cha
   a `secret` output field — and any secret-looking key — is `[REDACTED]` in `result.data` (SB·6). A
   reveal-once to the person, when SoloBrand has one, will open with an explicit mark.
 - Nothing is logged: not the body, the key, the signature, the actor or the input.
+- **Other signed operations** (`operations`): `solobrandActions({ actions, actor, operations: mcpSettingsOperations() })`
+  adds named operations to the same door (`mcp.settings.get` / `mcp.settings.set` for SoloBrand's
+  console, P4). The door signs, dedupes, requires the actor and resolves it to an active owner (anyone
+  else: `forbidden`, the operation never runs), audits every call (`action` = the operation's name,
+  input and output redacted) and answers `200 { v: 1, id, result }`; the operation gets
+  `{ id, input, actor, user, principal, locale, context, runner, declarations }` and answers the A1
+  envelope (a throw or anything else is `failed`). Names are `a.b` or `a.b.c` in snake_case, never
+  `actions.*`, checked at boot; an unknown one is `404 actions.unknown_op`.

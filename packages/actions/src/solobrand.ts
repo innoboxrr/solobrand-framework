@@ -74,7 +74,38 @@ export interface SolobrandActionsOptions {
   runnerOptions?(ctx: HttpContext): ScreenRunnerOptions;
   /** Default `/api/solobrand/actions`. */
   readonly endpoint?: string;
+  /**
+   * Other signed operations of the app, by name (`mcp.settings.get` …: `mcpSettingsOperations()` of
+   * `@solobrand/mcp/runtime`). The door signs, dedupes, resolves the actor to an active owner (anyone
+   * else: `forbidden`), audits and answers `{ v, id, result }`; the operation only does its job.
+   * Names are `a.b` or `a.b.c` in snake_case and never `actions.*` (the door's own).
+   */
+  readonly operations?: Readonly<Record<string, SolobrandOperation>>;
 }
+
+/** What a signed operation receives: the call, already verified, and the owner it runs as. */
+export interface SolobrandOperationCall {
+  /** The signed call's `id` (one use). */
+  readonly id: string;
+  /** The signed body without `v`, `id`, `op`, `actor` and `locale`: the operation validates it. */
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly actor: SolobrandActor;
+  /** The app's active owner the actor is. */
+  readonly user: SolobrandActorUser;
+  readonly principal: ActionPrincipal;
+  readonly locale: ActionLocale;
+  /** The request as that owner (its policy; `body()` empty). */
+  readonly context: HttpContext;
+  /** The runner's stores and checks for this request (audit, credits, clock…). */
+  readonly runner: ScreenRunnerOptions;
+  /** Every action the app declares (not only door A's): for a readiness report. */
+  readonly declarations: readonly ActionDeclaration[];
+}
+
+/** An operation answers the A1 envelope; what it throws is `failed` and never leaves. */
+export type SolobrandOperation = (call: SolobrandOperationCall) => Promise<ActionResult>;
+
+const OPERATION_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){1,2}$/;
 
 /** `capabilities.actions` of `/.well-known/solobrand.json`. Public: no secret. */
 export interface SolobrandActionsCapability {
@@ -230,6 +261,11 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
   const runnerOptionsOf = options.runnerOptions ?? requestRunnerOptions;
   const reachable = options.actions.filter((a) => a.declaration.surfaces.includes('solobrand'));
   const declared = new Map(options.actions.map((a) => [a.declaration.id, a.declaration]));
+  const operations: Readonly<Record<string, SolobrandOperation>> = options.operations ?? {};
+  for (const name of Object.keys(operations)) {
+    if (!OPERATION_NAME.test(name) || name.startsWith('actions.')) throw new Error(`@solobrand/actions: "${name}" is not a signed operation name (a.b or a.b.c, never actions.*)`);
+    if (typeof operations[name] !== 'function') throw new Error(`@solobrand/actions: operation "${name}" is not a function`);
+  }
 
   /** An envelope the runner never saw (an actor who is not the app's), in the call's locale. */
   function envelope(runner: ScreenRunnerOptions, locale: ActionLocale, code: ActionErrorCode): ActionResult {
@@ -284,6 +320,58 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
     return catalog(id, available.map(catalogEntry));
   }
 
+  /** One audit row for something the runner did not run itself; a failing audit never fails the call. */
+  async function audit(ctx: HttpContext, runner: ScreenRunnerOptions, row: { action: string; principal: string; via: ActionPrincipal['via']; input: unknown; output: unknown; result: ActionResult }): Promise<void> {
+    if (!runner.audit) return;
+    try {
+      await runner.audit.record({
+        action: row.action,
+        principal: row.principal,
+        surface: 'solobrand',
+        via: row.via,
+        input: row.input,
+        output: row.output,
+        status: row.result.status,
+        code: row.result.ok ? 'ok' : (row.result.error?.code ?? 'failed'),
+        previous: null,
+        at: runner.now ? runner.now() : ctx.app.clock.now(),
+      });
+    } catch (error) {
+      runner.onError?.(error, row.action);
+    }
+  }
+
+  async function operate(ctx: HttpContext, id: string, body: Body, locale: ActionLocale, name: string, operation: SolobrandOperation): Promise<Response> {
+    const actor = actorOf(body['actor']);
+    if (typeof actor === 'string') return refuse(422, 'actions.invalid', { actor });
+    const input: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(body)) if (!['v', 'id', 'op', 'actor', 'locale'].includes(k)) Object.defineProperty(input, k, { value: v, enumerable: true });
+    Object.freeze(input);
+    const via = { kind: 'solobrand', actor, call: id } as const;
+    const runnerOptions = runnerOptionsOf(ctx);
+    const user = await resolve(ctx, runnerOptions, actor);
+    if (user === null) {
+      const result = envelope(runnerOptions, locale, 'forbidden');
+      await audit(ctx, runnerOptions, { action: name, principal: principalKey({ kind: 'guest', id: null, scopes: '*', via }), via, input: redact(input, new Set()), output: null, result });
+      return json({ v: ACTIONS_DOOR_VERSION, id, result });
+    }
+    const principal = principalFor(user, actor, id);
+    let result: ActionResult;
+    try {
+      const answer: unknown = await operation({ id, input, actor, user, principal, locale, context: asUser(ctx, user), runner: runnerOptions, declarations: [...declared.values()] });
+      const a = answer as Partial<ActionResult> | null;
+      if (a === null || typeof a !== 'object' || typeof a.ok !== 'boolean' || typeof a.status !== 'number') throw new Error(`@solobrand/actions: operation "${name}" answered outside the envelope`);
+      result = a as ActionResult;
+    } catch (error) {
+      runnerOptions.onError?.(error, name);
+      result = envelope(runnerOptions, locale, 'failed');
+    }
+    // Secret-looking keys never leave (what leaves ends in a model).
+    const out: ActionResult = result.data === undefined ? result : { ...result, data: redact(result.data, new Set()) };
+    await audit(ctx, runnerOptions, { action: name, principal: principalKey(principal), via, input: redact(input, new Set()), output: out.data ?? null, result: out });
+    return json({ v: ACTIONS_DOOR_VERSION, id, result: out });
+  }
+
   async function run(ctx: HttpContext, id: string, body: Body, locale: ActionLocale): Promise<Response> {
     const errors: Record<string, string> = {};
     const action = body['action'];
@@ -305,24 +393,8 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
       // Someone SoloBrand vouches for who is not this app's: nothing runs, and the app keeps that it was asked.
       const result = envelope(runnerOptions, locale, 'forbidden');
       const decl = declared.get(action);
-      if (runnerOptions.audit) {
-        try {
-          await runnerOptions.audit.record({
-            action,
-            principal: principalKey({ kind: 'guest', id: null, scopes: '*', via: { kind: 'solobrand', actor, call: id } }),
-            surface: 'solobrand',
-            via: { kind: 'solobrand', actor, call: id },
-            input: redact(input, decl ? secretFieldsOf(decl) : new Set()),
-            output: null,
-            status: result.status,
-            code: 'forbidden',
-            previous: null,
-            at: runnerOptions.now ? runnerOptions.now() : ctx.app.clock.now(),
-          });
-        } catch (error) {
-          runnerOptions.onError?.(error, action);
-        }
-      }
+      const via = { kind: 'solobrand', actor, call: id } as const;
+      await audit(ctx, runnerOptions, { action, principal: principalKey({ kind: 'guest', id: null, scopes: '*', via }), via, input: redact(input, decl ? secretFieldsOf(decl) : new Set()), output: null, result });
       return json({ v: ACTIONS_DOOR_VERSION, id, result });
     }
 
@@ -383,8 +455,12 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
           return list(ctx, id, body, lang);
         case 'actions.run':
           return run(ctx, id, body, lang);
-        default:
-          return refuse(404, 'actions.unknown_op');
+        default: {
+          const name = body['op'];
+          const operation = typeof name === 'string' && Object.prototype.hasOwnProperty.call(operations, name) ? operations[name] : undefined;
+          if (typeof name !== 'string' || operation === undefined) return refuse(404, 'actions.unknown_op');
+          return operate(ctx, id, body, lang, name, operation);
+        }
       }
     },
   };
