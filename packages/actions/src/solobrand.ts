@@ -10,8 +10,9 @@
  *   router.post(door.endpoint, (ctx) => door.handle(ctx));
  *
  * Signed exactly like owner-access@1 (`X-SoloBrand-Signature: t=…,v1=HMAC-SHA256(key, "t.body")`,
- * `t` ±300 s, a one-use `id`), with its OWN key, `SOLOBRAND_ACTIONS_KEY`: a key equal to the
- * owner-access one counts as no key (one leaked key must not open both doors).
+ * `t` ±300 s, a one-use `id`), with its OWN key, `SOLOBRAND_ACTIONS_KEY`: a key equal to any other
+ * `SOLOBRAND_*KEY` of the app (owner-access, the events key that signs what the app sends) counts as
+ * no key.
  *
  * It lives here and not in `@solobrand/platform` (as A5 first said) because it runs the runner:
  * `@solobrand/actions` already depends on `@solobrand/platform`, and the reverse would be a cycle.
@@ -21,7 +22,7 @@
 import { dbTokens } from '@solobrand/db';
 import type { Application } from '@solobrand/core';
 import type { HttpContext, Principal } from '@solobrand/http';
-import { claimSignedCall, OWNER_ACCESS_KEY_ENV, SIGNATURE_HEADER, verifyEventSignature } from '@solobrand/platform';
+import { claimSignedCall, SIGNATURE_HEADER, verifyEventSignature } from '@solobrand/platform';
 import type { OwnerAccessOwner } from '@solobrand/platform/owner-access';
 import type { ActionDeclaration, ActionErrorCode, ActionLocale, ActionPrincipal, ActionResult, RegisteredAction, RunOptions } from './contracts.js';
 import { ACTION_ID } from './declaration.js';
@@ -41,6 +42,8 @@ export const ACTIONS_DOOR_MAX_BODY = 65_536;
 export const ACTIONS_DOOR_CALLS_TABLE = 'sb_actions_calls';
 
 const CALL_ID = /^[0-9A-Za-z_-]{10,64}$/;
+/** Every other key SoloBrand gives the app (`SOLOBRAND_EVENTS_KEY`, `SOLOBRAND_OWNER_ACCESS_KEY`…). */
+const OTHER_KEY = /^SOLOBRAND_[A-Z0-9_]*KEY$/;
 const ROLE = /^[a-z][a-z0-9_.-]{0,31}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 
@@ -108,8 +111,12 @@ function refuse(status: number, code: string, errors?: Readonly<Record<string, s
 function keyOf(env: Readonly<Record<string, unknown>>): string | null {
   const key = env[ACTIONS_DOOR_KEY_ENV];
   if (typeof key !== 'string' || key.length < ACTIONS_DOOR_KEY_MIN) return null;
-  // Its own key, never the owner-access one: one leaked key must not open both doors.
-  if (env[OWNER_ACCESS_KEY_ENV] === key) return null;
+  // Its own key, never another SoloBrand key of the app: the owner-access one (one leaked key must
+  // not open both doors) nor SOLOBRAND_EVENTS_KEY, which signs the app's OUTGOING events in this
+  // same format (SB·6b): a body the app itself signed would otherwise pass here.
+  for (const [name, value] of Object.entries(env)) {
+    if (name !== ACTIONS_DOOR_KEY_ENV && OTHER_KEY.test(name) && value === key) return null;
+  }
   return key;
 }
 
@@ -261,7 +268,11 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
     if (actor === null) {
       // The catalog itself (SoloBrand reads it after each deploy): what is reachable from here and on.
       const actions: SolobrandCatalogEntry[] = [];
-      for (const a of reachable) if (!runnerOptions.active || (await runnerOptions.active(a.declaration, ctx))) actions.push(catalogEntry(a.declaration));
+      // The runner's gate 1, the same rule: without anyone to say a plugin is on, its actions do not exist (SB·6b).
+      for (const a of reachable) {
+        const on = runnerOptions.active ? await runnerOptions.active(a.declaration, ctx) : a.declaration.plugin === null;
+        if (on) actions.push(catalogEntry(a.declaration));
+      }
       return catalog(id, actions);
     }
     // What THIS person may run through SoloBrand (what the orb and the MCP show them).

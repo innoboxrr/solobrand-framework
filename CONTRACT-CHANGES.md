@@ -541,8 +541,10 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     también el de owner-access, cada una con su tabla `sb_…`), `OWNER_ACCESS_KEY_ENV` en la entrada
     principal, y `ownerAccess(team, { capabilities })` para que `capabilities.actions` salga en el mismo
     `/.well-known/solobrand.json` (no puede reemplazar a `owner-access`).
-  - La llave es **otra**: si `SOLOBRAND_ACTIONS_KEY` es igual a `SOLOBRAND_OWNER_ACCESS_KEY` cuenta como
-    que no hay (`configured: false`, 503). El cuerpo se lee hasta 64 KiB y no más (aunque no diga su
+  - La llave es **otra**: si `SOLOBRAND_ACTIONS_KEY` es igual a cualquier otra `SOLOBRAND_*KEY` de la app
+    (`SOLOBRAND_OWNER_ACCESS_KEY`; `SOLOBRAND_EVENTS_KEY`, que firma en este mismo formato los eventos que
+    la app envía, SB·6b) cuenta como que no hay (`configured: false`, 503). Sin la puerta de plugins en
+    el contenedor, las acciones de plugin ni se listan ni corren (la regla del ejecutor, 37c1b59). El cuerpo se lee hasta 64 KiB y no más (aunque no diga su
     largo); un cuerpo que no es UTF-8 es `bad_signature`.
   - `actions.list` sin `actor` = el catálogo (para P1/P3); con `actor`, lo que esa persona puede correr
     (P2). Cada entrada es la declaración (sin código).

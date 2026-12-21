@@ -89,7 +89,8 @@ router.post(door.endpoint, (ctx) => door.handle(ctx));               // POST /ap
 **The wire.** Signed like owner-access@1: `X-SoloBrand-Signature: t=<unix s>,v1=<hex HMAC-SHA256(key, "t.body")>`
 over the exact UTF-8 body, `t` within ±300 s, with the app's own key **`SOLOBRAND_ACTIONS_KEY`**
 (≥ 32 characters; SoloBrand generates it per app, also for a clone, and never copies it). A key equal
-to `SOLOBRAND_OWNER_ACCESS_KEY` counts as none: one leaked key opens one door. The body is read up
+to any other `SOLOBRAND_*KEY` of the app counts as none: not the owner-access one (one leaked key opens
+one door), not `SOLOBRAND_EVENTS_KEY` (it signs the app's outgoing events in this same format). The body is read up
 to 64 KiB and no further. Every call carries `v: 1` and a fresh `id` (`[0-9A-Za-z_-]{10,64}`, a ULID)
 that runs **once** (`sb_actions_calls`); a retry signs a new `id` and, for a change, repeats its
 `idempotency_key`.
@@ -106,7 +107,9 @@ that runs **once** (`sb_actions_calls`); a retry signs a new `id` and, for a cha
   what SoloBrand reads after each deploy; `hash` is the SHA-256 of its canonical JSON (re-read only
   when it moves). With `actor`: only what that person may run (an actor who is not the app's:
   `{ v, id, result }` with `forbidden`, no `actions`). Plugin actions join with the app's:
-  `solobrandActions({ actions: [...actions, ...plugins.actions], actor, runnerOptions: (ctx) => ({ ...requestRunnerOptions(ctx), active: pluginActionActive }) })`.
+  `solobrandActions({ actions: [...actions, ...plugins.actions], actor })`; `requestRunnerOptions` takes
+  the plugin gate from the container (`actionActiveToken`). Without it, plugin actions are neither listed
+  nor run (fail closed, the runner's own rule).
 - `actions.run`: runs as **the app's owner via SoloBrand**: `actor(ctx, { email, role })` must answer
   the app's ACTIVE owner or administrator with that e-mail (`actorAmongOwners` finds active owners);
   anyone else is `forbidden`, nothing runs, and the refusal is audited. The action then sees that user

@@ -93,7 +93,7 @@ function actionsOf(world: World): RegisteredAction<HttpContext>[] {
   ];
 }
 
-function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOptions['actor']; actions?: (w: World) => RegisteredAction<HttpContext>[] } = {}) {
+function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOptions['actor']; actions?: (w: World) => RegisteredAction<HttpContext>[]; runnerOptions?: SolobrandActionsOptions['runnerOptions'] } = {}) {
   const world: World = { ran: [], seen: [], plugins: new Set() };
   const logs: unknown[] = [];
   const record = (level: string) => (message: string, context?: Record<string, unknown>) => logs.push({ level, message, context: context === undefined ? null : { ...context, error: String(context['error'] ?? '') } });
@@ -110,12 +110,12 @@ function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOp
       actorCalls.push(actor);
       return (opts.actor ?? owners)(ctx, actor);
     },
-    runnerOptions: (ctx) => ({
+    runnerOptions: opts.runnerOptions ?? ((ctx) => ({
       ...requestRunnerOptions(ctx),
       // Ana manages settings; Hilde does not. The plugin is on only when the world says so.
       can: async (_p, permission, c) => permission === 'settings.manage' && c.user?.id === 1,
-      active: (decl) => decl.plugin === null || world.plugins.has(decl.plugin),
-    }),
+      active: async (decl) => decl.plugin === null || world.plugins.has(decl.plugin),
+    })),
   });
 
   const request = async (body: string | Uint8Array, headers: Record<string, string | null> = {}, init: { stream?: boolean } = {}): Promise<Response> => {
@@ -167,7 +167,15 @@ function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOp
 
 describe('door A: the key', () => {
   it('without its own key of 32+ characters the door is closed and the capability says so', async () => {
-    for (const env of [{ SOLOBRAND_ACTIONS_KEY: undefined }, { SOLOBRAND_ACTIONS_KEY: 'corta' }, { SOLOBRAND_ACTIONS_KEY: OWNER_ACCESS_KEY }]) {
+    const EVENTS_KEY = 'prueba-eventos-'.padEnd(40, 'e');
+    for (const env of [
+      { SOLOBRAND_ACTIONS_KEY: undefined },
+      { SOLOBRAND_ACTIONS_KEY: 'corta' },
+      { SOLOBRAND_ACTIONS_KEY: OWNER_ACCESS_KEY },
+      // The key the app signs its OUTGOING events with, in this same format (SB·6b).
+      { SOLOBRAND_ACTIONS_KEY: EVENTS_KEY, SOLOBRAND_EVENTS_KEY: EVENTS_KEY },
+      { SOLOBRAND_ACTIONS_KEY: EVENTS_KEY, SOLOBRAND_SOMETHING_ELSE_KEY: EVENTS_KEY },
+    ]) {
       const s = setup({ env });
       const res = await s.request(JSON.stringify({ v: 1, id: s.nextId(), op: 'actions.list' }));
       expect(res.status).toBe(503);
@@ -176,6 +184,13 @@ describe('door A: the key', () => {
     }
     const s = setup();
     expect(s.door.configured({ app: s.app })).toBe(true);
+  });
+
+  it('a body the app signed with its events key never passes, even signed in the same format', async () => {
+    const s = setup({ env: { SOLOBRAND_EVENTS_KEY: 'prueba-eventos-'.padEnd(40, 'e') } });
+    const body = JSON.stringify({ v: 1, id: s.nextId(), op: 'actions.list' });
+    const res = await s.request(body, { 'X-SoloBrand-Signature': await signEvent('prueba-eventos-'.padEnd(40, 'e'), T, body) });
+    expect(res.status).toBe(401);
   });
 
   it('the owner-access key never opens it (and the other way round): one leaked key opens one door', async () => {
@@ -309,6 +324,17 @@ describe('door A: actions.list', () => {
       expect(body.actions).toBeUndefined();
     }
     expect(await s.op({ op: 'actions.list', actor: { email: 'no-es-correo', role: 'owner' } })).toMatchObject({ status: 422, body: { error: { errors: { actor: 'email_invalid' } } } });
+  });
+});
+
+describe('door A: plugins fail closed', () => {
+  it('without the plugin gate bound, a plugin action is neither listed nor run (the runner’s rule)', async () => {
+    const s = setup({ runnerOptions: requestRunnerOptions });
+    s.world.plugins.add('solobrand.store.coupons'); // ignored: nobody bound actionActiveToken
+    const { body } = await s.op({ op: 'actions.list' });
+    expect(body.actions?.map((a) => a.id)).not.toContain('coupons.create_coupon');
+    expect(body.actions?.map((a) => a.id)).toContain('settings.show_settings');
+    expect((await s.run('coupons.create_coupon', {})).body.result?.error?.code).toBe('unknown_action');
   });
 });
 
