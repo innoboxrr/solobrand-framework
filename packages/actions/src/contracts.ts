@@ -294,13 +294,26 @@ export interface AuditSink {
   record(entry: ActionAuditEntry): Promise<void>;
 }
 
-export type CreditVerdict = { readonly ok: true } | { readonly ok: false; readonly code: 'credit_cap_missing' | 'credit_cap_reached' };
+/** What a hold took from today's cap, to give it back if the run does not succeed. */
+export interface CreditHold {
+  readonly amount: number;
+  /** The UTC day it was taken from (`2026-12-21`). */
+  readonly day: string;
+}
 
-/** Whether a call that spends credits may run for this principal today (M4). */
+export type CreditVerdict = { readonly ok: true; readonly held: CreditHold } | { readonly ok: false; readonly code: 'credit_cap_missing' | 'credit_cap_reached' };
+
+/**
+ * The daily credit cap per principal for what end users spend (M4, design §6). The hold is atomic:
+ * two simultaneous calls cannot both pass the cap.
+ */
 export interface CreditGate {
-  check(call: ActionCall<unknown>): Promise<CreditVerdict>;
-  /** After it ran: what it spent, when known. */
-  settle?(call: ActionCall<unknown>, spent: number): Promise<void>;
+  /** Whether a cap applies to this action at all: without one it is off and not listed. */
+  configured(action: ActionDeclaration): Promise<boolean>;
+  /** Before running: takes this call's credits from the principal's cap for today, or refuses. */
+  hold(call: ActionCall<unknown>): Promise<CreditVerdict>;
+  /** The run did not succeed: the hold goes back. */
+  release(call: ActionCall<unknown>, held: CreditHold): Promise<void>;
 }
 
 export interface ActionRunnerOptions<C = unknown> {

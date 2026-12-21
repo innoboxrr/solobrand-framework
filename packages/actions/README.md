@@ -56,6 +56,12 @@ its declaration → audit (redacted).
   reserved with an atomic put-if-absent right before running, so of two simultaneous calls only one
   runs, and a failed or abandoned run frees it).
   Tables are created on first use. `pruneActionTables(db, { now })` for the daily cron (audit 90 days).
-- **Left**: the credit gate against
-  SoloBrand (M4), wiring the purge into the app's cron (M12), the generated actions (M5, M6), the signed door for SoloBrand (M10) and the app's
-  MCP (M11).
+- **Credits (M4)**: `d1CreditGate(db)` — what END USERS spend (surfaces `mcp`, `assistant`, `flow`)
+  is the app owner's, with a cap per principal and UTC day (`sb_action_credit_caps`: the action's own
+  or `'*'`, daily and per call; `sb_action_credit_spend`). No cap ⇒ `credit_cap_missing` and not
+  listed; the hold is one conditional `UPDATE`, so simultaneous calls cannot pass the cap together;
+  a failed run gives it back; a replay holds nothing. `setCreditCap`, `creditCaps`,
+  `creditsSpentToday` for the owner's console (P4).
+- **Left**: charging the actual spend SoloBrand reports (today the hold is the per-call estimate the
+  owner sets), wiring the purge into the app's cron (M12), the generated actions (M5, M6), the
+  signed door for SoloBrand (M10) and the app's MCP (M11).

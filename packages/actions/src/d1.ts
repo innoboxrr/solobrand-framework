@@ -10,6 +10,7 @@
  */
 import type { Database } from '@solobrand/db';
 import type { ActionAuditEntry, ActionResult, AuditSink, ConfirmationBinding, ConfirmationStore, IdempotencyEntry, IdempotencyStore } from './contracts.js';
+import { pruneCreditSpend } from './credits.js';
 import { sha256Hex } from './redact.js';
 
 export const ACTION_INVOCATIONS_TABLE = 'sb_action_invocations';
@@ -199,9 +200,10 @@ export interface PruneActionsResult {
   readonly invocations: number;
   readonly confirmations: number;
   readonly idempotency: number;
+  readonly creditSpend: number;
 }
 
-/** The daily purge: audit older than `keepDays` (90), spent or expired confirmations, stale keys. */
+/** The daily purge: audit and credit spend older than `keepDays` (90), spent or expired confirmations, stale keys. */
 export async function pruneActionTables(db: Database, options: { readonly now: Date; readonly keepDays?: number; readonly idempotencyHours?: number }): Promise<PruneActionsResult> {
   await ensureActionTables(db);
   const now = options.now.getTime();
@@ -213,5 +215,6 @@ export async function pruneActionTables(db: Database, options: { readonly now: D
     now - (options.idempotencyHours ?? IDEMPOTENCY_KEEP_HOURS) * 3_600_000,
     now - IDEMPOTENCY_PENDING_SECONDS * 1000,
   ]);
-  return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes };
+  const creditSpend = await pruneCreditSpend(db, { now: options.now, keepDays });
+  return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes, creditSpend };
 }

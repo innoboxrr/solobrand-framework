@@ -7,6 +7,7 @@ import { AppError, createTranslator, type Translator } from '@solobrand/core';
 import { createValidator, messages as validationMessages, parseMessageKey, type RuleSet } from '@solobrand/validation';
 import type {
   ActionAuditEntry,
+  CreditHold,
   IdempotencyEntry,
   ActionCall,
   ActionDeclaration,
@@ -165,7 +166,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         if (!(await exists(decl, opts.context))) continue;
         if (!surfaceOpen(decl, opts)) continue;
         if ((await permitted(decl, opts.principal, opts.context)) !== null) continue;
-        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface) && options.credits === undefined) continue;
+        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface) && !(options.credits && (await options.credits.configured(decl)))) continue;
         out.push(decl);
       }
       return out;
@@ -213,6 +214,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
       const actionId = decl.id;
       let reserved: string | null = null;
+      let held: CreditHold | null = null;
       let fingerprintOf: string | null = null;
 
       try {
@@ -280,13 +282,6 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
           }
         }
 
-        // Credits: what end users spend is the app owner's, and never without a daily cap.
-        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface)) {
-          if (!options.credits) return await finish(fail(locale, 'credit_cap_missing'), { input });
-          const verdict = await options.credits.check(call as ActionCall<unknown>);
-          if (!verdict.ok) return await finish(fail(locale, verdict.code), { input });
-        }
-
         // The key is claimed right before running: of two simultaneous calls with it, one runs.
         const store = idemKey !== undefined ? options.idempotency : undefined;
         if (store?.reserve && idemKey !== undefined) {
@@ -295,6 +290,15 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
             return await replay(other ?? { fingerprint, result: null });
           }
           reserved = idemKey;
+        }
+
+        // Credits: what end users spend is the app owner's, never without a daily cap, and the
+        // hold is taken atomically before running (given back if the run does not succeed).
+        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface)) {
+          if (!options.credits) return await settle(await finish(fail(locale, 'credit_cap_missing'), { input }));
+          const verdict = await options.credits.hold(call as ActionCall<unknown>);
+          if (!verdict.ok) return await settle(await finish(fail(locale, verdict.code), { input }));
+          held = verdict.held;
         }
 
         // Gate 10.
@@ -331,8 +335,16 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         return { ...seen.result, replayed: true };
       }
 
-      /** A run that did not succeed frees its reservation, so that a retry can run. */
+      /** A run that did not succeed frees its reservation (a retry can run) and its credits. */
       async function settle(result: ActionResult): Promise<ActionResult> {
+        if (held !== null && options.credits) {
+          try {
+            await options.credits.release(call as ActionCall<unknown>, held);
+          } catch (error) {
+            options.onError?.(error, actionId);
+          }
+          held = null;
+        }
         if (reserved !== null && options.idempotency?.release) {
           try {
             await options.idempotency.release(actionId, who, reserved);

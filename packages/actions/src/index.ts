@@ -33,3 +33,16 @@ export {
   pruneActionTables,
   type PruneActionsResult,
 } from './d1.js';
+export {
+  ACTION_CREDIT_CAPS_TABLE,
+  ACTION_CREDIT_SPEND_TABLE,
+  ALL_ACTIONS,
+  CREDIT_CAP_MAX,
+  creditCaps,
+  creditsSpentToday,
+  d1CreditGate,
+  ensureCreditTables,
+  pruneCreditSpend,
+  setCreditCap,
+  type CreditCap,
+} from './credits.js';

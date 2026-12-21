@@ -400,6 +400,11 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     `sb_action_invocations` (lo que el diseño llamó `_action_invocations`), `sb_action_confirmations`
     y `sb_action_idempotency`, creadas en el primer uso. La idempotencia se consulta antes de la
     confirmación: el reintento de una llamada ya confirmada devuelve lo guardado sin pedir otro sí.
+  - Al aplicarse (M4): `CreditGate` es `configured(action)` + `hold(call)` (atómico, devuelve
+    `CreditHold`) + `release(call, held)`. El tope es por principal y día UTC, en créditos; cada
+    llamada retiene `perCall` (la estimación que pone el dueño); aplica en `mcp`, `assistant` y
+    `flow` (lo que gastan los usuarios finales). Tablas `sb_action_credit_caps` y
+    `sb_action_credit_spend`.
   - `ActionRunner.run(id, input, { principal, surface, confirm?, confirmation_id?,
     idempotency_key? })` con las 10 puertas en el orden del diseño (§3.3).
   - `declarationProblems(decl)` — las reglas de §3.7.4 (forma del id, `label` en los dos idiomas,

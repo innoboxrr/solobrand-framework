@@ -439,12 +439,15 @@ describe('credits — what end users spend, never without a daily cap', () => {
   });
 
   it('a reached cap is 429; under the cap it runs; on the screen the gate does not apply', async () => {
-    let verdict: Awaited<ReturnType<CreditGate['check']>> = { ok: false, code: 'credit_cap_reached' };
-    const r = runner({ credits: { check: async () => verdict } });
+    let verdict: Awaited<ReturnType<CreditGate['hold']>> = { ok: false, code: 'credit_cap_reached' };
+    const released: unknown[] = [];
+    const r = runner({ credits: { configured: async () => true, hold: async () => verdict, release: async (_c, h) => void released.push(h) } });
     const opts = { principal: user(1, ['bookings:read']), surface: 'mcp' as const, context: ctx };
     expect(await r.run('bookings.summarize_bookings', {}, opts)).toMatchObject({ status: 429, error: { code: 'credit_cap_reached' } });
-    verdict = { ok: true };
+    verdict = { ok: true, held: { amount: 2, day: '2026-12-21' } };
     expect((await r.run('bookings.summarize_bookings', {}, opts)).ok).toBe(true);
+    expect(released).toEqual([]); // a run that succeeded keeps its hold
+    expect((await r.available(opts)).map((d) => d.id)).toContain('bookings.summarize_bookings');
     expect((await runner().run('bookings.summarize_bookings', {}, { principal: user(1), surface: 'ui', context: ctx })).ok).toBe(true);
   });
 });

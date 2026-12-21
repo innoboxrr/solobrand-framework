@@ -221,7 +221,7 @@ describe('pruneActionTables', () => {
     await keys.put('a.do_it', 'user:1', 'old-key-01', { fingerprint: 'f', result: { ok: true, status: 200 } }, later(-25 * 3_600_000));
     await keys.put('a.do_it', 'user:1', 'new-key-01', { fingerprint: 'f', result: { ok: true, status: 200 } }, NOW);
 
-    expect(await pruneActionTables(db, { now: NOW })).toEqual({ invocations: 1, confirmations: 2, idempotency: 1 });
+    expect(await pruneActionTables(db, { now: NOW })).toEqual({ invocations: 1, confirmations: 2, idempotency: 1, creditSpend: 0 });
     expect(await confirmations.consume(live, binding, NOW)).toBe(true);
     expect(await pruneActionTables(db, { now: NOW, keepDays: 30 })).toMatchObject({ invocations: 1 });
     await expect(pruneActionTables(db, { now: NOW, keepDays: 0 })).rejects.toThrow(/keepDays/);
