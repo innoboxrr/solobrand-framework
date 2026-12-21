@@ -81,7 +81,7 @@ describe('mcp.settings.set', () => {
     const { w, op } = await setup();
     for (const enabled of [{ team: true }, { team: true, customers: true }, { team: true, customers: false }]) {
       const { body } = await op({ op: MCP_SETTINGS_SET, actor: OWNER, enabled });
-      expect(body.result).toMatchObject({ ok: false, status: 409, error: { code: 'credit_cap_missing', fields: { missing_caps: ['notes.summarize_notes'] } }, data: { enabled: { team: false, customers: false } } });
+      expect(body.result).toMatchObject({ ok: false, status: 403, error: { code: 'credit_cap_missing', fields: { missing_caps: ['notes.summarize_notes'] } }, data: { enabled: { team: false, customers: false } } });
     }
     expect(await mcpSwitch(w.db)).toEqual({ team: false, customers: false });
     // Removing the only cap in the same call that turns it on is refused too.

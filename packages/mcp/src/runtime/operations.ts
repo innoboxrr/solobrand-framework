@@ -19,6 +19,7 @@
  */
 import {
   ACTION_ID,
+  ACTION_STATUS,
   ALL_ACTIONS,
   CREDIT_CAP_MAX,
   actionsMessages,
@@ -48,14 +49,10 @@ export interface McpSettings {
 
 type Fields = Record<string, string[]>;
 
-function status(code: ActionErrorCode): number {
-  return code === 'invalid_input' ? 422 : code === 'credit_cap_missing' || code === 'conflict' ? 409 : 500;
-}
-
 function refusal(call: SolobrandOperationCall, code: ActionErrorCode, fields?: Fields): ActionResult {
   const key = `actions.error.${code}`;
   const message = call.runner.translate ? call.runner.translate(call.locale, key) : (actionsMessages[call.locale][key] ?? code);
-  return { ok: false, status: status(code), error: { code, message, ...(fields !== undefined ? { fields } : {}) } };
+  return { ok: false, status: ACTION_STATUS[code], error: { code, message, ...(fields !== undefined ? { fields } : {}) } };
 }
 
 function databaseOf(call: SolobrandOperationCall): Database {
