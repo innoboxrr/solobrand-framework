@@ -135,11 +135,16 @@ invitados nunca gastan. El dueño fija el tope desde la consola de SoloBrand.
 - **Puerta A**, `POST /api/solobrand/actions`: SoloBrand corre las acciones a nombre de uno de los
   `APP_MANAGERS` de la app **con su correo verificado** (con registro abierto, alguien podría
   registrar primero el correo de un manager), con llamadas firmadas con `SOLOBRAND_ACTIONS_KEY`. SoloBrand genera esa
-  llave por app al desplegarla. Sin llave, la puerta responde 503. **Nunca copies la llave de otra
-  app**: un clon recibe la suya.
+  llave por app al desplegarla. Sin llave, la puerta responde 503, y también si la llave es igual a
+  cualquier otra `SOLOBRAND_*KEY` de la app: una llave filtrada nunca abre dos puertas. **Nunca copies
+  la llave de otra app**: un clon recibe la suya.
 - **Puerta B**, `/mcp`: el MCP propio de la app, para la IA de sus usuarios, con sus tokens `sb_`.
   **Nace apagada** y un clon también nace apagado. El dueño la enciende desde SoloBrand, primero para
-  su equipo y después para sus clientes.
+  su **equipo** y después para sus **clientes**:
+  - **Equipo** es quien tiene `mcp.team` en el gate de la app (la app lo define con sus roles) o un
+    correo **verificado** en `APP_MANAGERS`. Tener cuenta en la app no basta.
+  - **Clientes** son todos los demás usuarios de la app, incluidos los que se registran solos
+    (registro abierto), no sólo los compradores. Todo lo que gastan en créditos va con tope.
 
 `/.well-known/solobrand.json` anuncia las dos puertas, pero nunca dice si la puerta B está encendida.
 
@@ -177,5 +182,9 @@ llama `solobrandRoutes(router)` en el kernel.
 - **Un `load` que no filtra por dueño** deja ver filas ajenas. El generado filtra; si lo escribes a
   mano, filtra tú y devuelve `null` (404), nunca 403.
 - **Una acción `who.user` sin `scope`** no se puede correr con ninguna llave (falla cerrado).
+- **Un correo en `APP_MANAGERS` sin verificar no da nada**: ni la puerta A ni `team.manage` ni el
+  equipo de la puerta B.
+- **La salida `secret` sale tachada** por las puertas A y B (también en la auditoría y en lo guardado
+  para idempotencia); sólo la pantalla la entrega.
 - **`confirm`, `confirmation_id` e `idempotency_key`** son argumentos de las puertas: una acción cuyo
   `input` usa esos nombres no se ofrece por MCP.

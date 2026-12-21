@@ -135,11 +135,16 @@ SoloBrand's console.
 - **Door A**, `POST /api/solobrand/actions`: SoloBrand runs the actions on behalf of one of the
   app's `APP_MANAGERS` **with a verified e-mail** (with open registration, someone could register a
   manager's e-mail first), with calls signed with `SOLOBRAND_ACTIONS_KEY`. SoloBrand generates that key
-  per app when it deploys it. Without the key the door answers 503. **Never copy another app's key**:
-  a clone gets its own.
+  per app when it deploys it. Without the key the door answers 503, and also when the key equals any
+  other `SOLOBRAND_*KEY` of the app: one leaked key never opens two doors. **Never copy another app's
+  key**: a clone gets its own.
 - **Door B**, `/mcp`: the app's own MCP, for its users' AI, with their `sb_` tokens. It is **born
-  off**, and a clone is born off too. The owner switches it on from SoloBrand, first for the team and
-  later for customers.
+  off**, and a clone is born off too. The owner switches it on from SoloBrand, first for the **team**
+  and later for **customers**:
+  - The **team** is whoever holds `mcp.team` in the app's gate (the app defines it with its roles) or
+    has a **verified** e-mail in `APP_MANAGERS`. Having an account in the app is not enough.
+  - **Customers** are every other user of the app, including those who sign themselves up (open
+    registration), not only buyers. Everything they spend in credits is capped.
 
 `/.well-known/solobrand.json` announces both doors, but never says whether door B is on.
 
@@ -177,5 +182,9 @@ automatically in an existing app, because its `app/kernel.ts` is its own: copy
 - **A `load` that does not filter by owner** shows other people's rows. The generated one filters;
   if you write it by hand, filter and return `null` (404), never 403.
 - **A `who.user` action without a `scope`** cannot be run with any key (it fails closed).
+- **An e-mail in `APP_MANAGERS` that is not verified gives nothing**: not door A, not `team.manage`,
+  not door B's team.
+- **`secret` output is redacted** by doors A and B (and in the audit and what is kept for
+  idempotency); only the screen delivers it.
 - **`confirm`, `confirmation_id` and `idempotency_key`** are door arguments: an action whose `input`
   uses those names is not offered over MCP.
