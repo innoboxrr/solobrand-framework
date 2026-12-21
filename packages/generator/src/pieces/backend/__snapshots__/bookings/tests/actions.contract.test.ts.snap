@@ -2,8 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { adaptedAction, catalogProblems, createActionRunner, type ActionPrincipal } from '@solobrand/actions';
 import { createRouter, type HttpContext } from '@solobrand/http';
+import { registerPluginRoutes } from '@solobrand/plugins';
 import { describe, expect, it } from 'vitest';
-import { actions } from '../app/actions.generated.js';
+import { actions as appActions } from '../app/actions.generated.js';
+import { plugins } from '../app/plugins.generated.js';
 import { registerRoutes } from '../app/routes/index.js';
 
 /** app.json `actions_exempt`: write routes that are not actions on purpose. */
@@ -26,6 +28,8 @@ const session: ActionPrincipal = { kind: 'user', id: 1, scopes: '*', via: { kind
 const bareKey: ActionPrincipal = { kind: 'user', id: 1, scopes: [], via: { kind: 'app' } };
 // No context: every gate below holds before an action reads its context or runs its code.
 const none = null as unknown as HttpContext;
+// The app's actions and every plugin's: one catalog, one lock (SB·6b).
+const actions = [...appActions, ...plugins.actions];
 const ids = actions.map((a) => a.declaration.id);
 
 describe('actions contract (generated from app.json)', () => {
@@ -33,9 +37,11 @@ describe('actions contract (generated from app.json)', () => {
     expect(catalogProblems(actions.map((a) => a.declaration))).toEqual([]);
   });
 
-  it('every route that writes adapts a registered action (or is exempt, or in the baseline)', () => {
+  it('every route that writes, the app\'s and its plugins\', adapts a registered action (or is exempt, or in the baseline)', () => {
     const router = createRouter();
     registerRoutes(router);
+    // Exactly what pluginsProvider mounts: routes, publicRoutes and the routes of plugin actions.
+    registerPluginRoutes(plugins, router);
     const allowed = new Set([...EXEMPT, ...baseline()]);
     const routes = router.routes();
     const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`));

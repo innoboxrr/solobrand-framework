@@ -255,7 +255,16 @@ describe('app.json actions (M6): a generated contract, the app\\'s code in hueco
 });
 `;
 
-const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing', 'actions'];
+/** What every app has even without plugins (the template's composition): the contract test reads it. */
+const PLUGINS_COMPOSITION = `import { definePlugins } from '@solobrand/plugins';
+export const plugins = definePlugins({
+  context: { app: 'bookings', appVersion: '0.1.0', framework: '0.1.71', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
+  plugins: [],
+  themes: [],
+});
+`;
+
+const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing', 'actions', 'plugins'];
 const VITEST_CONFIG = `import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
@@ -280,6 +289,7 @@ describe('generated tests pass against the real stack', () => {
       writeFileSync(p, f.contents);
     }
     writeFileSync(join(dir, 'app/kernel.ts'), KERNEL);
+    writeFileSync(join(dir, 'app/plugins.generated.ts'), PLUGINS_COMPOSITION);
     writeFileSync(join(dir, 'app/actions-routes.ts'), ACTIONS_KERNEL);
     writeFileSync(join(dir, 'app/kernel-actions.ts'), KERNEL.replace("import { registerRoutes } from './routes/index.js';", "import { actionRoutes as registerRoutes } from './actions-routes.js';").replace('export function kernel(', 'export function kernelWithActions('));
     writeFileSync(join(dir, 'tests/actions.e2e.test.ts'), ACTIONS_TEST);

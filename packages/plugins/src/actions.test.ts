@@ -456,3 +456,23 @@ describe('pluginActionActive: off, a plugin’s actions do not exist on any surf
     expect(await pluginActionActive(decl, { container: bare })).toBe(false);
   });
 });
+
+// ── The lock at run time over plugins (SB·6b, M12·plugins-en-candado) ─────
+
+describe('registerPluginRoutes: the contract test sees exactly what pluginsProvider mounts', () => {
+  it("a plugin's hand route that writes is not an action; its action routes are, by identity", async () => {
+    const { createRouter } = await import('@solobrand/http');
+    const { registerPluginRoutes } = await import('./provider.js');
+    const { orders, coupons } = storeEntries();
+    const loose = defineAppPlugin({ ...coupons, routes: (r) => void r.post('/api/coupons/import', async () => new Response(null, { status: 204 })) });
+    const set = definePlugins({ context, plugins: [{ manifest: json(ordersManifest()), app: orders }, { manifest: json(couponsManifest()), app: loose }] });
+    const router = createRouter();
+    registerPluginRoutes(set, router);
+    const writes = router.routes().filter((r) => r.method !== 'GET');
+    const unadapted = writes.filter((r) => adaptedAction(r.handler, set.actions) === null).map((r) => `${r.method} ${r.path}`);
+    expect(unadapted).toEqual(['POST /api/coupons/import']);
+    expect(writes.filter((r) => adaptedAction(r.handler, set.actions) !== null).map((r) => r.action).sort()).toEqual(['coupons.archive_coupon', 'coupons.create_coupon', 'orders.refund_order']);
+    // Every one sits behind its plugin's gate.
+    for (const r of writes) expect(r.middleware.some((m) => m.startsWith('plugin:'))).toBe(true);
+  });
+});

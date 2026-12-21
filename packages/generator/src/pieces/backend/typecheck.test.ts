@@ -42,7 +42,16 @@ export function sentinel(t: Blueprint, gate: Gate): void {
 }
 `;
 
-const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing', 'actions'];
+/** What every app has even without plugins (the template's composition): the contract test reads it. */
+const PLUGINS_COMPOSITION = `import { definePlugins } from '@solobrand/plugins';
+export const plugins = definePlugins({
+  context: { app: 'bookings', appVersion: '0.1.0', framework: '0.1.71', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
+  plugins: [],
+  themes: [],
+});
+`;
+
+const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing', 'actions', 'plugins'];
 
 function typecheck(spec: AppSpec): string {
   rmSync(dir, { recursive: true, force: true });
@@ -52,6 +61,7 @@ function typecheck(spec: AppSpec): string {
     writeFileSync(p, f.contents);
   }
   writeFileSync(join(dir, 'app/kernel.ts'), KERNEL);
+  writeFileSync(join(dir, 'app/plugins.generated.ts'), PLUGINS_COMPOSITION);
   writeFileSync(join(dir, 'sentinel.ts'), SENTINEL);
   const tsconfig = {
     extends: join(repo, 'tsconfig.base.json'),

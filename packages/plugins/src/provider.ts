@@ -10,10 +10,10 @@
  */
 import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
-import { kernelRegistry, respond, type HttpContext, type Middleware } from '@solobrand/http';
+import { kernelRegistry, respond, type HttpContext, type Middleware, type Router } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
 import { pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
-import type { PluginSet } from './compose.js';
+import type { AppPluginEntry, PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
 import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
@@ -60,6 +60,46 @@ export function pluginGate(id: string): Middleware {
     if (!(await registry.isActive(id))) throw new AppError('not_found');
     return next();
   };
+}
+
+/**
+ * Every route a plugin brings, as `pluginsProvider` mounts it: its `routes` (born signed-in), its
+ * `publicRoutes` (the spelled-out exception) and the screen route of each of its actions with a
+ * `route`, all behind `plugin:<id>`. Exported so the app's action contract test registers exactly
+ * the same routes (M7/M12: the lock at run time covers plugins too).
+ */
+export function mountPluginRoutes(
+  set: PluginSet,
+  id: string,
+  entry: AppPluginEntry,
+  register: (routes: (router: Router) => void) => void,
+  actions?: PluginActionRouteOptions,
+): void {
+  const routes = entry.routes;
+  // Born signed-in (P24-249, guarded-routes.ts); `publicRoutes` is the spelled-out exception.
+  if (routes !== undefined) register((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => routes(guardedRouter(g))));
+  const publicRoutes = entry.publicRoutes;
+  if (publicRoutes !== undefined) register((r) => r.group({ middleware: [`plugin:${id}`] }, publicRoutes));
+  // Its actions with a route: the route IS the action's screen adapter (runner, surface `ui`),
+  // behind `plugin:<id>` and born signed-in like the rest (a public or buyer path stays open).
+  const routed = set.actions.filter((a) => a.declaration.plugin === id && a.declaration.route !== null);
+  if (routed.length > 0) {
+    register((r) =>
+      r.group({ middleware: [`plugin:${id}`] }, (g) => {
+        const guarded = guardedRouter(g);
+        for (const action of routed) {
+          const [method = 'POST', path = '/'] = (action.declaration.route ?? '').split(' ');
+          const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
+          guarded[verb](path, pluginActionRoute(action, actions)).name(`plugins.action.${action.declaration.id}`);
+        }
+      }),
+    );
+  }
+}
+
+/** Every plugin's routes on one router (what the contract test checks). */
+export function registerPluginRoutes(set: PluginSet, router: Router, actions?: PluginActionRouteOptions): void {
+  for (const [id, entry] of set.entries) mountPluginRoutes(set, id, entry, (routes) => routes(router), actions);
 }
 
 export function pluginsProvider(options: PluginsProviderOptions): ServiceProvider {
@@ -118,26 +158,7 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
 
       for (const [id, entry] of set.entries) {
         entry.register?.(app);
-        const routes = entry.routes;
-        // Born signed-in (P24-249, guarded-routes.ts); `publicRoutes` is the spelled-out exception.
-        if (routes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => routes(guardedRouter(g))));
-        const publicRoutes = entry.publicRoutes;
-        if (publicRoutes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, publicRoutes));
-        // Its actions with a route: the route IS the action's screen adapter (runner, surface `ui`),
-        // behind `plugin:<id>` and born signed-in like the rest (a public or buyer path stays open).
-        const routed = set.actions.filter((a) => a.declaration.plugin === id && a.declaration.route !== null);
-        if (routed.length > 0) {
-          k.routes((r) =>
-            r.group({ middleware: [`plugin:${id}`] }, (g) => {
-              const guarded = guardedRouter(g);
-              for (const action of routed) {
-                const [method = 'POST', path = '/'] = (action.declaration.route ?? '').split(' ');
-                const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
-                guarded[verb](path, pluginActionRoute(action, options.actions)).name(`plugins.action.${action.declaration.id}`);
-              }
-            }),
-          );
-        }
+        mountPluginRoutes(set, id, entry, (routes) => k.routes(routes), options.actions);
         for (const [event, listener] of Object.entries(entry.listeners ?? {})) {
           app.events.on(event, async (payload, a) => {
             if (await a.make(pluginsToken).isActive(id)) await (listener as (p: unknown, app: Application) => void | Promise<void>)(payload, a);
