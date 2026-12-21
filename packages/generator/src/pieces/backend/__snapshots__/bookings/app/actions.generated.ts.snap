@@ -15,9 +15,11 @@ import { IndexDiningTableRequest } from './http/requests/dining-table/IndexDinin
 import { ShowDiningTableRequest } from './http/requests/dining-table/ShowDiningTableRequest.js';
 import { StoreDiningTableRequest } from './http/requests/dining-table/StoreDiningTableRequest.js';
 import { UpdateDiningTableRequest } from './http/requests/dining-table/UpdateDiningTableRequest.js';
+import { BookingsConfirmBookingAction } from './actions/bookings/ConfirmBookingAction.js';
+import { AvailabilityCountFreeTablesAction } from './actions/availability/CountFreeTablesAction.js';
 
 /**
- * Every action of the app (the CRUD of app.json), for the action runner: the app's MCP and
+ * Every action of the app (the CRUD of app.json and its `actions`), for the action runner: the app's MCP and
  * SoloBrand call them through it; the screen keeps calling their routes.
  */
 export const actions: readonly RegisteredAction<HttpContext>[] = [
@@ -153,4 +155,6 @@ export const actions: readonly RegisteredAction<HttpContext>[] = [
     undone_by: 'dining_tables.update_dining_table',
     route: 'PUT /api/dining-tables/:id',
   }, UpdateDiningTableRequest, { method: 'PUT', record: true }),
+  BookingsConfirmBookingAction,
+  AvailabilityCountFreeTablesAction,
 ];

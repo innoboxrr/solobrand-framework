@@ -3,9 +3,11 @@ import type { Router } from '@solobrand/http';
 import { customerRoutes } from './customer.js';
 import { bookingRoutes } from './booking.js';
 import { diningTableRoutes } from './dining-table.js';
+import { actionRoutes } from './actions.js';
 
 export function registerRoutes(router: Router): void {
   customerRoutes(router);
   bookingRoutes(router);
   diningTableRoutes(router);
+  actionRoutes(router);
 }

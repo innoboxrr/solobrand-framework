@@ -38,5 +38,27 @@
       "policy": { "public": ["index", "show"], "scopes": { "store": "dining_tables:write", "update": "dining_tables:write" } },
       "ui": false
     }
+  },
+  "actions": {
+    "bookings.confirm_booking": {
+      "label": { "es": "Confirmar reserva", "en": "Confirm booking" },
+      "record": "Booking",
+      "input": { "note": "string|max:200|nullable" },
+      "output": { "status": "enum:pending,confirmed,cancelled" },
+      "who": { "owner": true },
+      "risk": "review",
+      "undone_by": "bookings.update_booking",
+      "route": "POST /api/bookings/:id/confirm",
+      "events": "booking.confirmed"
+    },
+    "availability.count_free_tables": {
+      "label": { "es": "Mesas libres", "en": "Free tables" },
+      "kind": "read",
+      "output": { "free": "integer" },
+      "who": { "public": true },
+      "risk": "safe",
+      "undone_by": "nothing",
+      "route": "GET /api/availability/free-tables"
+    }
   }
 }

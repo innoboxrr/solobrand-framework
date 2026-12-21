@@ -118,6 +118,38 @@
         }
       }
     },
+    "actions": {
+      "type": "object",
+      "description": "What the app does that is not CRUD (M6): action id (`<module>.<verb>_<noun>`) → its declaration (label es/en, who, risk, undone_by, optional input/output/record/route/events/credits/surfaces). See @solobrand/actions. The CRUD of every model is an action already.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.[a-z][a-z0-9]*(?:_[a-z0-9]+)+$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "who", "risk", "undone_by"],
+        "properties": {
+          "label": { "type": "object", "required": ["es", "en"], "properties": { "es": { "type": "string" }, "en": { "type": "string" } }, "additionalProperties": false },
+          "description": { "type": "object", "required": ["es", "en"], "properties": { "es": { "type": "string" }, "en": { "type": "string" } }, "additionalProperties": false },
+          "kind": { "enum": ["read", "change"] },
+          "record": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+          "input": { "type": "object", "additionalProperties": { "type": "string" } },
+          "output": { "type": "object", "additionalProperties": { "type": "string" } },
+          "who": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "user": { "type": "boolean" }, "owner": { "type": "boolean" }, "permission": { "type": "string" }, "scope": { "type": "string" }, "public": { "type": "boolean" }, "buyer": { "type": "boolean" } }
+          },
+          "risk": { "enum": ["safe", "review", "confirm"] },
+          "autonomy": { "enum": ["manual", "assisted", "auto"] },
+          "undone_by": { "type": "string" },
+          "credits": { "enum": ["none", "metered", "fixed"] },
+          "services": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+          "surfaces": { "type": "array", "items": { "enum": ["ui", "mcp", "assistant", "solobrand", "flow"] }, "uniqueItems": true, "minItems": 1 },
+          "route": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /api/[^\\s]*$" },
+          "events": { "type": "string" },
+          "money": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
     "public": {
       "type": "object",
       "additionalProperties": false,

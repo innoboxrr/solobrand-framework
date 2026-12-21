@@ -12,16 +12,17 @@
  *
  * `destroy` is `confirm` even with soft deletes until the framework generates a restore action.
  */
+import type { ActionSpec } from '@solobrand/actions';
 import type { ActionName, AppSpec, GeneratedFile } from '../../contracts.js';
-import { GENERATED_HEADER, key, q, render, type Lines } from './code.js';
+import { GENERATED_HEADER, importLine, key, q, render, type Lines } from './code.js';
 import { stringLength, type Field } from './fields.js';
 import { allModels, isPublic, ROW_ACTIONS, type ModelInfo } from './info.js';
-import { snake, words } from './naming.js';
+import { crudActionIdOf } from './action-ids.js';
+import { words } from './naming.js';
 import { requestClass } from './requests.js';
 
 export const ACTIONS_PATH = 'app/actions.generated.ts';
 
-const VERB: Readonly<Record<ActionName, string>> = { index: 'list', show: 'show', store: 'create', update: 'update', destroy: 'delete' };
 const METHOD: Readonly<Record<ActionName, string>> = { index: 'GET', show: 'GET', store: 'POST', update: 'PUT', destroy: 'DELETE' };
 
 const LABEL: Readonly<Record<'es' | 'en', Readonly<Record<ActionName, string>>>> = {
@@ -34,8 +35,7 @@ export const actionModule = (m: ModelInfo): string => m.table;
 
 /** The id of one CRUD action of a model: `bookings.create_booking`. */
 export function crudActionId(m: ModelInfo, action: ActionName): string {
-  const noun = action === 'index' ? m.table : snake(m.name);
-  return `${actionModule(m)}.${VERB[action]}_${noun}`;
+  return crudActionIdOf(m.table, m.name, action);
 }
 
 const humanize = (name: string): string => words(name).join(' ').replace(/^./, (c) => c.toUpperCase());
@@ -117,6 +117,101 @@ function entry(m: ModelInfo, action: ActionName): Lines {
   return [`formRequestAction(${q(crudActionId(m, action))}, {`, ...decl.map((l) => `  ${l}`), `}, ${requestClass(m, action)}, { ${options.join(', ')} }),`];
 }
 
+// ── app.json → actions (M6) ─────────────────────────────────────────────
+
+const pascal = (snakeName: string): string => snakeName.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
+
+/** `bookings.confirm_booking` → `BookingsConfirmBookingAction` (unique: the id is). */
+export function actionConst(id: string): string {
+  const [module = '', name = ''] = id.split('.');
+  return `${pascal(module)}${pascal(name)}Action`;
+}
+
+/** `app/actions/bookings/ConfirmBookingAction.ts`. */
+export function actionPath(id: string): string {
+  const [module = '', name = ''] = id.split('.');
+  return `app/actions/${module.replace(/_/g, '-')}/${pascal(name)}Action.ts`;
+}
+
+/** A JSON value as a TypeScript literal in the house style (single quotes, bare keys). */
+function literal(value: unknown): string {
+  if (typeof value === 'string') return q(value);
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return String(value);
+  if (Array.isArray(value)) return `[${value.map(literal).join(', ')}]`;
+  if (typeof value === 'object') return `{ ${Object.entries(value as Record<string, unknown>).map(([k, v]) => `${key(k)}: ${literal(v)}`).join(', ')} }`;
+  return 'undefined';
+}
+
+/** The declaration as written in app.json, one key per line. */
+function declarationLines(spec: ActionSpec): string[] {
+  return Object.entries(spec).map(([k, v]) => `${key(k)}: ${literal(v)},`);
+}
+
+/** One declared action: its contract (generated) and its code (huecos). */
+export function customActionFile(app: AppSpec, id: string, spec: ActionSpec): GeneratedFile {
+  const name = actionConst(id);
+  const model = spec.record !== undefined ? allModels(app).find((m) => m.name === spec.record) : undefined;
+  const attrs = model !== undefined ? `${model.name}Attrs` : null;
+  const load: string[] = [];
+  if (model !== undefined && attrs !== null) {
+    const owner = spec.who.owner === true && model.owner !== null ? `.ownedBy(${q(model.owner)}, call.principal.id ?? 0)` : '';
+    const soft = model.softDeletes ? ".whereNull('deleted_at')" : '';
+    load.push(
+      '  // The row, filtered by its owner when who.owner: someone else\'s row is a 404 (generated; not a hueco).',
+      `  async load(call, id): Promise<${attrs} | null> {`,
+      '    const db = call.context.container.make(dbTokens.database);',
+      `    return ${model.name}.query<${attrs}>(db)${owner}${soft}.where('id', Number(id)).first();`,
+      '  },',
+    );
+  }
+  const lines: Lines = [
+    GENERATED_HEADER,
+    "import { defineAction } from '@solobrand/actions';",
+    "import { AppError } from '@solobrand/core';",
+    model !== undefined ? "import { dbTokens } from '@solobrand/db';" : null,
+    "import type { HttpContext } from '@solobrand/http';",
+    model !== undefined && attrs !== null ? importLine(`../../models/${model.name}.js`, [model.name], [attrs]) : null,
+    '',
+    `/** ${spec.label.en} — app.json → actions → ${id}. The contract is generated; the code goes in the huecos. */`,
+    `export const ${name} = defineAction<HttpContext${attrs !== null ? `, ${attrs}` : ''}>(${q(id)}, {`,
+    ...declarationLines(spec).map((l) => `  ${l}`),
+    '}, {',
+    ...load,
+    '  async handle(call, input, record) {',
+    `    // @hueco ${id}.handle`,
+    "    throw new AppError('internal', 'errors.not_implemented', { params: { front: " + q(id) + ' } });',
+    '    // @fin-hueco',
+    '  },',
+    '});',
+  ];
+  return { path: actionPath(id), contents: render(lines), kind: 'generated', generator: 'actions' };
+}
+
+/** `app/routes/actions.ts`: the screen route of every declared action that has one. */
+export function actionRoutesFile(app: AppSpec): GeneratedFile | null {
+  const routed = Object.entries(app.actions ?? {}).filter(([, spec]) => spec.route !== undefined);
+  if (routed.length === 0) return null;
+  const register = (id: string, spec: ActionSpec): string => {
+    const [method = 'POST', path = '/'] = (spec.route ?? '').split(' ');
+    return `r.${method.toLowerCase()}(${q(path)}, screenAction(${actionConst(id)}));`;
+  };
+  const pub = routed.filter(([, spec]) => spec.who.public === true);
+  const priv = routed.filter(([, spec]) => spec.who.public !== true);
+  const lines: Lines = [
+    GENERATED_HEADER,
+    "import { screenAction } from '@solobrand/actions';",
+    "import type { Router } from '@solobrand/http';",
+    ...routed.map(([id]) => `import { ${actionConst(id)} } from ${q(`../${actionPath(id).slice('app/'.length).replace(/\.ts$/, '.js')}`)};`),
+    '',
+    '/** The screen routes of the actions app.json declares (a session; keys use the app\'s MCP). */',
+    'export function actionRoutes(router: Router): void {',
+    pub.length > 0 ? ['  router.group({}, (r) => {', ...pub.map(([id, spec]) => `    ${register(id, spec)}`), '  });'] : null,
+    priv.length > 0 ? ["  router.group({ middleware: ['auth'] }, (r) => {", ...priv.map(([id, spec]) => `    ${register(id, spec)}`), '  });'] : null,
+    '}',
+  ];
+  return { path: 'app/routes/actions.ts', contents: render(lines), kind: 'generated', generator: 'actions' };
+}
+
 export function actionsFile(app: AppSpec): GeneratedFile {
   const models = allModels(app);
   const imports: string[] = [];
@@ -128,6 +223,10 @@ export function actionsFile(app: AppSpec): GeneratedFile {
       body.push(entry(m, action).map((l) => `  ${l}`));
     }
   }
+  for (const id of Object.keys(app.actions ?? {})) {
+    imports.push(`import { ${actionConst(id)} } from ${q(`./${actionPath(id).slice('app/'.length).replace(/\.ts$/, '.js')}`)};`);
+    body.push(`  ${actionConst(id)},`);
+  }
   const lines: Lines = [
     GENERATED_HEADER,
     "import { formRequestAction, type RegisteredAction } from '@solobrand/actions';",
@@ -135,7 +234,7 @@ export function actionsFile(app: AppSpec): GeneratedFile {
     ...imports,
     '',
     '/**',
-    ' * Every action of the app (the CRUD of app.json), for the action runner: the app\'s MCP and',
+    ' * Every action of the app (the CRUD of app.json and its `actions`), for the action runner: the app\'s MCP and',
     ' * SoloBrand call them through it; the screen keeps calling their routes.',
     ' */',
     'export const actions: readonly RegisteredAction<HttpContext>[] = [',

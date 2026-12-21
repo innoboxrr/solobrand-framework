@@ -331,6 +331,13 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
           }
           data = checked;
         }
+        if (decl.events !== null && options.emit) {
+          try {
+            await options.emit(call, decl.events, data);
+          } catch (error) {
+            options.onError?.(error, decl.id);
+          }
+        }
         const final = await finish({ ok: true, status: 200, data }, { input, output: data, previous });
         if (store && idemKey !== undefined) {
           // What is kept never carries a secret: a replay shows them redacted (they were delivered once).

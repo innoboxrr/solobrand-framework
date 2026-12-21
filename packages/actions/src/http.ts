@@ -7,11 +7,16 @@
  *
  * The screen keeps calling its route as before: the FormRequest is its adapter.
  */
+import { authTokens } from '@solobrand/auth';
 import { AppError } from '@solobrand/core';
+import { dbTokens } from '@solobrand/db';
 import { runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
-import type { ActionCall, ActionHandler, ActionInput, ActionPrincipal, ActionVia, RegisteredAction } from './contracts.js';
-import type { ActionSpec } from './contracts.js';
+import { platformExecutionToken, platformToken } from '@solobrand/platform';
+import type { ActionCall, ActionHandler, ActionInput, ActionLocale, ActionPrincipal, ActionResult, ActionRunnerOptions, ActionSpec, ActionVia, RegisteredAction } from './contracts.js';
+import { d1CreditGate } from './credits.js';
+import { d1ActionStores } from './d1.js';
 import { defineAction } from './define.js';
+import { createActionRunner } from './runner.js';
 
 /** The runner's principal for a request: its user (session `'*'`, token its scopes), or a guest. */
 export function principalOf(ctx: Pick<HttpContext, 'user'>, via: ActionVia = { kind: 'app' }): ActionPrincipal {
@@ -106,9 +111,11 @@ export function formRequestAction(id: string, spec: ActionSpec, Request: FormReq
     // Authorizing before the confirmation step: someone else's row is a 404 now, not after a «yes».
     ...(options.record === true
       ? {
+          // A row the policy refuses is a 404 like a missing one, whether the policy throws not_found
+          // (the generated one does) or answers false (SB·6: never depend on how a policy says no).
           load: async (call: ActionCall<HttpContext>, recordId: string | number): Promise<Authorized | null> => {
             const ctx = contextFor(call, String(recordId));
-            return { id: String(recordId), ctx, allowed: (await new Request().authorize(ctx)) === true };
+            return (await new Request().authorize(ctx)) === true ? { id: String(recordId), ctx, allowed: true } : null;
           },
         }
       : {}),
@@ -120,4 +127,89 @@ export function formRequestAction(id: string, spec: ActionSpec, Request: FormReq
     },
   };
   return defineAction<HttpContext, Authorized>(id, spec, handler, options.plugin !== undefined ? { plugin: options.plugin } : {});
+}
+
+// ── The screen route of a declared action (M6) ──────────────────────────
+
+/** The request's locale (Accept-Language), es or en; Spanish by default. */
+export function localeOfRequest(request: Request): ActionLocale {
+  for (const part of (request.headers.get('accept-language') ?? '').split(',')) {
+    const primary = part.split(';')[0]?.trim().split('-')[0]?.toLowerCase();
+    if (primary === 'es' || primary === 'en') return primary;
+  }
+  return 'es';
+}
+
+/**
+ * Whether the request's user holds a team permission: a manager (`team.manage`) holds every one;
+ * anyone else holds the ones the gate grants under that same name (the template's host `team` 1.1).
+ */
+export async function gateCan(_principal: ActionPrincipal, permission: string, ctx: HttpContext): Promise<boolean> {
+  if (ctx.user === null) return false;
+  const gate = ctx.container.make(authTokens.gate);
+  return (await gate.allows(ctx.user, 'team.manage')) || (await gate.allows(ctx.user, permission));
+}
+
+/** An action's answer as the app's HTTP envelope: `{ data }`, or `{ data: null, message, code, errors? }`. */
+export function actionResponse(result: ActionResult): Response {
+  if (result.ok) return Response.json({ data: result.data ?? null }, { status: result.status });
+  const error = result.error;
+  return Response.json(
+    { data: null, message: error?.message ?? '', code: error?.code ?? 'failed', ...(error?.fields ? { errors: error.fields } : {}) },
+    { status: result.status, headers: { 'Cache-Control': 'no-store' } },
+  );
+}
+
+/** What a screen route of an action runs with besides the action itself (the stores, the permission check). */
+export type ScreenRunnerOptions = Omit<ActionRunnerOptions<HttpContext>, 'actions'>;
+
+/** Emits an action's CRM event through the platform client, in the request's waitUntil; never throws. */
+export async function emitActionEvent(call: ActionCall<HttpContext>, event: string, data: unknown): Promise<void> {
+  const ctx = call.context;
+  if (!ctx.container.has(platformToken)) {
+    ctx.app.logger.warn('platform client not bound; event dropped', { type: event });
+    return;
+  }
+  if (!ctx.container.has(platformExecutionToken)) ctx.container.instance(platformExecutionToken, ctx.execution);
+  const payload = typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Readonly<Record<string, unknown>>) : { value: data };
+  await ctx.container.make(platformToken).events.emit({ type: event, data: payload });
+}
+
+/** The runner options of a request: the app's D1 stores, the gate's permissions, events and the app clock. */
+export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
+  const db = ctx.container.make(dbTokens.database);
+  const now = (): Date => ctx.app.clock.now();
+  return {
+    ...d1ActionStores(db, { now }),
+    credits: d1CreditGate(db, { now }),
+    can: gateCan,
+    emit: emitActionEvent,
+    onError: (error, action) => ctx.app.logger.error('action failed', { action, error: String(error) }),
+    now,
+  };
+}
+
+/** A route handler marked with the action it adapts (CONTRACT-CHANGES A3: `Router.routes()` reads it). */
+export type ActionRouteHandler = ((ctx: HttpContext) => Promise<Response>) & { readonly action: string };
+
+/**
+ * The screen route of a declared action: the person's session calls it through the runner with
+ * surface `ui` (a key is refused there: it uses the app's MCP). The route's `:id` is the record;
+ * the query (GET) or the body is the input.
+ */
+export function screenAction(action: RegisteredAction<HttpContext>, options: (ctx: HttpContext) => ScreenRunnerOptions = requestRunnerOptions): ActionRouteHandler {
+  const id = action.declaration.id;
+  const handler = async (ctx: HttpContext): Promise<Response> => {
+    const runner = createActionRunner<HttpContext>({ ...options(ctx), actions: [action] });
+    const input: Record<string, unknown> = {};
+    const source: Iterable<[string, unknown]> = ctx.method === 'GET' || ctx.method === 'DELETE' ? ctx.query.entries() : Object.entries(await ctx.body());
+    for (const [k, v] of source) {
+      if (k !== 'id') Object.defineProperty(input, k, { value: v, enumerable: true });
+    }
+    const recordId = ctx.params['id'];
+    if (recordId !== undefined) Object.defineProperty(input, 'id', { value: recordId, enumerable: true });
+    const result = await runner.run(id, input, { principal: principalOf(ctx), surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) });
+    return actionResponse(result);
+  };
+  return Object.defineProperty(handler, 'action', { value: id, enumerable: true }) as ActionRouteHandler;
 }

@@ -338,6 +338,11 @@ export interface ActionRunnerOptions<C = unknown> {
   translate?(locale: ActionLocale, key: string, params?: Readonly<Record<string, string | number>>): string;
   /** Default: the system clock. */
   now?(): Date;
+  /**
+   * Emits the declaration's CRM event after a run that succeeded (never fails the action: a thrown
+   * error goes to `onError`). The FormRequest-backed CRUD emits its own and leaves `events` unset.
+   */
+  emit?(call: ActionCall<C>, event: string, data: unknown): Promise<void>;
   /** What `handle` threw that is not an AppError (log it; it never reaches the caller). */
   onError?(error: unknown, action: string): void;
   /** How long a confirmation lives (default 10 minutes). */

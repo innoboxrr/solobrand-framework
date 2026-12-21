@@ -1,0 +1,88 @@
+import { createApplication } from '@solobrand/core';
+import { FormRequest, type HttpContext } from '@solobrand/http';
+import { describe, expect, it } from 'vitest';
+import type { ActionPrincipal } from './contracts.js';
+import { actionResponse, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData } from './http.js';
+import { createActionRunner } from './runner.js';
+
+function context(user: HttpContext['user'] = { id: 1, email: 'a@example.test', emailVerifiedAt: null, via: 'session', scopes: '*' }): HttpContext {
+  const app = createApplication({ env: {} });
+  const url = new URL('https://app.example.test/mcp?secret=leak');
+  return {
+    request: new Request(url, { method: 'POST', body: '{"caller":"body"}' }),
+    url,
+    method: 'POST',
+    params: {},
+    query: url.searchParams,
+    app,
+    container: app.container,
+    execution: { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+    user,
+    locals: new Map(),
+    body: async () => ({ caller: 'body' }),
+    ip: null,
+  };
+}
+
+const me: ActionPrincipal = { kind: 'user', id: 1, scopes: '*', via: { kind: 'solobrand', actor: { email: 'o@example.test', role: 'owner' } } };
+
+describe('principalOf', () => {
+  it('a session is everything the person can, a token only its scopes, and a token claiming * nothing', () => {
+    expect(principalOf(context())).toMatchObject({ kind: 'user', id: 1, scopes: '*' });
+    expect(principalOf(context({ id: 2, email: 'b@example.test', emailVerifiedAt: null, via: 'token', scopes: ['a:read'] }))).toMatchObject({ scopes: ['a:read'] });
+    expect(principalOf(context({ id: 2, email: 'b@example.test', emailVerifiedAt: null, via: 'token', scopes: '*' }))).toMatchObject({ scopes: [] });
+    expect(principalOf(context(null))).toMatchObject({ kind: 'guest', id: null });
+  });
+});
+
+describe('deriveContext', () => {
+  it("never carries the caller's body or query; its own params, query and body", async () => {
+    const d = deriveContext(context(), { method: 'GET', params: { id: '3' }, query: { page: 2, q: 'x', skip: null } });
+    expect(d.params).toEqual({ id: '3' });
+    expect([...d.query.entries()]).toEqual([['page', '2'], ['q', 'x']]);
+    expect(await d.body()).toEqual({});
+    expect(d.method).toBe('GET');
+  });
+});
+
+describe('formRequestAction', () => {
+  class ShowNote extends FormRequest {
+    override authorize(ctx: HttpContext): boolean {
+      return ctx.params['id'] === '1'; // a policy that answers false instead of throwing
+    }
+    override handle(ctx: HttpContext): unknown {
+      return { id: Number(ctx.params['id']) };
+    }
+  }
+
+  it('a row the policy refuses with false is a 404, exactly like a missing one (SB·6)', async () => {
+    const action = formRequestAction('notes.show_note', { label: { es: 'Ver', en: 'View' }, kind: 'read', record: 'Note', who: { owner: true }, risk: 'safe', undone_by: 'nothing' }, ShowNote, { method: 'GET', record: true });
+    const runner = createActionRunner<HttpContext>({ actions: [action] });
+    const ok = await runner.run('notes.show_note', { id: 1 }, { principal: me, surface: 'solobrand', context: context() });
+    expect(ok).toEqual({ ok: true, status: 200, data: { id: 1 } });
+    const refused = await runner.run('notes.show_note', { id: 2 }, { principal: me, surface: 'solobrand', context: context(), locale: 'en' });
+    expect(refused).toEqual({ ok: false, status: 404, error: { code: 'not_found', message: 'Not found.' } });
+  });
+});
+
+describe('responses', () => {
+  it('unwraps the envelope (a page keeps its meta), and 204 is null', async () => {
+    expect(await responseData(Response.json({ data: { a: 1 } }))).toEqual({ a: 1 });
+    expect(await responseData(Response.json({ data: [1], meta: { page: 1 } }))).toEqual({ items: [1], meta: { page: 1 } });
+    expect(await responseData(new Response(null, { status: 204 }))).toBeNull();
+    await expect(responseData(new Response('<html>', { headers: { 'Content-Type': 'text/html' } }))).rejects.toThrow();
+  });
+
+  it('an action result as the app envelope', async () => {
+    const ok = actionResponse({ ok: true, status: 200, data: { a: 1 } });
+    expect(await ok.json()).toEqual({ data: { a: 1 } });
+    const bad = actionResponse({ ok: false, status: 422, error: { code: 'invalid_input', message: 'x', fields: { a: ['y'] } } });
+    expect(bad.status).toBe(422);
+    expect(await bad.json()).toEqual({ data: null, message: 'x', code: 'invalid_input', errors: { a: ['y'] } });
+  });
+
+  it('the locale comes from Accept-Language, es by default', () => {
+    expect(localeOfRequest(new Request('https://x.test', { headers: { 'Accept-Language': 'en-US,es;q=0.5' } }))).toBe('en');
+    expect(localeOfRequest(new Request('https://x.test', { headers: { 'Accept-Language': 'fr' } }))).toBe('es');
+  });
+});

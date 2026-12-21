@@ -15,6 +15,8 @@
 
 // ── app.json ───────────────────────────────────────────────────────────
 
+import type { ActionSpec } from '@solobrand/actions';
+
 /** A field: `"string|max:120"`, `"integer|min:1"`, `"money"`, `"enum:a,b,c"`, `"datetime|nullable"`. */
 export type FieldSpec = string;
 
@@ -97,6 +99,12 @@ export interface AppSpec {
   readonly public?: { readonly routes?: readonly string[]; readonly requests?: readonly string[] };
   /** PascalCase singular names. */
   readonly models: Readonly<Record<string, ModelSpec>>;
+  /**
+   * What the app does that is not CRUD (M6, CONTRACT-CHANGES A2): `"bookings.confirm_booking": {…}`,
+   * the declaration of @solobrand/actions (who, risk, undo, credits, surfaces, optional route). The
+   * CRUD of every model is an action already and is not repeated here.
+   */
+  readonly actions?: Readonly<Record<string, ActionSpec>>;
 }
 
 // ── What the generator produces ────────────────────────────────────────

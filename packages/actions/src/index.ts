@@ -46,4 +46,19 @@ export {
   setCreditCap,
   type CreditCap,
 } from './credits.js';
-export { deriveContext, formRequestAction, principalOf, responseData, type DerivedRequest, type FormRequestActionOptions } from './http.js';
+export {
+  actionResponse,
+  deriveContext,
+  emitActionEvent,
+  formRequestAction,
+  gateCan,
+  localeOfRequest,
+  principalOf,
+  requestRunnerOptions,
+  responseData,
+  screenAction,
+  type ActionRouteHandler,
+  type DerivedRequest,
+  type FormRequestActionOptions,
+  type ScreenRunnerOptions,
+} from './http.js';

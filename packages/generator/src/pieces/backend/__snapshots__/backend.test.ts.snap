@@ -3,6 +3,8 @@
 exports[`snapshots over fixtures/bookings.app.json > generates the expected set of files 1`] = `
 [
   "generated actions app/actions.generated.ts",
+  "generated actions app/actions/availability/CountFreeTablesAction.ts",
+  "generated actions app/actions/bookings/ConfirmBookingAction.ts",
   "generated request app/http/requests/booking/DestroyBookingRequest.ts",
   "generated request app/http/requests/booking/IndexBookingRequest.ts",
   "generated request app/http/requests/booking/ShowBookingRequest.ts",
@@ -25,6 +27,7 @@ exports[`snapshots over fixtures/bookings.app.json > generates the expected set 
   "generated policy app/policies/CustomerPolicy.ts",
   "generated policy app/policies/DiningTablePolicy.ts",
   "generated policy app/policies/index.ts",
+  "generated actions app/routes/actions.ts",
   "generated routes app/routes/booking.ts",
   "generated routes app/routes/customer.ts",
   "generated routes app/routes/dining-table.ts",

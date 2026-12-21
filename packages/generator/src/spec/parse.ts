@@ -6,6 +6,8 @@
 import { AppError, err, ok, type Result } from '@solobrand/core';
 import { z } from 'zod';
 import type { ActionName, AppSpec, ModelSpec } from '../contracts.js';
+import { actionsMessages, declarationProblems, UNDONE_IRREVERSIBLE, UNDONE_NOTHING, type ActionSpec } from '@solobrand/actions';
+import { crudActionIds } from '../pieces/backend/action-ids.js';
 import { parseFieldSpec, type ParsedField } from './fields.js';
 import { renderMessage, type GeneratorMessageKey } from './messages.js';
 
@@ -129,6 +131,8 @@ export const appSpecSchema = z
       .strict()
       .optional(),
     models: z.record(z.string(), modelSchema),
+    // Each declaration is checked by @solobrand/actions (declarationProblems) and against the app below.
+    actions: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
@@ -313,6 +317,49 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
   return out;
 }
 
+/** An @solobrand/actions problem as a spec issue: its text (en) rides in `problem`, its key in `rule`. */
+function actionIssue(path: readonly (string | number)[], key: string, params: Readonly<Record<string, string | number>>): SpecIssue {
+  const template = actionsMessages.en[key] ?? key;
+  const problem = template.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole));
+  return issue(path, 'generator.spec.action', { problem, rule: key });
+}
+
+/** `app.json` → `actions` (M6): each declaration, and what it names in the app (models, scopes, actions, routes). */
+function actionIssues(spec: AppSpec): SpecIssue[] {
+  const out: SpecIssue[] = [];
+  const declared = spec.actions ?? {};
+  const crud = crudActionIds(spec);
+  const ids = new Set([...crud.keys(), ...Object.keys(declared)]);
+  const tokens = spec.auth?.api_tokens;
+  const scopes = tokens === undefined || tokens === false ? [] : tokens.scopes;
+  const routes = new Map<string, string>();
+  for (const [id, raw] of Object.entries(declared)) {
+    const at = ['actions', id];
+    const problems = declarationProblems(id, raw);
+    for (const p of problems) out.push(actionIssue([...at, ...p.path.split('.').slice(id.split('.').length)], p.key, p.params));
+    if (problems.length > 0) continue;
+    const a = raw as ActionSpec;
+    if (crud.has(id)) out.push(issue(at, 'generator.spec.action_crud', { id }));
+    const model = a.record === undefined ? undefined : spec.models[a.record];
+    if (a.record !== undefined && model === undefined) out.push(issue([...at, 'record'], 'generator.spec.unknown_model', { model: a.record, known: Object.keys(spec.models).join(', ') || '-' }));
+    if (a.who.owner === true && model !== undefined && model.policy?.owner === undefined) out.push(issue([...at, 'who', 'owner'], 'generator.spec.action_owner', { model: a.record ?? '' }));
+    if (a.who.owner === true && a.who.buyer === true) out.push(issue([...at, 'who'], 'generator.spec.action_owner_buyer'));
+    if (a.who.scope !== undefined && !scopes.includes(a.who.scope)) out.push(issue([...at, 'who', 'scope'], 'generator.spec.scope_unknown', { scope: a.who.scope }));
+    if (a.undone_by !== UNDONE_NOTHING && a.undone_by !== UNDONE_IRREVERSIBLE && !ids.has(a.undone_by)) out.push(issue([...at, 'undone_by'], 'generator.spec.action_unknown', { id: a.undone_by }));
+    if (a.route !== undefined) {
+      const [method = '', path = ''] = a.route.split(' ');
+      if (!path.startsWith('/api/')) out.push(issue([...at, 'route'], 'generator.spec.action_route_api'));
+      if (a.record !== undefined && !path.split('/').includes(':id')) out.push(issue([...at, 'route'], 'generator.spec.action_route_id'));
+      if (a.record === undefined && path.split('/').some((seg) => seg.startsWith(':'))) out.push(issue([...at, 'route'], 'generator.spec.action_route_params'));
+      const sig = `${method} ${path.replace(/:[^/]+/g, ':')}`;
+      const other = routes.get(sig);
+      if (other !== undefined) out.push(issue([...at, 'route'], 'generator.spec.action_route_taken', { other }));
+      routes.set(sig, id);
+    }
+  }
+  return out;
+}
+
 /** Keys that change an object's prototype when copied: found on the raw value, before zod drops them. */
 const PROTO_KEYS = ['__proto__', 'constructor', 'prototype'];
 
@@ -335,7 +382,9 @@ export function validateSpec(json: unknown): SpecIssue[] {
   if (proto.length > 0) return proto;
   const shape = appSpecSchema.safeParse(json, { reportInput: true });
   if (!shape.success) return zodIssues(shape.error);
-  return semanticIssues(shape.data as AppSpec);
+  const semantic = semanticIssues(shape.data as AppSpec);
+  // The actions name models, scopes and other actions: judged on an app whose models are sound.
+  return semantic.length > 0 ? semantic : actionIssues(shape.data as AppSpec);
 }
 
 /** The `validation_failed` error parseSpec returns: `errors` maps each JSON path to message keys. */

@@ -159,13 +159,16 @@ export function supportFile(): GeneratedFile {
 
 export function routesIndex(app: AppSpec): GeneratedFile {
   const models = allModels(app);
+  const routed = Object.values(app.actions ?? {}).some((a) => a.route !== undefined);
   const lines: Lines = [
     GENERATED_HEADER,
     "import type { Router } from '@solobrand/http';",
     ...models.map((m) => `import { ${m.camel}Routes } from ${q(`./${m.kebab}.js`)};`),
+    routed ? "import { actionRoutes } from './actions.js';" : null,
     '',
     'export function registerRoutes(router: Router): void {',
     ...models.map((m) => `  ${m.camel}Routes(router);`),
+    routed ? '  actionRoutes(router);' : null,
     '}',
   ];
   return { path: 'app/routes/index.ts', contents: render(lines), kind: 'generated', generator: 'routes' };

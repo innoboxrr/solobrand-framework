@@ -424,7 +424,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Compatibilidad**: paquete nuevo; nadie lo usa hasta M5.
 - **Quién lo necesita**: M2–M12; SoloBrand (P2) lee el mismo sobre por la puerta A.
 
-### A2 · generator: `AppSpec.actions`, `AppSpec.actions_exempt`, `FindingKind` `write_route_not_action`
+### A2 · generator: `AppSpec.actions`, `AppSpec.actions_exempt`, `FindingKind` `write_route_not_action` — `AppSpec.actions` APLICADO (M6, sin publicar)
 
 - **Qué**: en `packages/generator/src/contracts.ts` y en `schema/app.schema.json`:
   - `AppSpec.actions?: Record<string, ActionSpec>` — las acciones que no son CRUD (mismos campos
@@ -441,6 +441,15 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   caso (CLI y MCP sólo lo imprimen). Una app sin base y con rutas a mano recibe la base con el
   codemod de `sb upgrade` (M12) antes de que `--strict` la exija.
 - **Quién lo necesita**: M6 (generar acciones), M8 (candado), P5 (revisión de push de SoloBrand).
+- **Al aplicarse `actions` (M6)**: `sb generate` escribe por acción `app/actions/<módulo>/<Verbo><Sustantivo>Action.ts`
+  (el contrato y el `load` filtrado por dueño son esqueleto; el código va en el hueco `<id>.handle`, que nace
+  lanzando `not_implemented`), la registra en `app/actions.generated.ts` y, si declara `route`, escribe
+  `app/routes/actions.ts` con `screenAction` (sólo sesión: una llave en pantalla es `surface_off`; las llaves
+  usan el MCP de la app). La spec rechaza: redeclarar un CRUD, un `record` que no es modelo, `who.owner` sin
+  `policy.owner`, `owner` con `buyer`, un `scope` fuera de `auth.api_tokens.scopes`, un `undone_by` que no
+  existe, rutas fuera de `/api/`, `:id` que falta o sobra y rutas repetidas. La ruta de una acción
+  `who.public` cuenta como declarada pública para `--strict`. El ejecutor emite el `events` declarado tras
+  el éxito (`emit`, nunca falla la acción).
 
 ### A3 · http: `Router.routes()` y la marca ruta ↔ acción
 

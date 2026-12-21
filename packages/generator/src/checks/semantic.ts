@@ -289,6 +289,8 @@ function securityTitles(text: string): string[] {
 export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean; readonly generated?: readonly GeneratedFile[] } = {}): Promise<CheckFinding[]> {
   const strictAll = options.strict === true;
   const publicRoutes = new Set(spec.public?.routes ?? []);
+  // The route of an action app.json declares public (`who.public`) is open on purpose (M6).
+  for (const a of Object.values(spec.actions ?? {})) if (a.who.public === true && a.route !== undefined) publicRoutes.add(a.route);
   const publicRequests = new Set(spec.public?.requests ?? []);
   const t = await loadTypeScript();
   if (t === null) return [{ ...finding('semantic_unchecked', 'app', 'generator.finding.semantic_unchecked'), advisory: true }];

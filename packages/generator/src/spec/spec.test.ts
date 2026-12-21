@@ -160,6 +160,42 @@ describe('parseFieldSpec', () => {
   });
 });
 
+describe('app.json actions (M6)', () => {
+  const owned = { Booking: { fields: { status: 'enum:pending,confirmed' }, policy: { owner: 'user_id' } }, Note: { fields: { body: 'text' } } };
+  const confirm = { label: { es: 'Confirmar', en: 'Confirm' }, record: 'Booking', who: { owner: true }, risk: 'review', undone_by: 'bookings.update_booking', route: 'POST /api/bookings/:id/confirm' };
+  const spec = (actions: Record<string, unknown>, over: Record<string, unknown> = {}): unknown => base({ actions, ...over }, owned);
+  const problems = (json: unknown): string[] => validateSpec(json).map((i) => `${i.path} ${i.key}${i.params['rule'] !== undefined ? ` ${String(i.params['rule'])}` : ''}`);
+
+  it('accepts a declaration that names what exists', () => {
+    expect(problems(spec({ 'bookings.confirm_booking': confirm }))).toEqual([]);
+  });
+
+  it("reports @solobrand/actions' own problems at the declaration's path", () => {
+    const out = problems(spec({ 'bookings.confirm_booking': { ...confirm, label: { es: 'x' }, risk: 'maybe' } }));
+    expect(out).toContain('actions.bookings.confirm_booking.label generator.spec.action actions.spec.label');
+    expect(out).toContain('actions.bookings.confirm_booking.risk generator.spec.action actions.spec.enum');
+    expect(problems(spec({ 'Bookings.Confirm': confirm }))).toContain('actions.Bookings.Confirm generator.spec.action actions.spec.id');
+  });
+
+  it('names a model, an owner column, a token scope and an action that exist', () => {
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, record: 'Order' } }))).toContain('actions.bookings.confirm_booking.record generator.spec.unknown_model');
+    expect(problems(spec({ 'notes.pin_note': { ...confirm, record: 'Note', route: 'POST /api/notes/:id/pin' } }))).toContain('actions.notes.pin_note.who.owner generator.spec.action_owner');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, who: { owner: true, buyer: true } } }))).toContain('actions.bookings.confirm_booking.who generator.spec.action_owner_buyer');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, who: { owner: true, scope: 'bookings:write' } } }))).toContain('actions.bookings.confirm_booking.who.scope generator.spec.scope_unknown');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, who: { owner: true, scope: 'bookings:write' } } }, { auth: { api_tokens: { scopes: ['bookings:write'] } } }))).toEqual([]);
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, undone_by: 'bookings.unconfirm_booking' } }))).toContain('actions.bookings.confirm_booking.undone_by generator.spec.action_unknown');
+  });
+
+  it('does not declare the CRUD again, and keeps routes under /api, with :id only on a record, and unique', () => {
+    expect(problems(spec({ 'bookings.update_booking': { ...confirm, undone_by: 'bookings.update_booking' } }))).toContain('actions.bookings.update_booking generator.spec.action_crud');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, route: 'POST /bookings/:id/confirm' } }))).toContain('actions.bookings.confirm_booking.route generator.spec.action_route_api');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, route: 'POST /api/bookings/confirm' } }))).toContain('actions.bookings.confirm_booking.route generator.spec.action_route_id');
+    const open = { label: { es: 'x', en: 'x' }, kind: 'read', who: { public: true }, risk: 'safe', undone_by: 'nothing' };
+    expect(problems(spec({ 'stats.show_stats': { ...open, route: 'GET /api/stats/:day' } }))).toContain('actions.stats.show_stats.route generator.spec.action_route_params');
+    expect(problems(spec({ 'stats.show_stats': { ...open, route: 'GET /api/stats' }, 'stats.count_stats': { ...open, route: 'GET /api/stats' } }))).toContain('actions.stats.count_stats.route generator.spec.action_route_taken');
+  });
+});
+
 describe('messages', () => {
   it('every key exists in es and en', () => {
     expect(Object.keys(generatorMessages.es).sort()).toEqual(Object.keys(generatorMessages.en).sort());
@@ -172,7 +208,7 @@ describe('app.schema.json', () => {
     $defs: { model: { properties: Record<string, unknown> }; fieldSpec: { pattern: string } };
   };
   it('lists the same keys as the parser', () => {
-    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'app', 'auth', 'currency', 'framework', 'locales', 'models', 'naming', 'public']);
+    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', 'actions', 'app', 'auth', 'currency', 'framework', 'locales', 'models', 'naming', 'public']);
     expect(Object.keys(schema.$defs.model.properties).sort()).toEqual(['actions', 'belongs_to', 'contact', 'events', 'fields', 'has_many', 'labels', 'on_delete', 'plural', 'policy', 'searchable', 'soft_deletes', 'ui']);
   });
   it('its field pattern accepts every field of the fixture and rejects an unknown type', () => {

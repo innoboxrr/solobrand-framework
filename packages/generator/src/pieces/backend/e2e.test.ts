@@ -178,6 +178,83 @@ describe('the generated CRUD runs as declared actions (M5)', () => {
 });
 `;
 
+function fillHueco(path: string, name: string, body: readonly string[]): void {
+  const text = readFileSync(path, 'utf8');
+  const open = text.indexOf(`// @hueco ${name}`);
+  const close = text.indexOf('// @fin-hueco', open);
+  if (open === -1 || close === -1) throw new Error(`no hueco ${name} in ${path}`);
+  const start = text.indexOf('\n', open) + 1;
+  const indent = /^\s*/.exec(text.slice(start))?.[0] ?? '';
+  let out = text.slice(0, start) + body.map((l) => indent + l).join('\n') + '\n' + text.slice(text.lastIndexOf('\n', close) + 1);
+  if (!out.includes("from '@solobrand/db'")) out = out.replace("import type { HttpContext }", "import { dbTokens } from '@solobrand/db';\nimport type { HttpContext }");
+  writeFileSync(path, out);
+}
+
+const DECLARED_TEST = `import { authMigrations } from '@solobrand/auth';
+import { createTestApp, type TestApp } from '@solobrand/testing';
+import { describe, expect, it } from 'vitest';
+import { kernelWithActions } from '../app/kernel-actions.js';
+import { migrations } from '../database/migrations/index.js';
+import { createUser, signIn, tokenFor } from './support.js';
+
+async function app(): Promise<TestApp> {
+  return createTestApp({ kernel: kernelWithActions, migrations: [...authMigrations, ...migrations] });
+}
+
+async function booking(as: TestApp): Promise<number> {
+  const c = await as.request('/api/customers', { method: 'POST', json: { name: 'Ana' } });
+  const customer = (await c.json<{ data: { id: number } }>()).data.id;
+  const b = await as.request('/api/bookings', { method: 'POST', json: { customer_id: customer, date: '2026-12-24T20:00:00Z', party_size: 2, total: 1000, status: 'pending' } });
+  expect(b.status).toBe(201);
+  return (await b.json<{ data: { id: number } }>()).data.id;
+}
+
+describe('app.json actions (M6): a generated contract, the app\\'s code in huecos', () => {
+  it('the screen route runs the action for the owner; someone else gets 404; a guest 401', async () => {
+    const t = await app();
+    const alice = await createUser(t, 'alice@example.com');
+    const bob = await createUser(t, 'bob@example.com');
+    const as = await signIn(t, alice);
+    const id = await booking(as);
+    const bs = await signIn(t.anotherClient(), bob);
+    expect((await bs.request('/api/bookings/' + id + '/confirm', { method: 'POST', json: {} })).status).toBe(404);
+    expect((await t.anotherClient().request('/api/bookings/' + id + '/confirm', { method: 'POST', json: {} })).status).toBe(401);
+    const bad = await as.request('/api/bookings/' + id + '/confirm', { method: 'POST', json: { note: 'x'.repeat(201) } });
+    expect(bad.status).toBe(422);
+    expect(Object.keys((await bad.json<{ errors: Record<string, string[]> }>()).errors)).toEqual(['note']);
+    const done = await as.request('/api/bookings/' + id + '/confirm', { method: 'POST', json: { note: 'window seat' } });
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ data: { status: 'confirmed' } });
+    const shown = await as.request('/api/bookings/' + id);
+    expect((await shown.json<{ data: { status: string; notes: string } }>()).data).toMatchObject({ status: 'confirmed', notes: 'window seat' });
+  });
+
+  it('a key on the screen route is refused (keys use the MCP), and over the runner it needs a scope', async () => {
+    const t = await app();
+    const alice = await createUser(t, 'alice@example.com');
+    const as = await signIn(t, alice);
+    const id = await booking(as);
+    const token = await tokenFor(t, alice, ['dining_tables:write']);
+    const client = t.anotherClient();
+    const res = await client.request('/api/bookings/' + id + '/confirm', { method: 'POST', json: {}, headers: { Authorization: 'Bearer ' + token } });
+    expect(res.status).toBe(403);
+    expect((await res.json<{ code: string }>()).code).toBe('surface_off');
+    const viaMcp = await client.request('/__actions/bookings.confirm_booking', { method: 'POST', json: { surface: 'mcp', input: { id } }, headers: { Authorization: 'Bearer ' + token } });
+    expect((await viaMcp.json<{ error: { code: string } }>()).error.code).toBe('key_scope');
+  });
+
+  it('a public action answers anyone, with only its declared output', async () => {
+    const t = await app();
+    const alice = await createUser(t, 'alice@example.com');
+    const token = await tokenFor(t, alice, ['dining_tables:write']);
+    await t.anotherClient().request('/api/dining-tables', { method: 'POST', json: { name: 'A', capacity: 2 }, headers: { Authorization: 'Bearer ' + token } });
+    const res = await t.anotherClient().request('/api/availability/free-tables');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { free: 1 } });
+  });
+});
+`;
+
 const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing', 'actions'];
 const VITEST_CONFIG = `import { defineConfig } from 'vitest/config';
 export default defineConfig({
@@ -206,6 +283,19 @@ describe('generated tests pass against the real stack', () => {
     writeFileSync(join(dir, 'app/actions-routes.ts'), ACTIONS_KERNEL);
     writeFileSync(join(dir, 'app/kernel-actions.ts'), KERNEL.replace("import { registerRoutes } from './routes/index.js';", "import { actionRoutes as registerRoutes } from './actions-routes.js';").replace('export function kernel(', 'export function kernelWithActions('));
     writeFileSync(join(dir, 'tests/actions.e2e.test.ts'), ACTIONS_TEST);
+    // What the app writes in the huecos of its declared actions (M6); the skeleton stays generated.
+    fillHueco(join(dir, 'app/actions/bookings/ConfirmBookingAction.ts'), 'bookings.confirm_booking.handle', [
+      'const db = call.context.container.make(dbTokens.database);',
+      "await Booking.query<BookingAttrs>(db).where('id', record?.id ?? 0).update({ status: 'confirmed', notes: (input['note'] as string | null | undefined) ?? null });",
+      "return { status: 'confirmed', internal: 'never leaves' };",
+    ]);
+    fillHueco(join(dir, 'app/actions/availability/CountFreeTablesAction.ts'), 'availability.count_free_tables.handle', [
+      'const db = call.context.container.make(dbTokens.database);',
+      "const row = await db.first<{ n: number }>('select count(*) as n from dining_tables where active = 1');",
+      'void input; void record;',
+      'return { free: Number(row?.n ?? 0) };',
+    ]);
+    writeFileSync(join(dir, 'tests/declared-actions.e2e.test.ts'), DECLARED_TEST);
     writeFileSync(join(dir, 'vitest.config.ts'), VITEST_CONFIG);
     let output = '';
     let failed = false;
@@ -222,5 +312,7 @@ describe('generated tests pass against the real stack', () => {
     }
     expect(failed ? output : '', 'generated tests failed').toBe('');
     expect(output).toMatch(/Tests\s+\d+ passed/);
+    expect(output).toContain('tests/actions.e2e.test.ts');
+    expect(output).toContain('tests/declared-actions.e2e.test.ts');
   }, 180_000);
 });
