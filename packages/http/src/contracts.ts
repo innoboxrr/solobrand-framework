@@ -103,6 +103,21 @@ export interface Router {
   resource(name: string, actions: Partial<Record<'index' | 'show' | 'store' | 'update' | 'destroy', Action>>): void;
   /** Builds a URL from a route name. */
   url(name: string, params?: Readonly<Record<string, string | number>>): string;
+  /** Every route registered, in order (optional; the framework's router has it): CONTRACT-CHANGES A3. */
+  routes?(): readonly RegisteredRoute[];
+}
+
+/** One registered route, as `Router.routes()` lists it. */
+export interface RegisteredRoute {
+  readonly method: Exclude<Method, 'HEAD' | 'OPTIONS'>;
+  /** The full path with group prefixes: `/api/bookings/:id`. */
+  readonly path: string;
+  readonly name: string | null;
+  /** Group middleware first, then the route's own. */
+  readonly middleware: readonly string[];
+  readonly handler: Action;
+  /** The id of the action the handler adapts (its `action` mark), or null. */
+  readonly action: string | null;
 }
 
 /** Named middleware and named limiters, like Laravel's Kernel. */

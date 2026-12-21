@@ -461,7 +461,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   generadas (importadas de su ruta) de un modelo que declara esa acción; sin `typescript`, `--strict` falla
   (SB·6b). La mitad en ejecución (`Router.routes()`, A3) va con la prueba de contrato (M7).
 
-### A3 · http: `Router.routes()` y la marca ruta ↔ acción
+### A3 · http: `Router.routes()` y la marca ruta ↔ acción — APLICADO (M7, sin publicar)
 
 - **Qué**: en `packages/http/src/contracts.ts`:
   - `Router.routes?(): readonly RegisteredRoute[]` (opcional en el contrato; el router del
@@ -475,6 +475,12 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   no ve — y el catálogo `actions@1` que dice por qué ruta se llama cada acción.
 - **Compatibilidad**: opcional; un `Router` propio sigue compilando.
 - **Quién lo necesita**: M7 (prueba de contrato), M8 (candado en ejecución), M10.
+- **Al aplicarse (M7)**: `RegisteredRoute` también trae `handler`. La marca `action` es informativa; lo que
+  decide es la identidad: `adaptedAction(handler, actions)` de `@solobrand/actions` reconoce sólo la clase
+  FormRequest de un `formRequestAction` o el handler de un `screenAction` del registro de la app (una clase
+  con el mismo nombre o un handler que sólo dice la marca no cuentan). La prueba generada
+  `tests/actions.contract.test.ts` falla si una ruta registrada que escribe —aunque se haya registrado con
+  el verbo sacado del router— no adapta una acción del registro, ni está exenta ni en la base.
 
 ### A4 · plugins: `plugin.json` → `actions`
 

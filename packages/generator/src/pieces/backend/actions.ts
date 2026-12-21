@@ -243,3 +243,85 @@ export function actionsFile(app: AppSpec): GeneratedFile {
   ];
   return { path: ACTIONS_PATH, contents: render(lines), kind: 'generated', generator: 'actions' };
 }
+
+// ── tests/actions.contract.test.ts (M7) ─────────────────────────────────
+
+export const ACTIONS_CONTRACT_TEST_PATH = 'tests/actions.contract.test.ts';
+
+/**
+ * The contract test of every action, generated from the declarations (design §3.7.2–3): the lock at
+ * run time (every registered route that writes adapts a registered action, by identity), a whole
+ * catalog, and for each action the gates that hold before any of its code runs.
+ */
+export function actionsContractTest(app: AppSpec): GeneratedFile {
+  const exempt = Object.keys(app.actions_exempt ?? {});
+  const lines: Lines = [
+    GENERATED_HEADER,
+    "import { readFileSync } from 'node:fs';",
+    "import { adaptedAction, catalogProblems, createActionRunner, type ActionPrincipal } from '@solobrand/actions';",
+    "import { createRouter, type HttpContext } from '@solobrand/http';",
+    "import { describe, expect, it } from 'vitest';",
+    "import { actions } from '../app/actions.generated.js';",
+    "import { registerRoutes } from '../app/routes/index.js';",
+    '',
+    '/** app.json `actions_exempt`: write routes that are not actions on purpose. */',
+    `const EXEMPT: readonly string[] = [${exempt.map(q).join(', ')}];`,
+    "const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);",
+    '',
+    '/** The baseline of an app that predates actions (only shrinks; none when absent or unreadable). */',
+    'function baseline(): string[] {',
+    '  try {',
+    "    // Tests run from the app's root (vitest's root).",
+    "    const parsed = JSON.parse(readFileSync('.solobrand/actions-baseline.json', 'utf8')) as { version?: unknown; routes?: unknown };",
+    "    return parsed.version === 1 && Array.isArray(parsed.routes) ? parsed.routes.filter((r): r is string => typeof r === 'string') : [];",
+    '  } catch {',
+    '    return [];',
+    '  }',
+    '}',
+    '',
+    "const guest: ActionPrincipal = { kind: 'guest', id: null, scopes: '*', via: { kind: 'app' } };",
+    "const session: ActionPrincipal = { kind: 'user', id: 1, scopes: '*', via: { kind: 'app' } };",
+    "const bareKey: ActionPrincipal = { kind: 'user', id: 1, scopes: [], via: { kind: 'app' } };",
+    '// No context: every gate below holds before an action reads its context or runs its code.',
+    'const none = null as unknown as HttpContext;',
+    'const ids = actions.map((a) => a.declaration.id);',
+    '',
+    "describe('actions contract (generated from app.json)', () => {",
+    "  it('the catalog is whole: unique ids, every undone_by declared', () => {",
+    '    expect(catalogProblems(actions.map((a) => a.declaration))).toEqual([]);',
+    '  });',
+    '',
+    "  it('every route that writes adapts a registered action (or is exempt, or in the baseline)', () => {",
+    '    const router = createRouter();',
+    '    registerRoutes(router);',
+    '    const allowed = new Set([...EXEMPT, ...baseline()]);',
+    '    const routes = router.routes();',
+    '    const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`));',
+    '    expect(loose.map((r) => `${r.method} ${r.path}`)).toEqual([]);',
+    '    // A route marked with an action adapts exactly that one.',
+    '    for (const r of routes) if (r.action !== null) expect(adaptedAction(r.handler, actions), `${r.method} ${r.path}`).toBe(r.action);',
+    '  });',
+    '',
+    "  it.each(ids)('%s: a guest, a key without its scope, a session on the MCP and an unsigned SoloBrand call are refused first', async (id) => {",
+    '    const runner = createActionRunner<HttpContext>({ actions });',
+    '    const decl = actions.find((a) => a.declaration.id === id)?.declaration;',
+    '    if (decl === undefined) throw new Error(id);',
+    "    const run = (principal: ActionPrincipal, surface: 'ui' | 'mcp' | 'solobrand') => runner.run(id, {}, { principal, surface, context: none });",
+    '    if (decl.who.public !== true) {',
+    "      expect((await run(guest, 'ui')).error?.code).toBe(decl.surfaces.includes('ui') ? 'unauthenticated' : 'surface_off');",
+    "      expect((await run(bareKey, 'mcp')).error?.code).toBe(decl.surfaces.includes('mcp') ? 'key_scope' : 'surface_off');",
+    '    }',
+    "    expect((await run(session, 'mcp')).error?.code).toBe('surface_off');",
+    "    expect((await run(session, 'solobrand')).error?.code).toBe('surface_off');",
+    '  });',
+    '',
+    "  it('tools/list never shows a key what its scopes do not allow', async () => {",
+    '    const runner = createActionRunner<HttpContext>({ actions });',
+    "    const shown = await runner.available({ principal: bareKey, surface: 'mcp', context: none });",
+    "    expect(shown.filter((d) => d.who.public !== true).map((d) => d.id)).toEqual([]);",
+    "    expect(shown.filter((d) => d.credits !== 'none').map((d) => d.id)).toEqual([]);",
+    '  });',
+    '});',
+  ];
+  return { path: ACTIONS_CONTRACT_TEST_PATH, contents: render(lines), kind: 'generated', generator: 'actions' };
+}

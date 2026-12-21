@@ -2,7 +2,8 @@ import { createApplication } from '@solobrand/core';
 import { FormRequest, type HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import type { ActionPrincipal } from './contracts.js';
-import { actionResponse, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData } from './http.js';
+import { actionResponse, adaptedAction, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData, screenAction } from './http.js';
+import { defineAction } from './define.js';
 import { createActionRunner } from './runner.js';
 
 function context(user: HttpContext['user'] = { id: 1, email: 'a@example.test', emailVerifiedAt: null, via: 'session', scopes: '*' }): HttpContext {
@@ -84,5 +85,38 @@ describe('responses', () => {
   it('the locale comes from Accept-Language, es by default', () => {
     expect(localeOfRequest(new Request('https://x.test', { headers: { 'Accept-Language': 'en-US,es;q=0.5' } }))).toBe('en');
     expect(localeOfRequest(new Request('https://x.test', { headers: { 'Accept-Language': 'fr' } }))).toBe('es');
+  });
+});
+
+describe('adaptedAction (M7: the lock at run time, by identity)', () => {
+  class StoreNote extends FormRequest {
+    override authorize(): boolean {
+      return true;
+    }
+    override handle(): unknown {
+      return {};
+    }
+  }
+  const spec = { label: { es: 'Crear', en: 'Create' }, who: { user: true }, risk: 'safe', undone_by: 'notes.create_note' } as const;
+
+  it('a FormRequest or a screen handler belongs to its action only while that action is registered', () => {
+    const store = formRequestAction('notes.create_note', spec, StoreNote, { method: 'POST' });
+    const pin = defineAction<HttpContext>('notes.pin_note', { ...spec, undone_by: 'notes.pin_note' }, { handle: () => ({}) });
+    const route = screenAction(pin);
+    expect(adaptedAction(StoreNote, [store, pin])).toBe('notes.create_note');
+    expect(adaptedAction(route, [store, pin])).toBe('notes.pin_note');
+    expect(route.action).toBe('notes.pin_note');
+    // Not registered in this app: no.
+    expect(adaptedAction(route, [store])).toBeNull();
+    // Another class with the same name, or a handler that only claims the mark: no.
+    const Same = class StoreNote extends FormRequest {
+      override handle(): unknown {
+        return {};
+      }
+    };
+    expect(adaptedAction(Same, [store, pin])).toBeNull();
+    const fake = Object.assign(async () => new Response(), { action: 'notes.pin_note' });
+    expect(adaptedAction(fake, [store, pin])).toBeNull();
+    expect(adaptedAction(null, [store])).toBeNull();
   });
 });

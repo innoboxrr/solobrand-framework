@@ -6,7 +6,7 @@
  * pure function of the spec: same app.json, same bytes.
  */
 import type { AppSpec, GeneratedFile, ModelSpec, PieceGenerator } from '../../contracts.js';
-import { actionRoutesFile, actionsFile, customActionFile } from './actions.js';
+import { actionRoutesFile, actionsContractTest, actionsFile, customActionFile } from './actions.js';
 import { factoryFile } from './factory.js';
 import { modelInfo, type ModelInfo } from './info.js';
 import { migrationFile, migrationsIndex } from './migration.js';
@@ -68,6 +68,7 @@ export const backendPieces: PieceGenerator[] = [
     policiesIndex(app),
     testSupportFile(),
     actionsFile(app),
+    actionsContractTest(app),
     ...Object.entries(app.actions ?? {}).map(([id, spec]) => customActionFile(app, id, spec)),
     ...[actionRoutesFile(app)].filter((f): f is GeneratedFile => f !== null),
   ]),

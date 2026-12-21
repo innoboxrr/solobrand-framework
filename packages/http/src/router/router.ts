@@ -4,7 +4,7 @@
  * five REST routes; named routes build URLs.
  */
 import { AppError } from '@solobrand/core';
-import type { Action, GroupOptions, Method, RouteDefinition, Router } from '../contracts.js';
+import type { Action, GroupOptions, Method, RegisteredRoute, RouteDefinition, Router } from '../contracts.js';
 import { MAX_ROUTE_BODY } from '../context/context.js';
 import { buildPath, compareSpecificity, compilePath, joinPath, matchPath, normalizePath, type CompiledPath } from './path.js';
 
@@ -49,7 +49,7 @@ interface MutableRoute {
 const METHOD_ORDER: readonly Method[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
 export class RouterImpl implements Router {
-  private readonly routes: MutableRoute[] = [];
+  private readonly registered: MutableRoute[] = [];
   private readonly named = new Map<string, MutableRoute>();
   private readonly scopes: Scope[] = [{ prefix: '', steps: [], namePrefix: '' }];
   private frozen: Route[] | null = null;
@@ -98,6 +98,24 @@ export class RouterImpl implements Router {
     if (actions.destroy) this.delete(item, actions.destroy).name(`${name}.destroy`);
   }
 
+  /**
+   * Every route registered so far, in registration order (CONTRACT-CHANGES A3): what the action
+   * lock checks at run time (M7). `action` is the adapter's mark (`handler.action`), or null.
+   */
+  routes(): readonly RegisteredRoute[] {
+    return this.registered.map((r) => {
+      const mark = (r.action as { readonly action?: unknown }).action;
+      return {
+        method: r.method,
+        path: r.path.pattern,
+        name: r.name,
+        middleware: [...r.groupSteps, ...r.ownSteps].flatMap((s) => (s.kind === 'middleware' ? [s.name] : [])),
+        handler: r.action,
+        action: typeof mark === 'string' ? mark : null,
+      };
+    });
+  }
+
   url(name: string, params: Readonly<Record<string, string | number>> = {}): string {
     const route = this.named.get(name);
     if (!route) throw new AppError('internal', 'errors.route_unknown', { params: { route: name } });
@@ -107,7 +125,7 @@ export class RouterImpl implements Router {
   /** Ends registration: sorts by specificity. Further registration throws. */
   freeze(): readonly Route[] {
     if (this.frozen) return this.frozen;
-    const sorted = [...this.routes].sort((a, b) => compareSpecificity(a.path.specificity, b.path.specificity) || a.order - b.order);
+    const sorted = [...this.registered].sort((a, b) => compareSpecificity(a.path.specificity, b.path.specificity) || a.order - b.order);
     this.frozen = sorted.map((r) => ({
       method: r.method,
       path: r.path,
@@ -153,7 +171,7 @@ export class RouterImpl implements Router {
     if (typeof action !== 'function') throw new AppError('internal', 'errors.route_action_invalid', { params: { path } });
     const scope = this.scope();
     const compiled = compilePath(joinPath(scope.prefix, path));
-    if (this.routes.some((r) => r.method === method && r.path.pattern === compiled.pattern)) {
+    if (this.registered.some((r) => r.method === method && r.path.pattern === compiled.pattern)) {
       throw new AppError('internal', 'errors.route_duplicate', { params: { method, path: compiled.pattern } });
     }
     const route: MutableRoute = {
@@ -164,10 +182,10 @@ export class RouterImpl implements Router {
       groupSteps: scope.steps,
       ownSteps: [],
       namePrefix: scope.namePrefix,
-      order: this.routes.length,
+      order: this.registered.length,
       maxBody: null,
     };
-    this.routes.push(route);
+    this.registered.push(route);
     const definition: RouteDefinition = {
       name: (name) => {
         this.assertOpen();

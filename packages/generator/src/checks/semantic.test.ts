@@ -118,6 +118,8 @@ describe('semantic checks', () => {
     expect(await judge("export function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { index: IndexBookingRequest, store: MyStore }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
     expect(await judge("import { StoreBookingRequest } from '../http/requests/booking/StoreBookingRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { store: StoreBookingRequest }));\n}\n")).toEqual([]);
     expect(await judge("import { StoreBookingRequest } from './mine.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { store: StoreBookingRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
+    // A module that only ends like the generated one, elsewhere: no (SB·6b).
+    expect(await judge("import { StoreBookingRequest } from '../../vendor/http/requests/booking/StoreBookingRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { store: StoreBookingRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
     // dining_tables declares no destroy: a destroy there is not an action.
     expect(await judge("import { UpdateDiningTableRequest } from '../http/requests/dining-table/UpdateDiningTableRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('dining-tables', { destroy: UpdateDiningTableRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
   });

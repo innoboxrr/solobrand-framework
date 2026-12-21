@@ -39,6 +39,7 @@ exports[`snapshots over fixtures/bookings.app.json > generates the expected set 
   "generated migration database/migrations/2026_01_01_100002_create_bookings.ts",
   "generated migration database/migrations/2026_01_01_100003_create_dining_tables.ts",
   "generated migration database/migrations/index.ts",
+  "generated actions tests/actions.contract.test.ts",
   "generated test tests/booking.test.ts",
   "generated test tests/customer.test.ts",
   "generated test tests/dining-table.test.ts",

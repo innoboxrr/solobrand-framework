@@ -314,5 +314,6 @@ describe('generated tests pass against the real stack', () => {
     expect(output).toMatch(/Tests\s+\d+ passed/);
     expect(output).toContain('tests/actions.e2e.test.ts');
     expect(output).toContain('tests/declared-actions.e2e.test.ts');
+    expect(output).toContain('tests/actions.contract.test.ts');
   }, 180_000);
 });

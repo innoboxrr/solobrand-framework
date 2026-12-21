@@ -126,7 +126,22 @@ export function formRequestAction(id: string, spec: ActionSpec, Request: FormReq
       return responseData(await runFormRequest(Request, ctx));
     },
   };
-  return defineAction<HttpContext, Authorized>(id, spec, handler, options.plugin !== undefined ? { plugin: options.plugin } : {});
+  const registered = defineAction<HttpContext, Authorized>(id, spec, handler, options.plugin !== undefined ? { plugin: options.plugin } : {});
+  adapters.set(Request, registered);
+  return registered;
+}
+
+/** Which registered action each adapter (a FormRequest class, a screenAction handler) belongs to. */
+const adapters = new WeakMap<object, RegisteredAction<HttpContext>>();
+
+/**
+ * The id of the action a route handler adapts, when that action is one of `actions` (by identity,
+ * never by name: a class or handler with the same name from elsewhere is not it), or null (M7).
+ */
+export function adaptedAction(handler: unknown, actions: readonly RegisteredAction<HttpContext>[]): string | null {
+  if ((typeof handler !== 'function' && typeof handler !== 'object') || handler === null) return null;
+  const registered = adapters.get(handler);
+  return registered !== undefined && actions.includes(registered) ? registered.declaration.id : null;
 }
 
 // ── The screen route of a declared action (M6) ──────────────────────────
@@ -211,5 +226,7 @@ export function screenAction(action: RegisteredAction<HttpContext>, options: (ct
     const result = await runner.run(id, input, { principal: principalOf(ctx), surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) });
     return actionResponse(result);
   };
-  return Object.defineProperty(handler, 'action', { value: id, enumerable: true }) as ActionRouteHandler;
+  const marked = Object.defineProperty(handler, 'action', { value: id, enumerable: true }) as ActionRouteHandler;
+  adapters.set(marked, action);
+  return marked;
 }

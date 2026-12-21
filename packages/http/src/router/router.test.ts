@@ -120,3 +120,21 @@ describe('router', () => {
     expect(() => r.url('first')).toThrow();
   });
 });
+
+describe('routes() (CONTRACT-CHANGES A3)', () => {
+  it('lists every route with its full path, middleware and the action it is marked with', () => {
+    const router = createRouter();
+    const marked = Object.assign(async () => new Response(), { action: 'notes.pin_note' });
+    const plain = async () => new Response();
+    router.group({ prefix: '/api', middleware: ['auth'] }, (r) => {
+      r.post('/notes/:id/pin', marked).middleware('verified');
+      // Taken out of the router: still registered, still listed.
+      const { delete: del } = { delete: r.delete.bind(r) };
+      del('/cache', plain);
+    });
+    expect(router.routes()).toEqual([
+      { method: 'POST', path: '/api/notes/:id/pin', name: null, middleware: ['auth', 'verified'], handler: marked, action: 'notes.pin_note' },
+      { method: 'DELETE', path: '/api/cache', name: null, middleware: ['auth'], handler: plain, action: null },
+    ]);
+  });
+});

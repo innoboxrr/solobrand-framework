@@ -140,12 +140,26 @@ function isActionAdapter(t: Ts, handler: ts.Expression | undefined, imports: Map
   return false;
 }
 
-/** `Store<Model>Request` imported from the generated request of a model that declares that action. */
-function isGeneratedRequest(t: Ts, value: ts.Expression, model: ModelInfo | undefined, action: string, imports: Map<string, { module: string; imported: string }>): boolean {
+/** A relative import from `from` (a repository path), resolved to a repository path; null when not relative. */
+function resolveImport(from: string, module: string): string | null {
+  if (!module.startsWith('./') && !module.startsWith('../')) return null;
+  const parts = from.split('/').slice(0, -1);
+  for (const seg of module.split('/')) {
+    if (seg === '.' || seg === '') continue;
+    if (seg === '..') {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+/** `Store<Model>Request` imported from THE generated request (app/http/requests/…) of a model that declares that action. */
+function isGeneratedRequest(t: Ts, file: string, value: ts.Expression, model: ModelInfo | undefined, action: string, imports: Map<string, { module: string; imported: string }>): boolean {
   if (model === undefined || !model.actions.includes(action as never) || !t.isIdentifier(value)) return false;
   const cls = requestClass(model, action as never);
   const bound = imports.get(value.text);
-  return bound !== undefined && bound.imported === cls && bound.module.endsWith(`/http/requests/${model.kebab}/${cls}.js`);
+  return bound !== undefined && bound.imported === cls && resolveImport(file, bound.module) === `app/http/requests/${model.kebab}/${cls}.js`;
 }
 
 function checkRoutes({ t, path, source, models, report, all, publicRoutes, writesAllowed, writesSeen }: Judge): void {
@@ -189,7 +203,7 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
               continue;
             }
             if (!RESOURCE_WRITES.has(action)) continue;
-            if (!isGeneratedRequest(t, p.initializer, model, action, imports)) {
+            if (!isGeneratedRequest(t, path, p.initializer, model, action, imports)) {
               report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route: `${action} ${name !== undefined && t.isStringLiteralLike(name) ? name.text : '?'}` }, lineOf(source, p)));
             }
           }

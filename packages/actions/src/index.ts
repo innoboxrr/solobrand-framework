@@ -48,6 +48,7 @@ export {
 } from './credits.js';
 export {
   actionResponse,
+  adaptedAction,
   deriveContext,
   emitActionEvent,
   formRequestAction,
