@@ -5,7 +5,8 @@ outline: deep
 
 # Propuesta: las apps nacen con MCP (acciones declaradas en el framework)
 
-> **Sólo diseño** (consola «SB · 7.12», 2026-12-21). Nada de esto está construido ni publicado.
+> **Diseño aprobado por el dueño el 2026-12-21** (alternativa B, decisiones en §8). Consola «SB · 7.12».
+> Nada de esto está construido ni publicado todavía: los ítems de la fase 1 están en §9.
 > Al aprobarse, sus ítems van al roadmap de SoloBrand (`innoboxrr/brandai`, `roadmap/P24-apps.md`)
 > y los cambios de contrato a `CONTRACT-CHANGES.md`, uno por uno, como manda `CONTRIBUTING.md` §2.
 
@@ -40,7 +41,7 @@ generan», y «la deuda de hoy se commitea como base y sólo rompe que crezca».
 | **MCP de hoy** | `@solobrand/mcp` (desarrollo, stdio, en la computadora) y el MCP remoto de SoloBrand (`apps_list`, `app_contract`, `app_map`, `deploy_*`, `spec_publish`, `app_build`…). «Git es la única forma de escribir código» (P24-177). | Ninguno de los dos **opera los datos de la app** (crear una reserva, confirmar un pedido). Ése es el hueco que esta propuesta llena. |
 | **Plantillas** (`brandai`, `docs/apps-templates.md`) | Clonar = copia del repo en GitHub + esquema sin datos + declaración de eventos; sin secretos ni variables. Un clon sólo recibe núcleo y seguridad. | El catálogo viaja **en el código**; las llaves no viajan nunca. |
 
-## 3. La propuesta recomendada (alternativa B): la acción es la unidad del framework
+## 3. La propuesta aprobada (alternativa B): la acción es la unidad del framework
 
 ### 3.1 Una acción, cinco formas de llamarla
 
@@ -191,7 +192,7 @@ El framework trae el adaptador; **la lista de herramientas no se escribe**: es e
 | Credencial | La de SoloBrand (OAuth P24-209 o llave `sbmcp_`), con su alcance por app (`McpGrants` → `resources.app`). SoloBrand llama a la app **firmado** con una llave por app, `SOLOBRAND_ACTIONS_KEY` (el formato de `owner-access@1`: HMAC, `t` ±300 s, `id` de un solo uso) | **Fase 1:** el token personal de la app (`sb_<id>_…`, ya existe, con `scopes`). **Fase 2:** OAuth 2.1 de la app (la app es su propio servidor de autorización sobre su login: PKCE, registro de clientes, consentimiento con los alcances), que es lo que piden claude.ai y Claude Desktop |
 | Como quién corre | Como «dueño de la app vía SoloBrand»: la llamada firmada trae el actor (`email` y rol en el workspace); la app lo resuelve a su dueño o administrador y lo anota en `via` | Como el usuario autenticado, con **su** política: su fila, sus permisos, los alcances de su token |
 | Herramientas | SoloBrand **no** crea una herramienta por acción de cada app (serían miles): suma dos acciones suyas, `apps.list_app_actions` y `apps.run_app_action` (`app_id`, `action`, `input`), que reusan su ejecutor, su auditoría, su alcance por llave y su `risk`. El orbe y las recetas las ven como cualquier acción | Las acciones de la app, como herramientas propias |
-| Encendida | Sí, en cuanto la app declara `actions@1` y tiene su llave | **A decidir por el dueño** (§8): propuesta, apagada por omisión y encendible por app, y para compradores aparte |
+| Encendida | Sí, en cuanto la app declara `actions@1` y tiene su llave | **Apagada al nacer** (decidido, §8). La enciende el dueño de cada app: primero para su equipo; después, para sus clientes |
 
 **Por qué dos puertas y no una.** La puerta A es la que el dueño necesita ya (su Claude o su orbe
 operando la app desde SoloBrand, junto con todo lo demás de su negocio). La puerta B es la que hace
@@ -304,14 +305,19 @@ modelo puede llamar sin que nadie lo haya decidido.
 | **OAuth propio de cada app** (puerta B, fase 2) es la parte con más superficie de ataque | Va después, con su revisión de seguridad y su modelo de amenazas en `security/`; la fase 1 usa los tokens que ya existen. |
 | **Costo en Workers/D1** | Una escritura más por acción (auditoría) y una lectura de confirmación cuando aplica; sin Durable Objects. |
 
-## 6. Créditos y quién paga
+## 6. Créditos y quién paga (decidido)
+
+Regla general del dueño: **«si algo nos cuesta, se cobra en créditos».**
 
 - Una acción **sin servicios** no cuesta créditos: corre en el Worker de la app.
-- Una acción que llama servicios de SoloBrand (`ai.*`, correo, etc.) los cobra **al workspace que
-  aloja la app**, como hoy. Por la puerta A el que pide es del workspace; por la puerta B es un usuario
-  de la app: por eso el tope por principal y la decisión del dueño (§8).
-- El **asistente dentro de la app** (fase 2) usa un modelo de IA por un servicio de SoloBrand: cuesta
-  créditos por conversación. Va apagado hasta que el dueño lo encienda y con su tope.
+- Una acción que llama servicios de SoloBrand (`ai.*`, correo, etc.) los cobra **al workspace dueño
+  de la app**, venga por la puerta A o por la B. Lo que gaste un usuario final lo paga el dueño de la
+  app, en créditos.
+- **Tope por usuario y por día**, obligatorio: una acción con `credits` distinto de `none` **no se
+  enciende** en la puerta B sin su tope puesto (el ejecutor la niega con `credit_cap_missing`, y
+  `tools/list` no la enseña). Pasarse del tope es `credit_cap_reached`.
+- El **asistente dentro de la app** (fase siguiente) usa un modelo de IA por un servicio de SoloBrand:
+  cuesta créditos por conversación, con la misma regla de tope.
 
 ## 7. Costo estimado (construcción)
 
@@ -329,18 +335,45 @@ modelo puede llamar sin que nadie lo haya decidido.
 Fase 1 (A + B con tokens): **~5–7 semanas-frente**, en paralelo por carpetas como manda
 `CONTRIBUTING.md` §1. Sin costo de infraestructura nuevo (Workers + D1 que ya hay).
 
-## 8. Lo que necesita decidir el dueño
+## 8. Lo que decidió el dueño (2026-12-21)
 
-1. **¿Alternativa B?** La acción como unidad del framework, con candado, en vez de un plugin (A) o de
-   sólo la plataforma (C).
-2. **Puerta B (el MCP propio de cada app)**: ¿apagada por omisión y la enciende el dueño de cada app?
-   ¿Y para quién: sólo el equipo de la app, o también sus compradores/usuarios finales?
-3. **Autenticación de la puerta B**: ¿empezar con los tokens personales que ya existen y OAuth después
-   (recomendado), u OAuth desde el primer día (más caro, pero claude.ai/Desktop conectan sin pegar
-   nada)?
-4. **Créditos**: cuando el Claude de un usuario final corre una acción que usa servicios de SoloBrand,
-   ¿lo paga el workspace dueño de la app con un tope diario, o esas acciones nunca van por la puerta B?
-5. **Migración**: ¿base que sólo baja (recomendado, como la Fase 0 de SoloBrand) o migrar todo antes
-   de encender?
-6. **Asistente dentro de la app y automatizaciones propias**: ¿en esta fase o en la siguiente
-   (recomendado: la siguiente; primero el catálogo y las dos puertas)?
+1. **Alternativa B**: la acción es la unidad de la app, con candado.
+2. **Puerta B (el MCP propio de la app) apagada al nacer.** La enciende el dueño de cada app: primero
+   para su equipo; para sus clientes (compradores, usuarios finales), después.
+3. **Tokens primero, OAuth después** (fase 2).
+4. **Lo que gaste un usuario final lo paga el dueño de la app en créditos**, con tope por usuario y día;
+   **sin tope no se enciende** (§6).
+5. **Apps existentes con lista base que sólo baja.**
+6. **Asistente dentro de la app en la fase siguiente.**
+
+## 9. Fase 1 en ítems (orden y dependencias)
+
+Cada ítem es chico y de una sola carpeta (`CONTRIBUTING.md` §1). «Fw» = este repo; «SB» = `brandai`.
+Los de contrato se escriben primero en `CONTRACT-CHANGES.md` y se deciden uno por uno.
+
+| # | Ítem | Dónde | Depende de |
+|---|---|---|---|
+| **M1** | Propuestas de contrato: `AppSpec.actions` + `actions_exempt` y `FindingKind` `write_route_not_action` (generator); `Router.routes()` para listar lo registrado y ligar ruta ↔ acción (http); `plugin.json` → `actions` (plugins); capacidades `actions@1` y `mcp@1` en `/.well-known/solobrand.json` (platform) | Fw · `CONTRACT-CHANGES.md` | — |
+| **M2** | Paquete `@solobrand/actions`: declaración y `problems()`, registro, `ActionRunner` con sus 10 puertas, sobre canónico y códigos, vista previa | Fw · `packages/actions/` | M1 |
+| **M3** | Auditoría `_action_invocations` (redactada, purga diaria), confirmación de dos pasos (`confirmation_id`) e idempotencia en D1 | Fw · `packages/actions/` | M2 |
+| **M4** | Créditos en el ejecutor: `credits`/`services` declarados, tope por principal y día, `credit_cap_missing`/`credit_cap_reached` | Fw · `packages/actions/` | M2 |
+| **M5** | Generador: el CRUD se vuelve acción (mismas rutas y respuestas); el FormRequest pasa a ser adaptador de pantalla | Fw · `packages/generator/` | M2 |
+| **M6** | Generador: la clave `actions` de `app.json` (clase con huecos, ruta opcional, registro `app/actions.generated.ts`) | Fw · `packages/generator/` | M5 |
+| **M7** | Prueba de contrato generada por acción (`tests/actions.contract.test.ts`) | Fw · `packages/generator/` + `packages/testing/` | M3, M6 |
+| **M8** | Candado `write_route_not_action` estático (`sb verify --strict`) y en ejecución, con `actions_exempt` y `.solobrand/actions-baseline.json` que sólo baja | Fw · `packages/generator/` | M1, M5 |
+| **M9** | Acciones de plugins: `plugin.json` → `actions`, apagado = sin acciones | Fw · `packages/plugins/` | M6 |
+| **M10** | Endpoint firmado de la puerta A (`/api/solobrand/actions`: catálogo y correr), llave `SOLOBRAND_ACTIONS_KEY`, `id` de un solo uso, actor en `via`; `actions@1` en el manifiesto | Fw · `packages/platform/` | M3 |
+| **M11** | Adaptador MCP sin estado `/mcp` (puerta B) con tokens `sb_` y alcances, `tools/list` filtrado, interruptor **apagado al nacer** por app y por tipo de principal (equipo / clientes); `mcp@1` | Fw · `packages/mcp/` (runtime) + `packages/auth/` | M3, M4 |
+| **M12** | Plantilla y `sb upgrade`: codemod que genera la base y conecta el ejecutor; `sb new` nace con base vacía y puerta B apagada | Fw · `packages/cli/`, `templates/app/`, `golden/` | M8, M10, M11 |
+| **M13** | Docs `es`/`en` (página nueva «Acciones» en `STRUCTURE.md`), recetas y trampas del MCP de desarrollo | Fw · `docs/` | M6, M11 |
+| **P1** | SoloBrand: generar y guardar `SOLOBRAND_ACTIONS_KEY` por app (también al clonar; nunca se copia), leer `actions@1` tras cada despliegue | SB · Apps | M10 publicado |
+| **P2** | SoloBrand: acciones `apps.list_app_actions` y `apps.run_app_action` (superficies `mcp`/`orb`/`flow`, `reachedBy: app_id`, `risk` heredado, auditoría de los dos lados) | SB · Apps | P1 |
+| **P3** | SoloBrand: `app_map` lee el catálogo `actions@1` (una sola fuente) | SB · Apps | P1 |
+| **P4** | SoloBrand: la consola de la app enciende la puerta B (equipo, luego clientes) y **exige el tope de créditos** antes; los créditos del usuario final se cobran al workspace | SB · Apps + créditos | M4, M11, P1 |
+| **P5** | SoloBrand: el candado entra en su revisión de push (`sb verify --strict` con la base) | SB · Apps (NodeAppWorkbench) | M8, M12 publicado |
+| **P6** | Migrar los plugins de ecommerce de SoloBrand a acciones (baja la base de todas las apps que los usan) | Plugins de SoloBrand | M9, M12 |
+
+**Orden**: M1 → M2 → (M3, M4, M5 en paralelo) → (M6, M8, M10) → (M7, M9, M11) → M12 → M13 y
+publicación del framework → P1 → (P2, P3, P4, P5) → P6. Fase 2 (después): OAuth 2.1 de la app,
+puerta B para clientes por OAuth, asistente dentro de la app, automatizaciones propias desde el
+catálogo.
