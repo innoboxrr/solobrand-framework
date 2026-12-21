@@ -18,7 +18,9 @@
  */
 import { AppError } from '@solobrand/core';
 import { HOST_PACKAGE, HOST_PARTS, checkPluginMessages, hostPartOfModule, missingHostExports, parseHostDeclaration, parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
+import { actionsMessages } from '@solobrand/actions';
 import type { AppSpec, FileSystem, GeneratedFile, PieceGenerator } from '../contracts.js';
+import { crudActionIds } from '../pieces/backend/action-ids.js';
 import { joinPath, listFiles } from '../engine/fs.js';
 import { GENERATOR_VERSION } from '../manifest/version.js';
 import { renderMessage } from '../spec/messages.js';
@@ -56,7 +58,8 @@ const LAYER_FILES: Readonly<Record<Layer, readonly string[]>> = {
 };
 
 function render(issue: ManifestIssue): string {
-  const template = (pluginsMessages.en as Record<string, string>)[issue.key] ?? issue.key;
+  // A plugin action's own problems carry @solobrand/actions' keys (`actions.spec.*`).
+  const template = (pluginsMessages.en as Record<string, string>)[issue.key] ?? (actionsMessages.en as Record<string, string>)[issue.key] ?? issue.key;
   return template.replace(/\{(\w+)\}/g, (whole, name: string) => (issue.params && name in issue.params ? String(issue.params[name]) : whole));
 }
 
@@ -296,6 +299,14 @@ export function appPluginsPiece(d: DiscoveredPlugins): PieceGenerator {
         { app: app.app, appVersion: d.appVersion, framework: GENERATOR_VERSION, host: d.host },
       );
       if (!resolution.ok) throw pluginsError(resolution.issues);
+      // One catalog per app: a plugin action may not take the id of one of the app's own (A4).
+      const appActions = new Set([...crudActionIds(app).keys(), ...Object.keys(app.actions ?? {})]);
+      const clashes = d.plugins.flatMap((p) =>
+        Object.keys(p.manifest.actions ?? {})
+          .filter((action) => appActions.has(action))
+          .map((action): ManifestIssue => ({ path: `plugins/${p.folder}/plugin.json#actions.${action}`, key: 'plugins.compose.action_app', params: { id: p.manifest.id, action } })),
+      );
+      if (clashes.length > 0) throw pluginsError(clashes);
       const byId = new Map(d.plugins.map((p) => [p.manifest.id, p]));
       const ordered = resolution.order.map((id) => byId.get(id)).filter((p): p is Discovered<PluginManifest> => p !== undefined);
 

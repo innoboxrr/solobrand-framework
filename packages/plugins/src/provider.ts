@@ -8,18 +8,20 @@
  *  - the administration routes (list, activate, deactivate, settings) ONLY when the app
  *    passes `authorize`: closed unless the app says who may configure.
  */
-import { AppError, token, type Application, type Container, type ServiceProvider, type Token } from '@solobrand/core';
+import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext, type Middleware } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
+import { pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
 import type { PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
 import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
 import { guardedRouter } from './guarded-routes.js';
 import { createSecretBox, isStrongAppKey } from './secrets.js';
+import { pluginsToken } from './provider-token.js';
 
-export const pluginsToken: Token<PluginRegistry> = token<PluginRegistry>('plugins.registry');
+export { pluginsToken };
 
 export interface PluginsProviderOptions {
   readonly set: PluginSet;
@@ -44,6 +46,12 @@ export interface PluginsProviderOptions {
    * service's quota. Absent: no check.
    */
   readonly linkedServices?: (container: Pick<Container, 'make' | 'has'>, fresh: boolean) => Promise<LinkedServices | null>;
+  /**
+   * The screen routes of the plugins' actions (A4): the runner's stores and permission check
+   * (default: the app's D1 and its gate) and, for `who.buyer` actions, the request's buyer
+   * (`currentBuyer` of @solobrand/buyers). Without `buyer`, a buyer action's route answers 401.
+   */
+  readonly actions?: PluginActionRouteOptions;
 }
 
 export function pluginGate(id: string): Middleware {
@@ -115,6 +123,21 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
         if (routes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => routes(guardedRouter(g))));
         const publicRoutes = entry.publicRoutes;
         if (publicRoutes !== undefined) k.routes((r) => r.group({ middleware: [`plugin:${id}`] }, publicRoutes));
+        // Its actions with a route: the route IS the action's screen adapter (runner, surface `ui`),
+        // behind `plugin:<id>` and born signed-in like the rest (a public or buyer path stays open).
+        const routed = set.actions.filter((a) => a.declaration.plugin === id && a.declaration.route !== null);
+        if (routed.length > 0) {
+          k.routes((r) =>
+            r.group({ middleware: [`plugin:${id}`] }, (g) => {
+              const guarded = guardedRouter(g);
+              for (const action of routed) {
+                const [method = 'POST', path = '/'] = (action.declaration.route ?? '').split(' ');
+                const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
+                guarded[verb](path, pluginActionRoute(action, options.actions)).name(`plugins.action.${action.declaration.id}`);
+              }
+            }),
+          );
+        }
         for (const [event, listener] of Object.entries(entry.listeners ?? {})) {
           app.events.on(event, async (payload, a) => {
             if (await a.make(pluginsToken).isActive(id)) await (listener as (p: unknown, app: Application) => void | Promise<void>)(payload, a);

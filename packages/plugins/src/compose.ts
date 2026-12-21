@@ -4,9 +4,10 @@
  * at boot (manifests, fit with the app, dependencies, migration names), so a hand-edited or
  * stale composition fails the boot instead of half-working.
  */
+import { defineAction, type ActionHandler, type RegisteredAction } from '@solobrand/actions';
 import { AppError, type Application, type Listener } from '@solobrand/core';
 import type { Migration } from '@solobrand/db';
-import type { Router } from '@solobrand/http';
+import type { HttpContext, Router } from '@solobrand/http';
 import { parsePluginManifest, parseThemeManifest, pluginModule, pluginTablePrefix, type ManifestIssue, type PluginManifest, type ThemeManifest } from './manifest.js';
 import type { Provision } from './contracts.js';
 import { checkScheduled, type PluginTask } from './scheduled.js';
@@ -37,6 +38,21 @@ export interface AppPluginEntry {
    * while the plugin is active.
    */
   readonly scheduled?: readonly PluginTask[];
+  /**
+   * The code of its actions (A4): id → handler (`handle`, and `load` for a record action), exactly
+   * the ids its `plugin.json` declares. The declaration is the manifest's, never repeated here; the
+   * composition joins the two (`PluginSet.actions`) and a route the action declares is mounted by
+   * `pluginsProvider`, running through the action runner like every other surface.
+   */
+  readonly actions?: Readonly<Record<string, PluginActionHandler>>;
+}
+
+/** The code of one plugin action; `call.context` is the request's `HttpContext`. */
+export type PluginActionHandler = ActionHandler<HttpContext, unknown>;
+
+/** Typing helper for one action's code, keeping its record's type inside: `orders: pluginAction<Order>({ load, handle })`. */
+export function pluginAction<R>(handler: ActionHandler<HttpContext, R>): PluginActionHandler {
+  return handler as PluginActionHandler;
 }
 
 /** Identity helper for a plugin's `app/index.ts`: `export default defineAppPlugin({ routes })`. */
@@ -105,6 +121,12 @@ export interface PluginSet {
   readonly messages: PluginMessages;
   /** Every provision of every plugin, in plugin order. */
   readonly provisions: readonly { readonly by: string; readonly provision: Provision }[];
+  /**
+   * Every plugin's actions (declaration from its plugin.json + code from its app entry), in plugin
+   * order, each with its `plugin`. Give them to the app's action runner with `active:
+   * pluginActionActive`: an inactive plugin's actions are `unknown_action` there.
+   */
+  readonly actions: readonly RegisteredAction<HttpContext>[];
 }
 
 const MIGRATION_NAME = /^\d{4}_\d{2}_\d{2}_\d{6}_([a-z0-9]+(?:_[a-z0-9]+)*)$/;
@@ -189,6 +211,8 @@ export function definePlugins(input: CompositionInput): PluginSet {
     }
   }
   if (issues.length > 0) fail(issues);
+  const actions = composeActions(resolution.order.map((id) => byId.get(id)).filter((p): p is { manifest: PluginManifest; input: PluginInput } => p !== undefined), issues);
+  if (issues.length > 0) fail(issues);
   return {
     context: input.context,
     plugins: resolution.order.map((id) => byId.get(id)?.manifest).filter((m): m is PluginManifest => m !== undefined),
@@ -197,5 +221,43 @@ export function definePlugins(input: CompositionInput): PluginSet {
     migrations,
     messages,
     provisions,
+    actions,
   };
+}
+
+/**
+ * Each plugin's declared actions joined with their code: the code must be exactly what plugin.json
+ * declares (no action without a contract, no contract without code), and no two plugins may
+ * declare the same id (two plugins with the same module would).
+ */
+function composeActions(plugins: readonly { readonly manifest: PluginManifest; readonly input: PluginInput }[], issues: ManifestIssue[]): RegisteredAction<HttpContext>[] {
+  const out: RegisteredAction<HttpContext>[] = [];
+  const owners = new Map<string, string>();
+  for (const { manifest, input } of plugins) {
+    const id = manifest.id;
+    const declared = manifest.actions ?? {};
+    const given = input.app?.actions ?? {};
+    for (const action of Object.keys(given)) {
+      if (declared[action] === undefined) issues.push({ path: `${id}.actions.${action}`, key: 'plugins.compose.undeclared_action', params: { id, action } });
+    }
+    for (const [action, spec] of Object.entries(declared)) {
+      const handler = Object.prototype.hasOwnProperty.call(given, action) ? given[action] : undefined;
+      if (handler === undefined || typeof handler.handle !== 'function') {
+        issues.push({ path: `${id}.actions.${action}`, key: 'plugins.compose.missing_action', params: { id, action } });
+        continue;
+      }
+      const other = owners.get(action);
+      if (other !== undefined) {
+        issues.push({ path: `${id}.actions.${action}`, key: 'plugins.compose.action_duplicate', params: { id, action, other } });
+        continue;
+      }
+      owners.set(action, id);
+      if (spec.record !== undefined && typeof handler.load !== 'function') {
+        issues.push({ path: `${id}.actions.${action}`, key: 'plugins.compose.action_load', params: { id, action } });
+        continue;
+      }
+      out.push(defineAction<HttpContext, unknown>(action, spec, handler, { plugin: id }));
+    }
+  }
+  return out;
 }

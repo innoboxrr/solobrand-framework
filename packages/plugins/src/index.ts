@@ -9,6 +9,7 @@
 export {
   parsePluginManifest,
   parseThemeManifest,
+  pluginActionProblems,
   pluginModule,
   pluginTablePrefix,
   settingRule,
@@ -28,7 +29,8 @@ export { createSecretBox, isStrongAppKey, type SecretBox } from './secrets.js';
 export { createPluginRegistry, createPluginStatesTable, PLUGIN_FREE_SERVICES, STATES_TABLE, type PluginRegistry, type PluginState, type PluginSettingsView, type RegistryOptions, type LinkedServices, type ServiceQuota } from './registry.js';
 export { runPluginTasks } from './tasks.js';
 export { checkScheduled, isDue, DEFAULT_DAILY_CRON, TASK_FREQUENCIES, type PluginTask, type PluginTasksResult, type RunPluginTasksOptions, type SchedulerTick, type TaskFrequency } from './scheduled.js';
-export { checkPluginMessages, definePlugins, defineAppPlugin, type AppPluginEntry, type CompositionInput, type PluginInput, type PluginMessages, type PluginSet, type ThemeInput } from './compose.js';
+export { pluginActionActive, pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
+export { checkPluginMessages, definePlugins, defineAppPlugin, pluginAction, type PluginActionHandler, type AppPluginEntry, type CompositionInput, type PluginInput, type PluginMessages, type PluginSet, type ThemeInput } from './compose.js';
 export { pluginsProvider, pluginGate, pluginsToken, type PluginsProviderOptions } from './provider.js';
 export { guardedRouter, PLUGIN_OPEN_PREFIXES, signsIn } from './guarded-routes.js';
 export { pluginsMessages } from './messages.js';

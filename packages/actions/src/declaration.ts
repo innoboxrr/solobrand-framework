@@ -28,6 +28,8 @@ export const UNDONE_IRREVERSIBLE = 'irreversible';
 
 const ROUTE = /^(GET|POST|PUT|PATCH|DELETE) \/[A-Za-z0-9_\-/:.{}]*$/;
 const DOTTED = /^[a-z0-9_]+(?:[.:][a-z0-9_-]+)+$/;
+/** A team permission: `<module>.<action>`; a plugin's module may carry `-` (`ai-search.manage`, plugin.json → permissions). */
+const PERMISSION = /^[a-z0-9_]+(?:-[a-z0-9_]+)*(?:[.:][a-z0-9_-]+)+$/;
 const SCOPE = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
 const MODEL = /^[A-Z][A-Za-z0-9]*$/;
 const SERVICE = /^[a-z0-9_]+(?:\.[a-z0-9_]+)+$/;
@@ -130,7 +132,7 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
     for (const k of Object.keys(who)) if (!['user', 'owner', 'permission', 'scope', 'public', 'buyer'].includes(k)) issues.push(issue(at(`who.${k}`), 'actions.spec.who_key', { key: k }));
     if (grants.length === 0) issues.push(issue(at('who'), 'actions.spec.who'));
     for (const k of ['user', 'owner', 'public', 'buyer']) if (who[k] !== undefined && typeof who[k] !== 'boolean') issues.push(issue(at(`who.${k}`), 'actions.spec.who_flag', { key: k }));
-    if (who['permission'] !== undefined && !(typeof who['permission'] === 'string' && DOTTED.test(who['permission']))) issues.push(issue(at('who.permission'), 'actions.spec.permission'));
+    if (who['permission'] !== undefined && !(typeof who['permission'] === 'string' && PERMISSION.test(who['permission']))) issues.push(issue(at('who.permission'), 'actions.spec.permission'));
     if (who['scope'] !== undefined && !(typeof who['scope'] === 'string' && SCOPE.test(who['scope']))) issues.push(issue(at('who.scope'), 'actions.spec.scope'));
     if (who['owner'] === true && record === undefined) issues.push(issue(at('who.owner'), 'actions.spec.owner_record'));
     if (who['public'] === true && who['owner'] === true) issues.push(issue(at('who'), 'actions.spec.public_owner'));

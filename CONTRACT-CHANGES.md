@@ -483,7 +483,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   `tests/actions.contract.test.ts` falla si una ruta registrada que escribe —aunque se haya registrado con
   el verbo sacado del router— no adapta una acción del registro, ni está exenta ni en la base.
 
-### A4 · plugins: `plugin.json` → `actions`
+### A4 · plugins: `plugin.json` → `actions` — APLICADO (M9, sin publicar)
 
 - **Qué**: `PluginManifest.actions?: Record<string, ActionSpec>` (la misma forma que `app.json`). El id
   de cada acción empieza por el último segmento del id del plugin (`solobrand.store.orders` →
@@ -492,8 +492,21 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   (`unknown_action`, igual que sus rutas dan 404).
 - **Por qué**: un plugin que escribe datos también es acción; migrar los de SoloBrand (P6) migra a
   todas las apps que los usan.
-- **Compatibilidad**: opcional; un `plugin.json` sin `actions` vale igual.
-- **Quién lo necesita**: M9, P6.
+  - Al aplicarse (M9): el código va en la entrada del plugin por id (`defineAppPlugin({ actions: {
+    '<id>': pluginAction({ load?, handle }) } })`), nunca repite la declaración; `definePlugins` une las
+    dos mitades en `PluginSet.actions` (cada una con su `plugin`) y falla si falta código, sobra, o una
+    con `record` no trae `load`, o dos plugins declaran el mismo id. `undone_by` es una acción del mismo
+    plugin. La `route` de una acción la monta `pluginsProvider` detrás de `plugin:<id>` y con sesión por
+    omisión, y la corre el ejecutor (superficie `ui`, `pluginActionRoute`, marcada con su `action` para
+    `Router.routes()`); por eso la ruta va bajo `/api/`, nunca es un `GET` que escribe, va bajo
+    `/api/public` justo cuando `who.public` y bajo `/api/buyer` justo cuando es de compradores (el
+    comprador lo dice `PluginsProviderOptions.actions.buyer`, p. ej. `currentBuyer`), y lleva `:id` si
+    tiene `record`. `pluginActionActive` es la puerta 1 de todo ejecutor de la app. `sb generate`
+    rechaza una acción de plugin con el id de una de la app. En `@solobrand/actions`, `who.permission`
+    acepta el módulo con `-` de un plugin (`ai-search.manage`).
+- **Compatibilidad**: opcional; un `plugin.json` sin `actions` vale igual y genera la misma composición.
+- **Quién lo necesita**: M9, M10/M11 (sus ejecutores reciben `plugins.actions` y `active:
+  pluginActionActive`), M8 (una ruta de plugin que viene de `actions` ya es acción), P6.
 
 ### A5 · platform: `actions@1` (puerta A) y su capacidad
 

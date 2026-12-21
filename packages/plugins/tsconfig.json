@@ -13,6 +13,9 @@
   ],
   "references": [
     {
+      "path": "../actions"
+    },
+    {
       "path": "../core"
     },
     {

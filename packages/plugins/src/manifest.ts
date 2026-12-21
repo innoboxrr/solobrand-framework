@@ -3,6 +3,7 @@
  * Parsing never throws: it returns the manifest or the issues, each with a translation key
  * (messages.ts) and the JSON path it is about.
  */
+import { declarationProblems, ACTION_ID, UNDONE_IRREVERSIBLE, UNDONE_NOTHING, type ActionSpec } from '@solobrand/actions';
 import { z } from 'zod';
 import { isHostPart } from './host.js';
 import { isRange, isVersion } from './semver.js';
@@ -55,6 +56,15 @@ export interface PluginManifest {
    * works without it. The app must provide every required one (its `host/package.json`).
    */
   readonly host?: Readonly<Record<string, ConsumedContract>>;
+  /**
+   * What it does, as declared actions (A4, design docs/propuestas/apps-nacen-con-mcp.md §3.2): id →
+   * the same declaration as `app.json` → `actions` (who, risk, undo, credits, surfaces, route…). Each
+   * id starts with the plugin's module (`solobrand.ecommerce.orders` → `orders.refund_order`); its
+   * permission, services and event are the plugin's own. Its code is the app entry's `actions`, its
+   * `route` (if any) is mounted by `pluginsProvider` through the action runner, and while the plugin
+   * is off its actions do not exist (`unknown_action`, as its routes are a 404). Absent: none.
+   */
+  readonly actions?: Readonly<Record<string, ActionSpec>>;
 }
 
 export interface ConsumedContract {
@@ -118,6 +128,8 @@ const pluginSchema = z
       .object({ emits: z.array(z.string().max(120).regex(DOTTED)).default([]), listens: z.array(z.string().max(120).regex(DOTTED)).default([]) })
       .strict()
       .default({ emits: [], listens: [] }),
+    // Each declaration is checked by @solobrand/actions and against the plugin (pluginActionProblems).
+    actions: z.record(z.string().max(120), z.unknown()).optional(),
   })
   .strict();
 
@@ -174,9 +186,66 @@ export function parsePluginManifest(json: unknown): ManifestResult<PluginManifes
   for (const [key, rule] of Object.entries(m.settings)) {
     if (settingRule(rule).rules === '') issues.push({ path: `settings.${key}`, key: 'plugins.manifest.setting_without_rules', params: { setting: key } });
   }
+  if (m.actions !== undefined) issues.push(...pluginActionProblems(m as Omit<typeof m, 'actions'> & { actions: Readonly<Record<string, unknown>> }));
   if (issues.length > 0) return { ok: false, issues };
-  const { $schema: _s, ...manifest } = m;
+  const { $schema: _s, actions, ...rest } = m;
+  const manifest: PluginManifest = actions === undefined ? rest : { ...rest, actions: actions as Readonly<Record<string, ActionSpec>> };
   return { ok: true, manifest };
+}
+
+/** Paths a plugin route may sit under without a team session (guarded-routes.ts keeps the same list). */
+const OPEN_PUBLIC = '/api/public';
+const OPEN_BUYER = '/api/buyer';
+const under = (path: string, prefix: string): boolean => path === prefix || path.startsWith(`${prefix}/`);
+
+/**
+ * What is wrong with a plugin's `actions` (A4): each declaration's own problems (@solobrand/actions,
+ * keys `actions.spec.*`), and what only the plugin can tell — the id under its module, a permission
+ * it declares, services it declares, an event it emits, an undo among its own actions, and a route
+ * that the provider can actually serve to the `who` it declares.
+ */
+export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions' | 'services' | 'events'> & { readonly actions: Readonly<Record<string, unknown>> }): ManifestIssue[] {
+  const issues: ManifestIssue[] = [];
+  const module = pluginTablePrefix(m.id);
+  const routes = new Map<string, string>();
+  for (const [action, raw] of Object.entries(m.actions)) {
+    const at = (k: string): string => `actions.${action}${k === '' ? '' : `.${k}`}`;
+    const own = declarationProblems(action, raw);
+    // The declaration's own problems first: the plugin checks below read fields they validate.
+    if (own.length > 0) {
+      for (const p of own) issues.push({ path: `actions.${p.path}`, key: p.key, params: { action, ...p.params } });
+      continue;
+    }
+    const spec = raw as ActionSpec;
+    if (!action.startsWith(`${module}.`)) issues.push({ path: at(''), key: 'plugins.manifest.action_module', params: { action, module } });
+    const permission = spec.who.permission;
+    if (permission !== undefined && !m.permissions.includes(permission)) issues.push({ path: at('who.permission'), key: 'plugins.manifest.action_permission', params: { action, permission } });
+    for (const service of spec.services ?? []) {
+      if (!m.services.includes(service)) issues.push({ path: at('services'), key: 'plugins.manifest.action_service', params: { action, service } });
+    }
+    if (spec.events !== undefined && !m.events.emits.includes(spec.events)) issues.push({ path: at('events'), key: 'plugins.manifest.action_event', params: { action, event: spec.events } });
+    const undone = spec.undone_by;
+    if (undone !== UNDONE_NOTHING && undone !== UNDONE_IRREVERSIBLE && ACTION_ID.test(undone) && m.actions[undone] === undefined) {
+      issues.push({ path: at('undone_by'), key: 'plugins.manifest.action_undone', params: { action, undone } });
+    }
+    if (spec.route === undefined) continue;
+    const [method = '', path = ''] = spec.route.split(' ');
+    const kind = spec.kind ?? (method === 'GET' ? 'read' : 'change');
+    if (!under(path, '/api')) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_api', params: { action, route: spec.route } });
+    // A change behind a GET could be triggered by a link or an <img>: writes are never GETs.
+    if (method === 'GET' && kind === 'change') issues.push({ path: at('route'), key: 'plugins.manifest.action_route_get', params: { action, route: spec.route } });
+    // The route is the screen's: who can reach it is the path's (guarded-routes.ts), and it must be who the action names.
+    const isPublic = spec.who.public === true;
+    if (isPublic !== under(path, OPEN_PUBLIC)) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_public', params: { action, route: spec.route } });
+    const isBuyer = spec.who.buyer === true && !isPublic;
+    if (isBuyer !== under(path, OPEN_BUYER)) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_buyer', params: { action, route: spec.route } });
+    // The record is the route's `:id`: a record action without it could never find its row.
+    if (spec.record !== undefined && !path.split('/').includes(':id')) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_record', params: { action, route: spec.route } });
+    const seen = routes.get(`${method} ${path}`);
+    if (seen !== undefined) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_duplicate', params: { action, other: seen, route: spec.route } });
+    else routes.set(`${method} ${path}`, action);
+  }
+  return issues;
 }
 
 export function parseThemeManifest(json: unknown): ManifestResult<ThemeManifest> {

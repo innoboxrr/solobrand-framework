@@ -170,6 +170,21 @@ describe('app plugins in the generator', () => {
     expect(fs.files.has(`r/${MANIFEST_PATH}`)).toBe(false);
   });
 
+  it('carries a plugin’s actions into the composition, and refuses one that takes the id of an app action (A4)', async () => {
+    const list = { label: { es: 'Listar', en: 'List' }, kind: 'read', who: { user: true }, risk: 'safe', undone_by: 'nothing' };
+    const coupons = manifest('s.e.coupons', { requires: { 's.e.orders': '^1' }, actions: { 'coupons.list_coupons': list } });
+    const fs = memoryFileSystem(shop({ 'r/plugins/s.e.coupons/plugin.json': coupons }));
+    await generateWith(spec, fs, { root: 'r' }, []);
+    expect(await fs.read(`r/${APP_COMPOSITION}`)).toContain('"coupons.list_coupons": {');
+    // app.json's Product is `products.list_products`: a plugin «products» declaring it would be a second one.
+    const clash = manifest('s.e.products', { actions: { 'products.list_products': list } });
+    const broken = memoryFileSystem(shop({ 'r/plugins/s.e.products/plugin.json': clash }));
+    await expect(generateWith(spec, broken, { root: 'r' }, [])).rejects.toThrow(/s\.e\.products declares the action products\.list_products, which is already an action of the app/);
+    // A declaration's own problem reads as @solobrand/actions words it.
+    const bad = manifest('s.e.coupons', { requires: { 's.e.orders': '^1' }, actions: { 'coupons.list_coupons': { ...list, risk: 'maybe' } } });
+    await expect(generateWith(spec, memoryFileSystem(shop({ 'r/plugins/s.e.coupons/plugin.json': bad })), { root: 'r' }, [])).rejects.toThrow(/maybe/);
+  });
+
   it('composes each plugin’s lang/ (Worker and web), and refuses texts that are incomplete or outside the module', async () => {
     const fs = memoryFileSystem(shop());
     await generateWith(spec, fs, { root: 'r' }, []);

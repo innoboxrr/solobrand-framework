@@ -233,6 +233,100 @@ export default defineAppPlugin({
   como `plugins.task_failed` (`<id>:<name>`) y no detiene a las demás ni al resto del cron.
 - Una tarea debe poder repetirse sin daño (un tick puede reintentarse): marca lo que ya hizo.
 
+## Las acciones de un plugin (`plugin.json` → `actions`)
+
+Lo que un plugin **hace** con los datos se declara como acciones, igual que `app.json` → `actions`
+(propuesta «las apps nacen con MCP», §3.2): quién puede, el riesgo, cómo se deshace, lo que gasta y
+desde dónde se llama. De esa declaración salen su ruta de pantalla, el MCP de la app, la puerta de
+SoloBrand y la auditoría. Es opcional: un `plugin.json` sin `actions` vale igual.
+
+```json
+{
+  "id": "solobrand.ecommerce.orders",
+  "permissions": ["orders.refund"],
+  "events": { "emits": ["order.refunded"] },
+  "actions": {
+    "orders.refund_order": {
+      "label": { "es": "Reembolsar pedido", "en": "Refund order" },
+      "record": "Order",
+      "input": { "reason": "string|max:200|nullable" },
+      "who": { "permission": "orders.refund" },
+      "risk": "confirm",
+      "money": true,
+      "undone_by": "irreversible",
+      "route": "POST /api/orders/:id/refund",
+      "events": "order.refunded"
+    }
+  }
+}
+```
+
+Además de las reglas de toda acción (`label` en los dos idiomas, dinero o irreversible ⇒ `confirm`,
+`confirm` ⇒ nunca `auto`, créditos con sus servicios…), las de un plugin:
+
+- el id empieza por su **módulo** (el último segmento del id, con `-` → `_`:
+  `solobrand.ecommerce.ai-search` → `ai_search.search_products`);
+- `who.permission` está en sus `permissions`, cada `services` en sus `services` y `events` en sus
+  `events.emits`; `undone_by` es otra acción **del mismo plugin**;
+- su `route` (opcional) va bajo `/api/`, nunca es un `GET` que escribe, y está donde su `who` la
+  alcanza: bajo `/api/public/…` justo cuando es `public`, bajo `/api/buyer/…` justo cuando es de
+  compradores, y con `:id` si trabaja sobre un registro (`record`);
+- su id no puede ser el de una acción de la app (`sb generate` lo rechaza) ni el de otro plugin.
+
+**El código** va en la entrada del plugin, por id; la declaración no se repite:
+
+```ts
+// plugins/solobrand.ecommerce.orders/app/index.ts
+import { defineAppPlugin, pluginAction } from '@solobrand/plugins';
+
+export default defineAppPlugin({
+  actions: {
+    'orders.refund_order': pluginAction<Order>({
+      // La fila, filtrada por su dueño: la de otro es «no encontrada» (404), nunca 403.
+      load: (call, id) => findOrder(call.context, Number(id), call.principal.id),
+      handle: (call, input, order) => refund(call.context, order!, input['reason']),
+    }),
+  },
+});
+```
+
+La composición une las dos mitades (`plugins.actions`, cada una con su `plugin`) y falla si falta
+código para una acción declarada, si hay código de una que no se declara, o si una con `record` no
+trae `load`.
+
+**Su ruta pasa por el ejecutor.** Si la acción declara `route`, `pluginsProvider` la monta detrás de
+`plugin:<id>` y con sesión por omisión, como el resto de las rutas del plugin, y la corre con el
+ejecutor (superficie `ui`): las mismas puertas (permiso, alcance, validación, auditoría) que el MCP y
+SoloBrand. La ruta ya no tiene lógica propia: el plugin no la escribe en `routes`. La entrada es el
+cuerpo (o la consulta en `GET`/`DELETE`) más los parámetros de la ruta; `:id` es el registro y un
+`id` en el cuerpo nunca lo elige. Una llave (token) en una ruta de pantalla es `surface_off`: las
+llaves usan el MCP de la app. En la pantalla, el clic es el «sí» de una acción `confirm`.
+
+Para las acciones de compradores, pasa quién es el comprador de la petición:
+
+```ts
+import { currentBuyer } from '@solobrand/buyers';
+
+pluginsProvider({ set: plugins, actions: { buyer: currentBuyer } });
+```
+
+**Apagado = sin acciones.** Mientras el plugin está apagado sus rutas dan 404 y sus acciones no
+existen en ninguna superficie (`unknown_action`). El ejecutor de la app (su MCP, la puerta de
+SoloBrand) recibe las del plugin junto con las suyas y la puerta `pluginActionActive`:
+
+```ts
+import { createActionRunner, requestRunnerOptions } from '@solobrand/actions';
+import { pluginActionActive } from '@solobrand/plugins';
+import { actions } from '../app/actions.generated.js';
+import { plugins } from '../app/plugins.generated.js';
+
+const runner = createActionRunner({ ...requestRunnerOptions(ctx), actions: [...actions, ...plugins.actions], active: pluginActionActive });
+```
+
+Migrar un plugin es mover el código de cada ruta que escribe a la acción y borrar la ruta de `routes`:
+las apps que lo usan bajan su lista base de rutas sin acción a la vez (empieza por los de comercio:
+pedidos, cupones, catálogo).
+
 ## Servicios de SoloBrand en un plugin
 
 Un plugin que usa IA u otro servicio de SoloBrand (P24-113, desde 0.1.34) los declara en su
