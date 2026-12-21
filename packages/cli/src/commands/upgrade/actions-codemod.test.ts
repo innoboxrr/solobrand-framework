@@ -67,3 +67,16 @@ describe('codemod 0.2.0: actions', () => {
     expect(read('package.json')).not.toContain('mcp');
   });
 });
+
+describe('codemod 0.2.0: managers need a verified e-mail (SB·6b)', () => {
+  const OLD = "    gate.define('team.manage', (user) => user.via === 'session' && managers.has(user.email.toLowerCase()));\n";
+  it('patches the line sb new wrote; twice changes nothing; another shape is left alone and told', async () => {
+    const first = await upgrade({ 'app/providers/AuthServiceProvider.ts': `x\n${OLD}y\n`, 'app.json': '{ nope' });
+    expect(first.read('app/providers/AuthServiceProvider.ts')).toContain("user.emailVerifiedAt !== null && managers.has(");
+    const again = await upgrade({ 'app/providers/AuthServiceProvider.ts': first.read('app/providers/AuthServiceProvider.ts') ?? '', 'app.json': '{ nope' });
+    expect(again.r.changed).toEqual([]);
+    const custom = await upgrade({ 'app/providers/AuthServiceProvider.ts': "gate.define('team.manage', () => true);\n", 'app.json': '{ nope' });
+    expect(custom.r.changed).toEqual([]);
+    expect(custom.logs.some((l) => l.includes('security'))).toBe(true);
+  });
+});

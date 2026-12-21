@@ -22,6 +22,7 @@
     "@solobrand/db": "{{framework_version}}",
     "@solobrand/host": "file:./host",
     "@solobrand/http": "{{framework_version}}",
+    "@solobrand/mcp": "{{framework_version}}",
     "@solobrand/platform": "{{framework_version}}",
     "@solobrand/plugins": "{{framework_version}}",
     "@solobrand/react": "{{framework_version}}",

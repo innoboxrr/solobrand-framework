@@ -17,6 +17,7 @@ import { corsConfig } from '../config/index.js';
 import { appMiddleware } from './http/middleware/index.js';
 import { apiRoutes } from './routes/api.js';
 import { registerRoutes } from './routes/index.js';
+import { solobrandRoutes } from './routes/solobrand.js';
 
 export function kernel(env: Record<string, unknown>): Kernel {
   const app = createApp(env);
@@ -45,6 +46,8 @@ export function kernel(env: Record<string, unknown>): Kernel {
       apiRoutes(router);
       // The routes app.json generates (`sb generate`).
       registerRoutes(router);
+      // The doors SoloBrand and your users' AI reach the app's actions by (door B is born off).
+      solobrandRoutes(router);
     },
     middleware,
     global,

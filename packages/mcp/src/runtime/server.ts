@@ -62,7 +62,6 @@ export interface McpCapability {
   readonly endpoint: string;
   /** Fase 1: the app's API tokens. */
   readonly auth: readonly string[];
-  readonly enabled: McpSwitch;
 }
 
 export interface AppMcpOptions {
@@ -85,7 +84,7 @@ export interface AppMcp {
   /** `POST /mcp` (and `GET`/`DELETE`, which a stateless server answers 405 when on). */
   handle(ctx: HttpContext): Promise<Response>;
   /** `capabilities.mcp` of `/.well-known/solobrand.json`: public, no secrets. */
-  capability(ctx: HttpContext): Promise<McpCapability>;
+  capability(ctx: HttpContext): McpCapability;
 }
 
 // ── JSON-RPC ─────────────────────────────────────────────────────────────
@@ -182,14 +181,20 @@ function bearerId(request: Request): string | null {
  * `capabilities.mcp` of `/.well-known/solobrand.json`, standalone (for the manifest that
  * owner-access composes): public, no secrets. The same as `appMcp(...).capability(ctx)`.
  */
-export async function mcpCapability(ctx: HttpContext, endpoint: string = MCP_ENDPOINT): Promise<McpCapability> {
-  let enabled: McpSwitch = MCP_OFF;
+export function mcpCapability(_ctx?: unknown, endpoint: string = MCP_ENDPOINT): McpCapability {
+  // No `enabled` (owner's decision via the parent, 2026-12-21): an off door is not announced;
+  // SoloBrand reads the switch through the signed channel.
+  return { version: MCP_VERSION, endpoint, auth: ['token'] };
+}
+
+/** The door's switch as stored in the app's D1; unreadable is off (the door never opens by accident). */
+async function readMcpSwitch(ctx: HttpContext): Promise<McpSwitch> {
   try {
-    enabled = await mcpSwitch(ctx.container.make(dbTokens.database));
+    return await mcpSwitch(ctx.container.make(dbTokens.database));
   } catch (error) {
     ctx.app.logger.error('mcp switch unreadable', { error: errorName(error) });
+    return MCP_OFF;
   }
-  return { version: MCP_VERSION, endpoint, auth: ['token'], enabled };
 }
 
 export function appMcp(options: AppMcpOptions): AppMcp {
@@ -205,7 +210,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
   const runnerOptions = (ctx: HttpContext): ScreenRunnerOptions => (options.runnerOptions ?? requestRunnerOptions)(ctx);
 
   // Unreadable is off: the door never opens by accident.
-  const readSwitch = async (ctx: HttpContext): Promise<McpSwitch> => (await mcpCapability(ctx, endpoint)).enabled;
+  const readSwitch = readMcpSwitch;
 
   async function limited(ctx: HttpContext, key: readonly (string | null)[]): Promise<boolean> {
     const db: Database = ctx.container.make(dbTokens.database);
