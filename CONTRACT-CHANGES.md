@@ -353,3 +353,131 @@ Cambios aditivos (opcionales, sin romper lo congelado):
 - **Compatibilidad**: opcional, por defecto igual que antes. La plantilla de `sb new` lo declara en
   `config/auth.ts`; el codemod 0.1.20 de `@solobrand/cli` lo agrega en apps existentes.
 - **Quién lo necesita**: las apps con política de contraseña propia.
+
+## Las apps nacen con MCP — contratos de la fase 1 (M1, diseño aprobado por el dueño el 2026-12-21)
+
+Diseño: `docs/propuestas/apps-nacen-con-mcp.md` (alternativa B: la acción es la unidad de la app).
+Las seis propuestas de abajo son las que ese diseño necesita; el dueño aprobó el diseño completo el
+2026-12-21, así que cada una se **aplica** en el ítem que la usa (columna «Se aplica en») y su sección
+pasa a decir «APLICADO» con la versión. Todo es **aditivo**: ningún campo existente cambia de tipo ni
+de significado, y una app que no declara acciones genera exactamente lo mismo que antes hasta M5.
+
+| # | Paquete | Qué | Se aplica en |
+|---|---|---|---|
+| A1 | nuevo `@solobrand/actions` | Contrato del paquete (declaración, principal, sobre, códigos) | M2 |
+| A2 | `generator` | `AppSpec.actions`, `AppSpec.actions_exempt`; `FindingKind` `write_route_not_action` | M6, M8 |
+| A3 | `http` | `Router.routes()` y la marca ruta ↔ acción | M8 |
+| A4 | `plugins` | `plugin.json` → `actions` | M9 |
+| A5 | `platform` | `actions@1` (puerta A firmada) y capacidad en `/.well-known/solobrand.json` | M10 |
+| A6 | `mcp` + `platform` | `mcp@1` (puerta B, `/mcp`) y su capacidad, apagada al nacer | M11 |
+
+### A1 · `@solobrand/actions` (paquete nuevo, runtime de Workers)
+
+- **Qué**: un paquete nuevo con su `src/contracts.ts`:
+  - `ActionDeclaration` — `id` (`<módulo>.<verbo>_<sustantivo>`, snake_case, inglés, permanente),
+    `label`/`description?` `{ es, en }`, `kind` `read|change`, `record?` (modelo de una fila),
+    `input`/`output` (`FieldSpec` como en `app.json`), `who` (`owner?`, `permission?`, `scope?`,
+    `public?`, `buyer?` — **cerrado por defecto**), `risk` `safe|review|confirm`, `autonomy`
+    `manual|assisted|auto` (techo), `undone_by` (`<id>` | `nothing` | `irreversible`), `credits`
+    `none|metered|fixed` + `services?`, `surfaces` (`ui|mcp|assistant|solobrand|flow`),
+    `route?`, `events?`, `plugin?`.
+  - `ActionPrincipal` — quién llama: `{ kind: 'user'|'buyer'|'guest', id, permissions, scopes|null,
+    owner?: boolean }` más `via` (`app` | `solobrand` con su actor). `scopes: null` = sesión de
+    pantalla (sin alcance de llave); una credencial de `mcp`/`solobrand` siempre trae alcances.
+  - `ActionResult` — el sobre canónico `{ ok, status, data?, error?: { code, message, fields? },
+    preview?, confirmation_id? }`.
+  - `ActionErrorCode` — `unknown_action`, `surface_off`, `unauthenticated`, `key_scope`,
+    `not_found`, `forbidden`, `invalid_input`, `needs_confirmation`, `confirmation_invalid`,
+    `credit_cap_missing`, `credit_cap_reached`, `output_invalid`, `failed`.
+  - `ActionRunner.run(id, input, { principal, surface, confirm?, confirmation_id?,
+    idempotency_key? })` con las 10 puertas en el orden del diseño (§3.3).
+  - `declarationProblems(decl)` — las reglas de §3.7.4 (forma del id, `label` en los dos idiomas,
+    dinero o irreversible ⇒ `confirm`, `confirm` ⇒ nunca `autonomy: auto`, `undone_by` existente…).
+- **Por qué**: una sola definición de «qué es una acción» para el generador, los plugins, la
+  pantalla, la puerta A y el MCP. Corre en Workers (WebCrypto, sin `fs`/`Buffer`/`process`).
+- **Compatibilidad**: paquete nuevo; nadie lo usa hasta M5.
+- **Quién lo necesita**: M2–M12; SoloBrand (P2) lee el mismo sobre por la puerta A.
+
+### A2 · generator: `AppSpec.actions`, `AppSpec.actions_exempt`, `FindingKind` `write_route_not_action`
+
+- **Qué**: en `packages/generator/src/contracts.ts` y en `schema/app.schema.json`:
+  - `AppSpec.actions?: Record<string, ActionSpec>` — las acciones que no son CRUD (mismos campos
+    que `ActionDeclaration` sin `id`, que es la clave). El CRUD de cada modelo se vuelve acción solo
+    (tabla de §3.2) y **no** se repite aquí.
+  - `AppSpec.actions_exempt?: Record<string, string>` — `"POST /api/webhooks/stripe": "<razón>"`: rutas
+    de escritura que a propósito no son acción. Razón obligatoria, no vacía.
+  - `FindingKind` suma `'write_route_not_action'` (`sb verify --strict`): una ruta
+    `post`/`put`/`patch`/`delete` que no apunta a un adaptador de acción, no está exenta y no está en
+    `.solobrand/actions-baseline.json`. La base sólo baja: una ruta que sale de ella no puede volver.
+  - Los problemas de una declaración salen como `spec_invalid` (claves `generator.spec.action_*`).
+- **Por qué**: el candado que hace que «toda ruta que escribe es una acción» no sea de buena voluntad.
+- **Compatibilidad**: opcionales. Quien consuma `Finding.kind` con un `switch` exhaustivo suma un
+  caso (CLI y MCP sólo lo imprimen). Una app sin base y con rutas a mano recibe la base con el
+  codemod de `sb upgrade` (M12) antes de que `--strict` la exija.
+- **Quién lo necesita**: M6 (generar acciones), M8 (candado), P5 (revisión de push de SoloBrand).
+
+### A3 · http: `Router.routes()` y la marca ruta ↔ acción
+
+- **Qué**: en `packages/http/src/contracts.ts`:
+  - `Router.routes?(): readonly RegisteredRoute[]` (opcional en el contrato; el router del
+    framework lo trae) con `RegisteredRoute = { method, path, name: string | null, middleware:
+    readonly string[], action: string | null }`. `path` es el completo, con los prefijos de grupo.
+  - `action` es el id de la acción de la que la ruta es adaptador: lo lee de la propiedad estática
+    `action` del handler (`class ConfirmBookingRequest extends ActionRequest { static readonly action
+    = 'bookings.confirm_booking' }`), o `null`. `http` no importa `@solobrand/actions`: la marca es un
+    string.
+- **Por qué**: el candado en ejecución (§3.7.2) — una ruta armada en un bucle que el análisis estático
+  no ve — y el catálogo `actions@1` que dice por qué ruta se llama cada acción.
+- **Compatibilidad**: opcional; un `Router` propio sigue compilando.
+- **Quién lo necesita**: M7 (prueba de contrato), M8 (candado en ejecución), M10.
+
+### A4 · plugins: `plugin.json` → `actions`
+
+- **Qué**: `PluginManifest.actions?: Record<string, ActionSpec>` (la misma forma que `app.json`). El id
+  de cada acción empieza por el último segmento del id del plugin (`solobrand.store.orders` →
+  `orders.confirm_order`); `who.permission` debe estar en sus `permissions`, `credits.services` en sus
+  `services`, y `events` en sus `events.emits`. Plugin desactivado ⇒ sus acciones no existen
+  (`unknown_action`, igual que sus rutas dan 404).
+- **Por qué**: un plugin que escribe datos también es acción; migrar los de SoloBrand (P6) migra a
+  todas las apps que los usan.
+- **Compatibilidad**: opcional; un `plugin.json` sin `actions` vale igual.
+- **Quién lo necesita**: M9, P6.
+
+### A5 · platform: `actions@1` (puerta A) y su capacidad
+
+- **Qué**: `@solobrand/platform/actions` (subruta, como `owner-access`):
+  - `POST /api/solobrand/actions`, firmado como `owner-access@1` (`X-SoloBrand-Signature`,
+    HMAC-SHA256 con `SOLOBRAND_ACTIONS_KEY` ≥ 32 caracteres, `t` ±300 s, cuerpo ≤ 64 KiB, `v: 1`,
+    `id` de un solo uso en `sb_actions_calls`). Operaciones: `actions.list` (el catálogo con
+    `solobrand` en `surfaces`) y `actions.run` (`action`, `input`, `actor: { email, role }`,
+    `confirm?`, `confirmation_id?`, `idempotency_key?`) → el sobre de A1.
+  - Corre como **dueño de la app vía SoloBrand**: el `actor.email` debe ser un dueño o administrador
+    activo de la app (si no, `forbidden`); queda en la auditoría con `via: 'solobrand'`.
+  - `/.well-known/solobrand.json` suma `capabilities.actions = { version: 1, endpoint, configured }`.
+  - La llave es **distinta** de la de `owner-access` (otro alcance; filtrarse una no abre la otra).
+- **Por qué**: que el MCP, el orbe y los flujos de SoloBrand operen los datos de la app sin una
+  herramienta por acción en SoloBrand (P2: `apps.list_app_actions`, `apps.run_app_action`).
+- **Compatibilidad**: aditivo; sin la llave la capacidad dice `configured: false` y el endpoint
+  responde 503 `actions.not_configured`.
+- **Quién lo necesita**: P1–P4 en `brandai`. **Firma y llave: revisión de SB·6 antes de fusionar.**
+
+### A6 · `mcp@1`: el MCP propio de la app (puerta B), apagado al nacer
+
+- **Qué**: un adaptador MCP **sin estado** (Streamable HTTP, JSON-RPC por petición: `initialize`,
+  `tools/list`, `tools/call`, `ping`) en `POST /mcp`, como subruta de runtime de Workers
+  (`@solobrand/mcp/runtime`; el binario stdio de desarrollo no cambia).
+  - Credencial de la fase 1: el token personal `sb_<id>_…` con sus `scopes` (`Authorization:
+    Bearer`). Sin alcances ⇒ se niega (`key_scope`). OAuth 2.1 es la fase 2.
+  - Interruptor por app **y por tipo de principal** — `team` (usuarios y administradores) y
+    `customers` (compradores) — guardado en D1 (`sb_mcp_settings`), **los dos apagados al nacer** y
+    al clonar. Apagado ⇒ 404 en `/mcp` (no se anuncia).
+  - `tools/list` = las acciones con `mcp` en `surfaces` que **ese** principal con **esa** credencial
+    puede correr; una acción con `credits` distinto de `none` sin tope por principal y día no aparece
+    y se niega (`credit_cap_missing`).
+  - `/.well-known/solobrand.json` suma `capabilities.mcp = { version: 1, endpoint: '/mcp', auth:
+    ['token'], enabled: { team, customers } }`.
+- **Por qué**: que la app **en sí** tenga MCP: un usuario de la app conecta su propio Claude sin
+  cuenta en SoloBrand. Decisiones del dueño: apagada al nacer; primero equipo, luego clientes; tokens
+  primero.
+- **Compatibilidad**: aditivo; nada cambia hasta que el dueño de la app lo enciende.
+- **Quién lo necesita**: M11, P4. **Tokens y alcances: revisión de SB·6 antes de fusionar.**
