@@ -131,7 +131,12 @@ export interface ActionProblem {
 /** How the call reached the app: from itself, or signed by SoloBrand on behalf of a person of the workspace. */
 export type ActionVia =
   | { readonly kind: 'app' }
-  | { readonly kind: 'solobrand'; readonly actor: { readonly email: string; readonly role: string } };
+  | {
+      readonly kind: 'solobrand';
+      readonly actor: { readonly email: string; readonly role: string };
+      /** The signed call's `id` (actions@1, M10): both audits, SoloBrand's and the app's, name the same call. */
+      readonly call?: string;
+    };
 
 export interface ActionPrincipal {
   readonly kind: 'user' | 'buyer' | 'guest';

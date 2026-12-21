@@ -56,7 +56,7 @@ its declaration → audit (redacted).
   reserved with an atomic put-if-absent right before running, so of two simultaneous calls only one
   runs, and a failed or abandoned run frees it).
   Tables are created on first use. `pruneActionTables(db, { now })` for the daily cron (audit 90 days).
-- **Credits (M4)**: `d1CreditGate(db)` — what END USERS spend (surfaces `mcp`, `assistant`, `flow`)
+- **Credits (M4)**: `d1CreditGate(db)` — what END USERS spend (surfaces `mcp`, `assistant`, `flow`; and door A, `solobrand`, M10)
   is the app owner's, with a cap per principal and UTC day (`sb_action_credit_caps`: the action's own
   or `'*'`, daily and per call; `sb_action_credit_spend`). No cap ⇒ `credit_cap_missing` and not
   listed; the hold is one conditional `UPDATE`, so simultaneous calls cannot pass the cap together;
@@ -69,6 +69,61 @@ its declaration → audit (redacted).
   else's row is 404 before any confirmation), same rules with the app's lookup, same huecos;
   `principalOf(ctx)` gives the runner its principal (a session `'*'`, a token its scopes). Proven end
   to end on the generated app (real tokens, sessions, D1).
+- **Door A (M10)**: `solobrandActions({ actions, actor })` — the signed endpoint through which
+  SoloBrand's MCP, orb and flows list and run the app's actions (below). Same runner, same gates.
 - **Left**: charging the actual spend SoloBrand reports (today the hold is the per-call estimate the
-  owner sets), wiring the purge into the app's cron (M12), the actions of `app.json` → `actions` (M6), the
-  signed door for SoloBrand (M10) and the app's MCP (M11).
+  owner sets), wiring the purge, the door and the manifest into the template (M12) and the app's MCP (M11).
+
+## Door A: `actions@1` (SoloBrand → the app)
+
+```ts
+import { actorAmongOwners, solobrandActions } from '@solobrand/actions';
+import { ownerAccess } from '@solobrand/platform/owner-access';
+
+const door = solobrandActions({ actions, actor: actorAmongOwners(team.listOwners) });
+const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capability(ctx) }) });
+router.get('/.well-known/solobrand.json', (ctx) => oa.manifest(ctx)); // capabilities.actions = { version: 1, endpoint, configured }
+router.post(door.endpoint, (ctx) => door.handle(ctx));               // POST /api/solobrand/actions
+```
+
+**The wire.** Signed like owner-access@1: `X-SoloBrand-Signature: t=<unix s>,v1=<hex HMAC-SHA256(key, "t.body")>`
+over the exact UTF-8 body, `t` within ±300 s, with the app's own key **`SOLOBRAND_ACTIONS_KEY`**
+(≥ 32 characters; SoloBrand generates it per app, also for a clone, and never copies it). A key equal
+to any other `SOLOBRAND_*KEY` of the app counts as none: not the owner-access one (one leaked key opens
+one door), not `SOLOBRAND_EVENTS_KEY` (it signs the app's outgoing events in this same format). The body is read up
+to 64 KiB and no further. Every call carries `v: 1` and a fresh `id` (`[0-9A-Za-z_-]{10,64}`, a ULID)
+that runs **once** (`sb_actions_calls`); a retry signs a new `id` and, for a change, repeats its
+`idempotency_key`.
+
+```json
+{ "v": 1, "id": "01JF…", "op": "actions.list", "actor": { "email": "ana@ejemplo.mx", "role": "owner" } }
+{ "v": 1, "id": "01JF…", "op": "actions.run", "action": "bookings.confirm_booking", "input": { "id": 3 },
+  "actor": { "email": "ana@ejemplo.mx", "role": "owner" }, "locale": "es",
+  "preview": false, "confirm": true, "confirmation_id": "cf_…", "idempotency_key": "sb-…" }
+```
+
+- `actions.list` → `200 { v: 1, id, hash, actions }`. Without `actor`: the catalog (each declaration
+  with `solobrand` in `surfaces` whose plugin is on, as `catalogEntry(decl)`: plain data, no code) —
+  what SoloBrand reads after each deploy; `hash` is the SHA-256 of its canonical JSON (re-read only
+  when it moves). With `actor`: only what that person may run (an actor who is not the app's:
+  `{ v, id, result }` with `forbidden`, no `actions`). Plugin actions join with the app's:
+  `solobrandActions({ actions: [...actions, ...plugins.actions], actor })`; `requestRunnerOptions` takes
+  the plugin gate from the container (`actionActiveToken`). Without it, plugin actions are neither listed
+  nor run (fail closed, the runner's own rule).
+- `actions.run`: runs as **the app's owner via SoloBrand**: `actor(ctx, { email, role })` must answer
+  the app's ACTIVE owner or administrator with that e-mail (`actorAmongOwners` finds active owners);
+  anyone else is `forbidden`, nothing runs, and the refusal is audited. The action then sees that user
+  as from a session (its policy, its permissions, the owner filter: never more), never the signed body.
+  The runner's gates all apply on the surface `solobrand`: an action without it is `unknown_action`;
+  `confirm` is two steps (the `confirmation_id` is bound to that person and that input, single use);
+  `idempotency_key` replays; an action that spends credits needs its daily cap per person (without one,
+  `credit_cap_missing`); the audit row says `via: { kind: 'solobrand', actor, call: <id> }`.
+- **Answers.** The door's own refusals (nothing ran) are `{ error: { code, errors? } }`: 503
+  `actions.not_configured`, 401 `actions.bad_signature`, 409 `actions.version`, 409 `actions.replayed`,
+  413 `actions.too_large`, 404 `actions.unknown_op`, 422 `actions.invalid` (`errors` names the field).
+  Anything the runner answered is `200 { v: 1, id, result }` with the canonical envelope `{ ok, status,
+  data?, error?, preview?, confirmation_id?, replayed? }` — `result.status` is the action's, not the HTTP one.
+- **Secrets never leave**: what goes out through door A ends in a model (the orb, SoloBrand's MCP), so
+  a `secret` output field — and any secret-looking key — is `[REDACTED]` in `result.data` (SB·6). A
+  reveal-once to the person, when SoloBrand has one, will open with an explicit mark.
+- Nothing is logged: not the body, the key, the signature, the actor or the input.

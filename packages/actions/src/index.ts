@@ -64,3 +64,20 @@ export {
   type FormRequestActionOptions,
   type ScreenRunnerOptions,
 } from './http.js';
+export {
+  ACTIONS_DOOR_CALLS_TABLE,
+  ACTIONS_DOOR_ENDPOINT,
+  ACTIONS_DOOR_KEY_ENV,
+  ACTIONS_DOOR_KEY_MIN,
+  ACTIONS_DOOR_MAX_BODY,
+  ACTIONS_DOOR_VERSION,
+  actorAmongOwners,
+  catalogEntry,
+  solobrandActions,
+  type SolobrandActionsCapability,
+  type SolobrandActionsDoor,
+  type SolobrandActionsOptions,
+  type SolobrandActor,
+  type SolobrandActorUser,
+  type SolobrandCatalogEntry,
+} from './solobrand.js';

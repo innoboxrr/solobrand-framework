@@ -164,6 +164,11 @@ dispatch, error codes and `owners.access_link` (through `@solobrand/auth`'s
 `issuePasswordResetLink`). The app gives `listOwners`, `createInvitation`, `listInvitations`,
 `revokeInvitation` and `auditAccessLink`. A subpath because it imports `@solobrand/auth` at runtime.
 
+`ownerAccess(team, { capabilities })` lists the app's other capabilities in the same manifest
+(`{ actions: door.capability(ctx) }` from `@solobrand/actions`, actions@1); they cannot replace
+`owner-access`. `claimSignedCall(db, table, id, now)` (main entry) is the one-use ledger every signed
+door shares: one `INSERT … ON CONFLICT DO NOTHING` per call id, each door its own `sb_…` table.
+
 ## Status
 
 **TERMINADO** — F8 platform, 2026-11-28.

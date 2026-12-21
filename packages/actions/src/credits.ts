@@ -2,7 +2,8 @@
  * Credits (M4, design §6): «if something costs us, it is charged in credits». What an app's END
  * USERS spend (through the app's MCP, its assistant or its flows) is paid by the app's owner, with
  * a cap per principal and per day — and an action that spends credits does not run there until its
- * cap is set (`credit_cap_missing`, and `tools/list` does not show it).
+ * cap is set (`credit_cap_missing`, and `tools/list` does not show it). Door A (`solobrand`, M10)
+ * too: per person of the workspace (the actor is part of the principal).
  *
  *   sb_action_credit_caps   action ('*' = every action that spends) → daily cap per principal, credits per call
  *   sb_action_credit_spend  principal + UTC day → credits held today
