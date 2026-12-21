@@ -229,7 +229,7 @@ export function actionsFile(app: AppSpec): GeneratedFile {
   }
   const lines: Lines = [
     GENERATED_HEADER,
-    "import { formRequestAction, type RegisteredAction } from '@solobrand/actions';",
+    importLine('@solobrand/actions', models.some((m) => m.actions.length > 0) ? ['formRequestAction'] : [], ['RegisteredAction']),
     "import type { HttpContext } from '@solobrand/http';",
     ...imports,
     '',

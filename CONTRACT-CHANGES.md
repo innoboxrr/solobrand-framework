@@ -614,3 +614,19 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   la administración de plugins `/api/plugins/*` (SB·6b, para la doc de M13).
 - Queda para la parte 2, cuando entren M10 y M11: montar en la plantilla la puerta A (`/api/solobrand/actions`,
   `actions@1` en el manifiesto) y la puerta B (`/mcp`, apagada al nacer y al clonar), y comprobar que un clon no lleva llaves.
+
+### M12 · plantilla (parte 2, sin publicar)
+
+- `sb new` nace con las dos puertas montadas en `app/routes/solobrand.ts` (archivo de la app, `// @a-mano`):
+  `GET /.well-known/solobrand.json` (`actions` + `mcp`), la puerta A `POST /api/solobrand/actions`
+  (`solobrandActions`, como uno de los `APP_MANAGERS` con fila en `users`) y la puerta B `/mcp` (`appMcp`). Las dos
+  sirven el catálogo de la app más el de sus plugins. Su `app.json` las declara en `public.routes` y en
+  `actions_exempt` con su razón, y pasa `sb verify --strict` sin hallazgos (golden).
+- La puerta B nace apagada y se apaga al clonar: el interruptor vive sólo en la D1 de la app y la plantilla no
+  lo toca. La puerta A nace sin llave (503): `SOLOBRAND_ACTIONS_KEY` la genera SoloBrand por app al desplegar
+  (P1), y ningún archivo del repo lleva un valor de llave ni de token (prueba `cli/new/doors.test.ts`).
+- **Cambio en A6** (decisión del dueño vía la padre, recomendación de 7.15/7.16): `capabilities.mcp` ya no
+  publica `enabled`. Una puerta apagada no se anuncia; SoloBrand lee el interruptor por el canal firmado.
+  `mcpCapability()` es síncrona: `{ version, endpoint, auth }`.
+- Una app existente no recibe las puertas con `sb upgrade`: se montan a mano siguiendo la doc (M13), porque su
+  `app/kernel.ts` es suyo.

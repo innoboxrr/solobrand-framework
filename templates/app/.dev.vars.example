@@ -4,3 +4,6 @@
 APP_KEY=CHANGE_ME
 # Who manages the app (activates and configures plugins): their e-mails, comma-separated.
 # APP_MANAGERS=owner@example.com
+# Door A (SoloBrand runs the app's actions, signed): SoloBrand sets it when it deploys the app. Never
+# copy it from another app or commit it; a clone gets its own. Without it the door answers 503.
+# SOLOBRAND_ACTIONS_KEY=

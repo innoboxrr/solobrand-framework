@@ -7,7 +7,14 @@
     "verify_email": false,
     "registration": "open"
   },
-  "public": { "routes": ["GET /api/health"] },
+  "public": {
+    "routes": ["GET /api/health", "GET /.well-known/solobrand.json", "POST /api/solobrand/actions", "POST /mcp", "GET /mcp", "DELETE /mcp"]
+  },
+  "actions_exempt": {
+    "POST /api/solobrand/actions": "Door A: SoloBrand signs each call; it runs declared actions through the runner",
+    "POST /mcp": "Door B: the app's MCP; it runs declared actions through the runner",
+    "DELETE /mcp": "Door B: a stateless MCP answers 405"
+  },
   "models": {
     "Service": {
       "fields": {

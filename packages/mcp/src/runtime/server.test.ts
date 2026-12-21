@@ -46,11 +46,12 @@ describe('off when the app is born (and when cloned)', () => {
       expect(await res.text()).not.toContain('tools');
     }
     const manifest = await (await w.fetch(new Request(`${APP}/.well-known/solobrand.json`))).json();
-    expect(manifest).toEqual({ capabilities: { mcp: { version: 1, endpoint: '/mcp', auth: ['token'], enabled: { team: false, customers: false } } } });
+    // Off or on, the manifest never announces the switch (SoloBrand reads it signed).
+    expect(manifest).toEqual({ capabilities: { mcp: { version: 1, endpoint: '/mcp', auth: ['token'] } } });
     await w.turn('team', true);
     const { mcpCapability } = await import('./server.js');
     const res = await w.fetch(new Request(`${APP}/.well-known/solobrand.json`));
-    expect(((await res.json()) as { capabilities: { mcp: unknown } }).capabilities.mcp).toEqual({ version: 1, endpoint: '/mcp', auth: ['token'], enabled: { team: true, customers: false } });
+    expect(((await res.json()) as { capabilities: { mcp: unknown } }).capabilities.mcp).toEqual({ version: 1, endpoint: '/mcp', auth: ['token'] });
     expect(typeof mcpCapability).toBe('function');
   });
 
