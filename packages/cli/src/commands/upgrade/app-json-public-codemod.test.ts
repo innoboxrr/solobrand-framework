@@ -8,7 +8,8 @@ import { runCodemods, type CodemodStep } from './codemods.js';
 
 const CLI = fileURLToPath(new URL('../../../', import.meta.url));
 const TPL = join(CLI, '../../templates/app');
-const TEMPLATE = readFileSync(join(TPL, 'app.json'), 'utf8');
+// The template's app.json as it stood before 0.2.0 (which adds the doors' routes by its own template change).
+const TEMPLATE = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/app-json-0.1.71.json.txt'), 'utf8');
 const OLD = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/app-json-0.1.49.json.txt'), 'utf8');
 const ROUTES = readFileSync(join(TPL, 'app/routes/api.ts'), 'utf8');
 const STEP: CodemodStep = { package: '@solobrand/cli', version: '0.1.52', module: './codemods/0.1.52-app-json-public.mjs', dir: CLI };
