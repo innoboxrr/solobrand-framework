@@ -27,7 +27,7 @@ import type { ActionDeclaration, ActionErrorCode, ActionLocale, ActionPrincipal,
 import { ACTION_ID } from './declaration.js';
 import { requestRunnerOptions, type ScreenRunnerOptions } from './http.js';
 import { actionsMessages } from './messages.js';
-import { redact, secretFieldsOf } from './redact.js';
+import { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
 import { ACTION_STATUS, createActionRunner, principalKey } from './runner.js';
 
 export const ACTIONS_DOOR_VERSION = 1;
@@ -140,8 +140,8 @@ async function readCapped(request: Request, max: number): Promise<Uint8Array | n
   return out;
 }
 
-/** The catalog's view of a declaration: only its contract, as plain data. */
-function entryOf(d: ActionDeclaration): SolobrandCatalogEntry {
+/** The catalog's view of a declaration (actions.list, and the app's MCP `tools/list`): plain data, no code. */
+export function catalogEntry(d: ActionDeclaration): SolobrandCatalogEntry {
   return {
     id: d.id,
     label: d.label,
@@ -207,6 +207,17 @@ function asUser(ctx: HttpContext, user: SolobrandActorUser): HttpContext {
   };
 }
 
+/**
+ * What leaves through door A ends in a model (SoloBrand's orb, its MCP), and there a `secret` output
+ * is never shown (SB·6): its value is tachado here. When SoloBrand can reveal one once to the person,
+ * that opens with an explicit mark; until then, never.
+ */
+function outward(result: ActionResult, decl: ActionDeclaration | undefined): ActionResult {
+  if (result.data === undefined) return result;
+  // The declared secret fields and any secret-looking key (password, token…), at any depth.
+  return { ...result, data: redact(result.data, decl === undefined ? new Set() : secretFieldsOf(decl)) };
+}
+
 export function solobrandActions(options: SolobrandActionsOptions): SolobrandActionsDoor {
   const endpoint = options.endpoint ?? ACTIONS_DOOR_ENDPOINT;
   const runnerOptionsOf = options.runnerOptions ?? requestRunnerOptions;
@@ -237,6 +248,11 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
     return { kind: 'user', id: user.id, scopes: '*', via: { kind: 'solobrand', actor: { email: actor.email, role: actor.role }, call } };
   }
 
+  /** The catalog answer, with the SHA-256 of its canonical JSON (SoloBrand re-reads only when it changes). */
+  async function catalog(id: string, actions: readonly SolobrandCatalogEntry[]): Promise<Response> {
+    return json({ v: ACTIONS_DOOR_VERSION, id, hash: await sha256Hex(canonicalJson(actions)), actions });
+  }
+
   async function list(ctx: HttpContext, id: string, body: Body, locale: ActionLocale): Promise<Response> {
     const actor = body['actor'] === undefined ? null : actorOf(body['actor']);
     if (typeof actor === 'string') return refuse(422, 'actions.invalid', { actor });
@@ -245,16 +261,16 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
     if (actor === null) {
       // The catalog itself (SoloBrand reads it after each deploy): what is reachable from here and on.
       const actions: SolobrandCatalogEntry[] = [];
-      for (const a of reachable) if (!runnerOptions.active || (await runnerOptions.active(a.declaration, ctx))) actions.push(entryOf(a.declaration));
-      return json({ id, result: { ok: true, status: 200, data: { actions } } });
+      for (const a of reachable) if (!runnerOptions.active || (await runnerOptions.active(a.declaration, ctx))) actions.push(catalogEntry(a.declaration));
+      return catalog(id, actions);
     }
     // What THIS person may run through SoloBrand (what the orb and the MCP show them).
     const user = await resolve(ctx, runnerOptions, actor);
-    if (user === null) return json({ id, result: envelope(runnerOptions, locale, 'forbidden') });
+    if (user === null) return json({ v: ACTIONS_DOOR_VERSION, id, result: envelope(runnerOptions, locale, 'forbidden') });
     const as = asUser(ctx, user);
     const runner = createActionRunner<HttpContext>({ ...runnerOptions, actions: reachable });
     const available = await runner.available({ principal: principalFor(user, actor, id), surface: 'solobrand', context: as });
-    return json({ id, result: { ok: true, status: 200, data: { actions: available.map(entryOf) } } });
+    return catalog(id, available.map(catalogEntry));
   }
 
   async function run(ctx: HttpContext, id: string, body: Body, locale: ActionLocale): Promise<Response> {
@@ -296,7 +312,7 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
           runnerOptions.onError?.(error, action);
         }
       }
-      return json({ id, result });
+      return json({ v: ACTIONS_DOOR_VERSION, id, result });
     }
 
     const as = asUser(ctx, user);
@@ -310,7 +326,7 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
       ...(typeof key === 'string' ? { idempotency_key: key } : {}),
     };
     const result = await runner.run(action, input, { principal: principalFor(user, actor, id), surface: 'solobrand', context: as, locale, ...flags });
-    return json({ id, result });
+    return json({ v: ACTIONS_DOOR_VERSION, id, result: outward(result, declared.get(action)) });
   }
 
   return {
@@ -322,7 +338,7 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
       const key = keyOf(ctx.app.env);
       if (key === null) return refuse(503, 'actions.not_configured');
       const bytes = await readCapped(ctx.request, ACTIONS_DOOR_MAX_BODY);
-      if (bytes === null) return refuse(422, 'actions.invalid', { body: 'too_large' });
+      if (bytes === null) return refuse(413, 'actions.too_large');
       let raw: string;
       try {
         raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);

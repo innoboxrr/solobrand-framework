@@ -549,8 +549,14 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   - `actor(ctx, { email, role })` lo da la app (`actorAmongOwners(team.listOwners)` para sus dueños
     activos); si responde un usuario con otro correo, se niega. El ejecutor ve a ese usuario como desde
     una sesión (`via: 'session'`, `scopes: '*'`: su política, nunca más) y `body()` vacío.
-  - Respuesta: los rechazos de la puerta (no corrió nada) son `{ error: { code, errors? } }` con códigos
-    `actions.*`; lo que contestó el ejecutor es `200 { id, result }` con el sobre de A1.
+  - Respuesta (alineada con P1, 7.18): los rechazos de la puerta (no corrió nada) son
+    `{ error: { code, errors? } }` con códigos `actions.*` (413 `actions.too_large` pasado 64 KiB);
+    `actions.list` es `200 { v: 1, id, hash, actions }` (`hash` = SHA-256 del JSON canónico del
+    catálogo; `catalogEntry(decl)` es el serializador, también para `tools/list` de M11) y
+    `actions.run` es `200 { v: 1, id, result }` con el sobre de A1.
+  - Una salida `secret` (y toda clave con forma de secreto) sale `[REDACTED]` por la puerta A: lo que
+    pasa por ella termina en un modelo (SB·6). Un «mostrar una vez» a la persona se abrirá con una
+    marca explícita cuando SoloBrand lo tenga.
   - Un actor que no es de la app deja fila en la auditoría (`forbidden`, entrada redactada).
 
 ### A6 · `mcp@1`: el MCP propio de la app (puerta B), apagado al nacer

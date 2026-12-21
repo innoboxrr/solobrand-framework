@@ -101,8 +101,12 @@ that runs **once** (`sb_actions_calls`); a retry signs a new `id` and, for a cha
   "preview": false, "confirm": true, "confirmation_id": "cf_…", "idempotency_key": "sb-…" }
 ```
 
-- `actions.list` without `actor`: the catalog (each declaration with `solobrand` in `surfaces` whose
-  plugin is on) — what SoloBrand reads after each deploy. With `actor`: only what that person may run.
+- `actions.list` → `200 { v: 1, id, hash, actions }`. Without `actor`: the catalog (each declaration
+  with `solobrand` in `surfaces` whose plugin is on, as `catalogEntry(decl)`: plain data, no code) —
+  what SoloBrand reads after each deploy; `hash` is the SHA-256 of its canonical JSON (re-read only
+  when it moves). With `actor`: only what that person may run (an actor who is not the app's:
+  `{ v, id, result }` with `forbidden`, no `actions`). Plugin actions join with the app's:
+  `solobrandActions({ actions: [...actions, ...plugins.actions], actor, runnerOptions: (ctx) => ({ ...requestRunnerOptions(ctx), active: pluginActionActive }) })`.
 - `actions.run`: runs as **the app's owner via SoloBrand**: `actor(ctx, { email, role })` must answer
   the app's ACTIVE owner or administrator with that e-mail (`actorAmongOwners` finds active owners);
   anyone else is `forbidden`, nothing runs, and the refusal is audited. The action then sees that user
@@ -113,7 +117,10 @@ that runs **once** (`sb_actions_calls`); a retry signs a new `id` and, for a cha
   `credit_cap_missing`); the audit row says `via: { kind: 'solobrand', actor, call: <id> }`.
 - **Answers.** The door's own refusals (nothing ran) are `{ error: { code, errors? } }`: 503
   `actions.not_configured`, 401 `actions.bad_signature`, 409 `actions.version`, 409 `actions.replayed`,
-  404 `actions.unknown_op`, 422 `actions.invalid` (`errors` names the field). Anything the runner
-  answered is `200 { id, result }` with the canonical envelope `{ ok, status, data?, error?, preview?,
-  confirmation_id?, replayed? }` — `result.status` is the action's, not the HTTP one.
+  413 `actions.too_large`, 404 `actions.unknown_op`, 422 `actions.invalid` (`errors` names the field).
+  Anything the runner answered is `200 { v: 1, id, result }` with the canonical envelope `{ ok, status,
+  data?, error?, preview?, confirmation_id?, replayed? }` — `result.status` is the action's, not the HTTP one.
+- **Secrets never leave**: what goes out through door A ends in a model (the orb, SoloBrand's MCP), so
+  a `secret` output field — and any secret-looking key — is `[REDACTED]` in `result.data` (SB·6). A
+  reveal-once to the person, when SoloBrand has one, will open with an explicit mark.
 - Nothing is logged: not the body, the key, the signature, the actor or the input.

@@ -72,6 +72,7 @@ export {
   ACTIONS_DOOR_MAX_BODY,
   ACTIONS_DOOR_VERSION,
   actorAmongOwners,
+  catalogEntry,
   solobrandActions,
   type SolobrandActionsCapability,
   type SolobrandActionsDoor,

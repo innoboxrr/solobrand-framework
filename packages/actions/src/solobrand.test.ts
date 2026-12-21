@@ -82,6 +82,9 @@ function actionsOf(world: World): RegisteredAction<HttpContext>[] {
       },
     }),
     defineAction<HttpContext>('coupons.create_coupon', { ...base, who: { user: true }, risk: 'safe', undone_by: 'nothing', kind: 'read' }, { handle: () => ({}) }, { plugin: 'solobrand.store.coupons' }),
+    defineAction<HttpContext>('settings.rotate_pin', { ...base, output: { pin: 'string|secret', webhook_token: 'string', open: 'boolean' }, who: { user: true }, risk: 'safe', undone_by: 'nothing', kind: 'read' }, {
+      handle: () => ({ pin: SECRET_INPUT, webhook_token: SECRET_INPUT, open: true }),
+    }),
     defineAction<HttpContext>('settings.break_settings', { ...base, who: { user: true }, risk: 'safe', undone_by: 'nothing', kind: 'read' }, {
       handle: () => {
         throw new Error(`internal detail ${SECRET_INPUT}`);
@@ -150,7 +153,7 @@ function setup(opts: { env?: Record<string, unknown>; actor?: SolobrandActionsOp
 
   let seq = 0;
   const nextId = (): string => `01JDXQ7Z8R6K3M2N4P5Q6R${String(++seq).padStart(4, '0')}`;
-  const op = async (fields: Record<string, unknown>): Promise<{ status: number; body: { id?: string; result?: ActionResult; error?: { code: string; errors?: Record<string, string> } } }> => {
+  const op = async (fields: Record<string, unknown>): Promise<{ status: number; body: { v?: number; id?: string; hash?: string; actions?: { id: string }[]; result?: ActionResult; error?: { code: string; errors?: Record<string, string> } } }> => {
     const res = await request(JSON.stringify({ v: 1, id: nextId(), ...fields }));
     return { status: res.status, body: (await res.json()) as never };
   };
@@ -220,10 +223,10 @@ describe('door A: the signature, the body and the one-use id', () => {
     const s = setup();
     const big = JSON.stringify({ v: 1, id: s.nextId(), op: 'actions.list', pad: 'x'.repeat(ACTIONS_DOOR_MAX_BODY) });
     const declared = await s.request(big, { 'Content-Length': String(big.length) });
-    expect(declared.status).toBe(422);
-    expect(await declared.json()).toEqual({ error: { code: 'actions.invalid', errors: { body: 'too_large' } } });
+    expect(declared.status).toBe(413);
+    expect(await declared.json()).toEqual({ error: { code: 'actions.too_large' } });
     const streamed = await s.request(big, {}, { stream: true });
-    expect(streamed.status).toBe(422);
+    expect(streamed.status).toBe(413);
   });
 
   it('a body that is not UTF-8 is refused as unsigned, even signed over its lossy reading', async () => {
@@ -264,7 +267,7 @@ describe('door A: the signature, the body and the one-use id', () => {
     const s = setup();
     const res = await s.request(JSON.stringify({ v: 1, id: '01JDXQ7Z8R6K3M2N4P5Q6R7S9Z', op: 'actions.run', action: 'settings.show_settings', actor: s.ana }));
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(await res.json()).toEqual({ id: '01JDXQ7Z8R6K3M2N4P5Q6R7S9Z', result: { ok: true, status: 200, data: { open: true } } });
+    expect(await res.json()).toEqual({ v: 1, id: '01JDXQ7Z8R6K3M2N4P5Q6R7S9Z', result: { ok: true, status: 200, data: { open: true } } });
   });
 });
 
@@ -272,23 +275,28 @@ describe('door A: actions.list', () => {
   it('without an actor: the catalog of what is reachable from SoloBrand and on, as declarations', async () => {
     const s = setup();
     const { body } = await s.op({ op: 'actions.list' });
-    const actions = (body.result?.data as { actions: { id: string }[] }).actions;
-    expect(actions.map((a) => a.id)).toEqual(['settings.show_settings', 'settings.update_settings', 'bookings.delete_booking', 'notes.summarize_notes', 'settings.break_settings']);
+    const actions = body.actions ?? [];
+    expect(body).toMatchObject({ v: 1, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(actions.map((a) => a.id)).toEqual(['settings.show_settings', 'settings.update_settings', 'bookings.delete_booking', 'notes.summarize_notes', 'settings.rotate_pin', 'settings.break_settings']);
     expect(actions[2]).toMatchObject({ id: 'bookings.delete_booking', risk: 'confirm', undone_by: 'irreversible', kind: 'change', input: { reason: 'string|max:80' }, label: { es: 'Acción', en: 'Action' } });
     expect(Object.keys(actions[0] ?? {})).not.toContain('handler');
     // A plugin switched on brings its actions.
     s.world.plugins.add('solobrand.store.coupons');
-    const on = (await s.op({ op: 'actions.list' })).body.result?.data as { actions: { id: string }[] };
-    expect(on.actions.map((a) => a.id)).toContain('coupons.create_coupon');
+    const on = (await s.op({ op: 'actions.list' })).body;
+    expect(on.actions?.map((a) => a.id)).toContain('coupons.create_coupon');
+    // The hash moves only when the catalog does.
+    expect(on.hash).not.toBe(body.hash);
+    s.world.plugins.clear();
+    expect((await s.op({ op: 'actions.list' })).body.hash).toBe(body.hash);
     expect(s.actorCalls).toEqual([]);
   });
 
   it("with an actor: only what that owner may run through SoloBrand (permissions, caps)", async () => {
     const s = setup();
-    const ids = async (actor: unknown) => ((await s.op({ op: 'actions.list', actor })).body.result?.data as { actions: { id: string }[] }).actions.map((a) => a.id);
-    expect(await ids(s.ana)).toEqual(['settings.show_settings', 'settings.update_settings', 'bookings.delete_booking', 'settings.break_settings']);
+    const ids = async (actor: unknown) => ((await s.op({ op: 'actions.list', actor })).body.actions ?? []).map((a) => a.id);
+    expect(await ids(s.ana)).toEqual(['settings.show_settings', 'settings.update_settings', 'bookings.delete_booking', 'settings.rotate_pin', 'settings.break_settings']);
     // Hilde is an owner without settings.manage; the metered action has no cap, so nobody sees it.
-    expect(await ids(s.hilde)).toEqual(['settings.show_settings', 'bookings.delete_booking', 'settings.break_settings']);
+    expect(await ids(s.hilde)).toEqual(['settings.show_settings', 'bookings.delete_booking', 'settings.rotate_pin', 'settings.break_settings']);
     await setCreditCap(s.db, 'notes.summarize_notes', { daily: 2, perCall: 1 }, NOW);
     expect(await ids(s.hilde)).toContain('notes.summarize_notes');
   });
@@ -296,7 +304,9 @@ describe('door A: actions.list', () => {
   it("someone who is not the app's active owner gets forbidden, and a malformed actor 422", async () => {
     const s = setup();
     for (const actor of [{ email: 'old@example.test', role: 'owner' }, { email: 'nobody@example.test', role: 'owner' }]) {
-      expect((await s.op({ op: 'actions.list', actor })).body.result).toMatchObject({ ok: false, status: 403, error: { code: 'forbidden' } });
+      const { body } = await s.op({ op: 'actions.list', actor });
+      expect(body.result).toMatchObject({ ok: false, status: 403, error: { code: 'forbidden' } });
+      expect(body.actions).toBeUndefined();
     }
     expect(await s.op({ op: 'actions.list', actor: { email: 'no-es-correo', role: 'owner' } })).toMatchObject({ status: 422, body: { error: { errors: { actor: 'email_invalid' } } } });
   });
@@ -397,6 +407,13 @@ describe('door A: actions.run', () => {
     expect((await s.run('bookings.delete_booking', { reason: 'duplicada' }, { confirm: true, confirmation_id: third })).body.result).toEqual({ ok: true, status: 200, data: { deleted: true } });
     expect((await s.run('bookings.delete_booking', { reason: 'duplicada' }, { confirm: true, confirmation_id: third })).body.result?.error?.code).toBe('confirmation_invalid');
     expect(s.world.ran).toEqual(['delete']);
+  });
+
+  it('a secret output never leaves through door A: it ends in a model (SB·6)', async () => {
+    const s = setup();
+    const { body } = await s.run('settings.rotate_pin', {});
+    expect(body.result).toEqual({ ok: true, status: 200, data: { pin: '[REDACTED]', webhook_token: '[REDACTED]', open: true } });
+    expect(JSON.stringify(body)).not.toContain(SECRET_INPUT);
   });
 
   it('a preview changes nothing', async () => {
