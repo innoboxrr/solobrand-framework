@@ -34,8 +34,9 @@ export class AuthServiceProvider implements ServiceProvider {
     const gate = app.make(authTokens.gate);
     registerPolicies(gate);
     // Who manages the app (the host's `team` part, host/team.ts, and the plugins' administration):
-    // the e-mails in APP_MANAGERS, signed in with a session. Nobody without it.
+    // the e-mails in APP_MANAGERS, VERIFIED (with open registration anyone could register a
+    // manager's e-mail first), signed in with a session. Nobody without it.
     const managers = managerEmails(app.env);
-    gate.define('team.manage', (user) => user.via === 'session' && managers.has(user.email.toLowerCase()));
+    gate.define('team.manage', (user) => user.via === 'session' && user.emailVerifiedAt !== null && managers.has(user.email.toLowerCase()));
   }
 }

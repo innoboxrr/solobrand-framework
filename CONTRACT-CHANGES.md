@@ -619,7 +619,8 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 
 - `sb new` nace con las dos puertas montadas en `app/routes/solobrand.ts` (archivo de la app, `// @a-mano`):
   `GET /.well-known/solobrand.json` (`actions` + `mcp`), la puerta A `POST /api/solobrand/actions`
-  (`solobrandActions`, como uno de los `APP_MANAGERS` con fila en `users`) y la puerta B `/mcp` (`appMcp`). Las dos
+  (`solobrandActions`, como uno de los `APP_MANAGERS` con fila en `users` y **correo verificado**: con registro
+  abierto, alguien podría registrar primero el correo de un manager, SB·6b) y la puerta B `/mcp` (`appMcp`). Las dos
   sirven el catálogo de la app más el de sus plugins. Su `app.json` las declara en `public.routes` y en
   `actions_exempt` con su razón, y pasa `sb verify --strict` sin hallazgos (golden).
 - La puerta B nace apagada y se apaga al clonar: el interruptor vive sólo en la D1 de la app y la plantilla no
@@ -628,5 +629,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Cambio en A6** (decisión del dueño vía la padre, recomendación de 7.15/7.16): `capabilities.mcp` ya no
   publica `enabled`. Una puerta apagada no se anuncia; SoloBrand lee el interruptor por el canal firmado.
   `mcpCapability()` es síncrona: `{ version, endpoint, auth }`.
+- `team.manage` de la plantilla exige también correo verificado; el codemod 0.2.0 lo corrige en las apps
+  existentes cuando la línea es la que escribió `sb new` (si no, lo avisa).
 - Una app existente no recibe las puertas con `sb upgrade`: se montan a mano siguiendo la doc (M13), porque su
   `app/kernel.ts` es suyo.
