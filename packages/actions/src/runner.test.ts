@@ -204,6 +204,16 @@ describe('gate 2 — surface', () => {
     expect((await r.run('bookings.update_settings', { open: true }, { principal: viaSoloBrand(1), surface: 'solobrand', context: ctx })).ok).toBe(true);
   });
 
+  it('the screen is a session, never a key: a key cannot call itself ui to skip a confirm (SB·6)', async () => {
+    const r = runner({ confirmations: memoryConfirmations() });
+    const keyOnUi = await r.run('bookings.delete_booking', { id: 1 }, { principal: user(1, ['bookings:write']), surface: 'ui', context: ctx });
+    expect(keyOnUi).toMatchObject({ status: 403, error: { code: 'surface_off' } });
+    expect((await r.run('bookings.delete_booking', { id: 1 }, { principal: { ...viaSoloBrand(1) }, surface: 'ui', context: ctx })).error?.code).toBe('surface_off');
+    expect(handled).toEqual([]);
+    const listed = await r.available({ principal: user(1, ['bookings:write']), surface: 'ui', context: ctx });
+    expect(listed).toEqual([]);
+  });
+
   it('the app MCP is reached with a key, never a session', async () => {
     const r = runner();
     const res = await r.run('bookings.list_bookings', {}, { principal: user(1, '*'), surface: 'mcp', context: ctx });
@@ -235,7 +245,9 @@ describe('gate 4 — the key scope (what the key can, not what the person can)',
 
   it('fails closed: an action that declares no scope cannot be run with a key at all', async () => {
     const r = runner();
-    const res = await r.run('bookings.update_settings', { open: true }, { principal: user(1, ['bookings:read', 'bookings:write']), surface: 'ui', context: ctx });
+    const noScope = defineAction<Ctx>('bookings.export_bookings', { ...base, kind: 'read', who: { permission: 'bookings.manage' }, risk: 'safe', undone_by: 'nothing' }, { handle: () => [] });
+    const strict = createActionRunner<Ctx>({ actions: [noScope], can: () => true });
+    const res = await strict.run('bookings.export_bookings', {}, { principal: user(1, ['bookings:read', 'bookings:write']), surface: 'mcp', context: ctx });
     expect(res.error?.code).toBe('key_scope');
   });
 });
@@ -370,6 +382,41 @@ describe('gate 9 — idempotency', () => {
     expect(handled).toEqual(['confirm']);
     expect((await r.run('bookings.confirm_booking', { id: 1, note: 'b' }, opts)).error?.code).toBe('idempotency_conflict');
     expect((await r.run('bookings.confirm_booking', { id: 1 }, { ...opts, idempotency_key: 'short' })).error?.code).toBe('invalid_input');
+  });
+
+  it('what is kept for a replay never carries a secret (SB·6)', async () => {
+    const r = runner({ idempotency: memoryIdempotency() });
+    const opts = { principal: user(1), surface: 'ui' as const, context: ctx, idempotency_key: 'pin-key-001' };
+    const first = await r.run('bookings.confirm_booking', { id: 1, note: 'n', pin: '4321' }, opts);
+    expect(first.ok).toBe(true);
+    const replay = await r.run('bookings.confirm_booking', { id: 1, note: 'n', pin: '4321' }, opts);
+    expect(replay.replayed).toBe(true);
+    const kept: IdempotencyEntry[] = [];
+    const leaky = createActionRunner<Ctx>({
+      actions: [defineAction<Ctx>('keys.rotate_key', { ...base, output: { secret: 'string|secret', api_token: 'string' }, who: { scope: 'keys:write' }, risk: 'safe', undone_by: 'keys.rotate_key' }, { handle: () => ({ secret: 's3cr3t-value', api_token: 'tok-value' }) })],
+      idempotency: { get: async () => null, put: async (_a, _p, _k, e) => void kept.push(e) },
+    });
+    const res = await leaky.run('keys.rotate_key', {}, { principal: user(1, ['keys:write']), surface: 'mcp', context: ctx, idempotency_key: 'rotate-0001' });
+    expect(res.data).toEqual({ secret: 's3cr3t-value', api_token: 'tok-value' }); // delivered once, to the caller
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toMatch(/s3cr3t-value|tok-value/);
+  });
+
+  it('a guest has no idempotency key and never gets a confirmation id (SB·6)', async () => {
+    const r = createActionRunner<Ctx>({
+      actions: [
+        defineAction<Ctx>('availability.hold_slot', { ...base, input: { day: 'date' }, who: { public: true }, risk: 'confirm', undone_by: 'irreversible' }, { handle: () => handled.push('hold') }),
+      ],
+      confirmations: memoryConfirmations(),
+      idempotency: memoryIdempotency(),
+    });
+    const keyed = await runner({ idempotency: memoryIdempotency() }).run('availability.check_availability', { day: '2026-12-24' }, { principal: guest, surface: 'ui', context: ctx, idempotency_key: 'guest-key-01' });
+    expect(keyed.error?.code).toBe('invalid_input');
+    const ask = await r.run('availability.hold_slot', { day: '2026-12-24' }, { principal: guest, surface: 'mcp', context: ctx });
+    expect(ask.error?.code).toBe('needs_confirmation');
+    expect(ask.confirmation_id).toBeUndefined();
+    expect((await r.run('availability.hold_slot', { day: '2026-12-24' }, { principal: guest, surface: 'mcp', context: ctx, confirm: true, confirmation_id: 'cf_any' })).error?.code).toBe('confirmation_invalid');
+    expect(handled).toEqual([]);
   });
 
   it('keys are per principal: someone else reusing my key does not get my answer', async () => {

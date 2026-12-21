@@ -391,7 +391,9 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     `idempotency_conflict`, `credit_cap_missing`, `credit_cap_reached`, `conflict`, `rate_limited`,
     `unavailable` (los tres últimos: un `AppError` de `handle` con ese sentido), `output_invalid`, `failed`.
   - Al aplicarse (M2): `confirm` en la superficie `ui` no pide un segundo paso (la persona que
-    aprieta el botón es el sí); `who` es la conjunción de lo que declara (`owner` lo cumple el
+    aprieta el botón es el sí), y por eso `ui` es **sólo sesión** (`scopes: '*'`, `via: app`): una
+    llave en `ui` es `surface_off` (SB·6). Un invitado no usa `idempotency_key` ni recibe
+    `confirmation_id` (no hay identidad a la que atarlos); `who` es la conjunción de lo que declara (`owner` lo cumple el
     `load` filtrado, `permission` el `can` de la app, `scope` la llave); una llave (`scopes` ≠ `'*'`)
     sólo corre acciones que declaran su `scope`.
   - Al aplicarse (M3): las tablas son del framework y llevan su prefijo, como `sb_owner_access_calls`:
