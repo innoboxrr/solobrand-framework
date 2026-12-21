@@ -594,7 +594,18 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     puede correr; una acción con `credits` distinto de `none` sin tope por principal y día no aparece
     y se niega (`credit_cap_missing`).
   - `/.well-known/solobrand.json` suma `capabilities.mcp = { version: 1, endpoint: '/mcp', auth:
-    ['token'], enabled: { team, customers } }`.
+    ['token'], enabled: { team, customers } }`. (Sin `enabled` desde M12 parte 2: el dueño lee el
+    interruptor firmado con `mcp.settings.get`.)
+  - **Consola del dueño (P4)**: `mcpSettingsOperations()` da `mcp.settings.get` (`{ enabled, caps,
+    missing_caps }`) y `mcp.settings.set` (`{ caps?: { '<acción>'|'*': { daily, per_call } | null },
+    enabled?: { team?, customers? } }`) como operaciones firmadas de la puerta A
+    (`solobrandActions({ …, operations })`): firma, `id` de un solo uso, dueño activo y auditoría los
+    pone la puerta. `set` valida todo antes de escribir nada (una audiencia, acción o clave desconocida
+    es `invalid_input`), escribe los topes antes que el interruptor y **nunca enciende una audiencia
+    mientras una acción del MCP que gasta créditos no tenga tope**, contando los de la misma llamada
+    (`credit_cap_missing` con `fields.missing_caps`, 403 como en el ejecutor). `customers` nunca sin `team` (7.14):
+    pedirlo solo es `conflict` (`needs_team`, 409) y apagar `team` apaga también `customers`. Apagar
+    siempre se puede.
 - **Por qué**: que la app **en sí** tenga MCP: un usuario de la app conecta su propio Claude sin
   cuenta en SoloBrand. Decisiones del dueño: apagada al nacer; primero equipo, luego clientes; tokens
   primero.

@@ -1,0 +1,187 @@
+/**
+ * The owner's console for door B, through door A (P4): `mcp.settings.get` and `mcp.settings.set`,
+ * two signed operations of `@solobrand/actions`' door (`solobrandActions({ …, operations })`). The
+ * door signs, dedupes, resolves the actor to an ACTIVE owner of the app and audits each call; these
+ * only read and write the switch (`sb_mcp_settings`) and the credit caps (`sb_action_credit_caps`).
+ *
+ *   solobrandActions({ actions, actor, operations: mcpSettingsOperations() })
+ *
+ *   mcp.settings.get {}                                    → { enabled, caps, missing_caps }
+ *   mcp.settings.set { caps?: { '<action>'|'*': { daily, per_call } | null },
+ *                      enabled?: { team?: boolean, customers?: boolean } } → the same, after
+ *
+ * `set` checks EVERYTHING before writing anything. It never turns an audience on while an action of
+ * the app's MCP that spends credits still lacks its cap — counting the caps of the same call (SB·6b,
+ * design §6) — and an unknown audience, action or key is `invalid_input`, never a partial write.
+ * `customers` is never on without `team` (7.14): turning customers on while the team is off is a
+ * `conflict`; turning the team off turns customers off too (turning off is always allowed, SB·6b).
+ * Caps are written before the switch.
+ */
+import {
+  ACTION_ID,
+  ACTION_STATUS,
+  ALL_ACTIONS,
+  CREDIT_CAP_MAX,
+  actionsMessages,
+  creditCaps,
+  setCreditCap,
+  type ActionDeclaration,
+  type ActionErrorCode,
+  type ActionResult,
+  type CreditCap,
+  type SolobrandOperation,
+  type SolobrandOperationCall,
+} from '@solobrand/actions';
+import { dbTokens, type Database } from '@solobrand/db';
+import { MCP_AUDIENCES, mcpReadiness, mcpSwitch, setMcpAudience, type McpAudience, type McpSwitch } from './settings.js';
+
+export const MCP_SETTINGS_GET = 'mcp.settings.get';
+export const MCP_SETTINGS_SET = 'mcp.settings.set';
+
+/** What both operations answer in `result.data`. */
+export interface McpSettings {
+  readonly enabled: McpSwitch;
+  /** Every cap set, by action id (`'*'`: every action without its own), in credits. */
+  readonly caps: Readonly<Record<string, { readonly daily: number; readonly per_call: number }>>;
+  /** Actions of the app's MCP that spend credits and have no cap: hidden and refused until set. */
+  readonly missing_caps: readonly string[];
+}
+
+type Fields = Record<string, string[]>;
+
+function refusal(call: SolobrandOperationCall, code: ActionErrorCode, fields?: Fields): ActionResult {
+  const key = `actions.error.${code}`;
+  const message = call.runner.translate ? call.runner.translate(call.locale, key) : (actionsMessages[call.locale][key] ?? code);
+  return { ok: false, status: ACTION_STATUS[code], error: { code, message, ...(fields !== undefined ? { fields } : {}) } };
+}
+
+function databaseOf(call: SolobrandOperationCall): Database {
+  return call.context.container.make(dbTokens.database);
+}
+
+function nowOf(call: SolobrandOperationCall): Date {
+  return call.runner.now ? call.runner.now() : call.context.app.clock.now();
+}
+
+/** Only the actions that can reach the app's MCP count for its readiness. */
+function mcpActions(call: SolobrandOperationCall): readonly ActionDeclaration[] {
+  return call.declarations.filter((d) => d.surfaces.includes('mcp'));
+}
+
+async function settingsOf(db: Database, declarations: readonly ActionDeclaration[]): Promise<McpSettings> {
+  const caps: Record<string, { daily: number; per_call: number }> = {};
+  for (const [action, cap] of Object.entries(await creditCaps(db))) Object.defineProperty(caps, action, { value: { daily: cap.daily, per_call: cap.perCall }, enumerable: true });
+  return { enabled: await mcpSwitch(db), caps, missing_caps: (await mcpReadiness(db, declarations)).missingCaps };
+}
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= CREDIT_CAP_MAX;
+
+interface Plan {
+  readonly caps: ReadonlyMap<string, CreditCap | null>;
+  readonly enabled: ReadonlyMap<McpAudience, boolean>;
+}
+
+/** The whole request, checked; nothing is written unless all of it is valid. */
+function planOf(input: Readonly<Record<string, unknown>>, declared: ReadonlySet<string>): { readonly ok: true; readonly plan: Plan } | { readonly ok: false; readonly fields: Fields } {
+  const fields: Fields = {};
+  const bad = (field: string, code: string): void => {
+    (fields[field] ??= []).push(code);
+  };
+  for (const key of Object.keys(input)) if (key !== 'caps' && key !== 'enabled') bad(key, 'unknown');
+
+  const caps = new Map<string, CreditCap | null>();
+  if (input['caps'] !== undefined) {
+    if (!isRecord(input['caps'])) bad('caps', 'not_an_object');
+    else {
+      for (const [action, value] of Object.entries(input['caps'])) {
+        const field = `caps.${action}`;
+        if (action !== ALL_ACTIONS && (!ACTION_ID.test(action) || !declared.has(action))) {
+          bad(field, 'unknown_action');
+          continue;
+        }
+        if (value === null) {
+          caps.set(action, null);
+          continue;
+        }
+        if (!isRecord(value) || Object.keys(value).some((k) => k !== 'daily' && k !== 'per_call')) {
+          bad(field, 'invalid');
+          continue;
+        }
+        const { daily, per_call: perCall } = value;
+        if (!isCount(daily) || !isCount(perCall) || perCall > daily) {
+          bad(field, 'out_of_range');
+          continue;
+        }
+        caps.set(action, { daily, perCall });
+      }
+    }
+  }
+
+  const enabled = new Map<McpAudience, boolean>();
+  if (input['enabled'] !== undefined) {
+    if (!isRecord(input['enabled'])) bad('enabled', 'not_an_object');
+    else {
+      for (const [audience, on] of Object.entries(input['enabled'])) {
+        // An unknown audience never turns anything on (a typo must not open the door).
+        if (!(MCP_AUDIENCES as readonly string[]).includes(audience)) bad(`enabled.${audience}`, 'unknown_audience');
+        else if (typeof on !== 'boolean') bad(`enabled.${audience}`, 'not_a_boolean');
+        else enabled.set(audience as McpAudience, on);
+      }
+    }
+  }
+  return Object.keys(fields).length > 0 ? { ok: false, fields } : { ok: true, plan: { caps, enabled } };
+}
+
+/** The actions of the app's MCP that would still spend credits without a cap once `plan` is written. */
+async function missingAfter(db: Database, declarations: readonly ActionDeclaration[], plan: Plan): Promise<string[]> {
+  const caps = new Set(Object.keys(await creditCaps(db)));
+  for (const [action, cap] of plan.caps) {
+    if (cap === null) caps.delete(action);
+    else caps.add(action);
+  }
+  if (caps.has(ALL_ACTIONS)) return [];
+  return declarations
+    .filter((d) => d.credits !== 'none' && !caps.has(d.id))
+    .map((d) => d.id)
+    .sort();
+}
+
+/** `mcp.settings.get` and `mcp.settings.set`, for `solobrandActions({ operations })`. */
+export function mcpSettingsOperations(): Readonly<Record<string, SolobrandOperation>> {
+  return Object.freeze({
+    [MCP_SETTINGS_GET]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
+      const extra = Object.keys(call.input);
+      if (extra.length > 0) return refusal(call, 'invalid_input', Object.fromEntries(extra.map((k) => [k, ['unknown']])));
+      return { ok: true, status: 200, data: await settingsOf(databaseOf(call), mcpActions(call)) };
+    },
+
+    [MCP_SETTINGS_SET]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
+      const db = databaseOf(call);
+      const declarations = mcpActions(call);
+      const checked = planOf(call.input, new Set(call.declarations.map((d) => d.id)));
+      if (!checked.ok) return refusal(call, 'invalid_input', checked.fields);
+      const valid = checked.plan;
+
+      // customers only with team: asking for it alone is a conflict; the team off takes customers with it.
+      const current = await mcpSwitch(db);
+      const team = valid.enabled.get('team') ?? current.team;
+      if (!team && valid.enabled.get('customers') === true) return { ...refusal(call, 'conflict', { 'enabled.customers': ['needs_team'] }), data: await settingsOf(db, declarations) };
+      const enabled = new Map(valid.enabled);
+      if (!team && current.customers) enabled.set('customers', false);
+
+      // Never on while something that spends would run uncapped (counting this call's caps).
+      const turningOn = [...valid.enabled.values()].some((on) => on);
+      if (turningOn) {
+        const missing = await missingAfter(db, declarations, valid);
+        if (missing.length > 0) return { ...refusal(call, 'credit_cap_missing', { missing_caps: missing }), data: await settingsOf(db, declarations) };
+      }
+
+      const now = nowOf(call);
+      for (const [action, cap] of valid.caps) await setCreditCap(db, action, cap, now);
+      // Off before on: the switch is never, even for a moment, wider than what was asked.
+      for (const [audience, on] of [...enabled].sort(([, a], [, b]) => Number(a) - Number(b))) await setMcpAudience(db, audience, on, now);
+      return { ok: true, status: 200, data: await settingsOf(db, declarations) };
+    },
+  });
+}

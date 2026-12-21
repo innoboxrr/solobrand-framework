@@ -184,14 +184,24 @@ import { plugins } from './plugins.generated.js';
 const mcp = appMcp({ actions: [...actions, ...plugins.actions], name: 'bookings' });
 router.post('/mcp', (ctx) => mcp.handle(ctx));
 router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a stateless server
-// /.well-known/solobrand.json → capabilities.mcp = await mcpCapability(ctx)
+// /.well-known/solobrand.json, composed by owner-access with door A (@solobrand/actions):
+const door = solobrandActions({ actions, actor, operations: mcpSettingsOperations() });
+const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capability(ctx), mcp: mcpCapability() }) });
 ```
 
 - **Off when the app is born.** The switch lives in the app's D1 (`sb_mcp_settings`), one per
   audience: `team` (the app's users and managers) and `customers` (its buyers). Both off by default
-  and in every clone (its D1 is new). Off for everyone ⇒ `/mcp` is a 404. The owner turns it on
-  from SoloBrand's console (P4) with `setMcpAudience(db, 'team', true)`; `mcpReadiness(db,
-  declarations)` lists the actions that spend credits and still have no cap.
+  and in every clone (its D1 is new). Off for everyone ⇒ `/mcp` is a 404, and the manifest never
+  says whether it is on (`capabilities.mcp` = `{ version, endpoint, auth }`). The owner turns it on
+  from SoloBrand's console (P4) through door A's signed operations, `mcpSettingsOperations()`:
+  `mcp.settings.get` → `{ enabled, caps, missing_caps }`; `mcp.settings.set { caps?, enabled? }`
+  checks everything before writing anything, writes caps before the switch, and **never turns an
+  audience on while an action of the MCP that spends credits lacks its cap** (counting the caps of the
+  same call: `credit_cap_missing` with `fields.missing_caps`); an unknown audience, action or key is
+  `invalid_input`. `customers` is never on without `team`: asking for it alone is a `conflict`
+  (`fields['enabled.customers'] = ['needs_team']`) and turning the team off turns customers off too
+  (turning off is always allowed). Each call is signed, one-use, made by an active owner and audited by door A.
+  (`setMcpAudience`, `mcpReadiness` and `setCreditCap` are the functions underneath.)
 - **The team is membership, not a `users` row.** With open registration anyone has a row; a user
   is on the team only when the gate grants them `mcp.team` (define it in AuthServiceProvider, e.g.
   from your roles: `gate.define('mcp.team', (u) => …)` — it is asked about the person, the key's
