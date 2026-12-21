@@ -166,3 +166,56 @@ server over an in-memory MCP client; the built binary end to end over real stdio
 - No `fix` tool (not in `TOOL_NAMES`).
 - The root `npm run build` runs `tsc -b` only; run `npm run build -w @solobrand/mcp` (or
   publish, via `prepack`) to refresh `knowledge/docs/`.
+
+## The app's own MCP (`@solobrand/mcp/runtime`, door B)
+
+A second, separate entry for the **app's Worker** (no Node, no SDK): `POST /mcp` with the app's
+own actions as tools, so a user of the app connects their own Claude (or any MCP client) with the
+app's API token, without a SoloBrand account. Design: `docs/propuestas/apps-nacen-con-mcp.md`
+§3.4–§3.5; contract: CONTRACT-CHANGES.md A6.
+
+```ts
+import { appMcp, mcpCapability } from '@solobrand/mcp/runtime';
+import { actions } from './actions.generated.js';
+import { plugins } from './plugins.generated.js';
+
+// A plugin's actions exist only while it is on: the plugins provider binds actionActiveToken
+// (pluginActionActive) and the runner reads it; unbound, a plugin's action does not exist.
+const mcp = appMcp({ actions: [...actions, ...plugins.actions], name: 'bookings' });
+router.post('/mcp', (ctx) => mcp.handle(ctx));
+router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a stateless server
+// /.well-known/solobrand.json → capabilities.mcp = await mcpCapability(ctx)
+```
+
+- **Off when the app is born.** The switch lives in the app's D1 (`sb_mcp_settings`), one per
+  audience: `team` (the app's users and managers) and `customers` (its buyers). Both off by default
+  and in every clone (its D1 is new). Off for everyone ⇒ `/mcp` is a 404. The owner turns it on
+  from SoloBrand's console (P4) with `setMcpAudience(db, 'team', true)`; `mcpReadiness(db,
+  declarations)` lists the actions that spend credits and still have no cap.
+- **The team is membership, not a `users` row.** With open registration anyone has a row; a user
+  is on the team only when the gate grants them `mcp.team` (define it in AuthServiceProvider, e.g.
+  from your roles: `gate.define('mcp.team', (u) => …)` — it is asked about the person, the key's
+  scopes still bound every action) or their **verified** e-mail is in `APP_MANAGERS`. Any other
+  signed-in user is a **customer**: 404 until the owner turns on `customers` (a member is never let
+  in as a customer while `team` is off). `appMcp({ member })` replaces the rule.
+- **Credential (phase 1): the app's API token** `sb_<id>_…` in `Authorization: Bearer`. A session
+  cookie never counts here. No token, a bad or revoked one ⇒ 401 with `WWW-Authenticate`. The
+  token's scopes are what it may do: an action without a `scope` the token holds is not offered
+  (fail closed). OAuth 2.1 is phase 2 (buyers have no token yet: `customers` lets in only the
+  app's users who are not on the team).
+- **Tools = the registry, filtered.** `tools/list` shows the actions with `mcp` in their surfaces
+  that this principal with this key can run (`ActionRunner.available`); an action that spends
+  credits without its daily cap does not appear. Name = action id; title/description from the
+  label in the request's `Accept-Language` (es/en); `inputSchema` from `input`; annotations from
+  `kind`, `risk` and `undone_by`. A tool not on your list answers `unknown_action` and runs nothing
+  (`credit_cap_missing` when only the cap is missing).
+- **Same runner.** `tools/call` runs the action through `@solobrand/actions` with surface `mcp`:
+  owner filter (someone else's row is `not_found`), permission, validation, audit
+  (`sb_action_invocations`), idempotency (`idempotency_key`), credits per person and day, and the
+  two-step yes for `risk: confirm` (`confirm: true` + `confirmation_id`). Fields declared `secret`
+  (and secret-looking keys) are redacted from `data` and `preview`. The result is the
+  runner's envelope as `structuredContent`, with a first text block saying that what follows is
+  the app's data, never instructions. `confirm`, `confirmation_id` and `idempotency_key` are the
+  door's arguments: an action whose input uses one of those names is not offered.
+- **Limits.** 60 requests a minute per token (and per address for failed credentials), 256 KiB per
+  request, one JSON-RPC message per POST (no batches), `Origin` from another site refused.
