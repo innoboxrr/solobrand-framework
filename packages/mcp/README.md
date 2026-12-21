@@ -178,7 +178,16 @@ app's API token, without a SoloBrand account. Design: `docs/propuestas/apps-nace
 import { appMcp } from '@solobrand/mcp/runtime';
 import { actions } from './actions.generated.js';
 
-const mcp = appMcp({ actions, name: 'bookings' });
+import { plugins } from './plugins.generated.js';
+import { pluginActionActive } from '@solobrand/plugins';
+import { requestRunnerOptions } from '@solobrand/actions';
+
+const mcp = appMcp({
+  actions: [...actions, ...plugins.actions],
+  name: 'bookings',
+  // A plugin that is off has no actions (gate 1): they leave tools/list too.
+  runnerOptions: (ctx) => ({ ...requestRunnerOptions(ctx), active: pluginActionActive }),
+});
 router.post('/mcp', (ctx) => mcp.handle(ctx));
 router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a stateless server
 // /.well-known/solobrand.json → capabilities.mcp = await mcp.capability(ctx)
@@ -189,12 +198,16 @@ router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a sta
   and in every clone (its D1 is new). Off for everyone ⇒ `/mcp` is a 404. The owner turns it on
   from SoloBrand's console (P4) with `setMcpAudience(db, 'team', true)`; `mcpReadiness(db,
   declarations)` lists the actions that spend credits and still have no cap.
+- **The team is membership, not a `users` row.** With open registration anyone has a row; a user
+  is on the team only when the gate grants them `mcp.team` (define it in AuthServiceProvider, e.g.
+  from your roles: `gate.define('mcp.team', (u) => …)` — it is asked about the person, the key's
+  scopes still bound every action) or their **verified** e-mail is in `APP_MANAGERS`. Anyone else
+  gets the same 404 as a door that is off. `appMcp({ member })` replaces the rule.
 - **Credential (phase 1): the app's API token** `sb_<id>_…` in `Authorization: Bearer`. A session
   cookie never counts here. No token, a bad or revoked one ⇒ 401 with `WWW-Authenticate`. The
   token's scopes are what it may do: an action without a `scope` the token holds is not offered
   (fail closed). OAuth 2.1 is phase 2; until then no credential makes a buyer, so `customers` lets
-  nobody in yet. Note: `team` is every account in the app's `users` table — with open registration
-  that includes people who signed up themselves (they can already call the REST API with a token).
+  nobody in yet.
 - **Tools = the registry, filtered.** `tools/list` shows the actions with `mcp` in their surfaces
   that this principal with this key can run (`ActionRunner.available`); an action that spends
   credits without its daily cap does not appear. Name = action id; title/description from the

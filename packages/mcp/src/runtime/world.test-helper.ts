@@ -138,8 +138,8 @@ export interface World {
   readonly kernel: Kernel;
   readonly db: ReturnType<typeof sqlite>;
   readonly mcp: AppMcp;
-  /** A user with a password and an API token with these scopes. */
-  user(email: string, scopes: readonly string[]): Promise<{ id: number; token: string }>;
+  /** A user with a password and an API token with these scopes; on the team unless `member: false`. */
+  user(email: string, scopes: readonly string[], options?: { member?: boolean; verified?: boolean }): Promise<{ id: number; token: string }>;
   turn(audience: McpAudience, on: boolean): Promise<void>;
   cap(action: string, daily: number, perCall: number): Promise<void>;
   /** A POST /mcp with one JSON-RPC message (or any body), with a token. */
@@ -148,13 +148,13 @@ export interface World {
   fetch(request: Request): Promise<Response>;
 }
 
-export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions'] } = {}): Promise<World> {
+export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; env?: Record<string, unknown> } = {}): Promise<World> {
   const database = sqlite();
   await createMigrator(database, authMigrations).migrate();
   await database.execute('CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, body TEXT NOT NULL)');
   const clock = fakeClock('2026-12-21T10:00:00.000Z');
   const app = createApplication({
-    env: { APP_URL: APP },
+    env: { APP_URL: APP, ...options.env },
     clock,
     providers: [authProvider({ tokens: { scopes: ['notes:read', 'notes:write', 'notes:delete'] }, passwords: { iterations: 10_000 } })],
   });
@@ -171,6 +171,9 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
     },
   });
   await app.boot();
+  // The app's own rule for who is on the team (its roles): here, a set of e-mails.
+  const members = new Set<string>();
+  app.make(authTokens.gate).define('mcp.team', (u) => members.has(u.email));
   const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
   const fetch = (request: Request): Promise<Response> => kernel.fetch(request, {}, execution);
 
@@ -180,10 +183,12 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
     db: database,
     mcp,
     fetch,
-    async user(email, scopes) {
+    async user(email, scopes, opts = {}) {
       const accounts = app.make(authTokens.accounts);
       const created = await accounts.register({ email, password: PASSWORD });
       if (!created.ok) throw new Error('register failed');
+      if (opts.member !== false) members.add(email);
+      if (opts.verified === true) await database.execute('UPDATE users SET email_verified_at = ? WHERE id = ?', ['2026-12-21T09:00:00.000Z', created.value.id]);
       const issued = await app.make(authTokens.tokens).issue(created.value.id, 'claude', scopes);
       if (!issued.ok) throw new Error('token failed');
       return { id: created.value.id, token: issued.value.plainText };

@@ -83,6 +83,39 @@ describe('off when the app is born (and when cloned)', () => {
   });
 });
 
+describe('the team is membership, never «has a users row» (SB·6)', () => {
+  it('someone who signed up on their own gets a 404 even with a valid token and the team on', async () => {
+    const { w, ana } = await team();
+    const stranger = await w.user('stranger@example.test', READ_WRITE, { member: false });
+    expect((await w.rpc(stranger.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(404);
+    expect((await w.rpc(ana.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(200);
+  });
+
+  it("a manager (APP_MANAGERS) is on the team only with a verified e-mail: an unverified account could be someone else's", async () => {
+    const w = await world({ env: { APP_MANAGERS: 'Boss@Example.test, other@example.test' } });
+    await w.turn('team', true);
+    const unverified = await w.user('boss@example.test', READ_WRITE, { member: false });
+    expect((await w.rpc(unverified.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(404);
+    const verified = await w.user('other@example.test', READ_WRITE, { member: false, verified: true });
+    expect((await w.rpc(verified.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(200);
+  });
+});
+
+describe('member: the app replaces the team rule', () => {
+  it('its own check decides, and still only for the team audience', async () => {
+    const { appMcp } = await import('./server.js');
+    const w = await world();
+    const ana = await w.user('ana@example.test', READ_WRITE);
+    await w.turn('team', true);
+    const strict = appMcp({ actions: notesActions(), name: 'notes', member: (_ctx, user) => user.email.endsWith('@staff.test') });
+    const req = (): Request => new Request(`${APP}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ana.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
+    const { createKernel } = await import('@solobrand/http');
+    const kernel = createKernel({ app: w.app, routes: (r) => r.post('/mcp', (ctx) => strict.handle(ctx)) });
+    const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
+    expect((await kernel.fetch(req(), {}, execution)).status).toBe(404);
+  });
+});
+
 describe('the credential: an sb_ API token, nothing else', () => {
   it('no token, a bad one, a revoked one → 401 with WWW-Authenticate; a session cookie never counts', async () => {
     const { w, ana } = await team();

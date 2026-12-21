@@ -5,6 +5,8 @@
 export {
   appMcp,
   audienceOf,
+  teamMember,
+  MCP_TEAM_ABILITY,
   MCP_ENDPOINT,
   MCP_MAX_BODY,
   MCP_PROTOCOL_VERSIONS,

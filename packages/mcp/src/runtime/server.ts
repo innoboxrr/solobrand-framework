@@ -17,7 +17,10 @@
  *   2 Origin: a browser page from another site is refused (DNS rebinding)
  *   3 the credential: ONLY an API token `sb_<id>_…` (Authorization: Bearer). A session cookie never
  *     counts here (fase 2 adds the app's own OAuth). Bad or missing → 401 with WWW-Authenticate.
- *   4 the audience: a user is `team`, a buyer `customers`; that audience off → 404
+ *   4 the audience: a user is `team`, a buyer `customers`; that audience off → 404. Having a row in
+ *     `users` is NOT being on the team (with open registration anyone has one, SB·6): a user is on
+ *     the team only when the gate grants `mcp.team` (the app defines it, e.g. from its roles) or
+ *     their VERIFIED e-mail is in APP_MANAGERS (the app's managers). Anyone else → 404.
  *   5 the rate: 60 requests per minute per token (and 60 failed credentials per minute per address)
  *   6 JSON-RPC: initialize, ping, tools/list, tools/call (+ notifications, answered 202)
  *
@@ -37,9 +40,9 @@ import {
   type RegisteredAction,
   type ScreenRunnerOptions,
 } from '@solobrand/actions';
-import { authGuards, Throttle } from '@solobrand/auth';
+import { authGuards, authTokens, Throttle } from '@solobrand/auth';
 import { dbTokens, type Database } from '@solobrand/db';
-import type { HttpContext } from '@solobrand/http';
+import type { HttpContext, Principal } from '@solobrand/http';
 import { MCP_OFF, mcpSwitch, type McpAudience, type McpSwitch } from './settings.js';
 import { MCP_RESERVED_ARGUMENTS, offerable, toolOf } from './tools.js';
 
@@ -49,6 +52,8 @@ export const MCP_ENDPOINT = '/mcp';
 export const MCP_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 export const MCP_MAX_BODY = 256 * 1024;
 export const MCP_RATE_PER_MINUTE = 60;
+/** The gate ability that puts a user on the team for the app's MCP (the app defines it; denied by default). */
+export const MCP_TEAM_ABILITY = 'mcp.team';
 
 export interface McpCapability {
   readonly version: number;
@@ -70,6 +75,8 @@ export interface AppMcpOptions {
   runnerOptions?(ctx: HttpContext): ScreenRunnerOptions;
   /** Requests per minute per token (default 60). */
   readonly ratePerMinute?: number;
+  /** Whether a signed-in user is on the app's team (default: `teamMember`). Never «has a users row». */
+  member?(ctx: HttpContext, user: Principal): boolean | Promise<boolean>;
 }
 
 export interface AppMcp {
@@ -104,6 +111,27 @@ export function audienceOf(principal: Pick<ActionPrincipal, 'kind'>): McpAudienc
   if (principal.kind === 'user') return 'team';
   if (principal.kind === 'buyer') return 'customers';
   return null;
+}
+
+/** The e-mails in APP_MANAGERS (comma-separated), lowercased: the app's managers. */
+function managers(env: Readonly<Record<string, unknown>>): ReadonlySet<string> {
+  const raw = typeof env['APP_MANAGERS'] === 'string' ? env['APP_MANAGERS'] : '';
+  return new Set(raw.split(',').map((e) => e.trim().toLowerCase()).filter((e) => e !== ''));
+}
+
+/**
+ * The default team check: the gate grants `mcp.team` to the person, or the user's e-mail is VERIFIED and listed
+ * in APP_MANAGERS (`team.manage` itself is session-only, so a key never passes it; an unverified
+ * account with a manager's e-mail could have been registered by someone else).
+ */
+export async function teamMember(ctx: HttpContext, user: Principal): Promise<boolean> {
+  if (user.emailVerifiedAt !== null && managers(ctx.app.env).has(user.email.toLowerCase())) return true;
+  if (!ctx.container.has(authTokens.gate)) return false;
+  // Membership is the PERSON's, not the key's: the gate is asked about the person (a key on an
+  // ability without a scope is always refused there). What the key may DO is still only its scopes,
+  // checked by every action.
+  const person: Principal = { id: user.id, email: user.email, emailVerifiedAt: user.emailVerifiedAt, via: 'session', scopes: '*' };
+  return ctx.container.make(authTokens.gate).allows(person, MCP_TEAM_ABILITY);
 }
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -300,6 +328,8 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       // 4. Its audience must be on.
       const audience = audienceOf(principal);
       if (audience === null || !on[audience]) return refuse(404, 'not_found');
+      // A row in `users` is not the team: membership is the app's to grant (SB·6).
+      if (audience === 'team' && !(await (options.member ?? teamMember)(ctx, user))) return refuse(404, 'not_found');
 
       // Stateless: one POST, one JSON-RPC message. No stream to open, no session to end.
       if (ctx.request.method !== 'POST') return refuse(405, 'method_not_allowed', { Allow: 'POST' });

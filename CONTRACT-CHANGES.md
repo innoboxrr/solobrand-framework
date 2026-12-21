@@ -553,7 +553,10 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   `@solobrand/mcp/runtime` (sin Node ni SDK; el paquete suma `actions`, `auth`, `db` y `http`). Orden:
   interruptor (todo apagado ⇒ 404) → `Origin` de otro sitio ⇒ 403 → **sólo** token `sb_` (una cookie
   de sesión nunca cuenta; 401 con `WWW-Authenticate`) → la audiencia del principal encendida (si no,
-  404) → 60 peticiones/min por token (y por dirección para credenciales fallidas) → JSON-RPC (un
+  404) → para `team`, **pertenencia real** (SB·6): el gate concede `mcp.team` a la persona (la app lo
+  define con sus roles) o su correo **verificado** está en `APP_MANAGERS`; una fila en `users` no
+  basta (con registro abierto cualquiera la tiene) y quien no pertenece recibe el mismo 404; se
+  reemplaza con `appMcp({ member })` → 60 peticiones/min por token (y por dirección para credenciales fallidas) → JSON-RPC (un
   mensaje por POST, sin lotes; ≤ 256 KiB; `GET`/`DELETE` ⇒ 405). Interruptor: `mcpSwitch`,
   `setMcpAudience(db, 'team'|'customers', on)` (una fila que falta o ilegible = apagado) y
   `mcpReadiness(db, declaraciones)` (acciones con créditos sin tope, para la consola de P4). Una
