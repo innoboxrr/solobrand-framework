@@ -4,7 +4,7 @@
  * plugin.json, coded in the app entry, served by the action runner — on the screen through the
  * route the provider mounts, and on every other surface only while the plugin is on.
  */
-import { ACTION_INVOCATIONS_TABLE, createActionRunner, requestRunnerOptions, type ActionPrincipal, type ActionSpec, type ScreenRunnerOptions } from '@solobrand/actions';
+import { ACTION_INVOCATIONS_TABLE, adaptedAction, createActionRunner, defineAction, requestRunnerOptions, setCreditCap, type ActionPrincipal, type ActionSpec, type ScreenRunnerOptions } from '@solobrand/actions';
 import { AppError, createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { createDatabase, dbTokens } from '@solobrand/db';
 import { createKernel, type HttpContext, type Kernel, type Middleware } from '@solobrand/http';
@@ -37,7 +37,7 @@ const trackOrder: ActionSpec = {
   who: { buyer: true },
   risk: 'safe',
   undone_by: 'nothing',
-  route: 'GET /api/buyer/orders/:code/track',
+  route: 'GET /api/buyer/orders/track',
 };
 const listOrders: ActionSpec = { label: { es: 'Listar pedidos', en: 'List orders' }, kind: 'read', who: { permission: 'orders.manage', scope: 'orders:read' }, risk: 'safe', undone_by: 'nothing' };
 
@@ -64,7 +64,7 @@ const checkCoupon: ActionSpec = {
   who: { public: true },
   risk: 'safe',
   undone_by: 'nothing',
-  route: 'GET /api/public/coupons/:code',
+  route: 'GET /api/public/coupons/check',
 };
 
 function ordersManifest(patch: Partial<PluginManifest> = {}): PluginManifest {
@@ -77,6 +77,21 @@ function ordersManifest(patch: Partial<PluginManifest> = {}): PluginManifest {
 }
 const couponsManifest = (): PluginManifest =>
   plugin(COUPONS, { permissions: ['coupons.manage'], actions: { 'coupons.create_coupon': createCoupon, 'coupons.archive_coupon': archiveCoupon, 'coupons.check_coupon': checkCoupon } });
+
+const AI_SEARCH = 'solobrand.ecommerce.ai-search';
+const searchProducts: ActionSpec = {
+  label: { es: 'Buscar productos', en: 'Search products' },
+  kind: 'read',
+  input: { q: 'string|max:80' },
+  who: { buyer: true },
+  risk: 'safe',
+  undone_by: 'nothing',
+  credits: 'metered',
+  services: ['ai.search'],
+  route: 'GET /api/buyer/search',
+};
+const aiSearchManifest = (): PluginManifest => plugin(AI_SEARCH, { services: ['ai.search'], actions: { 'ai_search.search_products': searchProducts } });
+const aiSearchEntry = defineAppPlugin({ actions: { 'ai_search.search_products': pluginAction({ handle: (_call, input) => ({ q: input['q'], hits: [] }) }) } });
 
 const json = (m: unknown): unknown => JSON.parse(JSON.stringify(m)) as unknown;
 
@@ -165,9 +180,14 @@ describe('plugin.json → actions (A4)', () => {
       'plugins.manifest.action_event actions.orders.refund_order.events',
     ]);
     const search: ActionSpec = { label: { es: 'Buscar', en: 'Search' }, kind: 'read', input: { q: 'string|max:80' }, who: { public: true }, risk: 'safe', undone_by: 'nothing', credits: 'metered', services: ['ai.search'] };
-    expect(issuesOf(plugin('solobrand.ecommerce.ai-search', { actions: { 'ai_search.search_products': search } }))).toEqual(['plugins.manifest.action_service actions.ai_search.search_products.services']);
+    expect(issuesOf(plugin('solobrand.ecommerce.ai-search', { actions: { 'ai_search.search_products': search } }))).toEqual([
+      'plugins.manifest.action_service actions.ai_search.search_products.services',
+      'plugins.manifest.action_public_credits actions.ai_search.search_products.credits',
+    ]);
     // A module with `-`: its id uses `_`, its permission keeps the module as plugin.json writes it.
     expect(issuesOf(plugin('solobrand.ecommerce.ai-search', { services: ['ai.search'], permissions: ['ai-search.manage'], actions: { 'ai_search.search_products': { ...search, who: { permission: 'ai-search.manage' } } } }))).toEqual([]);
+    // For buyers (with their daily cap) it is fine.
+    expect(issuesOf(plugin('solobrand.ecommerce.ai-search', { services: ['ai.search'], actions: { 'ai_search.search_products': { ...search, who: { buyer: true } } } }))).toEqual([]);
   });
 
   it('a route is the screen’s: under /api, never a GET that writes, and where its `who` can reach it', () => {
@@ -182,6 +202,7 @@ describe('plugin.json → actions (A4)', () => {
     expect(at('POST /api/buyer/coupons')).toEqual(['plugins.manifest.action_route_buyer actions.coupons.create_coupon.route']);
     expect(at('POST /api/coupons', { who: { buyer: true } })).toEqual(['plugins.manifest.action_route_buyer actions.coupons.create_coupon.route']);
     expect(at('POST /api/buyer/coupons', { who: { buyer: true } })).toEqual([]);
+    expect(at('POST /api/coupons/:code/redeem')).toEqual(['plugins.manifest.action_route_params actions.coupons.create_coupon.route']);
     expect(at('POST /api/coupons/archive', { record: 'Coupon' })).toEqual(['plugins.manifest.action_route_record actions.coupons.create_coupon.route']);
     const twice = plugin(COUPONS, { permissions: ['coupons.manage'], actions: { 'coupons.create_coupon': createCoupon, 'coupons.archive_coupon': { ...archiveCoupon, route: 'POST /api/coupons' } } });
     expect(issuesOf(twice)).toEqual(['plugins.manifest.action_route_record actions.coupons.archive_coupon.route', 'plugins.manifest.action_route_duplicate actions.coupons.archive_coupon.route']);
@@ -249,7 +270,14 @@ const TEAM: Readonly<Record<number, readonly string[]>> = { 1: ['orders.refund',
 
 async function boot(options: { buyer?: boolean } = {}) {
   const entries = storeEntries();
-  const set: PluginSet = definePlugins({ context, plugins: [{ manifest: json(ordersManifest()), app: entries.orders }, { manifest: json(couponsManifest()), app: entries.coupons }] });
+  const set: PluginSet = definePlugins({
+    context,
+    plugins: [
+      { manifest: json(ordersManifest()), app: entries.orders },
+      { manifest: json(couponsManifest()), app: entries.coupons },
+      { manifest: json(aiSearchManifest()), app: aiSearchEntry },
+    ],
+  });
   const runner = (ctx: HttpContext): ScreenRunnerOptions => ({ ...requestRunnerOptions(ctx),  can: (p: ActionPrincipal, permission: string) => p.id !== null && (TEAM[p.id] ?? []).includes(permission), emit: async () => {} });
   const kernel = (env: Record<string, unknown>): { kernel: Kernel; app: Application } => {
     const app = createApplication({
@@ -286,7 +314,7 @@ describe('the routes of a plugin’s actions go through the runner', () => {
   it('off, the plugin’s action routes are a 404, like the rest of its routes', async () => {
     const { t } = await boot();
     expect((await t.request('/api/coupons', as(1, { code: 'NAVIDAD', percent: 20 }))).status).toBe(404);
-    expect((await t.request('/api/public/coupons/NAVIDAD')).status).toBe(404);
+    expect((await t.request('/api/public/coupons/check?code=NAVIDAD')).status).toBe(404);
   });
 
   it('on, the team member with the permission creates a coupon — and it leaves its audit row', async () => {
@@ -330,11 +358,11 @@ describe('the routes of a plugin’s actions go through the runner', () => {
     expect(state.handled).toEqual(['ui']);
   });
 
-  it('a public action answers a guest, with the route’s params as its input', async () => {
+  it('a public action answers a guest, its query as the input', async () => {
     const { t } = await boot();
     await t.app.make(pluginsToken).activate(COUPONS);
     await t.request('/api/coupons', as(1, { code: 'NAVIDAD', percent: 20 }));
-    const res = await t.request('/api/public/coupons/NAVIDAD?code=OTHER');
+    const res = await t.request('/api/public/coupons/check?code=NAVIDAD');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { code: 'NAVIDAD', valid: true } });
   });
@@ -342,21 +370,62 @@ describe('the routes of a plugin’s actions go through the runner', () => {
   it('a buyer action answers the app’s buyer; with no buyer (or no way to know one) it is a 401', async () => {
     const withBuyers = await boot({ buyer: true });
     await withBuyers.t.app.make(pluginsToken).activate(ORDERS);
-    const res = await withBuyers.t.request('/api/buyer/orders/AB12/track', { headers: { 'x-buyer': '7' } });
+    const res = await withBuyers.t.request('/api/buyer/orders/track?code=AB12', { headers: { 'x-buyer': '7' } });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { code: 'AB12', buyer: 7, kind: 'buyer' } });
-    expect((await withBuyers.t.request('/api/buyer/orders/AB12/track')).status).toBe(401);
+    expect((await withBuyers.t.request('/api/buyer/orders/track?code=AB12')).status).toBe(401);
     const without = await boot();
     await without.t.app.make(pluginsToken).activate(ORDERS);
-    expect((await without.t.request('/api/buyer/orders/AB12/track', { headers: { 'x-buyer': '7' } })).status).toBe(401);
+    expect((await without.t.request('/api/buyer/orders/track?code=AB12', { headers: { 'x-buyer': '7' } })).status).toBe(401);
   });
 
-  it('the route handler says which action it adapts (Router.routes(), CONTRACT-CHANGES A3)', () => {
+  it('a buyer spends the owner’s credits only under a daily cap: none set, the screen route refuses (SB·6)', async () => {
+    const { t } = await boot({ buyer: true });
+    await t.app.make(pluginsToken).activate(AI_SEARCH);
+    const asBuyer = { headers: { 'x-buyer': '7', 'Accept-Language': 'en' } };
+    const missing = await t.request('/api/buyer/search?q=zapatos', asBuyer);
+    expect(missing.status).toBe(403);
+    expect(await missing.json()).toMatchObject({ code: 'credit_cap_missing' });
+    const db = t.app.make(dbTokens.database);
+    await setCreditCap(db, 'ai_search.search_products', { daily: 2, perCall: 1 });
+    expect((await t.request('/api/buyer/search?q=zapatos', asBuyer)).status).toBe(200);
+    expect((await t.request('/api/buyer/search?q=botas', asBuyer)).status).toBe(200);
+    const reached = await t.request('/api/buyer/search?q=tenis', asBuyer);
+    expect(reached.status).toBe(429);
+    expect(await reached.json()).toMatchObject({ code: 'credit_cap_reached' });
+    // Another buyer has a cap of their own.
+    expect((await t.request('/api/buyer/search?q=tenis', { headers: { 'x-buyer': '8' } })).status).toBe(200);
+  });
+
+  it('a guest never spends: a public metered action (refused in plugin.json too) is forbidden on its screen route', async () => {
+    const { t } = await boot();
+    const held: string[] = [];
+    const credits = { configured: async () => true, hold: async () => (held.push('hold'), { ok: true as const, held: { amount: 1, day: '2026-12-21' } }), release: async () => {} };
+    const handled: string[] = [];
+    const open = defineAction<HttpContext>('ai_search.search_products', { ...searchProducts, who: { public: true }, route: 'GET /api/public/search' }, { handle: () => void handled.push('ran') }, { plugin: AI_SEARCH });
+    await t.app.make(pluginsToken).activate(AI_SEARCH);
+    const route = pluginActionRoute(open, { runner: () => ({ credits }) });
+    const url = new URL('https://app.test/api/public/search?q=zapatos');
+    const ctx = { request: new Request(url, { headers: { 'Accept-Language': 'en' } }), url, method: 'GET', params: {}, query: url.searchParams, app: t.app, container: t.app, user: null, locals: new Map(), body: async () => ({}), ip: null } as unknown as HttpContext;
+    const res = await route(ctx);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'forbidden' });
+    expect(held).toEqual([]);
+    expect(handled).toEqual([]);
+  });
+
+  it('the route is the action’s screenAction: M7’s runtime lock recognizes it by identity (adaptedAction)', () => {
     const { orders } = storeEntries();
     const set = definePlugins({ context, plugins: [{ manifest: json(ordersManifest()), app: orders }] });
     const refund = set.actions.find((a) => a.declaration.id === 'orders.refund_order');
     expect(refund).toBeDefined();
-    if (refund !== undefined) expect(pluginActionRoute(refund).action).toBe('orders.refund_order');
+    if (refund === undefined) return;
+    const route = pluginActionRoute(refund);
+    expect(route.action).toBe('orders.refund_order');
+    expect(adaptedAction(route, set.actions)).toBe('orders.refund_order');
+    // A handler merely named after it is not it.
+    const impostor = Object.assign(async () => new Response(), { action: 'orders.refund_order' });
+    expect(adaptedAction(impostor, set.actions)).toBeNull();
   });
 });
 

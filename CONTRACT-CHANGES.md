@@ -497,13 +497,16 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     dos mitades en `PluginSet.actions` (cada una con su `plugin`) y falla si falta código, sobra, o una
     con `record` no trae `load`, o dos plugins declaran el mismo id. `undone_by` es una acción del mismo
     plugin. La `route` de una acción la monta `pluginsProvider` detrás de `plugin:<id>` y con sesión por
-    omisión, y la corre el ejecutor (superficie `ui`, `pluginActionRoute`, marcada con su `action` para
+    omisión, y la corre el ejecutor (superficie `ui`, `pluginActionRoute` = `screenAction`, que `adaptedAction` reconoce; marcada con su `action` para
     `Router.routes()`); por eso la ruta va bajo `/api/`, nunca es un `GET` que escribe, va bajo
     `/api/public` justo cuando `who.public` y bajo `/api/buyer` justo cuando es de compradores (el
     comprador lo dice `PluginsProviderOptions.actions.buyer`, p. ej. `currentBuyer`), y lleva `:id` si
     tiene `record`. `pluginActionActive` es la puerta 1 de todo ejecutor de la app. `sb generate`
     rechaza una acción de plugin con el id de una de la app. En `@solobrand/actions`, `who.permission`
-    acepta el módulo con `-` de un plugin (`ai-search.manage`).
+    acepta el módulo con `-` de un plugin (`ai-search.manage`), y `screenAction` acepta quién llama
+    (`principal`, para el comprador de una ruta `/api/buyer`). La ruta de una acción de plugin sólo lleva
+    `:id` como parámetro (la entrada va en el cuerpo o la consulta), y una acción `public` no gasta
+    créditos (un invitado nunca gasta: la declaración no serviría).
 - **Compatibilidad**: opcional; un `plugin.json` sin `actions` vale igual y genera la misma composición.
 - **Quién lo necesita**: M9, M10/M11 (sus ejecutores reciben `plugins.actions` y `active:
   pluginActionActive`), M8 (una ruta de plugin que viene de `actions` ya es acción), P6.

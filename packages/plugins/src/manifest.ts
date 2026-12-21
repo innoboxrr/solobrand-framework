@@ -224,6 +224,8 @@ export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions
       if (!m.services.includes(service)) issues.push({ path: at('services'), key: 'plugins.manifest.action_service', params: { action, service } });
     }
     if (spec.events !== undefined && !m.events.emits.includes(spec.events)) issues.push({ path: at('events'), key: 'plugins.manifest.action_event', params: { action, event: spec.events } });
+    // A guest never spends credits (the runner refuses it): a public action that costs serves nobody.
+    if (spec.who.public === true && (spec.credits ?? 'none') !== 'none') issues.push({ path: at('credits'), key: 'plugins.manifest.action_public_credits', params: { action } });
     const undone = spec.undone_by;
     if (undone !== UNDONE_NOTHING && undone !== UNDONE_IRREVERSIBLE && ACTION_ID.test(undone) && m.actions[undone] === undefined) {
       issues.push({ path: at('undone_by'), key: 'plugins.manifest.action_undone', params: { action, undone } });
@@ -239,6 +241,9 @@ export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions
     if (isPublic !== under(path, OPEN_PUBLIC)) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_public', params: { action, route: spec.route } });
     const isBuyer = spec.who.buyer === true && !isPublic;
     if (isBuyer !== under(path, OPEN_BUYER)) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_buyer', params: { action, route: spec.route } });
+    // The input is the body or the query; the route's only param is the record's `:id` (screenAction).
+    const params = path.split('/').filter((seg) => seg.startsWith(':') && seg !== ':id');
+    if (params.length > 0) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_params', params: { action, route: spec.route, param: params.join(', ') } });
     // The record is the route's `:id`: a record action without it could never find its row.
     if (spec.record !== undefined && !path.split('/').includes(':id')) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_record', params: { action, route: spec.route } });
     const seen = routes.get(`${method} ${path}`);

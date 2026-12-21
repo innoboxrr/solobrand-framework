@@ -212,7 +212,13 @@ export type ActionRouteHandler = ((ctx: HttpContext) => Promise<Response>) & { r
  * surface `ui` (a key is refused there: it uses the app's MCP). The route's `:id` is the record;
  * the query (GET) or the body is the input.
  */
-export function screenAction(action: RegisteredAction<HttpContext>, options: (ctx: HttpContext) => ScreenRunnerOptions = requestRunnerOptions): ActionRouteHandler {
+export function screenAction(
+  action: RegisteredAction<HttpContext>,
+  options: (ctx: HttpContext) => ScreenRunnerOptions = requestRunnerOptions,
+  // Who calls: the request's team session or a guest (`principalOf`); a plugin's buyer route passes
+  // its buyer (M9). It never widens a session: it is only asked who this request is.
+  principal: (ctx: HttpContext) => ActionPrincipal | Promise<ActionPrincipal> = principalOf,
+): ActionRouteHandler {
   const id = action.declaration.id;
   const handler = async (ctx: HttpContext): Promise<Response> => {
     const runner = createActionRunner<HttpContext>({ ...options(ctx), actions: [action] });
@@ -223,7 +229,7 @@ export function screenAction(action: RegisteredAction<HttpContext>, options: (ct
     }
     const recordId = ctx.params['id'];
     if (recordId !== undefined) Object.defineProperty(input, 'id', { value: recordId, enumerable: true });
-    const result = await runner.run(id, input, { principal: principalOf(ctx), surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) });
+    const result = await runner.run(id, input, { principal: await principal(ctx), surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) });
     return actionResponse(result);
   };
   const marked = Object.defineProperty(handler, 'action', { value: id, enumerable: true }) as ActionRouteHandler;

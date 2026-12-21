@@ -270,7 +270,8 @@ Además de las reglas de toda acción (`label` en los dos idiomas, dinero o irre
   `events.emits`; `undone_by` es otra acción **del mismo plugin**;
 - su `route` (opcional) va bajo `/api/`, nunca es un `GET` que escribe, y está donde su `who` la
   alcanza: bajo `/api/public/…` justo cuando es `public`, bajo `/api/buyer/…` justo cuando es de
-  compradores, y con `:id` si trabaja sobre un registro (`record`);
+  compradores, y con `:id` si trabaja sobre un registro (`record`), que es su único parámetro;
+- una acción `public` no gasta créditos (un invitado nunca gasta);
 - su id no puede ser el de una acción de la app (`sb generate` lo rechaza) ni el de otro plugin.
 
 **El código** va en la entrada del plugin, por id; la declaración no se repite:
@@ -298,8 +299,7 @@ trae `load`.
 `plugin:<id>` y con sesión por omisión, como el resto de las rutas del plugin, y la corre con el
 ejecutor (superficie `ui`): las mismas puertas (permiso, alcance, validación, auditoría) que el MCP y
 SoloBrand. La ruta ya no tiene lógica propia: el plugin no la escribe en `routes`. La entrada es el
-cuerpo (o la consulta en `GET`/`DELETE`) más los parámetros de la ruta; `:id` es el registro y un
-`id` en el cuerpo nunca lo elige. Una llave (token) en una ruta de pantalla es `surface_off`: las
+cuerpo (o la consulta en `GET`/`DELETE`); `:id` es el registro y un `id` en el cuerpo nunca lo elige. Una llave (token) en una ruta de pantalla es `surface_off`: las
 llaves usan el MCP de la app. En la pantalla, el clic es el «sí» de una acción `confirm`.
 
 Para las acciones de compradores, pasa quién es el comprador de la petición:
@@ -309,6 +309,11 @@ import { currentBuyer } from '@solobrand/buyers';
 
 pluginsProvider({ set: plugins, actions: { buyer: currentBuyer } });
 ```
+
+Lo que gasta un comprador o un invitado en pantalla lo paga el dueño de la app: una acción con
+`credits` distinto de `none` corrida por un comprador pasa por su tope diario (sin tope,
+`credit_cap_missing`; pasado, `credit_cap_reached`), y un invitado no gasta (`forbidden`), igual que
+por el MCP. Sólo el equipo de la app en su pantalla gasta sin ese tope.
 
 **Apagado = sin acciones.** Mientras el plugin está apagado sus rutas dan 404 y sus acciones no
 existen en ninguna superficie (`unknown_action`). El ejecutor de la app (su MCP, la puerta de

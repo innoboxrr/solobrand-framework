@@ -269,7 +269,8 @@ Besides the rules of every action (`label` in both languages, money or irreversi
   one of its `events.emits`; `undone_by` is another action **of the same plugin**;
 - its `route` (optional) is under `/api/`, never a `GET` that writes, and where its `who` can reach
   it: under `/api/public/…` exactly when it is `public`, under `/api/buyer/…` exactly when it is for
-  buyers, and with `:id` when it works on a record (`record`);
+  buyers, and with `:id` when it works on a record (`record`), its only param;
+- a `public` action spends no credits (a guest never spends);
 - its id cannot be one of the app's actions (`sb generate` refuses it) nor another plugin's.
 
 **The code** goes in the plugin's entry, by id; the declaration is not repeated:
@@ -297,8 +298,8 @@ no `load`.
 behind `plugin:<id>` and signed-in by default, like the plugin's other routes, and runs it through
 the runner (surface `ui`): the same gates (permission, scope, validation, audit) as the MCP and
 SoloBrand. The route has no logic of its own any more: the plugin does not write it in `routes`. The
-input is the body (or the query for `GET`/`DELETE`) plus the route's params; `:id` is the record and
-an `id` in the body never picks it. A key (token) on a screen route is `surface_off`: keys use the
+input is the body (or the query for `GET`/`DELETE`); `:id` is the record and an `id` in the body
+never picks it. A key (token) on a screen route is `surface_off`: keys use the
 app's MCP. On the screen, the click is the «yes» of a `confirm` action.
 
 For buyer actions, pass who the request's buyer is:
@@ -308,6 +309,11 @@ import { currentBuyer } from '@solobrand/buyers';
 
 pluginsProvider({ set: plugins, actions: { buyer: currentBuyer } });
 ```
+
+What a buyer or a guest spends on the screen is paid by the app's owner: an action whose `credits`
+is not `none`, run by a buyer, takes from their daily cap (no cap: `credit_cap_missing`; over it:
+`credit_cap_reached`), and a guest never spends (`forbidden`), exactly as through the MCP. Only the
+app's own team on its screen spends without that cap.
 
 **Off = no actions.** While the plugin is off its routes are a 404 and its actions do not exist on
 any surface (`unknown_action`). The app's runner (its MCP, SoloBrand's door) gets the plugins'
