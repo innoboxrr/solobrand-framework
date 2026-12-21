@@ -6,6 +6,10 @@ title: MCP for AI assistants
 
 SoloBrand is built to be worked on by people and by AI assistants alike. `@solobrand/mcp` is a **development** MCP server: it runs over stdio next to your code and gives an assistant the framework's knowledge (recipes, pitfalls, the `app.json` contract) and its tools (validate the spec, generate, verify, guard, audit) — so the assistant changes `app.json` and fills huecos instead of guessing at the skeleton.
 
+Do not confuse it with **each app's own MCP** (`/mcp`, in its Worker), which operates the app's
+*data* with its users' tokens and is born off: that one comes from the app's declared actions. See
+[Actions](./actions).
+
 ## What it does <Badge type="warning" text="under construction" />
 
 The server's tool list and knowledge format are frozen; the server itself is being built.

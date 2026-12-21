@@ -1,0 +1,180 @@
+---
+title: Actions
+outline: deep
+---
+
+# Actions
+
+In a SoloBrand app, **everything that reads or changes data is a declared action**: who may run it,
+how risky it is, how it is undone, what it spends and where it may be called from. From that
+declaration come the screen route, the app's own MCP, what SoloBrand (its MCP, its orb and its
+flows) can do in it, and the tests that guarantee it. There is no hand-written tool list: the
+catalog is the code.
+
+## What an action is
+
+An action has a permanent id shaped `<module>.<verb>_<noun>`, snake_case and in English
+(`bookings.confirm_booking`). Recipes, flows and MCP clients store that id, so it **never changes**:
+to rename one, declare a new action and deprecate the old one.
+
+Every way of calling an action goes through **the same runner** (`@solobrand/actions`):
+
+| Surface | Who calls | Credential |
+|---|---|---|
+| `ui` | The app's screen (a person pressing a button) | A session only, never a key |
+| `mcp` | An app user's Claude (or any MCP client) | Their `sb_` token with its scopes |
+| `solobrand` | SoloBrand's MCP, orb and flows | A call signed with the app's key |
+| `assistant`, `flow` | The app's assistant and automations (phase 2) | — |
+
+Every result has the same shape on every surface:
+
+```json
+{ "ok": false, "status": 404, "error": { "code": "not_found", "message": "Not found." } }
+```
+
+## Declaring one in app.json
+
+What is not CRUD is declared under `actions` in `app.json`:
+
+```json
+{
+  "actions": {
+    "bookings.confirm_booking": {
+      "label": { "es": "Confirmar reserva", "en": "Confirm booking" },
+      "record": "Booking",
+      "input": { "note": "string|max:200|nullable" },
+      "output": { "status": "enum:pending,confirmed,cancelled" },
+      "who": { "owner": true },
+      "risk": "review",
+      "undone_by": "bookings.update_booking",
+      "route": "POST /api/bookings/:id/confirm",
+      "events": "booking.confirmed"
+    }
+  }
+}
+```
+
+`sb generate` writes `app/actions/bookings/ConfirmBookingAction.ts`. The contract and the loading of
+the row (filtered by its owner) are skeleton; your code goes in the hueco:
+
+```ts
+async handle(call, input, record) {
+  // @hueco bookings.confirm_booking.handle
+  const db = call.context.container.make(dbTokens.database);
+  await Booking.query<BookingAttrs>(db).where('id', record?.id ?? 0).update({ status: 'confirmed' });
+  return { status: 'confirmed' };
+  // @fin-hueco
+},
+```
+
+| Field | Rule |
+|---|---|
+| `label` / `description` | `es` **and** `en` |
+| `kind` | `read` or `change` (`read` by default when the route is a `GET`) |
+| `record` | The model of the row; the action receives `id` without declaring it |
+| `input` / `output` | Fields in the `fields` syntax; `secret` redacts the field in everything kept. Only the `output` fields leave |
+| `who` | `user`, `owner`, `permission`, `scope`, `public`, `buyer`. Closed by default; everything declared must hold |
+| `risk` | `safe`, `review` or `confirm`. Money or irreversible ⇒ `confirm` |
+| `autonomy` | `manual`, `assisted` or `auto`; `confirm` is never `auto` |
+| `undone_by` | The action that undoes it, `nothing` (reads) or `irreversible` |
+| `credits` / `services` | `none`, `metered` or `fixed`, with the SoloBrand services it calls |
+| `surfaces` | Every surface by default |
+| `route` | Under `/api/`; `:id` only with a `record` |
+
+`sb generate` refuses an incomplete declaration, a `record` that does not exist, `owner` without
+`policy.owner`, a `scope` outside `auth.api_tokens.scopes` or an `undone_by` that is not declared.
+
+## The CRUD is already actions
+
+Every `index`/`show`/`store`/`update`/`destroy` of a model is an action with nothing to write:
+`bookings.list_bookings`, `bookings.show_booking`, `bookings.create_booking`,
+`bookings.update_booking` and `bookings.delete_booking`. They live in `app/actions.generated.ts`
+and run the same FormRequest the route uses, with the same policy, rules and huecos. The screen
+stays the same: same routes, same answers. Deleting is `confirm` even with soft deletes, until a
+restore action exists.
+
+## The gates
+
+The runner applies these gates in order, on every surface:
+
+1. It **exists**, and its plugin is on (`unknown_action`).
+2. The **surface** is allowed (`surface_off`).
+3. The **principal**: a guest runs only `public` actions (`unauthenticated`).
+4. The **key's scope**: a key runs only actions that declare its `scope` (`key_scope`).
+5. The **row**, filtered by its owner: someone else's is `not_found`, exactly like a missing one.
+6. The **permission** (`forbidden`).
+7. A valid **input** (`invalid_input`, with `fields`).
+8. The **confirmation**, when it applies.
+9. **Idempotency** (`idempotency_key`).
+10. **Credits**, then `handle`, the checked output and the **audit**.
+
+What `handle` throws never leaves as is: the caller gets `failed`, and the error goes to the logs.
+
+## Risk and confirmation
+
+A `confirm` action always asks a person for a yes. On the screen, the click is that yes. On any
+other surface, the first call returns the preview and a `confirmation_id` and runs nothing; the
+second, with `confirm: true` and that id, runs it. The id works **once**, is bound to whoever asked
+and to exactly that input, and expires after ten minutes.
+
+The audit (`sb_action_invocations`) keeps every call that is not a screen read, with `secret` fields
+redacted. The daily cron prunes it after 90 days (`pruneActions`).
+
+## Credits and caps
+
+An action that calls SoloBrand services spends the credits of the workspace that owns the app. What
+**end users** spend (MCP, assistant, flows, and buyers on any surface) needs a cap per user and per
+day. **Without a cap, the action does not switch on**: it answers `credit_cap_missing` and is not
+listed. Past the cap it answers `credit_cap_reached`. Guests never spend. The owner sets the cap from
+SoloBrand's console.
+
+## The app's doors: SoloBrand and its own MCP
+
+`sb new` mounts two doors in `app/routes/solobrand.ts`:
+
+- **Door A**, `POST /api/solobrand/actions`: SoloBrand runs the actions on behalf of one of the
+  app's `APP_MANAGERS`, with calls signed with `SOLOBRAND_ACTIONS_KEY`. SoloBrand generates that key
+  per app when it deploys it. Without the key the door answers 503. **Never copy another app's key**:
+  a clone gets its own.
+- **Door B**, `/mcp`: the app's own MCP, for its users' AI, with their `sb_` tokens. It is **born
+  off**, and a clone is born off too. The owner switches it on from SoloBrand, first for the team and
+  later for customers.
+
+`/.well-known/solobrand.json` announces both doors, but never says whether door B is on.
+
+## The lock: every route that writes is an action
+
+Under `sb verify --strict` (the check SoloBrand runs before deploying), every
+`post`/`put`/`patch`/`delete` of `app/routes` must meet one of three conditions:
+
+- be the route of an action (`screenAction(...)` imported from `@solobrand/actions`, or a
+  `resource` with the generated classes);
+- be listed in `actions_exempt` in `app.json`, with its reason (for example a provider's webhook);
+- be listed in `.solobrand/actions-baseline.json`, if the app predates actions.
+
+A route with a computed path never passes. The generated test `tests/actions.contract.test.ts`
+checks the same at run time, plugin routes included. The framework's own routes (`/auth/*`,
+`/api/buyer/*`, `/api/plugins/*`) are exempt out of the box.
+
+## Plugins
+
+A plugin declares its actions in `plugin.json` (`actions`), with their code in the app entry. With
+the plugin off, its actions do not exist on any surface, just as its routes answer 404.
+
+## Existing apps
+
+`sb upgrade` to 0.2.0 adds `@solobrand/actions`, the daily purge and the baseline with the routes
+that write today without being actions. The baseline **only shrinks**: each route you move to an
+action leaves it, and a new route outside it fails `--strict`. Doors A and B are not mounted
+automatically in an existing app, because its `app/kernel.ts` is its own: copy
+`app/routes/solobrand.ts` from a new app and call `solobrandRoutes(router)` in the kernel.
+
+## Pitfalls
+
+- **A key on the screen**: an action route called with a token answers `surface_off`; keys use
+  `/mcp`.
+- **A `load` that does not filter by owner** shows other people's rows. The generated one filters;
+  if you write it by hand, filter and return `null` (404), never 403.
+- **A `who.user` action without a `scope`** cannot be run with any key (it fails closed).
+- **`confirm`, `confirmation_id` and `idempotency_key`** are door arguments: an action whose `input`
+  uses those names is not offered over MCP.
