@@ -31,6 +31,7 @@ export {
   d1IdempotencyStore,
   ensureActionTables,
   pruneActionTables,
+  pruneActions,
   type PruneActionsResult,
 } from './d1.js';
 export {

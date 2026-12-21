@@ -8,7 +8,7 @@
  *   createActionRunner({ actions, ...stores });
  *   ctx.waitUntil(pruneActionTables(db, { now: app.clock.now() }));
  */
-import type { Database } from '@solobrand/db';
+import { dbTokens, type Database } from '@solobrand/db';
 import type { ActionAuditEntry, ActionResult, AuditSink, ConfirmationBinding, ConfirmationStore, IdempotencyStore } from './contracts.js';
 import { pruneCreditSpend } from './credits.js';
 import { sha256Hex } from './redact.js';
@@ -217,4 +217,10 @@ export async function pruneActionTables(db: Database, options: { readonly now: D
   ]);
   const creditSpend = await pruneCreditSpend(db, { now: options.now, keepDays });
   return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes, creditSpend };
+}
+
+/** The daily purge of an app (its cron): boots it, then prunes the action tables with its clock. */
+export async function pruneActions(app: { boot(): Promise<void> | void; make<T>(token: import('@solobrand/core').Token<T>): T; readonly clock: { now(): Date } }, options: { readonly keepDays?: number } = {}): Promise<PruneActionsResult> {
+  await app.boot();
+  return pruneActionTables(app.make(dbTokens.database), { now: app.clock.now(), ...(options.keepDays !== undefined ? { keepDays: options.keepDays } : {}) });
 }

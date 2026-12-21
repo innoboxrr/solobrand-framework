@@ -58,6 +58,7 @@ describe('codemod 0.1.29: browser errors reach the app’s logs', () => {
       './codemods/0.1.29.mjs',
     );
     expect([...r.changed].sort()).toEqual(['bootstrap/app.ts', 'src/worker.ts', 'web/src/main.tsx']);
-    expect(read(join(r.cwd, 'src/worker.ts'))).toBe(read(join(TPL, 'src/worker.ts')));
+    // The worker as the template stood before 0.2.0 (whose own codemod adds the actions purge).
+    expect(read(join(r.cwd, 'src/worker.ts'))).toBe(read(join(FIX, 'worker-0.1.71.ts.txt')));
   });
 });

@@ -405,13 +405,13 @@ export async function readActionsBaseline(fs: FileSystem, root: string): Promise
 }
 
 /** The semantic findings of app/routes, app/http/requests and app/models (P24-180). */
-export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean; readonly generated?: readonly GeneratedFile[] } = {}): Promise<CheckFinding[]> {
+export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest, options: { readonly strict?: boolean; readonly generated?: readonly GeneratedFile[]; readonly ignoreBaseline?: boolean } = {}): Promise<CheckFinding[]> {
   const strictAll = options.strict === true;
   const publicRoutes = new Set(spec.public?.routes ?? []);
   // The route of an action app.json declares public (`who.public`) is open on purpose (M6).
   for (const a of Object.values(spec.actions ?? {})) if (a.who.public === true && a.route !== undefined) publicRoutes.add(a.route);
   const publicRequests = new Set(spec.public?.requests ?? []);
-  const baseline = await readActionsBaseline(fs, root);
+  const baseline = options.ignoreBaseline === true ? [] : await readActionsBaseline(fs, root);
   const writesAllowed = new Set([...Object.keys(spec.actions_exempt ?? {}), ...baseline]);
   const writesSeen = new Set<string>();
   const t = await loadTypeScript();
@@ -448,4 +448,21 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
     if (lost.length > 0) out.push(finding('security_tests_missing', f.path, 'generator.finding.security_tests_missing', { tests: lost.join('; ') }));
   }
   return out;
+}
+
+/**
+ * The baseline an app that predates actions starts from (M12, `sb upgrade`): every literal write
+ * route that is not an action nor exempt. Routes the check cannot name (`dynamic`) cannot be
+ * baselined: they are returned apart, to be fixed by hand.
+ */
+export async function actionsBaselineFor(fs: FileSystem, root: string, spec: AppSpec, manifest: Manifest): Promise<{ readonly routes: readonly string[]; readonly dynamic: readonly CheckFinding[] }> {
+  const found = await checkSemantics(fs, root, spec, manifest, { strict: true, ignoreBaseline: true });
+  const routes = new Set<string>();
+  const dynamic: CheckFinding[] = [];
+  for (const f of found) {
+    if (f.kind !== 'write_route_not_action') continue;
+    if (f.messageKey === 'generator.finding.write_route_not_action' && typeof f.params?.['route'] === 'string' && / \//.test(f.params['route'])) routes.add(f.params['route']);
+    else if (f.messageKey !== 'generator.finding.baseline_stale') dynamic.push(f);
+  }
+  return { routes: [...routes].sort(), dynamic };
 }
