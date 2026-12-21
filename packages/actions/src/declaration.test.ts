@@ -61,6 +61,11 @@ describe('declarationProblems', () => {
     expect(keys('bookings.confirm_booking', { ...confirmBooking, who: { owner: true, public: true } })).toContain('actions.spec.public_owner');
     expect(keys('bookings.confirm_booking', { ...confirmBooking, who: { owner: 'yes' } })).toContain('actions.spec.who_flag');
     expect(keys('bookings.confirm_booking', { ...confirmBooking, who: { permission: 'manage' } })).toContain('actions.spec.permission');
+    // A plugin's module may carry `-` (plugin.json → permissions: `ai-search.manage`), M9; nothing else loosens.
+    expect(keys('bookings.confirm_booking', { ...confirmBooking, who: { permission: 'ai-search.manage' } })).not.toContain('actions.spec.permission');
+    for (const bad of ['-ai.manage', 'ai-.manage', 'Ai-search.manage', 'ai search.manage', 'ai-search']) {
+      expect(keys('bookings.confirm_booking', { ...confirmBooking, who: { permission: bad } })).toContain('actions.spec.permission');
+    }
     expect(keys('bookings.confirm_booking', { ...confirmBooking, who: { scope: 'Bookings Write' } })).toContain('actions.spec.scope');
   });
 
