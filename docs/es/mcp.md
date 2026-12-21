@@ -12,6 +12,10 @@ Copilot, Windsurf, Zed…) las reglas del framework, sus recetas y trampas, el c
 Así la IA trabaja como tú: describe en `app.json`, regenera y escribe sólo dentro de los
 huecos.
 
+No confundirlo con el **MCP propio de cada app** (`/mcp`, en su Worker), que opera los *datos* de la
+app con los tokens de sus usuarios y nace apagado: ése sale de sus acciones declaradas. Ver
+[Acciones](./actions).
+
 ::: info Desarrollo, no operación
 Este servidor no despliega, no lee logs ni toca la base de datos de producción ni los
 secretos. Operar apps alojadas es trabajo del MCP remoto de SoloBrand.

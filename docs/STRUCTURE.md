@@ -49,6 +49,7 @@ The sidebar groups are in this order; inside each group, pages in this order.
 | 25b | `owner-access` | Acceso de dueños (owner-access@1) | Owner access (owner-access@1) | SoloBrand / SoloBrand |
 | 26 | `frontend` | Frontend (React) | Frontend (React) | Frontend / Frontend |
 | 27 | `generator` | El generador y app.json | The generator and app.json | Herramientas / Tooling |
+| 27b | `actions` | Acciones | Actions | Herramientas / Tooling |
 | 28 | `cli` | CLI (`sb`) | CLI (`sb`) | Herramientas / Tooling |
 | 29 | `mcp` | MCP para IAs | MCP for AI assistants | Herramientas / Tooling |
 | 30 | `testing` | Pruebas | Testing | Herramientas / Tooling |
@@ -86,6 +87,7 @@ Home pages (not in the sidebar): `docs/index.md` (language picker, F7), `docs/es
 - **security**: Defaults · CSRF · CORS · Secure headers · Body and rate limits · Reporting a vulnerability
 - **events-crm**: Events · Listeners · CRM events · Measurement
 - **owner-access**: What it is · Declaring it · The key and the signature · Operations · Owners and invitations inside the app · Without the capability · Versions
+- **actions**: What an action is · Declaring one in app.json · The CRUD is already actions · The gates · Risk and confirmation · Credits and caps · The app's doors: SoloBrand and its own MCP · The lock: every route that writes is an action · Plugins · Existing apps · Pitfalls
 - **services**: What SoloBrand provides · Calling a service · Testing with fakes
 - **frontend**: The React kit · Account screens · Calling the API · Translations
 - **generator**: `app.json` · Generating · Huecos · The manifest · verify / guard / audit / fix · Regenerating safely
@@ -112,3 +114,5 @@ Home pages (not in the sidebar): `docs/index.md` (language picker, F7), `docs/es
   `auth.csrf`, besides CORS.
 
 - **(P24-24, app side, 2026-11-30) — new page `owner-access` (es + en), group SoloBrand, after `services`.** The contract of the optional, versioned capability `owner-access@1` (owners by signed invitation, list owners, invitations) that SoloBrand consumes. Added to `structure.ts` and the tables above as row 25b; F7 may renumber.
+
+- **(P26-22 M13, 2026-12-21) — new page `actions` (es + en), group Tooling, after `generator`.** The action as the unit of an app (design `docs/propuestas/apps-nacen-con-mcp.md`): declaration, CRUD as actions, the gates, confirmation, credits, doors A and B, the lock and its baseline. Added to `structure.ts` and the tables above as row 27b.

@@ -88,6 +88,7 @@ export const groups: readonly Group[] = [
     en: 'Tooling',
     pages: [
       { path: 'generator', es: 'El generador y app.json', en: 'The generator and app.json' },
+      { path: 'actions', es: 'Acciones', en: 'Actions' },
       { path: 'plugins', es: 'Plugins y temas', en: 'Plugins and themes' },
       { path: 'buyers', es: 'Compradores', en: 'Buyers' },
       { path: 'cli', es: 'CLI (sb)', en: 'CLI (sb)' },
