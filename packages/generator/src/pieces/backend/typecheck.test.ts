@@ -42,7 +42,7 @@ export function sentinel(t: Blueprint, gate: Gate): void {
 }
 `;
 
-const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing'];
+const pkgs = ['core', 'validation', 'http', 'db', 'auth', 'storage', 'platform', 'testing', 'actions'];
 
 function typecheck(spec: AppSpec): string {
   rmSync(dir, { recursive: true, force: true });

@@ -405,6 +405,16 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     llamada retiene `perCall` (la estimación que pone el dueño); aplica en `mcp`, `assistant` y
     `flow` (lo que gastan los usuarios finales). Tablas `sb_action_credit_caps` y
     `sb_action_credit_spend`.
+  - Al aplicarse (M5): `who.user` (cualquier miembro del equipo con sesión o llave; el `authorize`
+    propio de la acción decide — la política generada) y `ActionHandler.rules` puede devolver `null`
+    (el handler valida su entrada: un FormRequest, con el `lookup` de la app). **El CRUD por pantalla
+    sigue entrando por su FormRequest** (mismas rutas, respuestas, huecos y pruebas de dueño; un
+    token por REST sigue igual): el FormRequest es el adaptador de pantalla. Las demás superficies
+    corren el CRUD por el ejecutor, que llama **el mismo** `runFormRequest` con un contexto derivado
+    (`formRequestAction`), así que política, reglas, filtro de dueño y huecos son los mismos.
+    `@solobrand/http` exporta `runFormRequest` (aditivo). El generador escribe
+    `app/actions.generated.ts`. `destroy` es `confirm`/`irreversible` aun con `soft_deletes` hasta
+    que exista una acción de restaurar; un `store` sin `destroy` también es `confirm`/`irreversible`.
   - `ActionRunner.run(id, input, { principal, surface, confirm?, confirmation_id?,
     idempotency_key? })` con las 10 puertas en el orden del diseño (§3.3).
   - `declarationProblems(decl)` — las reglas de §3.7.4 (forma del id, `label` en los dos idiomas,

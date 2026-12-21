@@ -478,6 +478,12 @@ describe('gate 10 — handle, output, errors', () => {
 
     const gone = await r.run('coupons.check_coupon', { code: 'gone' }, { principal: user(1, ['coupons:read']), surface: 'mcp', context: ctx });
     expect(gone).toMatchObject({ status: 404, error: { code: 'not_found' } });
+    // A model's own «not found» text never shows: it would tell someone else's row from a missing one.
+    const own = createActionRunner<Ctx>({
+      actions: [defineAction<Ctx>('coupons.find_coupon', { ...base, kind: 'read', who: { scope: 'coupons:read' }, risk: 'safe', undone_by: 'nothing' }, { handle: () => { throw new AppError('not_found', 'db.model_not_found', { params: { table: 'coupons' } }); } })],
+    });
+    const hidden = await own.run('coupons.find_coupon', {}, { principal: user(1, ['coupons:read']), surface: 'mcp', context: ctx, locale: 'en' });
+    expect(hidden).toEqual({ ok: false, status: 404, error: { code: 'not_found', message: 'Not found.' } });
     const bad = await r.run('coupons.check_coupon', { code: 'bad' }, { principal: user(1, ['coupons:read']), surface: 'mcp', context: ctx, locale: 'en' });
     expect(bad).toMatchObject({ status: 422, error: { code: 'invalid_input', fields: { code: ['This field is required.'] } } });
   });

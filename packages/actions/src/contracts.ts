@@ -48,13 +48,16 @@ export type ActionSurface = 'ui' | 'mcp' | 'assistant' | 'solobrand' | 'flow';
 export type ActionCredits = 'none' | 'metered' | 'fixed';
 
 /**
- * Who may run it. CLOSED by default: what is not granted is denied.
+ * Who may run it. CLOSED by default: what is not granted is denied. Every condition declared must hold.
+ * - `user`: a signed-in team member (then the action's `authorize` decides, e.g. the generated policy).
  * - `owner`: the record must be the caller's (the runner only sees what `load` returns: filter there).
  * - `permission`: a team permission (`team` 1.1, or one of the plugin's `permissions`).
  * - `scope`: the API token scope a key needs (`auth.api_tokens.scopes`). A key without it is refused.
  * - `public`: anyone, signed in or not. `buyer`: the app's buyers too.
  */
 export interface ActionWho {
+  /** Any signed-in member of the app's team; the action's own `authorize` narrows it (the generated CRUD's policy). */
+  readonly user?: boolean;
   readonly owner?: boolean;
   readonly permission?: string;
   readonly scope?: string;
@@ -159,8 +162,12 @@ export interface ActionHandler<C = unknown, R = unknown> {
   load?(call: ActionCall<C>, id: string | number): R | null | Promise<R | null>;
   /** Gate 6, beyond `who`: false → `forbidden`. */
   authorize?(call: ActionCall<C>, record: R | null): boolean | Promise<boolean>;
-  /** Gate 7: the rules (default: derived from the declaration's `input`). */
-  rules?(call: ActionCall<C>, record: R | null): RuleSet | Promise<RuleSet>;
+  /**
+   * Gate 7: the rules (default: derived from the declaration's `input`). `null`: the handler
+   * validates its own input (a FormRequest does, with the app's lookup); the runner then passes only
+   * the declared keys, untouched.
+   */
+  rules?(call: ActionCall<C>, record: R | null): RuleSet | null | Promise<RuleSet | null>;
   /** What it would do, changing nothing. Default: the validated input. */
   preview?(call: ActionCall<C>, input: ActionInput, record: R | null): unknown;
   handle(call: ActionCall<C>, input: ActionInput, record: R | null): unknown;

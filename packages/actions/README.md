@@ -62,6 +62,12 @@ its declaration → audit (redacted).
   listed; the hold is one conditional `UPDATE`, so simultaneous calls cannot pass the cap together;
   a failed run gives it back; a replay holds nothing. `setCreditCap`, `creditCaps`,
   `creditsSpentToday` for the owner's console (P4).
+- **HTTP (M5)**: `formRequestAction(id, spec, Request, { method, record?, query? })` — an action whose
+  code is a FormRequest (the generated CRUD, `app/actions.generated.ts`), run through the same
+  `runFormRequest` as its route with a derived context (`deriveContext`): same policy (someone
+  else's row is 404 before any confirmation), same rules with the app's lookup, same huecos;
+  `principalOf(ctx)` gives the runner its principal (a session `'*'`, a token its scopes). Proven end
+  to end on the generated app (real tokens, sessions, D1).
 - **Left**: charging the actual spend SoloBrand reports (today the hold is the per-call estimate the
-  owner sets), wiring the purge into the app's cron (M12), the generated actions (M5, M6), the
+  owner sets), wiring the purge into the app's cron (M12), the actions of `app.json` → `actions` (M6), the
   signed door for SoloBrand (M10) and the app's MCP (M11).

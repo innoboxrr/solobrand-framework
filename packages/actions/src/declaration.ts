@@ -126,10 +126,10 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
   const who = spec['who'];
   if (!isRecord(who)) issues.push(issue(at('who'), 'actions.spec.who'));
   else {
-    const grants = ['owner', 'permission', 'scope', 'public', 'buyer'].filter((k) => who[k] !== undefined && who[k] !== false);
-    for (const k of Object.keys(who)) if (!['owner', 'permission', 'scope', 'public', 'buyer'].includes(k)) issues.push(issue(at(`who.${k}`), 'actions.spec.who_key', { key: k }));
+    const grants = ['user', 'owner', 'permission', 'scope', 'public', 'buyer'].filter((k) => who[k] !== undefined && who[k] !== false);
+    for (const k of Object.keys(who)) if (!['user', 'owner', 'permission', 'scope', 'public', 'buyer'].includes(k)) issues.push(issue(at(`who.${k}`), 'actions.spec.who_key', { key: k }));
     if (grants.length === 0) issues.push(issue(at('who'), 'actions.spec.who'));
-    for (const k of ['owner', 'public', 'buyer']) if (who[k] !== undefined && typeof who[k] !== 'boolean') issues.push(issue(at(`who.${k}`), 'actions.spec.who_flag', { key: k }));
+    for (const k of ['user', 'owner', 'public', 'buyer']) if (who[k] !== undefined && typeof who[k] !== 'boolean') issues.push(issue(at(`who.${k}`), 'actions.spec.who_flag', { key: k }));
     if (who['permission'] !== undefined && !(typeof who['permission'] === 'string' && DOTTED.test(who['permission']))) issues.push(issue(at('who.permission'), 'actions.spec.permission'));
     if (who['scope'] !== undefined && !(typeof who['scope'] === 'string' && SCOPE.test(who['scope']))) issues.push(issue(at('who.scope'), 'actions.spec.scope'));
     if (who['owner'] === true && record === undefined) issues.push(issue(at('who.owner'), 'actions.spec.owner_record'));

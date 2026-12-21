@@ -2,6 +2,7 @@
 
 exports[`snapshots over fixtures/bookings.app.json > generates the expected set of files 1`] = `
 [
+  "generated actions app/actions.generated.ts",
   "generated request app/http/requests/booking/DestroyBookingRequest.ts",
   "generated request app/http/requests/booking/IndexBookingRequest.ts",
   "generated request app/http/requests/booking/ShowBookingRequest.ts",

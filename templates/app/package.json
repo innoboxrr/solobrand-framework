@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit && tsc -p web --noEmit"
   },
   "dependencies": {
+    "@solobrand/actions": "{{framework_version}}",
     "@solobrand/auth": "{{framework_version}}",
     "@solobrand/core": "{{framework_version}}",
     "@solobrand/db": "{{framework_version}}",

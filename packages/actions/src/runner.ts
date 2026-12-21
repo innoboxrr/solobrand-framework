@@ -115,7 +115,11 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
     if (error instanceof AppError) {
       const code = APP_ERROR_CODES[error.code];
       if (code === 'invalid_input') return fail(locale, code, error.errors ? { fields: translateFields(locale, error.errors) } : {});
-      if (code !== undefined) return fail(locale, code, error.messageKey.startsWith('errors.') ? {} : { messageKey: error.messageKey, ...(error.params ? { params: error.params } : {}) });
+      // Who-may and does-it-exist answers are always the generic text: a model's own «not found»
+      // next to the gate's would tell someone else's row from a missing one. Only a state the
+      // caller can act on (conflict, rate limit, unavailable) keeps the app's own message.
+      const ownText = (code === 'conflict' || code === 'rate_limited' || code === 'unavailable') && !error.messageKey.startsWith('errors.');
+      if (code !== undefined) return fail(locale, code, ownText ? { messageKey: error.messageKey, ...(error.params ? { params: error.params } : {}) } : {});
     }
     options.onError?.(error, action);
     return fail(locale, 'failed');
@@ -127,7 +131,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
     if (who.public !== true) {
       if (principal.kind === 'guest') return 'unauthenticated';
       if (principal.kind === 'buyer' && who.buyer !== true) return 'forbidden';
-      if (principal.kind === 'user' && who.owner !== true && who.permission === undefined && who.scope === undefined) return 'forbidden';
+      if (principal.kind === 'user' && who.user !== true && who.owner !== true && who.permission === undefined && who.scope === undefined) return 'forbidden';
     }
     // Gate 4: what the credential (not the person) may do. A key needs the action's scope; fail closed.
     if (principal.scopes !== '*' && who.public !== true) {
@@ -238,14 +242,22 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         if (handler.authorize && !(await handler.authorize(call, record))) return await finish(fail(locale, 'forbidden'));
 
         // Gate 7: only declared fields pass.
-        const rules: RuleSet = handler.rules ? await handler.rules(call, record) : rulesOf(parseActionFields(decl.input));
+        const rules: RuleSet | null = handler.rules ? await handler.rules(call, record) : rulesOf(parseActionFields(decl.input));
         const { id: _id, ...fields } = source;
-        const validated = await validator.validate(decl.record !== null ? fields : source, rules);
-        if (!validated.ok) {
-          const errors = validated.error instanceof AppError ? validated.error.errors : undefined;
-          return await finish(fail(locale, 'invalid_input', errors ? { fields: translateFields(locale, errors) } : {}));
+        let input: ActionInput;
+        if (rules === null) {
+          // The handler validates (a FormRequest): only the declared keys reach it.
+          const own: Record<string, unknown> = {};
+          for (const k of Object.keys(decl.input)) if (Object.prototype.hasOwnProperty.call(fields, k)) Object.defineProperty(own, k, { value: fields[k], enumerable: true });
+          input = own;
+        } else {
+          const validated = await validator.validate(decl.record !== null ? fields : source, rules);
+          if (!validated.ok) {
+            const errors = validated.error instanceof AppError ? validated.error.errors : undefined;
+            return await finish(fail(locale, 'invalid_input', errors ? { fields: translateFields(locale, errors) } : {}));
+          }
+          input = validated.value.data;
         }
-        const input = validated.value.data;
         const fingerprint = await sha256Hex(canonicalJson({ action: decl.id, record: recordId, input }));
         fingerprintOf = fingerprint;
         const binding: ConfirmationBinding = { action: decl.id, principal: who, fingerprint };
