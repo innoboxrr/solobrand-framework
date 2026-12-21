@@ -454,10 +454,30 @@ describe('authProvider through the kernel', () => {
     expect((await w.send('POST', '/auth/email/verify', { as: 'ana', body: { token: anaLink } })).status).toBe(200);
     // The session principal is re-read on the next request.
     expect((await w.send('GET', '/secret', { as: 'ana' })).status).toBe(200);
-    // A guest (another device) may use a link too, once.
+    // A guest (another device) cannot verify (SB·7.22): 401, and the link is not spent.
     const eveLink = mailToken(w.mailer, 'eve@example.com');
-    expect((await w.send('POST', '/auth/email/verify', { body: { token: eveLink } })).status).toBe(200);
-    expect((await w.send('POST', '/auth/email/verify', { body: { token: eveLink } })).status).toBe(422);
+    expect((await w.send('POST', '/auth/email/verify', { body: { token: eveLink } })).status).toBe(401);
+    expect((await w.send('POST', '/auth/email/verify', { as: 'eve', body: { token: eveLink } })).status).toBe(200);
+    expect((await w.send('POST', '/auth/email/verify', { as: 'eve', body: { token: eveLink } })).status).toBe(422);
+  });
+
+  it("attack (SB·7.22): someone registers another person's e-mail; that person's click on the mailed link verifies nothing", async () => {
+    const w = await world();
+    // Mallory registers boss@example.com (open registration) and keeps her session.
+    const id = await signUpAndIn(w, 'boss@example.com', 'mallory');
+    const link = mailToken(w.mailer, 'boss@example.com');
+    const verifiedAt = (): unknown => (w.db.raw.prepare('SELECT email_verified_at AS v FROM users WHERE id = ?').get(id) as { v: unknown }).v;
+
+    // The real owner of the inbox opens it with no session, then signed in to their own other account.
+    const guest = await w.send('POST', '/auth/email/verify', { body: { token: link } });
+    expect(guest.status).toBe(401);
+    expect(JSON.stringify(await guest.json())).not.toContain('token_invalid'); // says nothing about the link
+    await signUpAndIn(w, 'other@example.com', 'boss');
+    expect((await w.send('POST', '/auth/email/verify', { as: 'boss', body: { token: link } })).status).toBe(422);
+    expect(verifiedAt()).toBeNull();
+    // Nothing was spent: the account's own session can still use it (the legitimate case).
+    expect((await w.send('POST', '/auth/email/verify', { as: 'mallory', body: { token: link } })).status).toBe(200);
+    expect(verifiedAt()).not.toBeNull();
   });
 
   it('resend verification answers 202 and mails later', async () => {
@@ -634,9 +654,11 @@ describe('a custom AccountService (parts.accounts)', () => {
     const csrf = login.headers.get('X-CSRF-Token') ?? '';
 
     const link = /token=([A-Za-z0-9_-]+)/.exec(mailer.last('ana@example.com')?.text ?? '')?.[1] ?? '';
-    // Signed in + a service that cannot check the owner: refused, the link is not spent.
+    // A service that cannot tell whose link it is never verifies from the route (SB·7.22): signed in,
+    // refused like an unknown link; as a guest, 401. Neither spends it.
     expect((await send('/auth/email/verify', { token: link }, { Cookie: session, 'X-CSRF-Token': csrf })).status).toBe(422);
-    expect((await send('/auth/email/verify', { token: link })).status).toBe(200);
+    expect((await send('/auth/email/verify', { token: link })).status).toBe(401);
+    expect((await (real as unknown as DatabaseAccountService).verifyEmail(link)).ok).toBe(true);
   });
 });
 

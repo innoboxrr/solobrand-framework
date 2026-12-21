@@ -2,6 +2,20 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## auth: verificar el correo exige la sesión de esa cuenta (SB·7.22, seguridad)
+
+- **Qué**: `POST /auth/email/verify` lleva `auth:session` y sólo verifica un enlace de la cuenta
+  que tiene la sesión (`verifyEmailFor(token, ctx.user.id)`). Sin sesión: 401; otra cuenta, o un
+  `AccountService` que no sabe de quién es el enlace: 422 `auth.token_invalid`. Ninguno gasta el
+  enlace. `VerifyEmailPage` pide entrar y vuelve; el correo dice «si no creaste esta cuenta,
+  ignóralo». `AccountService.verifyEmail(token)` queda para quien lo llame a propósito.
+- **Por qué**: el registro manda el enlace al correo registrado y verificar no exigía sesión. Quien
+  registraba primero el correo de un manager (APP_MANAGERS) conservaba la contraseña; un clic del
+  manager le daba una cuenta verificada, y con ella `team.manage`, la puerta A y el equipo del MCP:
+  el arreglo de M12b (exigir `emailVerifiedAt`) se saltaba.
+- **Quién lo necesita**: toda app (llega con `sb upgrade`); SB·6/SB·6b; SoloBrand (P24, upgrade a
+  las apps publicadas).
+
 ## auth: `passwords.iterations` por defecto 100 000, no 210 000 (F3 passwords+sessions)
 
 - **Qué**: en `packages/auth/src/contracts.ts`, el comentario de `AuthConfig.passwords.iterations`

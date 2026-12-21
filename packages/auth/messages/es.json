@@ -28,6 +28,7 @@
   "auth.tokens.not_found": "No se encontró el token.",
   "auth.mail.greeting": "Hola:",
   "auth.mail.ignore": "Si no lo pediste, puedes ignorar este mensaje.",
+  "auth.mail.verify.not_you": "Si no creaste esta cuenta, ignora este mensaje: el enlace sólo confirma el correo de quien ya entró a la cuenta.",
   "auth.mail.expires": "El enlace caduca en {minutes} minutos.",
   "auth.mail.verify.subject": "Verifica tu correo electrónico",
   "auth.mail.verify.intro": "Confirma que este correo es tuyo abriendo este enlace:",

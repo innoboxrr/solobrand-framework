@@ -24,7 +24,8 @@ export function renderAccountMail(
   const lines = [t.t('auth.mail.greeting'), t.t(`auth.mail.${kind}.intro`)];
   const after: string[] = [];
   if (params.minutes !== undefined) after.push(t.t('auth.mail.expires', { minutes: params.minutes }));
-  if (kind === 'verify' || kind === 'reset') after.push(t.t('auth.mail.ignore'));
+  if (kind === 'verify') after.push(t.t('auth.mail.verify.not_you'));
+  else if (kind === 'reset') after.push(t.t('auth.mail.ignore'));
 
   const text = [...lines, '', params.url, '', ...after].join('\n').trimEnd() + '\n';
   const url = escapeHtml(params.url);

@@ -28,6 +28,7 @@
   "auth.tokens.not_found": "The token was not found.",
   "auth.mail.greeting": "Hello,",
   "auth.mail.ignore": "If you did not ask for this, you can ignore this message.",
+  "auth.mail.verify.not_you": "If you did not create this account, ignore this message: the link only confirms the e-mail of someone already signed in to the account.",
   "auth.mail.expires": "The link expires in {minutes} minutes.",
   "auth.mail.verify.subject": "Verify your e-mail address",
   "auth.mail.verify.intro": "Confirm that this address is yours by opening this link:",
