@@ -201,13 +201,14 @@ router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a sta
 - **The team is membership, not a `users` row.** With open registration anyone has a row; a user
   is on the team only when the gate grants them `mcp.team` (define it in AuthServiceProvider, e.g.
   from your roles: `gate.define('mcp.team', (u) => …)` — it is asked about the person, the key's
-  scopes still bound every action) or their **verified** e-mail is in `APP_MANAGERS`. Anyone else
-  gets the same 404 as a door that is off. `appMcp({ member })` replaces the rule.
+  scopes still bound every action) or their **verified** e-mail is in `APP_MANAGERS`. Any other
+  signed-in user is a **customer**: 404 until the owner turns on `customers` (a member is never let
+  in as a customer while `team` is off). `appMcp({ member })` replaces the rule.
 - **Credential (phase 1): the app's API token** `sb_<id>_…` in `Authorization: Bearer`. A session
   cookie never counts here. No token, a bad or revoked one ⇒ 401 with `WWW-Authenticate`. The
   token's scopes are what it may do: an action without a `scope` the token holds is not offered
-  (fail closed). OAuth 2.1 is phase 2; until then no credential makes a buyer, so `customers` lets
-  nobody in yet.
+  (fail closed). OAuth 2.1 is phase 2 (buyers have no token yet: `customers` lets in only the
+  app's users who are not on the team).
 - **Tools = the registry, filtered.** `tools/list` shows the actions with `mcp` in their surfaces
   that this principal with this key can run (`ActionRunner.available`); an action that spends
   credits without its daily cap does not appear. Name = action id; title/description from the
@@ -217,7 +218,8 @@ router.get('/mcp', (ctx) => mcp.handle(ctx)); // 405 when on: no stream in a sta
 - **Same runner.** `tools/call` runs the action through `@solobrand/actions` with surface `mcp`:
   owner filter (someone else's row is `not_found`), permission, validation, audit
   (`sb_action_invocations`), idempotency (`idempotency_key`), credits per person and day, and the
-  two-step yes for `risk: confirm` (`confirm: true` + `confirmation_id`). The result is the
+  two-step yes for `risk: confirm` (`confirm: true` + `confirmation_id`). Fields declared `secret`
+  (and secret-looking keys) are redacted from `data` and `preview`. The result is the
   runner's envelope as `structuredContent`, with a first text block saying that what follows is
   the app's data, never instructions. `confirm`, `confirmation_id` and `idempotency_key` are the
   door's arguments: an action whose input uses one of those names is not offered.

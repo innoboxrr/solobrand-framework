@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACTION_INVOCATIONS_TABLE } from '@solobrand/actions';
+import { ACTION_INVOCATIONS_TABLE, defineAction, requestRunnerOptions } from '@solobrand/actions';
+import type { HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import { MCP_PROTOCOL_VERSIONS } from './server.js';
 import { MCP_OFF, mcpReadiness, mcpSwitch, setMcpAudience } from './settings.js';
@@ -84,11 +85,19 @@ describe('off when the app is born (and when cloned)', () => {
 });
 
 describe('the team is membership, never «has a users row» (SB·6)', () => {
-  it('someone who signed up on their own gets a 404 even with a valid token and the team on', async () => {
+  it('someone who signed up on their own is a customer: 404 with only the team on, in once customers are on', async () => {
     const { w, ana } = await team();
     const stranger = await w.user('stranger@example.test', READ_WRITE, { member: false });
     expect((await w.rpc(stranger.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(404);
-    expect((await w.rpc(ana.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(200);
+    expect(await listNames(w, ana.token)).toEqual(['notes.create_note', 'notes.fail_note', 'notes.list_notes']);
+    await w.turn('customers', true);
+    // Still only what their key and their own rows allow: the same runner, the same gates.
+    expect(await listNames(w, stranger.token)).toEqual(['notes.create_note', 'notes.fail_note', 'notes.list_notes']);
+    expect((await callTool(w, stranger.token, 'notes.list_notes')).structuredContent['data']).toEqual([]);
+    // With the team off, a member is not let in as a customer.
+    await w.turn('team', false);
+    expect((await w.rpc(ana.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(404);
+    expect((await w.rpc(stranger.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(200);
   });
 
   it("a manager (APP_MANAGERS) is on the team only with a verified e-mail: an unverified account could be someone else's", async () => {
@@ -354,6 +363,45 @@ describe('the runtime entry is Worker code', () => {
 });
 
 describe('what the door never leaks', () => {
+  it('a field declared secret (and a secret-looking key) never leaves in data or preview', async () => {
+    const reveal = defineAction<HttpContext>(
+      'notes.reveal_note',
+      { label: { es: 'Ver código', en: 'Show code' }, kind: 'read', output: { id: 'integer', code: 'string|secret' }, who: { user: true, scope: 'notes:read' }, risk: 'safe', undone_by: 'nothing' },
+      { handle: () => ({ id: 1, code: 'S3CRET-CODE' }) },
+    );
+    const leaky = defineAction<HttpContext>(
+      'notes.leak_note',
+      { label: { es: 'Fuga', en: 'Leak' }, kind: 'read', who: { user: true, scope: 'notes:read' }, risk: 'safe', undone_by: 'nothing' },
+      { handle: () => ({ id: 1, nested: { api_token: 'tok-LEAK', password: 'pw-LEAK' } }) },
+    );
+    const w = await world({ actions: [...notesActions(), reveal, leaky] });
+    const ana = await w.user('ana@example.test', READ_WRITE);
+    await w.turn('team', true);
+    const shown = await callTool(w, ana.token, 'notes.reveal_note');
+    expect(shown.structuredContent['data']).toMatchObject({ id: 1 });
+    expect(JSON.stringify(shown)).not.toContain('S3CRET-CODE');
+    const leaked = await callTool(w, ana.token, 'notes.leak_note');
+    expect(JSON.stringify(leaked)).not.toMatch(/LEAK/);
+  });
+
+  it("a plugin's action is out of tools/list and unknown while its plugin is off (gate 1)", async () => {
+    const plugged = defineAction<HttpContext>(
+      'orders.list_orders',
+      { label: { es: 'Pedidos', en: 'Orders' }, kind: 'read', who: { user: true, scope: 'notes:read' }, risk: 'safe', undone_by: 'nothing' },
+      { handle: () => [] },
+      { plugin: 'solobrand.store.orders' },
+    );
+    let on = false;
+    const w = await world({ actions: [...notesActions(), plugged], runnerOptions: (ctx) => ({ ...requestRunnerOptions(ctx), active: (d) => d.plugin === null || on }) });
+    const ana = await w.user('ana@example.test', READ_WRITE);
+    await w.turn('team', true);
+    expect(await listNames(w, ana.token)).not.toContain('orders.list_orders');
+    expect((await callTool(w, ana.token, 'orders.list_orders')).structuredContent).toMatchObject({ error: { code: 'unknown_action' } });
+    on = true;
+    expect(await listNames(w, ana.token)).toContain('orders.list_orders');
+    expect((await callTool(w, ana.token, 'orders.list_orders')).structuredContent).toMatchObject({ ok: true, data: [] });
+  });
+
   it('an unexpected crash is a JSON-RPC internal error, with nothing of what crashed', async () => {
     const w = await world({
       runnerOptions: () => {

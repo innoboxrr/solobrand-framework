@@ -17,10 +17,10 @@
  *   2 Origin: a browser page from another site is refused (DNS rebinding)
  *   3 the credential: ONLY an API token `sb_<id>_…` (Authorization: Bearer). A session cookie never
  *     counts here (fase 2 adds the app's own OAuth). Bad or missing → 401 with WWW-Authenticate.
- *   4 the audience: a user is `team`, a buyer `customers`; that audience off → 404. Having a row in
- *     `users` is NOT being on the team (with open registration anyone has one, SB·6): a user is on
- *     the team only when the gate grants `mcp.team` (the app defines it, e.g. from its roles) or
- *     their VERIFIED e-mail is in APP_MANAGERS (the app's managers). Anyone else → 404.
+ *   4 the audience: a user on the team is `team`; any other user and a buyer are `customers`; that
+ *     audience off → 404. Having a row in `users` is NOT being on the team (with open registration
+ *     anyone has one, SB·6): a user is on the team only when the gate grants `mcp.team` (the app
+ *     defines it, e.g. from its roles) or their VERIFIED e-mail is in APP_MANAGERS.
  *   5 the rate: 60 requests per minute per token (and 60 failed credentials per minute per address)
  *   6 JSON-RPC: initialize, ping, tools/list, tools/call (+ notifications, answered 202)
  *
@@ -31,7 +31,9 @@ import {
   createActionRunner,
   localeOfRequest,
   principalOf,
+  redact,
   requestRunnerOptions,
+  secretFieldsOf,
   type ActionDeclaration,
   type ActionLocale,
   type ActionPrincipal,
@@ -106,12 +108,18 @@ const rpcError = (id: Id | null, code: number, message: string, status = 200): R
 /** A plain HTTP refusal (before JSON-RPC): the door's own short codes. */
 const refuse = (status: number, code: string, headers: Record<string, string> = {}): Response => json({ error: { code } }, status, headers);
 
-/** Which switch lets a principal in: a user is the team, a buyer a customer, a guest nobody. */
-export function audienceOf(principal: Pick<ActionPrincipal, 'kind'>): McpAudience | null {
-  if (principal.kind === 'user') return 'team';
+/**
+ * Which switch lets a principal in: a user who BELONGS to the team is `team`; any other user (who
+ * signed up on their own) and a buyer are `customers`; a guest, nobody (SB·6b).
+ */
+export function audienceOf(principal: Pick<ActionPrincipal, 'kind'>, member: boolean): McpAudience | null {
+  if (principal.kind === 'user') return member ? 'team' : 'customers';
   if (principal.kind === 'buyer') return 'customers';
   return null;
 }
+
+/** What a log line keeps of an error: its name, never its message (it may carry the user's data). */
+const errorName = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
 
 /** The e-mails in APP_MANAGERS (comma-separated), lowercased: the app's managers. */
 function managers(env: Readonly<Record<string, unknown>>): ReadonlySet<string> {
@@ -187,7 +195,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       return await mcpSwitch(ctx.container.make(dbTokens.database));
     } catch (error) {
       // Unreadable is off: the door never opens by accident.
-      ctx.app.logger.error('mcp switch unreadable', { error: String(error) });
+      ctx.app.logger.error('mcp switch unreadable', { error: errorName(error) });
       return MCP_OFF;
     }
   }
@@ -215,11 +223,13 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     return 'hidden';
   }
 
-  function toolResult(result: ActionResult, locale: ActionLocale): unknown {
+  function toolResult(result: ActionResult, locale: ActionLocale, decl: ActionDeclaration | null): unknown {
+    // A field the declaration marks `secret` (and any secret-looking key) never leaves by this door (design §5).
+    const secrets = decl === null ? new Set<string>() : secretFieldsOf(decl);
     const envelope: Record<string, unknown> = { ok: result.ok, status: result.status };
-    if (result.data !== undefined) envelope['data'] = result.data;
+    if (result.data !== undefined) envelope['data'] = redact(result.data, secrets);
     if (result.error !== undefined) envelope['error'] = result.error;
-    if (result.preview !== undefined) envelope['preview'] = result.preview;
+    if (result.preview !== undefined) envelope['preview'] = redact(result.preview, secrets);
     if (result.confirmation_id !== undefined) envelope['confirmation_id'] = result.confirmation_id;
     if (result.replayed === true) envelope['replayed'] = true;
     return {
@@ -249,7 +259,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     const action = byId.get(params['name']);
     // Not on this principal's list ⇒ it does not exist for them: nothing runs, nothing says why.
     const seen = action === undefined ? 'hidden' : await listed(ctx, action, principal);
-    if (action === undefined || seen !== 'listed') return rpcResult(id, toolResult(absent(locale, seen === 'uncapped' ? 'credit_cap_missing' : 'unknown_action'), locale));
+    if (action === undefined || seen !== 'listed') return rpcResult(id, toolResult(absent(locale, seen === 'uncapped' ? 'credit_cap_missing' : 'unknown_action'), locale, null));
 
     const input: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(args)) if (!MCP_RESERVED_ARGUMENTS.includes(k)) Object.defineProperty(input, k, { value: v, enumerable: true });
@@ -266,7 +276,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       ...(typeof confirmationId === 'string' ? { confirmation_id: confirmationId } : {}),
       ...(idempotencyKey !== undefined && idempotencyKey !== null ? { idempotency_key: idempotencyKey as string } : {}),
     });
-    return rpcResult(id, toolResult(result, locale));
+    return rpcResult(id, toolResult(result, locale, action.declaration));
   }
 
   async function rpc(ctx: HttpContext, message: Readonly<Record<string, unknown>>, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
@@ -325,11 +335,11 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       ctx.user = user;
       const principal = principalOf(ctx);
 
-      // 4. Its audience must be on.
-      const audience = audienceOf(principal);
+      // 4. Its audience must be on. A row in `users` is not the team: membership is the app's to
+      // grant (SB·6); anyone else signed in is a customer, and waits for the customers' switch.
+      const member = principal.kind === 'user' && (await (options.member ?? teamMember)(ctx, user));
+      const audience = audienceOf(principal, member);
       if (audience === null || !on[audience]) return refuse(404, 'not_found');
-      // A row in `users` is not the team: membership is the app's to grant (SB·6).
-      if (audience === 'team' && !(await (options.member ?? teamMember)(ctx, user))) return refuse(404, 'not_found');
 
       // Stateless: one POST, one JSON-RPC message. No stream to open, no session to end.
       if (ctx.request.method !== 'POST') return refuse(405, 'method_not_allowed', { Allow: 'POST' });
@@ -356,7 +366,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       try {
         return await rpc(ctx, message, principal, locale);
       } catch (error) {
-        ctx.app.logger.error('mcp request failed', { error: String(error) });
+        ctx.app.logger.error('mcp request failed', { error: errorName(error) });
         const id = validId(message['id']) ? message['id'] : null;
         return rpcError(id, -32603, 'Internal error', 500);
       }

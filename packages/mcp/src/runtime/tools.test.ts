@@ -52,9 +52,10 @@ describe('offerable: only what fits the door', () => {
 });
 
 describe('audienceOf', () => {
-  it('a user is the team, a buyer a customer, a guest nobody', () => {
-    expect(audienceOf({ kind: 'user' })).toBe('team');
-    expect(audienceOf({ kind: 'buyer' })).toBe('customers');
-    expect(audienceOf({ kind: 'guest' })).toBeNull();
+  it('a member is the team; any other user and a buyer are customers; a guest nobody', () => {
+    expect(audienceOf({ kind: 'user' }, true)).toBe('team');
+    expect(audienceOf({ kind: 'user' }, false)).toBe('customers');
+    expect(audienceOf({ kind: 'buyer' }, false)).toBe('customers');
+    expect(audienceOf({ kind: 'guest' }, false)).toBeNull();
   });
 });

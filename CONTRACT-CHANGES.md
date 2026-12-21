@@ -555,8 +555,9 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   de sesión nunca cuenta; 401 con `WWW-Authenticate`) → la audiencia del principal encendida (si no,
   404) → para `team`, **pertenencia real** (SB·6): el gate concede `mcp.team` a la persona (la app lo
   define con sus roles) o su correo **verificado** está en `APP_MANAGERS`; una fila en `users` no
-  basta (con registro abierto cualquiera la tiene) y quien no pertenece recibe el mismo 404; se
-  reemplaza con `appMcp({ member })` → 60 peticiones/min por token (y por dirección para credenciales fallidas) → JSON-RPC (un
+  basta (con registro abierto cualquiera la tiene): cualquier otro usuario cuenta como `customers`
+  y recibe 404 mientras `customers` esté apagado (SB·6b); un miembro no entra como cliente con
+  `team` apagado; se reemplaza con `appMcp({ member })` → 60 peticiones/min por token (y por dirección para credenciales fallidas) → JSON-RPC (un
   mensaje por POST, sin lotes; ≤ 256 KiB; `GET`/`DELETE` ⇒ 405). Interruptor: `mcpSwitch`,
   `setMcpAudience(db, 'team'|'customers', on)` (una fila que falta o ilegible = apagado) y
   `mcpReadiness(db, declaraciones)` (acciones con créditos sin tope, para la consola de P4). Una
@@ -564,5 +565,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   (`credit_cap_missing` si sólo le falta el tope). `confirm`, `confirmation_id` e
   `idempotency_key` son argumentos de la puerta: una acción cuyo `input` usa uno de esos nombres no
   se ofrece. Cada resultado lleva el sobre de A1 en `structuredContent` y un primer bloque de texto
-  que marca lo que sigue como dato, nunca instrucción. Fase 1: ninguna credencial produce un
-  comprador, así que `customers` aún no deja entrar a nadie (llega con OAuth, fase 2).
+  que marca lo que sigue como dato, nunca instrucción; `data` y `preview` salen redactados (campos
+  `secret` de la declaración y llaves con forma de secreto). Los logs guardan sólo el nombre del
+  error. Fase 1: los compradores aún no tienen credencial (OAuth, fase 2), así que `customers` sólo
+  deja entrar a usuarios de la app que no son del equipo.
