@@ -243,6 +243,20 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
         if (opts.preview === true) return { ok: true, status: 200, preview: await showPreview() };
 
+        // Gate 9, looked up before the confirmation: a repeated key answers what it answered without
+        // running twice — a retry of a confirmed call must not need a second yes (nor get one).
+        const idemKey = opts.idempotency_key;
+        if (idemKey !== undefined) {
+          if (typeof idemKey !== 'string' || !IDEMPOTENCY_KEY.test(idemKey)) {
+            return await finish(fail(locale, 'invalid_input', { fields: { idempotency_key: [t(locale, 'validation.regex')] } }), { input });
+          }
+          const seen = options.idempotency ? await options.idempotency.get(decl.id, who, idemKey) : null;
+          if (seen !== null) {
+            if (seen.fingerprint !== fingerprint) return await finish(fail(locale, 'idempotency_conflict'), { input });
+            return { ...seen.result, replayed: true };
+          }
+        }
+
         // Gate 8: `confirm` asks a human every time. On the screen the person IS pressing the button.
         if (decl.risk === 'confirm' && opts.surface !== 'ui') {
           if (opts.confirm !== true) {
@@ -255,19 +269,6 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
           const cid = opts.confirmation_id;
           if (!options.confirmations || typeof cid !== 'string' || cid === '' || !(await options.confirmations.consume(cid, binding, now()))) {
             return await finish(fail(locale, 'confirmation_invalid'), { input });
-          }
-        }
-
-        // Gate 9: a repeated key answers what it answered, without running twice.
-        const idemKey = opts.idempotency_key;
-        if (idemKey !== undefined) {
-          if (typeof idemKey !== 'string' || !IDEMPOTENCY_KEY.test(idemKey)) {
-            return await finish(fail(locale, 'invalid_input', { fields: { idempotency_key: [t(locale, 'validation.regex')] } }), { input });
-          }
-          const seen = options.idempotency ? await options.idempotency.get(decl.id, who, idemKey) : null;
-          if (seen !== null) {
-            if (seen.fingerprint !== fingerprint) return await finish(fail(locale, 'idempotency_conflict'), { input });
-            return { ...seen.result, replayed: true };
           }
         }
 
@@ -298,7 +299,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         const result: ActionResult = { ok: true, status: 200, data };
         const final = await finish(result, { input, output: data, previous });
         if (idemKey !== undefined && options.idempotency && final.ok) {
-          await options.idempotency.put(decl.id, who, idemKey, { fingerprint, result: final }, now());
+          // What is kept never carries a secret: a replay shows them redacted (they were delivered once).
+          await options.idempotency.put(decl.id, who, idemKey, { fingerprint, result: redact(final, secrets) as ActionResult }, now());
         }
         return final;
       } catch (error) {

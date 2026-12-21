@@ -12,6 +12,7 @@
   ],
   "references": [
     { "path": "../core" },
-    { "path": "../validation" }
+    { "path": "../validation" },
+    { "path": "../db" }
   ]
 }

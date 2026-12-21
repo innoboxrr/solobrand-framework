@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@solobrand/core": "0.1.71",
+    "@solobrand/db": "0.1.71",
     "@solobrand/validation": "0.1.71"
   },
   "repository": {

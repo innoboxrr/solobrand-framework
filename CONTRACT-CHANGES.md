@@ -394,6 +394,10 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     aprieta el botón es el sí); `who` es la conjunción de lo que declara (`owner` lo cumple el
     `load` filtrado, `permission` el `can` de la app, `scope` la llave); una llave (`scopes` ≠ `'*'`)
     sólo corre acciones que declaran su `scope`.
+  - Al aplicarse (M3): las tablas son del framework y llevan su prefijo, como `sb_owner_access_calls`:
+    `sb_action_invocations` (lo que el diseño llamó `_action_invocations`), `sb_action_confirmations`
+    y `sb_action_idempotency`, creadas en el primer uso. La idempotencia se consulta antes de la
+    confirmación: el reintento de una llamada ya confirmada devuelve lo guardado sin pedir otro sí.
   - `ActionRunner.run(id, input, { principal, surface, confirm?, confirmation_id?,
     idempotency_key? })` con las 10 puertas en el orden del diseño (§3.3).
   - `declarationProblems(decl)` — las reglas de §3.7.4 (forma del id, `label` en los dos idiomas,

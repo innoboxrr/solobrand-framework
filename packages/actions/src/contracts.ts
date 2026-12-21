@@ -13,8 +13,9 @@
  *   5 the record, filtered by owner   → not_found (never says whether it exists)
  *   6 permission                      → forbidden
  *   7 input valid                     → invalid_input
+ *   9 idempotency key                 → the stored result (idempotency_conflict when the input differs);
+ *                                       looked up before 8, so a retry of a confirmed call needs no new yes
  *   8 risk: `confirm` needs the yes   → needs_confirmation / confirmation_invalid
- *   9 idempotency key                 → the stored result (idempotency_conflict when the input differs)
  *     credits (end users)             → credit_cap_missing / credit_cap_reached
  *  10 handle → output checked → audit
  *

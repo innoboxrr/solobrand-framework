@@ -17,3 +17,18 @@ export {
 export { parseActionField, parseActionFields, rulesOf, type ActionField, type FieldIssue, type FieldParse } from './fields.js';
 export { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
 export { actionsMessages } from './messages.js';
+export {
+  ACTION_CONFIRMATIONS_TABLE,
+  ACTION_IDEMPOTENCY_TABLE,
+  ACTION_INVOCATIONS_TABLE,
+  AUDIT_FIELD_MAX,
+  AUDIT_KEEP_DAYS,
+  IDEMPOTENCY_KEEP_HOURS,
+  d1ActionStores,
+  d1AuditSink,
+  d1ConfirmationStore,
+  d1IdempotencyStore,
+  ensureActionTables,
+  pruneActionTables,
+  type PruneActionsResult,
+} from './d1.js';
