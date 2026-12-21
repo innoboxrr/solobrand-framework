@@ -133,7 +133,8 @@ invitados nunca gastan. El dueño fija el tope desde la consola de SoloBrand.
 `sb new` monta dos puertas en `app/routes/solobrand.ts`:
 
 - **Puerta A**, `POST /api/solobrand/actions`: SoloBrand corre las acciones a nombre de uno de los
-  `APP_MANAGERS` de la app, con llamadas firmadas con `SOLOBRAND_ACTIONS_KEY`. SoloBrand genera esa
+  `APP_MANAGERS` de la app **con su correo verificado** (con registro abierto, alguien podría
+  registrar primero el correo de un manager), con llamadas firmadas con `SOLOBRAND_ACTIONS_KEY`. SoloBrand genera esa
   llave por app al desplegarla. Sin llave, la puerta responde 503. **Nunca copies la llave de otra
   app**: un clon recibe la suya.
 - **Puerta B**, `/mcp`: el MCP propio de la app, para la IA de sus usuarios, con sus tokens `sb_`.

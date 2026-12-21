@@ -133,7 +133,8 @@ SoloBrand's console.
 `sb new` mounts two doors in `app/routes/solobrand.ts`:
 
 - **Door A**, `POST /api/solobrand/actions`: SoloBrand runs the actions on behalf of one of the
-  app's `APP_MANAGERS`, with calls signed with `SOLOBRAND_ACTIONS_KEY`. SoloBrand generates that key
+  app's `APP_MANAGERS` **with a verified e-mail** (with open registration, someone could register a
+  manager's e-mail first), with calls signed with `SOLOBRAND_ACTIONS_KEY`. SoloBrand generates that key
   per app when it deploys it. Without the key the door answers 503. **Never copy another app's key**:
   a clone gets its own.
 - **Door B**, `/mcp`: the app's own MCP, for its users' AI, with their `sb_` tokens. It is **born
