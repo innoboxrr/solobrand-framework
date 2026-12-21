@@ -144,6 +144,9 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
     if ((opts.surface === 'solobrand') !== (opts.principal.via.kind === 'solobrand')) return false;
     // The app's MCP is reached with a key, never with a session cookie.
     if (opts.surface === 'mcp' && opts.principal.scopes === '*' && opts.principal.kind !== 'guest') return false;
+    // And the screen is a person's session, never a key: on `ui` a click is the yes of a `confirm`,
+    // so a key that could call itself `ui` would run one without anybody (SB·6).
+    if (opts.surface === 'ui' && (opts.principal.scopes !== '*' || opts.principal.via.kind !== 'app')) return false;
     return true;
   }
 
@@ -248,12 +251,13 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
           if (opts.confirm !== true) {
             const preview = await showPreview();
             const result = fail(locale, 'needs_confirmation');
-            if (!options.confirmations) return await finish({ ...result, preview }, { input });
+            // A guest has no identity to bind a yes to: it never gets a confirmation id.
+            if (!options.confirmations || opts.principal.kind === 'guest') return await finish({ ...result, preview }, { input });
             const confirmation_id = await options.confirmations.issue(binding, new Date(now().getTime() + ttl * 1000));
             return await finish({ ...result, preview, confirmation_id }, { input });
           }
           const cid = opts.confirmation_id;
-          if (!options.confirmations || typeof cid !== 'string' || cid === '' || !(await options.confirmations.consume(cid, binding, now()))) {
+          if (!options.confirmations || opts.principal.kind === 'guest' || typeof cid !== 'string' || cid === '' || !(await options.confirmations.consume(cid, binding, now()))) {
             return await finish(fail(locale, 'confirmation_invalid'), { input });
           }
         }
@@ -261,7 +265,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         // Gate 9: a repeated key answers what it answered, without running twice.
         const idemKey = opts.idempotency_key;
         if (idemKey !== undefined) {
-          if (typeof idemKey !== 'string' || !IDEMPOTENCY_KEY.test(idemKey)) {
+          // Guests share one principal key: theirs would replay each other's answers.
+          if (typeof idemKey !== 'string' || !IDEMPOTENCY_KEY.test(idemKey) || opts.principal.kind === 'guest') {
             return await finish(fail(locale, 'invalid_input', { fields: { idempotency_key: [t(locale, 'validation.regex')] } }), { input });
           }
           const seen = options.idempotency ? await options.idempotency.get(decl.id, who, idemKey) : null;
@@ -298,7 +303,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         const result: ActionResult = { ok: true, status: 200, data };
         const final = await finish(result, { input, output: data, previous });
         if (idemKey !== undefined && options.idempotency && final.ok) {
-          await options.idempotency.put(decl.id, who, idemKey, { fingerprint, result: final }, now());
+          // What is kept never carries a secret: a replay shows them redacted (they were delivered once).
+          await options.idempotency.put(decl.id, who, idemKey, { fingerprint, result: redact(final, secrets) as ActionResult }, now());
         }
         return final;
       } catch (error) {

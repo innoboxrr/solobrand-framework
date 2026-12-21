@@ -44,10 +44,10 @@ its declaration → audit (redacted).
   envelope, previews, the output check (only declared fields leave), redaction of `secret` fields and
   secret-looking keys, and the ports for confirmations, idempotency, audit and credits.
 - **Tested**: every gate with the call that would break it — unknown and switched-off actions,
-  surfaces (only a signed call is `solobrand`; the MCP needs a key), guests, buyers, key scopes
+  surfaces (only a signed call is `solobrand`; the MCP needs a key; the screen is a session, never a key), guests, buyers, key scopes
   failing closed, someone else's row answering exactly like a missing one, permissions, input,
   previews that change nothing, confirmations (single use, bound to caller and input, expiring,
-  impossible without a store), idempotency per principal, credit caps, thrown errors never leaking,
+  impossible without a store), idempotency per principal (kept redacted; none for guests), credit caps, thrown errors never leaking,
   output stripping, audit redaction and denials.
 - **Left**: the D1 stores for audit, confirmations and idempotency (M3), the credit gate against
   SoloBrand (M4), the generated actions (M5, M6), the signed door for SoloBrand (M10) and the app's
