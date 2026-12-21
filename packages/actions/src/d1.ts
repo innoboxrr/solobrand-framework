@@ -9,7 +9,7 @@
  *   ctx.waitUntil(pruneActionTables(db, { now: app.clock.now() }));
  */
 import type { Database } from '@solobrand/db';
-import type { ActionAuditEntry, ActionResult, AuditSink, ConfirmationBinding, ConfirmationStore, IdempotencyEntry, IdempotencyStore } from './contracts.js';
+import type { ActionAuditEntry, ActionResult, AuditSink, ConfirmationBinding, ConfirmationStore, IdempotencyStore } from './contracts.js';
 import { pruneCreditSpend } from './credits.js';
 import { sha256Hex } from './redact.js';
 

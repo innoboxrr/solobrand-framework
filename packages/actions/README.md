@@ -60,7 +60,8 @@ its declaration → audit (redacted).
   is the app owner's, with a cap per principal and UTC day (`sb_action_credit_caps`: the action's own
   or `'*'`, daily and per call; `sb_action_credit_spend`). No cap ⇒ `credit_cap_missing` and not
   listed; the hold is one conditional `UPDATE`, so simultaneous calls cannot pass the cap together;
-  a failed run gives it back; a replay holds nothing. `setCreditCap`, `creditCaps`,
+  a failed run gives it back; a replay holds nothing. One counter per principal and day for every
+  action (an action's own cap bounds that total, not a separate budget); guests never spend. `setCreditCap`, `creditCaps`,
   `creditsSpentToday` for the owner's console (P4).
 - **HTTP (M5)**: `formRequestAction(id, spec, Request, { method, record?, query? })` — an action whose
   code is a FormRequest (the generated CRUD, `app/actions.generated.ts`), run through the same

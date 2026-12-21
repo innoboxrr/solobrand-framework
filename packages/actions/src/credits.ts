@@ -9,6 +9,12 @@
  *
  * The hold is ONE conditional UPDATE (`spent + n <= cap`): two simultaneous calls cannot both pass
  * the cap (SB·6). The owner sets caps from SoloBrand's console (P4) through `setCreditCap`.
+ *
+ * - ONE counter per principal and day, shared by every action: an action's own cap means «this
+ *   action runs only while the principal's total today stays within it», never a separate budget.
+ * - Guests never spend (they share one principal: one would spend everyone's cap).
+ * - The hold is the owner's per-call estimate: SoloBrand, which measures the real charge, must
+ *   refuse a call that would cost more than it (P4), or the cap would bound nothing.
  */
 import type { Database } from '@solobrand/db';
 import type { ActionCall, ActionDeclaration, CreditGate, CreditHold, CreditVerdict } from './contracts.js';

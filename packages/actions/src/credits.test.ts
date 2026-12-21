@@ -108,6 +108,18 @@ describe('credit caps (design §6: without a cap it does not switch on)', () => 
     expect(await creditsSpentToday(db, 'user:1', NOW)).toBe(2);
   });
 
+  it('guests never spend credits (they share one principal), and do not see what spends', async () => {
+    const db = memoryDb();
+    await setCreditCap(db, '*', { daily: 100, perCall: 1 }, NOW);
+    const open = defineAction('notes.suggest_notes', { label: { es: 'Sugerir', en: 'Suggest' }, kind: 'read', who: { public: true }, risk: 'safe', undone_by: 'nothing', credits: 'metered', services: ['ai.suggest'] }, { handle: () => ({}) });
+    const runner = createActionRunner({ actions: [open], credits: d1CreditGate(db, { now: () => NOW }) });
+    const guest: ActionPrincipal = { kind: 'guest', id: null, scopes: '*', via: { kind: 'app' } };
+    expect((await runner.run('notes.suggest_notes', {}, { principal: guest, surface: 'mcp', context: null })).error?.code).toBe('forbidden');
+    expect(await runner.available({ principal: guest, surface: 'mcp', context: null })).toEqual([]);
+    expect(await creditsSpentToday(db, 'guest', NOW)).toBe(0);
+    expect((await runner.run('notes.suggest_notes', {}, { principal: member(1), surface: 'mcp', context: null })).ok).toBe(true);
+  });
+
   it('the screen and SoloBrand itself are not end users: no cap applies there', async () => {
     const db = memoryDb();
     const { runner } = app(db, { at: NOW });
