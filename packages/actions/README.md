@@ -1,0 +1,54 @@
+# @solobrand/actions
+
+The action as the unit of an app: everything that reads or changes the app's data is **one declared
+action** — who may run it, how risky it is, how it is undone, what it spends and where it may be
+called from — and every way of calling it (the app's screens, the app's own MCP, SoloBrand, the
+app's flows) goes through **one runner with the same gates**.
+
+Design: `docs/propuestas/apps-nacen-con-mcp.md` (approved 2026-12-21). Contract: `src/contracts.ts`
+(CONTRACT-CHANGES.md A1).
+
+```ts
+import { createActionRunner, defineAction } from '@solobrand/actions';
+
+const confirmBooking = defineAction<HttpContext, Booking>('bookings.confirm_booking', {
+  label: { es: 'Confirmar reserva', en: 'Confirm booking' },
+  record: 'Booking',
+  input: { note: 'string|max:200|nullable' },
+  output: { status: 'enum:pending,confirmed,cancelled' },
+  who: { owner: true, scope: 'bookings:write' },
+  risk: 'review',
+  undone_by: 'bookings.cancel_booking',
+}, {
+  load: (call, id) => Booking.query(db).where('user_id', call.principal.id).find(id),
+  handle: (call, input, booking) => booking.update({ status: 'confirmed', ...input }),
+});
+
+const actions = createActionRunner({ actions: [confirmBooking], can, confirmations, idempotency, audit });
+const result = await actions.run('bookings.confirm_booking', { id: 3 }, { principal, surface: 'mcp', context: ctx });
+// { ok, status, data?, error?: { code, message, fields? }, preview?, confirmation_id? }
+```
+
+The gates, in order: exists (and its plugin is on) → surface → principal → the key's scope → the
+record filtered by its owner (404, never 403) → permission → input → risk (`confirm` asks a human
+for a single-use `confirmation_id` bound to the caller and the input) → idempotency → credits (a
+daily cap per principal is mandatory for what end users spend) → `handle` → output checked against
+its declaration → audit (redacted).
+
+## Status
+
+- **Implemented**: the declaration (`ActionSpec` → `ActionDeclaration` with the design's defaults),
+  `declarationProblems` / `catalogProblems` (id shape, labels in es and en, money and irreversible ⇒
+  `confirm`, `confirm` ⇒ never `auto`, credits ⇔ services, closed `who`, undo declared and existing),
+  `defineAction` (refuses a broken contract at boot), the runner with its gates and the canonical
+  envelope, previews, the output check (only declared fields leave), redaction of `secret` fields and
+  secret-looking keys, and the ports for confirmations, idempotency, audit and credits.
+- **Tested**: every gate with the call that would break it — unknown and switched-off actions,
+  surfaces (only a signed call is `solobrand`; the MCP needs a key), guests, buyers, key scopes
+  failing closed, someone else's row answering exactly like a missing one, permissions, input,
+  previews that change nothing, confirmations (single use, bound to caller and input, expiring,
+  impossible without a store), idempotency per principal, credit caps, thrown errors never leaking,
+  output stripping, audit redaction and denials.
+- **Left**: the D1 stores for audit, confirmations and idempotency (M3), the credit gate against
+  SoloBrand (M4), the generated actions (M5, M6), the signed door for SoloBrand (M10) and the app's
+  MCP (M11).

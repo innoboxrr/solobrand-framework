@@ -1,0 +1,329 @@
+/**
+ * The ActionRunner: one per app, every surface goes through it (see contracts.ts for the gates).
+ * Nothing it answers carries what `handle` threw unless it was an AppError (its key, translated);
+ * anything else is `failed` and goes to `onError`.
+ */
+import { AppError, createTranslator, type Translator } from '@solobrand/core';
+import { createValidator, messages as validationMessages, parseMessageKey, type RuleSet } from '@solobrand/validation';
+import type {
+  ActionAuditEntry,
+  ActionCall,
+  ActionDeclaration,
+  ActionErrorCode,
+  ActionInput,
+  ActionLocale,
+  ActionPrincipal,
+  ActionResult,
+  ActionRunner,
+  ActionRunnerOptions,
+  ConfirmationBinding,
+  RegisteredAction,
+  RunOptions,
+} from './contracts.js';
+import { parseActionFields, rulesOf } from './fields.js';
+import { actionsMessages } from './messages.js';
+import { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
+
+export const ACTION_STATUS: Readonly<Record<ActionErrorCode, number>> = {
+  unknown_action: 404,
+  surface_off: 403,
+  unauthenticated: 401,
+  key_scope: 403,
+  not_found: 404,
+  forbidden: 403,
+  invalid_input: 422,
+  needs_confirmation: 409,
+  confirmation_invalid: 409,
+  idempotency_conflict: 409,
+  credit_cap_missing: 403,
+  credit_cap_reached: 429,
+  conflict: 409,
+  rate_limited: 429,
+  unavailable: 503,
+  output_invalid: 500,
+  failed: 500,
+};
+
+/** Surfaces whose credit spend is the app's end users': a daily cap per principal is mandatory there. */
+const CAPPED_SURFACES = new Set(['mcp', 'assistant', 'flow']);
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
+const RECORD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const DEFAULT_CONFIRMATION_TTL = 600;
+
+/** `user:12`, `buyer:3`, `guest`; a call SoloBrand signed adds its actor, so a confirmation never crosses people. */
+export function principalKey(p: ActionPrincipal): string {
+  const who = p.kind === 'guest' || p.id === null ? 'guest' : `${p.kind}:${p.id}`;
+  return p.via.kind === 'solobrand' ? `${who}|solobrand:${p.via.actor.email.toLowerCase()}` : who;
+}
+
+const APP_ERROR_CODES: Readonly<Record<string, ActionErrorCode>> = {
+  unauthenticated: 'unauthenticated',
+  forbidden: 'forbidden',
+  not_found: 'not_found',
+  validation_failed: 'invalid_input',
+  conflict: 'conflict',
+  invalid_state: 'conflict',
+  rate_limited: 'rate_limited',
+  unavailable: 'unavailable',
+};
+
+export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>): ActionRunner<C> {
+  const validator = options.validator ?? createValidator();
+  const registry = new Map<string, RegisteredAction<C>>();
+  for (const a of options.actions) {
+    if (registry.has(a.declaration.id)) throw new Error(`@solobrand/actions: "${a.declaration.id}" is registered twice`);
+    registry.set(a.declaration.id, a);
+  }
+  const declarations = Object.freeze([...registry.values()].map((a) => a.declaration));
+  const now = (): Date => (options.now ? options.now() : new Date());
+  const ttl = options.confirmationTtlSeconds ?? DEFAULT_CONFIRMATION_TTL;
+
+  const translators = new Map<ActionLocale, Translator>();
+  function t(locale: ActionLocale, key: string, params?: Readonly<Record<string, string | number>>): string {
+    if (options.translate) return options.translate(locale, key, params);
+    let tr = translators.get(locale);
+    if (tr === undefined) {
+      tr = createTranslator(locale, { en: { ...validationMessages.en, ...actionsMessages.en }, es: { ...validationMessages.es, ...actionsMessages.es } });
+      translators.set(locale, tr);
+    }
+    return tr.t(key, params);
+  }
+
+  function fail(locale: ActionLocale, code: ActionErrorCode, extra: { fields?: Readonly<Record<string, readonly string[]>>; messageKey?: string; params?: Readonly<Record<string, string | number>> } = {}): ActionResult {
+    const message = t(locale, extra.messageKey ?? `actions.error.${code}`, extra.params);
+    return { ok: false, status: ACTION_STATUS[code], error: { code, message, ...(extra.fields ? { fields: extra.fields } : {}) } };
+  }
+
+  function translateFields(locale: ActionLocale, errors: Readonly<Record<string, readonly string[]>>): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const [field, list] of Object.entries(errors)) {
+      Object.defineProperty(out, field, {
+        value: list.map((entry) => {
+          const { key, params } = parseMessageKey(entry);
+          return t(locale, key, params);
+        }),
+        enumerable: true,
+      });
+    }
+    return out;
+  }
+
+  /** What `load`, `authorize` or `handle` threw, as an envelope. */
+  function thrown(locale: ActionLocale, error: unknown, action: string): ActionResult {
+    if (error instanceof AppError) {
+      const code = APP_ERROR_CODES[error.code];
+      if (code === 'invalid_input') return fail(locale, code, error.errors ? { fields: translateFields(locale, error.errors) } : {});
+      if (code !== undefined) return fail(locale, code, error.messageKey.startsWith('errors.') ? {} : { messageKey: error.messageKey, ...(error.params ? { params: error.params } : {}) });
+    }
+    options.onError?.(error, action);
+    return fail(locale, 'failed');
+  }
+
+  async function permitted(decl: ActionDeclaration, principal: ActionPrincipal, context: C): Promise<ActionErrorCode | null> {
+    const who = decl.who;
+    // Gate 3: who is calling at all.
+    if (who.public !== true) {
+      if (principal.kind === 'guest') return 'unauthenticated';
+      if (principal.kind === 'buyer' && who.buyer !== true) return 'forbidden';
+      if (principal.kind === 'user' && who.owner !== true && who.permission === undefined && who.scope === undefined) return 'forbidden';
+    }
+    // Gate 4: what the credential (not the person) may do. A key needs the action's scope; fail closed.
+    if (principal.scopes !== '*' && who.public !== true) {
+      if (who.scope === undefined || !principal.scopes.includes(who.scope)) return 'key_scope';
+    }
+    // Gate 6 (the part that needs no record): the team permission.
+    if (who.permission !== undefined && who.public !== true && principal.kind === 'user') {
+      if (!options.can || !(await options.can(principal, who.permission, context))) return 'forbidden';
+    }
+    return null;
+  }
+
+  function surfaceOpen(decl: ActionDeclaration, opts: Pick<RunOptions<C>, 'surface' | 'principal'>): boolean {
+    if (!decl.surfaces.includes(opts.surface)) return false;
+    // Only a call SoloBrand signed is the `solobrand` surface, and such a call is nothing else.
+    if ((opts.surface === 'solobrand') !== (opts.principal.via.kind === 'solobrand')) return false;
+    // The app's MCP is reached with a key, never with a session cookie.
+    if (opts.surface === 'mcp' && opts.principal.scopes === '*' && opts.principal.kind !== 'guest') return false;
+    return true;
+  }
+
+  async function exists(decl: ActionDeclaration | undefined, context: C): Promise<boolean> {
+    if (decl === undefined) return false;
+    return options.active ? await options.active(decl, context) : true;
+  }
+
+  return {
+    declarations,
+
+    async available(opts) {
+      const out: ActionDeclaration[] = [];
+      for (const decl of declarations) {
+        if (!(await exists(decl, opts.context))) continue;
+        if (!surfaceOpen(decl, opts)) continue;
+        if ((await permitted(decl, opts.principal, opts.context)) !== null) continue;
+        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface) && options.credits === undefined) continue;
+        out.push(decl);
+      }
+      return out;
+    },
+
+    async run(id, rawInput, opts) {
+      const locale: ActionLocale = opts.locale ?? 'es';
+      const registered = registry.get(id);
+      const decl = registered?.declaration;
+      // Gate 1 and 2: an action that does not exist here, or not from here, looks the same as unknown.
+      if (registered === undefined || decl === undefined || !(await exists(decl, opts.context))) return fail(locale, 'unknown_action');
+      if (!surfaceOpen(decl, opts)) return fail(locale, 'surface_off');
+
+      const call: ActionCall<C> = { action: decl, principal: opts.principal, surface: opts.surface, locale, context: opts.context };
+      const handler = registered.handler;
+      const who = principalKey(opts.principal);
+      const source: ActionInput = typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput) ? (rawInput as ActionInput) : {};
+      const secrets = secretFieldsOf(decl);
+      // Screen reads leave no row (they would be every page load); everything else does.
+      const audited = !(opts.surface === 'ui' && decl.kind === 'read');
+
+      const finish = async (result: ActionResult, extra: { output?: unknown; previous?: unknown; input?: unknown } = {}): Promise<ActionResult> => {
+        if (audited && options.audit) {
+          const entry: ActionAuditEntry = {
+            action: decl.id,
+            principal: who,
+            surface: opts.surface,
+            via: opts.principal.via,
+            input: redact(extra.input ?? source, secrets),
+            output: extra.output === undefined ? null : redact(extra.output, secrets),
+            status: result.status,
+            code: result.ok ? 'ok' : (result.error?.code ?? 'failed'),
+            previous: extra.previous === undefined ? null : redact(extra.previous, secrets),
+            at: now(),
+          };
+          try {
+            await options.audit.record(entry);
+          } catch (error) {
+            // What ran, ran: answering `failed` would invite a second run. The loss is reported loudly.
+            options.onError?.(error, decl.id);
+          }
+        }
+        return result;
+      };
+
+      try {
+        // Gates 3, 4 and the permission half of 6.
+        const denied = await permitted(decl, opts.principal, opts.context);
+        if (denied !== null) return await finish(fail(locale, denied));
+
+        // Gate 5: the row, filtered by its owner, BEFORE validating (someone else's row is 404, never 403).
+        let record: unknown = null;
+        let recordId: string | number | null = null;
+        if (decl.record !== null) {
+          const raw = source['id'];
+          const valid = (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) || (typeof raw === 'string' && RECORD_ID.test(raw));
+          if (!valid) return await finish(fail(locale, 'not_found'));
+          recordId = raw as string | number;
+          if (!handler.load) throw new Error(`@solobrand/actions: "${decl.id}" declares a record but has no load()`);
+          record = await handler.load(call, recordId);
+          if (record === null || record === undefined) return await finish(fail(locale, 'not_found'));
+        }
+        // Gate 6, the action's own rule on that row.
+        if (handler.authorize && !(await handler.authorize(call, record))) return await finish(fail(locale, 'forbidden'));
+
+        // Gate 7: only declared fields pass.
+        const rules: RuleSet = handler.rules ? await handler.rules(call, record) : rulesOf(parseActionFields(decl.input));
+        const { id: _id, ...fields } = source;
+        const validated = await validator.validate(decl.record !== null ? fields : source, rules);
+        if (!validated.ok) {
+          const errors = validated.error instanceof AppError ? validated.error.errors : undefined;
+          return await finish(fail(locale, 'invalid_input', errors ? { fields: translateFields(locale, errors) } : {}));
+        }
+        const input = validated.value.data;
+        const fingerprint = await sha256Hex(canonicalJson({ action: decl.id, record: recordId, input }));
+        const binding: ConfirmationBinding = { action: decl.id, principal: who, fingerprint };
+
+        const showPreview = async (): Promise<unknown> => redact(handler.preview ? await handler.preview(call, input, record) : { action: decl.id, input }, secrets);
+
+        if (opts.preview === true) return { ok: true, status: 200, preview: await showPreview() };
+
+        // Gate 8: `confirm` asks a human every time. On the screen the person IS pressing the button.
+        if (decl.risk === 'confirm' && opts.surface !== 'ui') {
+          if (opts.confirm !== true) {
+            const preview = await showPreview();
+            const result = fail(locale, 'needs_confirmation');
+            if (!options.confirmations) return await finish({ ...result, preview }, { input });
+            const confirmation_id = await options.confirmations.issue(binding, new Date(now().getTime() + ttl * 1000));
+            return await finish({ ...result, preview, confirmation_id }, { input });
+          }
+          const cid = opts.confirmation_id;
+          if (!options.confirmations || typeof cid !== 'string' || cid === '' || !(await options.confirmations.consume(cid, binding, now()))) {
+            return await finish(fail(locale, 'confirmation_invalid'), { input });
+          }
+        }
+
+        // Gate 9: a repeated key answers what it answered, without running twice.
+        const idemKey = opts.idempotency_key;
+        if (idemKey !== undefined) {
+          if (typeof idemKey !== 'string' || !IDEMPOTENCY_KEY.test(idemKey)) {
+            return await finish(fail(locale, 'invalid_input', { fields: { idempotency_key: [t(locale, 'validation.regex')] } }), { input });
+          }
+          const seen = options.idempotency ? await options.idempotency.get(decl.id, who, idemKey) : null;
+          if (seen !== null) {
+            if (seen.fingerprint !== fingerprint) return await finish(fail(locale, 'idempotency_conflict'), { input });
+            return { ...seen.result, replayed: true };
+          }
+        }
+
+        // Credits: what end users spend is the app owner's, and never without a daily cap.
+        if (decl.credits !== 'none' && CAPPED_SURFACES.has(opts.surface)) {
+          if (!options.credits) return await finish(fail(locale, 'credit_cap_missing'), { input });
+          const verdict = await options.credits.check(call as ActionCall<unknown>);
+          if (!verdict.ok) return await finish(fail(locale, verdict.code), { input });
+        }
+
+        // Gate 10.
+        const previous = handler.previous ? await handler.previous(call, input, record) : undefined;
+        let data: unknown;
+        try {
+          data = await handler.handle(call, input, record);
+        } catch (error) {
+          const result = thrown(locale, error, decl.id);
+          return await finish(result, { input, previous });
+        }
+        if (decl.output !== null) {
+          const checked = await checkOutput(decl, data);
+          if (checked === null) {
+            options.onError?.(new Error(`@solobrand/actions: "${decl.id}" answered outside its declared output`), decl.id);
+            return await finish(fail(locale, 'output_invalid'), { input, previous });
+          }
+          data = checked;
+        }
+        const result: ActionResult = { ok: true, status: 200, data };
+        const final = await finish(result, { input, output: data, previous });
+        if (idemKey !== undefined && options.idempotency && final.ok) {
+          await options.idempotency.put(decl.id, who, idemKey, { fingerprint, result: final }, now());
+        }
+        return final;
+      } catch (error) {
+        return await finish(thrown(locale, error, decl.id));
+      }
+    },
+  };
+
+  /** The output, only its declared fields, or null when it does not fit them. Lists are checked item by item. */
+  async function checkOutput(decl: ActionDeclaration, data: unknown): Promise<unknown> {
+    const rules = rulesOf(parseActionFields(decl.output ?? {}));
+    const one = async (item: unknown): Promise<unknown> => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
+      const checked = await validator.validate(item as ActionInput, rules);
+      return checked.ok ? checked.value.data : null;
+    };
+    if (Array.isArray(data)) {
+      const out: unknown[] = [];
+      for (const item of data) {
+        const c = await one(item);
+        if (c === null) return null;
+        out.push(c);
+      }
+      return out;
+    }
+    return one(data);
+  }
+}

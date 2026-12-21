@@ -371,7 +371,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 | A5 | `platform` | `actions@1` (puerta A firmada) y capacidad en `/.well-known/solobrand.json` | M10 |
 | A6 | `mcp` + `platform` | `mcp@1` (puerta B, `/mcp`) y su capacidad, apagada al nacer | M11 |
 
-### A1 · `@solobrand/actions` (paquete nuevo, runtime de Workers)
+### A1 · `@solobrand/actions` (paquete nuevo, runtime de Workers) — APLICADO (M2, sin publicar)
 
 - **Qué**: un paquete nuevo con su `src/contracts.ts`:
   - `ActionDeclaration` — `id` (`<módulo>.<verbo>_<sustantivo>`, snake_case, inglés, permanente),
@@ -388,7 +388,12 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     preview?, confirmation_id? }`.
   - `ActionErrorCode` — `unknown_action`, `surface_off`, `unauthenticated`, `key_scope`,
     `not_found`, `forbidden`, `invalid_input`, `needs_confirmation`, `confirmation_invalid`,
-    `credit_cap_missing`, `credit_cap_reached`, `output_invalid`, `failed`.
+    `idempotency_conflict`, `credit_cap_missing`, `credit_cap_reached`, `conflict`, `rate_limited`,
+    `unavailable` (los tres últimos: un `AppError` de `handle` con ese sentido), `output_invalid`, `failed`.
+  - Al aplicarse (M2): `confirm` en la superficie `ui` no pide un segundo paso (la persona que
+    aprieta el botón es el sí); `who` es la conjunción de lo que declara (`owner` lo cumple el
+    `load` filtrado, `permission` el `can` de la app, `scope` la llave); una llave (`scopes` ≠ `'*'`)
+    sólo corre acciones que declaran su `scope`.
   - `ActionRunner.run(id, input, { principal, surface, confirm?, confirmation_id?,
     idempotency_key? })` con las 10 puertas en el orden del diseño (§3.3).
   - `declarationProblems(decl)` — las reglas de §3.7.4 (forma del id, `label` en los dos idiomas,

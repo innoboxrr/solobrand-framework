@@ -1,0 +1,38 @@
+{
+  "name": "@solobrand/actions",
+  "version": "0.1.71",
+  "description": "The action as the unit of an app: one declaration (who, risk, undo, credits, surfaces), one runner with the same gates for the screen, the app's MCP and SoloBrand.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "dependencies": {
+    "@solobrand/core": "0.1.71",
+    "@solobrand/validation": "0.1.71"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/innoboxrr/solobrand-framework.git",
+    "directory": "packages/actions"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
