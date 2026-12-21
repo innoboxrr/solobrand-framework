@@ -404,7 +404,8 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     `CreditHold`) + `release(call, held)`. El tope es por principal y día UTC, en créditos; cada
     llamada retiene `perCall` (la estimación que pone el dueño); aplica en `mcp`, `assistant` y
     `flow` (lo que gastan los usuarios finales) y, en cualquier superficie, a compradores (topados) e
-    invitados (no gastan): sólo el equipo en su pantalla y SoloBrand gastan sin tope (SB·6b). Tablas
+    invitados (no gastan): sólo el equipo en su pantalla gasta sin tope (SB·6b; desde M10 la puerta A,
+    `solobrand`, también exige tope por persona del workspace). Tablas
     `sb_action_credit_caps` y `sb_action_credit_spend`.
   - Al aplicarse (M5): `who.user` (cualquier miembro del equipo con sesión o llave; el `authorize`
     propio de la acción decide — la política generada) y `ActionHandler.rules` puede devolver `null`
@@ -416,6 +417,10 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
     `@solobrand/http` exporta `runFormRequest` (aditivo). El generador escribe
     `app/actions.generated.ts`. `destroy` es `confirm`/`irreversible` aun con `soft_deletes` hasta
     que exista una acción de restaurar; un `store` sin `destroy` también es `confirm`/`irreversible`.
+  - Al aplicarse (M10): `ActionVia` de SoloBrand suma `call?` (el `id` de la llamada firmada: las dos
+    auditorías nombran la misma llamada), y la superficie `solobrand` también exige el tope de créditos
+    por persona y día (sin tope, `credit_cap_missing`): un modelo en el orbe o un flujo no puede gastar
+    los créditos del workspace en un bucle.
   - `ActionRunner.run(id, input, { principal, surface, confirm?, confirmation_id?,
     idempotency_key? })` con las 10 puertas en el orden del diseño (§3.3).
   - `declarationProblems(decl)` — las reglas de §3.7.4 (forma del id, `label` en los dos idiomas,
@@ -511,7 +516,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Quién lo necesita**: M9, M10/M11 (sus ejecutores reciben `plugins.actions` y `active:
   pluginActionActive`), M8 (una ruta de plugin que viene de `actions` ya es acción), P6.
 
-### A5 · platform: `actions@1` (puerta A) y su capacidad
+### A5 · platform: `actions@1` (puerta A) y su capacidad — APLICADO (M10, sin publicar)
 
 - **Qué**: `@solobrand/platform/actions` (subruta, como `owner-access`):
   - `POST /api/solobrand/actions`, firmado como `owner-access@1` (`X-SoloBrand-Signature`,
@@ -528,6 +533,25 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Compatibilidad**: aditivo; sin la llave la capacidad dice `configured: false` y el endpoint
   responde 503 `actions.not_configured`.
 - **Quién lo necesita**: P1–P4 en `brandai`. **Firma y llave: revisión de SB·6 antes de fusionar.**
+- **Al aplicarse (M10)**:
+  - **Vive en `@solobrand/actions`** (`solobrandActions({ actions, actor })`), no en
+    `@solobrand/platform/actions`: corre el ejecutor, y `@solobrand/actions` ya depende de
+    `@solobrand/platform` (lo inverso es un ciclo de paquetes). `platform` aporta lo compartido:
+    `claimSignedCall(db, tabla, id, ahora)` (el registro de un solo uso de toda puerta firmada, ahora
+    también el de owner-access, cada una con su tabla `sb_…`), `OWNER_ACCESS_KEY_ENV` en la entrada
+    principal, y `ownerAccess(team, { capabilities })` para que `capabilities.actions` salga en el mismo
+    `/.well-known/solobrand.json` (no puede reemplazar a `owner-access`).
+  - La llave es **otra**: si `SOLOBRAND_ACTIONS_KEY` es igual a `SOLOBRAND_OWNER_ACCESS_KEY` cuenta como
+    que no hay (`configured: false`, 503). El cuerpo se lee hasta 64 KiB y no más (aunque no diga su
+    largo); un cuerpo que no es UTF-8 es `bad_signature`.
+  - `actions.list` sin `actor` = el catálogo (para P1/P3); con `actor`, lo que esa persona puede correr
+    (P2). Cada entrada es la declaración (sin código).
+  - `actor(ctx, { email, role })` lo da la app (`actorAmongOwners(team.listOwners)` para sus dueños
+    activos); si responde un usuario con otro correo, se niega. El ejecutor ve a ese usuario como desde
+    una sesión (`via: 'session'`, `scopes: '*'`: su política, nunca más) y `body()` vacío.
+  - Respuesta: los rechazos de la puerta (no corrió nada) son `{ error: { code, errors? } }` con códigos
+    `actions.*`; lo que contestó el ejecutor es `200 { id, result }` con el sobre de A1.
+  - Un actor que no es de la app deja fila en la auditoría (`forbidden`, entrada redactada).
 
 ### A6 · `mcp@1`: el MCP propio de la app (puerta B), apagado al nacer
 

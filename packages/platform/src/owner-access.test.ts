@@ -4,7 +4,7 @@ import { ok, err, AppError, type Result } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import BetterSqlite3 from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { ownerAccess, OWNER_ACCESS_CALLS_TABLE, OWNER_ACCESS_ENDPOINT, type OwnerAccessContext, type OwnerAccessOwner, type OwnerAccessTeam } from './owner-access.js';
+import { claimSignedCall, ownerAccess, OWNER_ACCESS_CALLS_TABLE, OWNER_ACCESS_ENDPOINT, type OwnerAccessContext, type OwnerAccessOwner, type OwnerAccessTeam } from './owner-access.js';
 import { signEvent } from './signature.js';
 
 const KEY = 'k'.repeat(32);
@@ -210,5 +210,40 @@ describe('owner-access@1: each call id runs once (P24-249)', () => {
     expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { t: T + 600, keepCalls: true })).status).toBe(409);
     f.clock.at = new Date(NOW.getTime() + 601_000);
     expect((await call(f, { v: 1, op: 'owners.list', id: CALL }, { t: T + 601, keepCalls: true })).status).toBe(200);
+  });
+});
+
+describe('owner-access@1: other capabilities in the same manifest (actions@1, M10)', () => {
+  it('lists them next to owner-access, which they cannot replace', async () => {
+    const f = setup();
+    const team = { listOwners: async () => OWNERS } as unknown as OwnerAccessTeam;
+    const oa = ownerAccess(team, { capabilities: () => ({ actions: { version: 1, endpoint: '/api/solobrand/actions', configured: true }, 'owner-access': { configured: 'hijacked' } }) });
+    const body = (await oa.manifest(f.ctx('')).json()) as { capabilities: Record<string, unknown> };
+    expect(body.capabilities).toEqual({
+      actions: { version: 1, endpoint: '/api/solobrand/actions', configured: true },
+      'owner-access': { version: 1, endpoint: OWNER_ACCESS_ENDPOINT, configured: true },
+    });
+  });
+});
+
+describe('claimSignedCall: the one-use ledger of every signed door', () => {
+  it('once per id and table, within the window; each door its own table', async () => {
+    const db = memoryDb();
+    expect(await claimSignedCall(db, 'sb_actions_calls', CALL, T)).toBe(true);
+    expect(await claimSignedCall(db, 'sb_actions_calls', CALL, T + 10)).toBe(false);
+    expect(await claimSignedCall(db, OWNER_ACCESS_CALLS_TABLE, CALL, T + 10)).toBe(true);
+    // Past twice the signature's window the id is forgotten (its signature can no longer pass).
+    expect(await claimSignedCall(db, 'sb_actions_calls', CALL, T + 601)).toBe(true);
+  });
+
+  it('of simultaneous deliveries of one call, exactly one passes', async () => {
+    const db = memoryDb();
+    const results = await Promise.all(Array.from({ length: 6 }, () => claimSignedCall(db, 'sb_actions_calls', CALL, T)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('refuses a table name that is not a door ledger (never SQL from outside)', async () => {
+    const db = memoryDb();
+    for (const table of ['users', 'sb_x; DROP TABLE users', 'SB_CALLS', '']) await expect(claimSignedCall(db, table, CALL, T)).rejects.toThrow(/ledger table/);
   });
 });

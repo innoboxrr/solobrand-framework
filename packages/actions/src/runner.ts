@@ -46,14 +46,18 @@ export const ACTION_STATUS: Readonly<Record<ActionErrorCode, number>> = {
   failed: 500,
 };
 
-/** Surfaces whose credit spend is the app's end users': a daily cap per principal is mandatory there. */
-const CAPPED_SURFACES = new Set(['mcp', 'assistant', 'flow']);
+/**
+ * Surfaces where spending credits needs a daily cap per principal: the app's end users (`mcp`,
+ * `assistant`, `flow`) and door A (`solobrand`, M10), where a model in SoloBrand's orb or a flow
+ * could otherwise spend the workspace's credits in a loop. No cap there ⇒ off.
+ */
+const CAPPED_SURFACES = new Set(['mcp', 'assistant', 'flow', 'solobrand']);
 
 /**
- * Whether this call's credits are an end user's (capped per principal and day): every call on the
- * end-user surfaces, and a buyer's or guest's anywhere — the screen too (SB·6b: a buyer pressing a
- * button in the app spends the owner's credits just the same). Only the app's own team on its
- * screen, and SoloBrand itself, spend uncapped.
+ * Whether this call's credits are capped per principal and day: every call on the capped surfaces
+ * (door A included, per person of the workspace), and a buyer's or guest's anywhere — the screen too
+ * (SB·6b: a buyer pressing a button in the app spends the owner's credits just the same). Only the
+ * app's own team on its screen spends uncapped.
  */
 const capped = (surface: string, principal: ActionPrincipal): boolean => CAPPED_SURFACES.has(surface) || principal.kind !== 'user';
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,128}$/;

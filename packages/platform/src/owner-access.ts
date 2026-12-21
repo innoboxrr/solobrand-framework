@@ -17,11 +17,13 @@
 import { authTokens } from '@solobrand/auth';
 import type { Application, Container } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
-import { SIGNATURE_HEADER, SIGNATURE_TOLERANCE_SECONDS, verifyEventSignature } from './signature.js';
+import { claimSignedCall, OWNER_ACCESS_KEY_ENV } from './signed-call.js';
+import { SIGNATURE_HEADER, verifyEventSignature } from './signature.js';
+
+export { claimSignedCall, OWNER_ACCESS_KEY_ENV };
 
 export const OWNER_ACCESS_VERSION = 1;
 export const OWNER_ACCESS_ENDPOINT = '/api/solobrand/owner-access';
-export const OWNER_ACCESS_KEY_ENV = 'SOLOBRAND_OWNER_ACCESS_KEY';
 /** A shorter key is guessable: the capability then reports itself as not configured. */
 export const OWNER_ACCESS_KEY_MIN = 32;
 export const OWNER_ACCESS_MAX_BODY = 8_192;
@@ -31,20 +33,9 @@ export const OWNER_ACCESS_MAX_BODY = 8_192;
  * fresh sign-in link. Created on first use (`CREATE TABLE IF NOT EXISTS`), no migration to list.
  */
 export const OWNER_ACCESS_CALLS_TABLE = 'sb_owner_access_calls';
-const CALLS_DDL = `CREATE TABLE IF NOT EXISTS ${OWNER_ACCESS_CALLS_TABLE} (id TEXT PRIMARY KEY NOT NULL, seen_at INTEGER NOT NULL)`;
-/** A signature dated `t` passes from t - tolerance to t + tolerance: an id is kept twice that. */
-const CALLS_KEEP_SECONDS = 2 * SIGNATURE_TOLERANCE_SECONDS;
-const callsReady = new WeakSet<object>();
-
 /** True the first time this `id` is seen within the window; false for a replay. */
-async function firstCall(db: Database, id: string, now: number): Promise<boolean> {
-  if (!callsReady.has(db)) {
-    await db.execute(CALLS_DDL);
-    callsReady.add(db);
-  }
-  await db.execute(`DELETE FROM ${OWNER_ACCESS_CALLS_TABLE} WHERE seen_at < ?`, [now - CALLS_KEEP_SECONDS]);
-  const inserted = await db.execute(`INSERT INTO ${OWNER_ACCESS_CALLS_TABLE} (id, seen_at) VALUES (?, ?) ON CONFLICT(id) DO NOTHING`, [id, now]);
-  return inserted.changes === 1;
+function firstCall(db: Database, id: string, now: number): Promise<boolean> {
+  return claimSignedCall(db, OWNER_ACCESS_CALLS_TABLE, id, now);
 }
 
 /** What the handler reads of a request context (an `HttpContext` is one). */
@@ -108,6 +99,11 @@ export interface OwnerAccessTeam<C extends OwnerAccessContext = OwnerAccessConte
 export interface OwnerAccessOptions {
   /** Where the operations live (the manifest's `endpoint`). Default `/api/solobrand/owner-access`. */
   readonly endpoint?: string;
+  /**
+   * The app's other capabilities, in the same manifest (`actions` from `@solobrand/actions`:
+   * `{ actions: door.capability(ctx) }`). Public: never a secret. `owner-access` cannot be replaced.
+   */
+  capabilities?(ctx: OwnerAccessContext): Readonly<Record<string, unknown>>;
 }
 
 export interface OwnerAccessHandlers<C extends OwnerAccessContext> {
@@ -210,7 +206,7 @@ export function ownerAccess<C extends OwnerAccessContext>(team: OwnerAccessTeam<
     manifest(ctx) {
       return json({
         app_url: ownerAccessAppUrl(ctx),
-        capabilities: { 'owner-access': { version: OWNER_ACCESS_VERSION, endpoint, configured: keyOf(ctx) !== null } },
+        capabilities: { ...(options.capabilities?.(ctx) ?? {}), 'owner-access': { version: OWNER_ACCESS_VERSION, endpoint, configured: keyOf(ctx) !== null } },
       });
     },
 
