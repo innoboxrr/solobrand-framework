@@ -24,11 +24,17 @@ import { managerEmails } from '../providers/AuthServiceProvider.js';
 /** The app's actions and every plugin's: one catalog for both doors. */
 const catalog = [...actions, ...plugins.actions];
 
-/** Door A runs as one of the app's managers (APP_MANAGERS) with that e-mail, never as anyone else. */
+/**
+ * Door A runs as one of the app's managers (APP_MANAGERS) with that e-mail, VERIFIED — never as
+ * anyone else: with open registration, someone could register a manager's e-mail first (SB·6b).
+ */
 async function manager(ctx: HttpContext, actor: { readonly email: string }): Promise<SolobrandActorUser | null> {
   if (!managerEmails(ctx.app.env).has(actor.email)) return null;
   const db = ctx.container.make(dbTokens.database);
-  const row = await db.first<{ id: number; email: string; email_verified_at: string | null }>('select id, email, email_verified_at from users where lower(email) = ? limit 1', [actor.email]);
+  const row = await db.first<{ id: number; email: string; email_verified_at: string | null }>(
+    'select id, email, email_verified_at from users where lower(email) = ? and email_verified_at is not null limit 1',
+    [actor.email],
+  );
   return row === null ? null : { id: row.id, email: row.email, emailVerifiedAt: row.email_verified_at };
 }
 

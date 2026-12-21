@@ -8,6 +8,8 @@
  *      written once (an existing baseline is never touched: it only shrinks, by the framework's
  *      tools). A route the check cannot name (a computed path) cannot be baselined: it is logged,
  *      to be written literally or declared as an action by hand.
+ *   4. app/providers/AuthServiceProvider.ts: `team.manage` asks for a VERIFIED e-mail (SB·6b): with
+ *      open registration, someone could register a manager's e-mail first and manage the app.
  * The app's own MCP (door B) is not switched on: that stays its owner's decision.
  */
 export const description = 'actions: @solobrand/actions, the daily purge of its tables, and the baseline of write routes that are not actions yet';
@@ -16,6 +18,14 @@ const BASELINE = '.solobrand/actions-baseline.json';
 const PRUNE_IMPORT = "import { pruneActions } from '@solobrand/actions';\n";
 const PRUNE_AUTH = '      jobs.push(pruneAuth(app));\n';
 const PRUNE_ACTIONS = '      jobs.push(pruneActions(app));\n';
+const TEAM_MANAGE = "gate.define('team.manage', (user) => user.via === 'session' && managers.has(user.email.toLowerCase()));";
+const TEAM_MANAGE_VERIFIED = "gate.define('team.manage', (user) => user.via === 'session' && user.emailVerifiedAt !== null && managers.has(user.email.toLowerCase()));";
+
+/** AuthServiceProvider.ts with team.manage for verified e-mails only, or null (done, or not the shape sb new wrote). */
+export function requireVerifiedManagers(source) {
+  if (source.split(TEAM_MANAGE).length !== 2) return null;
+  return source.replace(TEAM_MANAGE, TEAM_MANAGE_VERIFIED);
+}
 
 /** package.json with @solobrand/actions next to the others, or null when nothing to do. */
 export function addActionsDependency(text) {
@@ -60,6 +70,15 @@ export default async function (api) {
       await api.write('src/worker.ts', patched);
       api.log('src/worker.ts: the daily cron prunes the action tables');
     } else if (!worker.includes('pruneActions(')) api.log('src/worker.ts: not the shape sb new wrote; add `jobs.push(pruneActions(app))` to the daily cron by hand (docs: actions)');
+  }
+
+  const auth = await readOrNull(api, 'app/providers/AuthServiceProvider.ts');
+  if (auth !== null) {
+    const patched = requireVerifiedManagers(auth.replace(/\r\n/g, '\n'));
+    if (patched !== null) {
+      await api.write('app/providers/AuthServiceProvider.ts', patched);
+      api.log('app/providers/AuthServiceProvider.ts: team.manage only for managers with a verified e-mail');
+    } else if (!auth.includes('emailVerifiedAt')) api.log('app/providers/AuthServiceProvider.ts: not the shape sb new wrote; make team.manage require user.emailVerifiedAt !== null by hand (security)');
   }
 
   if ((await readOrNull(api, BASELINE)) !== null) {

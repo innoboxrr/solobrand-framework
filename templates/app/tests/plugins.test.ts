@@ -25,9 +25,16 @@ describe('plugins', () => {
     assertStatus(await t.request('/api/plugins'), 403);
   });
 
-  it('a manager (APP_MANAGERS) lists them', async () => {
+  it('a manager (APP_MANAGERS) with a verified e-mail lists them', async () => {
     const t = await makeApp({ APP_MANAGERS: 'Boss@Example.com, other@example.com' });
     await registerAndLogin(t, 'boss@example.com');
+    await t.db.execute("update users set email_verified_at = '2026-01-01T00:00:00.000Z' where email = 'boss@example.com'");
     assertStatus(await t.request('/api/plugins'), 200);
+  });
+
+  it("someone who registered a manager's e-mail without verifying it is not a manager", async () => {
+    const t = await makeApp({ APP_MANAGERS: 'boss@example.com' });
+    await registerAndLogin(t, 'boss@example.com');
+    assertStatus(await t.request('/api/plugins'), 403);
   });
 });
