@@ -35,6 +35,7 @@
   "auth.verify.resending": "Enviando…",
   "auth.verify.sent": "Si tu correo aún necesita verificarse, te enviamos un enlace nuevo.",
   "auth.verify.invalid": "Este enlace no es válido o ya caducó.",
+  "auth.verify.sign_in": "Entra a la cuenta para confirmar este correo. Si no la creaste, ignora el enlace.",
   "auth.verify.continue": "Continuar",
   "auth.verify.retry": "Reintentar",
   "auth.to_login": "Ir a iniciar sesión",

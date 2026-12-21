@@ -180,23 +180,24 @@ async function registerThroughTheScreen(server: Server, email: string): Promise<
 }
 
 describe('account screens against the real /auth routes', () => {
-  it('register → verify by the mailed link → sign in (CSRF from the header) → protected API → logout', async () => {
+  it('register → the mailed link asks to sign in → sign in (CSRF from the header) → back, verified → protected API → logout', async () => {
     const server = await boot();
     await registerThroughTheScreen(server, 'ana@example.test');
 
-    // Verify from the link, as a guest in this browser.
+    // The link, as a guest in this browser: verifying needs the account's own session (SB·7.22),
+    // so the page asks to sign in and posts nothing.
     mount(server, mailedLink(server.mailer, 'ana@example.test'));
-    await screen.findByText('Your e-mail address is verified.', undefined, { timeout: 5000 });
-    expect(server.wire.filter((w) => w.path === '/auth/email/verify')).toHaveLength(1);
-    cleanup();
+    await screen.findByText('Sign in to the account to confirm this e-mail. If you did not create it, ignore the link.', undefined, { timeout: 5000 });
+    expect(server.wire.filter((w) => w.path === '/auth/email/verify')).toHaveLength(0);
 
-    // Sign in through the screen.
-    mount(server, '/');
+    // Sign in through the screen; the login brings the browser back to the link, which verifies.
+    fireEvent.click(screen.getByRole('link', { name: 'Go to sign in' }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/login'));
     type('E-mail', 'ana@example.test');
     type('Password', PASSWORD);
     click(/sign in/i);
-    await screen.findByText('home', undefined, { timeout: 5000 });
+    await screen.findByText('Your e-mail address is verified.', undefined, { timeout: 5000 });
+    expect(server.wire.filter((w) => w.path === '/auth/email/verify')).toHaveLength(1);
     expect(auth?.user?.email).toBe('ana@example.test');
     expect(auth?.user?.email_verified_at).not.toBeNull();
 

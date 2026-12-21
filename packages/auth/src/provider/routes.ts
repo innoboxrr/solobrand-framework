@@ -60,7 +60,10 @@ export function authRoutes(router: Router, options: AuthRoutesOptions = {}): voi
       if (!(e instanceof AppError && e.messageKey === 'errors.route_duplicate')) throw e;
     }
     r.post('/password', ChangePasswordRequest).name('password').middleware('auth:session');
-    r.post('/email/verify', VerifyEmailRequest).name('verification.verify');
+    // Session-only, and the session must be the account's own (SB·7.22): the link proves the inbox,
+    // not the password. Someone who registered another person's e-mail keeps that account's
+    // password; if a click with no session verified it, they would hold a verified account.
+    r.post('/email/verify', VerifyEmailRequest).name('verification.verify').middleware('auth:session');
     // Session-only, like logout-all (P24-72, AUD-28): a token cannot make the account mail itself.
     r.post('/email/resend', ResendVerificationRequest).name('verification.resend').middleware('auth:session');
     r.get('/me', MeRequest).name('me').middleware('auth');

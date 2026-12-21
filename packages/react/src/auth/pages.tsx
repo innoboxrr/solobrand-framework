@@ -415,7 +415,8 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
   const links = paths(p);
   const token = useTokenFromUrl();
   const { busy, run } = useSubmit();
-  const [state, setState] = useState<'verifying' | 'ok' | 'invalid' | 'pending' | 'failed'>(token === '' ? 'pending' : 'verifying');
+  const [state, setState] = useState<'verifying' | 'ok' | 'invalid' | 'pending' | 'failed' | 'sign_in'>(token === '' ? 'pending' : 'verifying');
+  const location = useLocation();
   const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const started = useRef(false);
@@ -446,10 +447,16 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
 
   useEffect(() => {
     // One POST per token, even under StrictMode's double effects: tokens are single-use.
-    if (token === '' || started.current) return;
+    if (token === '' || started.current || auth.loading) return;
+    // Verifying needs the account's own session (SB·7.22): a guest signs in first and comes back
+    // here (the token stays in memory, not in the address bar). Nothing is posted until then.
+    if (auth.user === null) {
+      setState('sign_in');
+      return;
+    }
     started.current = true;
     attempt();
-  }, [token, attempt]);
+  }, [token, attempt, auth.loading, auth.user]);
 
   const resend = (): void => {
     setNotice(null);
@@ -472,6 +479,16 @@ export function VerifyEmailPage({ paths: p, redirectTo = '/' }: VerifyEmailPageP
       {state === 'verifying' && <Alert tone="info">{t('auth.verify.verifying')}</Alert>}
       {state === 'ok' && <Alert tone="success">{t('auth.verify.ok')}</Alert>}
       {state === 'invalid' && <Alert tone="danger">{t('auth.verify.invalid')}</Alert>}
+      {state === 'sign_in' && (
+        <>
+          <Alert tone="info">{t('auth.verify.sign_in')}</Alert>
+          <p>
+            <Link to={links.login} state={{ from: { pathname: location.pathname } }}>
+              {t('auth.to_login')}
+            </Link>
+          </p>
+        </>
+      )}
       {state === 'failed' && (
         <>
           <Alert tone="danger">{failed}</Alert>

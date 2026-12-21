@@ -217,19 +217,25 @@ export class ChangePasswordRequest extends FormRequest {
 // ── e-mail verification ────────────────────────────────────────────────
 
 export class VerifyEmailRequest extends FormRequest {
-  override authorize(): boolean {
-    return true;
+  /** Signed in with a session (the route's `auth:session` too): a guest never verifies an account. */
+  override authorize(ctx: HttpContext): boolean {
+    return ctx.user !== null && ctx.user.via === 'session';
   }
   override rules(): RuleSet {
     return { token: 'required|string|max:256' };
   }
+  /**
+   * The token must belong to the signed-in account (SB·7.22). Another account's link, or a service
+   * that cannot tell whose link it is, is refused like an unknown token: nothing is spent and
+   * nothing says whether the token exists.
+   */
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
     const accounts = ctx.container.make(authTokens.accounts);
     const signedIn = await resolvePrincipal(ctx);
-    let result;
-    if (accounts instanceof DatabaseAccountService) result = await accounts.verifyEmailFor(str(input.token), signedIn?.id ?? null);
-    else if (signedIn === null) result = await accounts.verifyEmail(str(input.token));
-    else throw new AppError('validation_failed', 'errors.validation_failed', { errors: { token: ['auth.token_invalid'] } });
+    if (signedIn === null || !(accounts instanceof DatabaseAccountService)) {
+      throw new AppError('validation_failed', 'errors.validation_failed', { errors: { token: ['auth.token_invalid'] } });
+    }
+    const result = await accounts.verifyEmailFor(str(input.token), signedIn.id);
     if (!result.ok) raise(result.error);
     return respond({ user: result.value }, 200, { message: message(ctx, 'auth.verify.ok') });
   }

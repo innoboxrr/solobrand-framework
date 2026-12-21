@@ -582,11 +582,12 @@ describe('VerifyEmailPage', () => {
     expect(where()).toBe('/verify-email');
   });
 
-  it('a guest verifying from another browser: verified, then a link to sign in', async () => {
+  it('a guest is asked to sign in first and nothing is posted (SB·7.22): the link proves the inbox, not the account', async () => {
     const server = fakeServer(null, { 'POST /auth/email/verify': () => json({ data: { user: alice } }) });
     app(server, '/verify-email?token=v-2');
-    await screen.findByText('Your e-mail address is verified.');
+    await screen.findByText('Sign in to the account to confirm this e-mail. If you did not create it, ignore the link.');
     expect(screen.getByRole('link', { name: 'Go to sign in' })).toBeTruthy();
+    expect(server.calls.some((c) => c.url === '/auth/email/verify')).toBe(false);
   });
 
   it('an invalid token says so and offers a resend; the resend always says the same', async () => {
@@ -651,7 +652,7 @@ describe('VerifyEmailPage — a transient failure is not an invalid link (AUD-22
 
   it('a 404 / 400 about the link is still the invalid-link screen', async () => {
     for (const status of [404, 400]) {
-      const server = fakeServer(null, { 'POST /auth/email/verify': () => failure(status, 'nope') });
+      const server = fakeServer({ ...alice, email_verified_at: null }, { 'POST /auth/email/verify': () => failure(status, 'nope') });
       app(server, '/verify-email?token=x');
       await screen.findByText('This link is invalid or has expired.');
       expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();

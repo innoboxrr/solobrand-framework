@@ -35,6 +35,7 @@
   "auth.verify.resending": "Sending…",
   "auth.verify.sent": "If your e-mail still needs verifying, we sent you a new link.",
   "auth.verify.invalid": "This link is invalid or has expired.",
+  "auth.verify.sign_in": "Sign in to the account to confirm this e-mail. If you did not create it, ignore the link.",
   "auth.verify.continue": "Continue",
   "auth.verify.retry": "Try again",
   "auth.to_login": "Go to sign in",
