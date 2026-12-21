@@ -256,10 +256,30 @@ describe('app.json actions (M6): a generated contract, the app\\'s code in hueco
 `;
 
 /** What every app has even without plugins (the template's composition): the contract test reads it. */
-const PLUGINS_COMPOSITION = `import { definePlugins } from '@solobrand/plugins';
+const PLUGINS_COMPOSITION = `import { defineAppPlugin, definePlugins, pluginAction } from '@solobrand/plugins';
+// One plugin with an action that has a route: the contract test must see it (SB·6b).
+const manifest = {
+  id: 'acme.bookings.notes',
+  version: '1.0.0',
+  name: { es: 'Notas', en: 'Notes' },
+  description: { es: 'Notas', en: 'Notes' },
+  publisher: 'acme',
+  targets: { '*': '*' },
+  framework: '^0.1',
+  requires: {},
+  permissions: ['notes.manage'],
+  settings: {},
+  services: [],
+  events: { emits: [], listens: [] },
+  provides: {},
+  consumes: {},
+  actions: {
+    'notes.archive_notes': { label: { es: 'Archivar notas', en: 'Archive notes' }, who: { permission: 'notes.manage' }, risk: 'safe', undone_by: 'notes.archive_notes', route: 'POST /api/notes/archive' },
+  },
+};
 export const plugins = definePlugins({
   context: { app: 'bookings', appVersion: '0.1.0', framework: '0.1.71', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
-  plugins: [],
+  plugins: [{ manifest, app: defineAppPlugin({ actions: { 'notes.archive_notes': pluginAction({ handle: () => ({ archived: 0 }) }) } }) }],
   themes: [],
 });
 `;
@@ -325,5 +345,8 @@ describe('generated tests pass against the real stack', () => {
     expect(output).toContain('tests/actions.e2e.test.ts');
     expect(output).toContain('tests/declared-actions.e2e.test.ts');
     expect(output).toContain('tests/actions.contract.test.ts');
+    // The plugin's action went through every per-action case and the plugin-off case.
+    expect(output).toMatch(/notes\.archive_notes: a guest/);
+    expect(output).toContain('an action of a plugin does not exist while the plugin is off');
   }, 180_000);
 });
