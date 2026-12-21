@@ -8,11 +8,11 @@
  * The screen keeps calling its route as before: the FormRequest is its adapter.
  */
 import { authTokens } from '@solobrand/auth';
-import { AppError } from '@solobrand/core';
+import { AppError, token, type Token } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
 import { platformExecutionToken, platformToken } from '@solobrand/platform';
-import type { ActionCall, ActionHandler, ActionInput, ActionLocale, ActionPrincipal, ActionResult, ActionRunnerOptions, ActionSpec, ActionVia, RegisteredAction } from './contracts.js';
+import type { ActionCall, ActionDeclaration, ActionHandler, ActionInput, ActionLocale, ActionPrincipal, ActionResult, ActionRunnerOptions, ActionSpec, ActionVia, RegisteredAction } from './contracts.js';
 import { d1CreditGate } from './credits.js';
 import { d1ActionStores } from './d1.js';
 import { defineAction } from './define.js';
@@ -190,8 +190,15 @@ export async function emitActionEvent(call: ActionCall<HttpContext>, event: stri
   await ctx.container.make(platformToken).events.emit({ type: event, data: payload });
 }
 
+/**
+ * Whether a plugin's action may run: its plugin is on. `@solobrand/plugins`' provider binds it
+ * (this package does not import plugins: no cycle). Unbound, a plugin's action does not exist.
+ */
+export const actionActiveToken: Token<(declaration: ActionDeclaration, ctx: HttpContext) => Promise<boolean>> = token('actions.active');
+
 /** The runner options of a request: the app's D1 stores, the gate's permissions, events and the app clock. */
 export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
+  const active = ctx.container.has(actionActiveToken) ? ctx.container.make(actionActiveToken) : null;
   const db = ctx.container.make(dbTokens.database);
   const now = (): Date => ctx.app.clock.now();
   return {
@@ -199,6 +206,7 @@ export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
     credits: d1CreditGate(db, { now }),
     can: gateCan,
     emit: emitActionEvent,
+    ...(active !== null ? { active } : {}),
     onError: (error, action) => ctx.app.logger.error('action failed', { action, error: String(error) }),
     now,
   };

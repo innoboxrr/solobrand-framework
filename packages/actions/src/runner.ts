@@ -166,7 +166,9 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
   async function exists(decl: ActionDeclaration | undefined, context: C): Promise<boolean> {
     if (decl === undefined) return false;
-    return options.active ? await options.active(decl, context) : true;
+    if (options.active) return await options.active(decl, context);
+    // Fail closed (SB·6b): with nobody to say whether its plugin is on, a plugin's action does not exist here.
+    return decl.plugin === null;
   }
 
   return {

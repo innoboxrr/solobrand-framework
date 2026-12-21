@@ -12,7 +12,8 @@ import { AppError, type Application, type Container, type ServiceProvider } from
 import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext, type Middleware, type Router } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
-import { pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
+import { actionActiveToken } from '@solobrand/actions';
+import { pluginActionActive, pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
 import type { AppPluginEntry, PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
 import { pluginsMessages } from './messages.js';
@@ -146,6 +147,9 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
           },
         });
       });
+
+      // The action runner's gate 1 for every plugin action, wherever it runs (doors A and B too).
+      app.instance(actionActiveToken, pluginActionActive);
 
       app.singleton(contractsToken, (c) => {
         const registry = c.make(pluginsToken);

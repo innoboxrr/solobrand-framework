@@ -47,6 +47,7 @@ export {
   type CreditCap,
 } from './credits.js';
 export {
+  actionActiveToken,
   actionResponse,
   adaptedAction,
   deriveContext,

@@ -190,6 +190,15 @@ describe('gate 1 — exists, and its plugin is on', () => {
   });
 });
 
+describe('gate 1 fails closed for plugins (SB·6b)', () => {
+  it("without `active`, a plugin's action does not exist; the app's own still do", async () => {
+    const r = createActionRunner<Ctx>({ actions: actions(), can: () => true });
+    expect((await r.run('coupons.check_coupon', { code: 'A' }, { principal: user(1, ['coupons:read']), surface: 'mcp', context: ctx })).error?.code).toBe('unknown_action');
+    expect((await r.available({ principal: user(1, ['coupons:read']), surface: 'mcp', context: ctx })).map((d) => d.id)).not.toContain('coupons.check_coupon');
+    expect((await r.run('bookings.list_bookings', {}, { principal: user(1, ['bookings:read']), surface: 'mcp', context: ctx })).ok).toBe(true);
+  });
+});
+
 describe('gate 2 — surface', () => {
   it('refuses a surface the action did not declare', async () => {
     const r = runner();

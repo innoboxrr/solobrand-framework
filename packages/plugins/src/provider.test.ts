@@ -161,6 +161,14 @@ describe('pluginsProvider', () => {
     await bare.boot();
     expect(() => bare.make(pluginsToken)).toThrow('plugins.errors.database_missing');
   });
+
+  it("binds the action runner's plugin gate, so doors A and B never run an off plugin's action (SB·6b)", async () => {
+    const { actionActiveToken } = await import('@solobrand/actions');
+    const { pluginActionActive } = await import('./actions.js');
+    const bare = createApplication({ env: {}, providers: [pluginsProvider({ set: makeSet() })] });
+    await bare.boot();
+    expect(bare.make(actionActiveToken)).toBe(pluginActionActive);
+  });
 });
 
 describe('pluginsProvider: a plugin’s routes are born signed-in (P24-249)', () => {

@@ -2,7 +2,7 @@ import { createApplication } from '@solobrand/core';
 import { FormRequest, type HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import type { ActionPrincipal } from './contracts.js';
-import { actionResponse, adaptedAction, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData, screenAction } from './http.js';
+import { actionActiveToken, actionResponse, adaptedAction, requestRunnerOptions, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData, screenAction } from './http.js';
 import { defineAction } from './define.js';
 import { createActionRunner } from './runner.js';
 
@@ -118,5 +118,19 @@ describe('adaptedAction (M7: the lock at run time, by identity)', () => {
     const fake = Object.assign(async () => new Response(), { action: 'notes.pin_note' });
     expect(adaptedAction(fake, [store, pin])).toBeNull();
     expect(adaptedAction(null, [store])).toBeNull();
+  });
+});
+
+describe('requestRunnerOptions and plugins (SB·6b)', () => {
+  it("takes the plugin gate from the container when @solobrand/plugins bound it; without it there is none (fail closed)", async () => {
+    const { createDatabase } = await import('@solobrand/db');
+    const { dbTokens } = await import('@solobrand/db');
+    const { createContainer } = await import('@solobrand/core');
+    const c = { ...context(), container: createContainer() } as HttpContext;
+    c.container.instance(dbTokens.database, createDatabase({} as D1Database));
+    expect(requestRunnerOptions(c).active).toBeUndefined();
+    const gate = async () => false;
+    c.container.instance(actionActiveToken, gate);
+    expect(requestRunnerOptions(c).active).toBe(gate);
   });
 });
