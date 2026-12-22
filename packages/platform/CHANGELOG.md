@@ -1,5 +1,12 @@
 # @solobrand/platform
 
+## 0.2.12
+
+### Patch Changes
+
+- Mail gets a purpose (P26-22-F2): the `Mailer` port and `client.mail.send` take `purpose?: 'access'` (`MailMessage`, `MailPurpose`), which SoloBrand counts apart from the app's daily quota of `mail.send`, so a full quota never keeps a person out of their account. The client sends it only when it is exactly `'access'` and refuses any other value without calling SoloBrand; without it, the request is the same as before. @solobrand/auth sets it on the verification and reset mails only: the «already registered» notice (anyone can set it off toward any address) and the «password changed» notice go on the normal count. An app's own sign-in links and invitations should set it too; its notices should not.
+  - @solobrand/core@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes

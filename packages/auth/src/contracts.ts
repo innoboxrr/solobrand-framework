@@ -115,9 +115,26 @@ export interface AccountService {
   changePassword(userId: number, current: string, next: string): Promise<Result<void>>;
 }
 
+/**
+ * Why a message is sent. `access`: the person asked for it to get into their account (verification, reset,
+ * a sign-in link, an invitation they were sent); SoloBrand counts it apart from the app's other mail
+ * (P26-22-F2), so a full daily quota never locks anyone out. Never on mail a stranger can set off toward
+ * any address (an «already registered» notice) nor on notices: leave it out.
+ */
+export type MailPurpose = 'access';
+
+/** One outgoing message: one recipient. */
+export interface MailMessage {
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  readonly html?: string;
+  readonly purpose?: MailPurpose;
+}
+
 /** Outgoing mail is a port: @solobrand/platform implements it via SoloBrand's services. */
 export interface Mailer {
-  send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>>;
+  send(message: MailMessage): Promise<Result<void>>;
 }
 
 // ── Authorization ──────────────────────────────────────────────────────

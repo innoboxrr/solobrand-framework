@@ -1,5 +1,5 @@
 import { AppError, createLogger, err, ok, redactString, SECRET_KEY_PATTERN, systemClock, type AppErrorShape, type Clock, type ErrorCode, type Logger, type Result } from '@solobrand/core';
-import type { PlatformClient, SaleInput, ServiceCallOptions, ServiceWaitOptions } from './index.js';
+import type { MailMessage, PlatformClient, SaleInput, ServiceCallOptions, ServiceWaitOptions } from './index.js';
 import { readEnabledEventTypes, readEventsEnv, readPlatformEnv, readServicesEnv, type EventsEnv, type ServicesEnv } from './env.js';
 import { outboxDelayMs, type EventOutbox } from './outbox.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
@@ -550,7 +550,7 @@ export function buildPlatformClient(
   }
 
   // ── mail ──
-  async function send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>> {
+  async function send(message: MailMessage): Promise<Result<void>> {
     const lineBreak = /[\r\n]/;
     if (
       typeof message?.to !== 'string' ||
@@ -561,12 +561,14 @@ export function buildPlatformClient(
       typeof message.subject !== 'string' ||
       lineBreak.test(message.subject) ||
       typeof message.text !== 'string' ||
-      (message.html !== undefined && typeof message.html !== 'string')
+      (message.html !== undefined && typeof message.html !== 'string') ||
+      (message.purpose !== undefined && message.purpose !== 'access')
     ) {
       return err(appError('validation_failed', 'platform.mail_invalid'));
     }
     const input: Record<string, unknown> = { to: message.to, subject: message.subject, text: message.text };
     if (message.html !== undefined) input['html'] = message.html;
+    if (message.purpose === 'access') input['purpose'] = 'access';
     const result = await call('mail.send', input);
     return result.ok ? ok(undefined) : result;
   }

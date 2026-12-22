@@ -33,6 +33,8 @@ describe('register', () => {
     const mail = h.mailer.last('ana@example.com');
     expect(mail?.subject).toBe('Verify your e-mail address');
     expect(mail?.text).toContain('https://app.example.com/auth/verify-email?token=');
+    // P26-22-F2: account mail is access mail, counted apart from the app's daily quota.
+    expect(mail?.purpose).toBe('access');
     expect(h.events.map((e) => e.event)).toContain('auth.registered');
   });
 
@@ -184,6 +186,8 @@ describe('attack: account enumeration', () => {
     expect(hasher.hashes - before).toBe(1);
     expect(h.mailer.sent).toHaveLength(1);
     expect(h.mailer.sent[0]?.subject).toBe('Your account already exists');
+    // P26-22-F2 (SB·6): anyone can set it off toward any address, so it never spends the access count.
+    expect(h.mailer.sent[0]).not.toHaveProperty('purpose');
     // The SPA's login page (AUTH_PAGES), never `/auth/login`: a GET there reaches the Worker and is a 404.
     expect(h.mailer.sent[0]?.text).toContain('https://app.example.com/login');
     expect(h.mailer.sent[0]?.text).not.toContain('/auth/login');
@@ -346,6 +350,8 @@ describe('password reset', () => {
     h.db.raw.prepare("INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ('bob', ?, '2099-01-01')").run(other.id);
 
     await h.accounts.requestPasswordReset('ana@example.com');
+    // P26-22-F2: the reset the person asked for counts as access.
+    expect(h.mailer.last('ana@example.com')?.purpose).toBe('access');
     const token = tokenFromMail(h.mailer, 'ana@example.com');
     const r = await h.accounts.resetPassword(token, 'brand new passphrase');
     expect(r.ok).toBe(true);
@@ -358,6 +364,8 @@ describe('password reset', () => {
     expect(h.mailer.last('ana@example.com')?.subject).toBe('Your password was changed');
     expect(h.mailer.last('ana@example.com')?.text).toContain('https://app.example.com/forgot-password');
     expect(h.mailer.last('ana@example.com')?.text).not.toContain('/auth/forgot-password');
+    // A notice, not access (SB·6): it goes on the app's normal count.
+    expect(h.mailer.last('ana@example.com')).not.toHaveProperty('purpose');
   });
 
   it('attack: a reset token cannot be reused', async () => {
