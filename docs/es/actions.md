@@ -225,9 +225,8 @@ import { Assistant, useAuth } from '@solobrand/react';
 ```
 
 **Nada cambia sin un clic.** Las lecturas corren solas. Un cambio se le enseña a la persona con sus datos y corre
-sólo si pulsa «Hacerlo». El modelo no puede decir que sí por ella, aunque un texto de la app se lo pida. Una acción
-que declara `"autonomy": "auto"` corre sin preguntar: decláralo sólo si no te importaría que corriera por error. Las de
-`risk: confirm` preguntan siempre.
+sólo si pulsa «Hacerlo». El modelo no puede decir que sí por ella, aunque un texto de la app se lo pida, y
+ninguna declaración quita ese clic.
 
 **Lo paga el dueño, con el mismo tope.** Cada respuesta del modelo es una corrida de la acción
 `assistant.send_message`, que gasta créditos (`ai.chat`). Una pregunta puede necesitar varias. Sin tope por persona y

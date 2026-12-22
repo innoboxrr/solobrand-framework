@@ -226,9 +226,8 @@ import { Assistant, useAuth } from '@solobrand/react';
 ```
 
 **Nothing changes without a click.** Reads run by themselves. A change is shown to the person with its data and runs
-only if they press "Do it". The model cannot say yes for them, even if a text in the app asks it to. An action that
-declares `"autonomy": "auto"` runs without asking: declare it only if you would not mind it running by mistake. Those
-with `risk: confirm` always ask.
+only if they press "Do it". The model cannot say yes for them, even if a text in the app asks it to, and no
+declaration takes that click away.
 
 **The owner pays, with the same cap.** Each answer of the model is one run of the action `assistant.send_message`,
 which spends credits (`ai.chat`). One question may take several. Without a cap per person and day it does not turn on,

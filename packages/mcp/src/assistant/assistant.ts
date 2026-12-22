@@ -12,8 +12,8 @@
  * What holds:
  * - **Nothing changes without a click.** What an action would do is shown to the person, and it runs
  *   only when their browser says yes. The model never sees a confirmation id nor can say yes; text it
- *   reads in the app's data can at most make it ask. Only an action whose developer declared
- *   `autonomy: auto` runs by itself (reads do, by default), and money and what cannot be undone never.
+ *   reads in the app's data can at most make it ask. No declaration takes the click away: `autonomy:
+ *   auto` is for automations, where nobody is there; here somebody is. Reads run by themselves.
  * - **Every answer of the model is paid by the owner, with the same cap.** One turn is one run of the
  *   action `assistant.send_message` (credits, `ai.chat`): without a daily cap per person it does not
  *   run, and past it it stops. It is off, for the team and for customers apart, until the owner turns
@@ -223,8 +223,8 @@ export function appAssistant(options: AppAssistantOptions): AppAssistant {
   const available = (s: Session, actions: readonly RegisteredAction<HttpContext>[]): Promise<readonly ActionDeclaration[]> =>
     createActionRunner<HttpContext>({ ...s.runner, actions }).available({ principal: s.principal, surface: 'assistant', context: s.context });
 
-  /** Whether an action waits for the person: every one that does not run by itself. */
-  const waits = (d: ActionDeclaration): boolean => d.autonomy !== 'auto' || d.risk === 'confirm';
+  /** Whether an action waits for the person: every change, and a read its developer does not want run alone. */
+  const waits = (d: ActionDeclaration): boolean => d.kind === 'change' || d.risk === 'confirm' || d.autonomy !== 'auto';
 
   function resultBlock(id: string, result: ActionResult, decl: ActionDeclaration | null, locale: ActionLocale): ToolResultBlock {
     const said = { ok: result.ok, ...(result.data !== undefined ? { data: redact(result.data, decl === null ? new Set() : secretFieldsOf(decl)) } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };

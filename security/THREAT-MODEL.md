@@ -212,7 +212,7 @@ Proofs are in `packages/mcp/src/assistant/assistant.test.ts` and `packages/react
 
 | ID | Threat | Defense (owner) | Proof |
 |---|---|---|---|
-| T-AS-1 | **Prompt injection**: a note, a name or a review tells the model to delete, pay or send. | A change waits for the person's click on what it would do; the model cannot approve and never sees a confirmation id (mcp). **Residual**: an action declared `autonomy: auto` runs by itself, and a reply can be misleading text. | `text in the app's data that gives orders…`. |
+| T-AS-1 | **Prompt injection**: a note, a name or a review tells the model to delete, pay or send. | A change waits for the person's click on what it would do; the model cannot approve and never sees a confirmation id (mcp). No declaration takes the click away. **Residual**: a reply can be misleading text. | `text in the app's data that gives orders…`. |
 | T-AS-2 | The model reaches what the person cannot. | The tools are the runner's list for that person; every call goes through every gate with their session. | `what the gates refuse is not even asked`. |
 | T-AS-3 | What runs is not what was shown. | `confirm` is bound to the person and to that exact input, single use; the same turn sent twice runs once (idempotency). | `what cannot be undone needs the id…`, `a change waits for her click`. |
 | T-AS-4 | Another site uses the person's session. | Strict `Origin`, JSON only, plus the app's CSRF check for users. | `another site cannot make it work…`. |

@@ -688,7 +688,7 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   `@solobrand/react`. `GET|POST /api/assistant`: una petición es un turno del modelo (`{ messages, decisions }` →
   `{ append, state: more|ask|done|error, asks, ran, next }`). Superficie `assistant`, con la sesión de la persona (usuario, o
   comprador con `?as=buyer`); un token no cuenta.
-- **El sí es de la persona**: toda acción cuya `autonomy` no sea `auto`, y toda `confirm`, espera un clic. El modelo no recibe
+- **El sí es de la persona**: todo cambio espera un clic, también uno con `autonomy: auto`. El modelo no recibe
   `confirmation_id` ni puede mandar los argumentos de la puerta.
 - **Créditos**: cada turno del modelo es la acción `assistant.send_message` (`metered`, `ai.chat`) corrida por el ejecutor:
   el mismo tope por persona y día. Su propio interruptor (`sb_assistant_settings`), apagado al nacer.

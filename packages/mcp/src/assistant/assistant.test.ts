@@ -159,6 +159,14 @@ describe('talking to it', () => {
     expect(await count(d)).toBe(1);
   });
 
+  it('no declaration takes the click away: a change with `autonomy: auto` waits too', async () => {
+    const auto = defineAction<HttpContext>('notes.archive_notes', { label: { es: 'Archivar', en: 'Archive notes' }, kind: 'change', who: { user: true }, risk: 'safe', autonomy: 'auto', undone_by: 'notes.archive_notes' }, { handle: () => ({ archived: true }) });
+    const d = await desk({ actions: [auto] });
+    const ana = await page(d, 'ana@example.test');
+    d.script.push({ calls: [{ name: 'notes__archive_notes' }] });
+    expect(await ana.say('tidy up')).toMatchObject({ state: 'ask', ran: [], asks: [{ action: 'notes.archive_notes' }] });
+  });
+
   it('she says no: nothing runs, and the model is told', async () => {
     const d = await desk();
     const ana = await page(d, 'ana@example.test');
