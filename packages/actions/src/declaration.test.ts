@@ -107,6 +107,10 @@ describe('declare', () => {
     for (const bad of [['Public'], ['a', 'a'], 'public-form', [''], Array.from({ length: 9 }, (_, i) => `m${i}`)]) {
       expect(declarationProblems('notes.create_note', { ...base, middleware: bad } as unknown as ActionSpec).map((p) => p.key), JSON.stringify(bad)).toEqual(['actions.spec.middleware']);
     }
+    // body_limit: whole bytes, 1..64 MiB.
+    expect(declare('notes.create_note', base).body_limit).toBeNull();
+    expect(declarationProblems('notes.create_note', { ...base, body_limit: 4 * 1024 * 1024 })).toEqual([]);
+    for (const bad of [0, 1.5, 64 * 1024 * 1024 + 1, '1mb']) expect(declarationProblems('notes.create_note', { ...base, body_limit: bad } as unknown as ActionSpec).map((p) => p.key), String(bad)).toEqual(['actions.spec.body_limit']);
     // camelCase fields (the screens send priceCents, productId): a field starts lowercase.
     expect(declarationProblems('notes.create_note', { ...base, input: { priceCents: 'integer', product_id: 'integer' } })).toEqual([]);
   });

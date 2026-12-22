@@ -48,6 +48,14 @@ if (done.ok) { /* done.value.identity: { email, emailVerified, name, provider, s
 `__Host-sb_identity` on the visitor; `completeIdentity` refuses a code that came back to another
 browser. The service is off until SoloBrand turns `identity` on.
 
+## OAuth 2.1 for the app's own MCP (P26-22-F2)
+
+`OAuthServer` is the app's authorization server without HTTP: public clients, single-use codes bound
+to PKCE S256, one-hour access tokens, rotating refresh tokens, revocation. Its pages and routes are
+`appMcp({ oauth: true })` of `@solobrand/mcp/runtime`. Its tokens (`sboa_`, `sbor_`) are not API tokens:
+the `token` guard does not accept them. Tables `sb_oauth_*` are created on first use and pruned by
+`pruneAuth`; `tokens.revokeAll(userId)` and any password change end a person's connections.
+
 ## API tokens and the gate (AUD-28)
 
 A session carries every scope and the gate decides by the policy alone, as always. **An API

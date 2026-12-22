@@ -13,6 +13,13 @@ export const AvailabilityCountFreeTablesAction = defineAction<HttpContext>('avai
   undone_by: 'nothing',
   route: 'GET /api/availability/free-tables',
 }, {
+  async authorize(call, record) {
+    // @hueco availability.count_free_tables.authorize
+    void call;
+    void record;
+    return true;
+    // @fin-hueco
+  },
   async handle(call, input, record) {
     // @hueco availability.count_free_tables.handle
     throw new AppError('internal', 'errors.not_implemented', { params: { front: 'availability.count_free_tables' } });

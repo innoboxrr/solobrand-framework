@@ -8,6 +8,7 @@
 import type { Application, Clock } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import type { AuthConfig } from './contracts.js';
+import { pruneOAuthTables } from './oauth/schema.js';
 import { authTokens } from './provider/tokens.js';
 
 export interface PruneResult {
@@ -17,6 +18,8 @@ export interface PruneResult {
   readonly attempts: number;
   /** Verification and reset links that were used or expired. */
   readonly links: number;
+  /** OAuth connections, codes and tokens that ended, and clients nobody ever connected. */
+  readonly oauth: number;
 }
 
 export const PRUNE_SQL = {
@@ -35,7 +38,8 @@ export async function pruneAuthTables(db: Database, options: { readonly clock: C
   const sessions = (await db.execute(PRUNE_SQL.sessions, [nowIso, idleCutoff])).changes + (await db.execute(PRUNE_SQL.staleSessions)).changes;
   const attempts = (await db.execute(PRUNE_SQL.attempts, [nowIso])).changes;
   const links = (await db.execute(PRUNE_SQL.verifications, [nowIso])).changes + (await db.execute(PRUNE_SQL.resets, [nowIso])).changes;
-  return { sessions, attempts, links };
+  const oauth = await pruneOAuthTables(db, now);
+  return { sessions, attempts, links, oauth };
 }
 
 /** `pruneAuthTables` with the app's database, auth config and clock (boots the app first; idempotent). */

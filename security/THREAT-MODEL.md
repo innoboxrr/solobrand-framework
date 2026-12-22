@@ -184,6 +184,28 @@ IDs are stable (`T-<area>-<n>`); findings reference them.
 | T-SC-2 | Untrusted PR code runs with secrets (`pull_request_target`, `workflow_run`, `${{ github.event.* }}` in `run:`). | Only `pull_request` with a read token; expressions through `env:` (ci). | `sec:` ci/supply-chain.test.ts. |
 | T-SC-3 | `sb upgrade` codemods execute code from the new package version on the developer machine. | Codemods ship only inside `@solobrand/*` with provenance; runner shows what it will change (cli). | `sec:` cli/commands.test.ts (hooks confined to their package). |
 
+### 2.12 The app's OAuth 2.1 for its own MCP (P26-22-F2) — API1, API2 · ASVS V2.10, V3.5 · RFC 9700
+
+Proofs are in `packages/mcp/src/runtime/oauth.test.ts` (`attack: …`), and end to end on workerd in `golden/workers`.
+
+| ID | Threat | Defense (owner) | Proof |
+|---|---|---|---|
+| T-OA-1 | **Consent phishing** with open registration: a client called «Claude» whose code goes to the attacker's site. | Registration refuses any redirect that is not loopback or an exact https host the app trusts (Claude's by default), checked again on every request; the page says the name is unverified and where the access goes (auth, mcp). | `attack: where the code goes`. |
+| T-OA-2 | Open redirector / code sent to an unregistered URI. | Exact match (any port only on loopback, RFC 8252); a bad client or URI is answered on our page, never redirected; a repeated parameter is refused. | same. |
+| T-OA-3 | CSRF or clickjacking on the consent. | Own `Origin` required, the session's CSRF token, `frame-ancestors 'none'`; independent of the app's global CSRF check, which a bearer header skips. | `another site cannot say yes for her`. |
+| T-OA-4 | Stolen or injected authorization code. | PKCE S256 mandatory, 60 s, single use by atomic claim, bound to client, URI and resource; any failed or second use ends the connection. | `attack: the code`. |
+| T-OA-5 | Stolen refresh token. | Rotation with an atomic claim; reuse ends the whole connection, both holders; 30 days idle, 90 in all. | `a refresh token used twice…`. |
+| T-OA-6 | **Token used elsewhere**: on the app's API, on another domain of the app, or an `sb_` key passed off as one. | Its own prefix, unknown to the `token` guard; bound to `<origin>/mcp` and checked on every call. | `a connection opens /mcp and nothing else`. |
+| T-OA-7 | The connection can do more than the person, or than they granted. | Scopes ⊆ asked ∩ declared ∩ useful to them; every call goes through the runner's gates; no widening on refresh. | `a form cannot grant…`, `a refresh cannot widen…`. |
+| T-OA-8 | It outlives the person: password reset, deactivation, deleted account, door switched off. | `auth_version` on the grant, `revokeAll`, the user read on every call, the switch read on every call. | `a new password, or a deactivated member…`. |
+| T-OA-9 | The sign-in on the consent page as a way around the login throttle. | The same `signIn` as `/auth/login`: same counters, rotation and device cookie. | `guessing the password on this page…`. |
+| T-OA-10 | Filling D1 with clients, or guessing tokens. | 60 registrations per address in 10 minutes, unused clients purged after 24 h; failures counted per address. Residual: many addresses can still insert rows until the daily purge. | `registering without end…`, `an expired connection…`. |
+| T-OA-11 | **The attacker starts the flow** from their own account at a trusted client (they hold the verifier) and sends the victim the consent link: if the victim allows it, the app ends up connected to the attacker's Claude. PKCE does not prevent it: the code goes where it should. | Every consent page says to allow only what you asked for yourself, from that host, and to cancel if someone sent the link (mcp). **Residual**: it depends on the client binding `state` to the browser session that started it (RFC 9700 §4.7), which is the client's to do. | `oauth.test.ts` — the warning is on the page. |
+| T-OA-12 | **Buyer 5 read as user 5** (or the reverse): two tables, two people, one number. | The principal carries its kind everywhere (grant, cap, audit, confirmation); a buyer action never runs for a user because of a scope (actions runner). | `oauth-buyers.test.ts` — `buyer 1 is not user 1`; `runner.test.ts`. |
+| T-OA-13 | A cookie that travels beside a connection's token changes whose data an action reads. | The door fixes the request's buyer (or nobody) before anything runs. | `a buyer cookie beside a connection’s token…`. |
+| T-OA-14 | The sign-in page as a mail cannon, or as a way to learn who is a customer. | 5 links per address and 20 per source in 15 minutes; the same page whatever happens. | `our page is no mail cannon…`. |
+| T-OA-15 | Consent given with the wrong session when a browser holds both. | The page names the account and asks; each session's own CSRF token is required. | `another site cannot say yes as a buyer`. |
+
 ## 3. ASVS L2 coverage map
 
 | ASVS chapter | Threats |

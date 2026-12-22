@@ -10,8 +10,8 @@ export {
   MCP_TEAM_ABILITY,
   MCP_ENDPOINT,
   MCP_MAX_BODY,
-  MCP_PROTOCOL_VERSIONS,
   MCP_RATE_PER_MINUTE,
+  MCP_TOOLS_TTL_MS,
   MCP_VERSION,
   type AppMcp,
   type AppMcpOptions,
@@ -29,5 +29,7 @@ export {
   type McpReadiness,
   type McpSwitch,
 } from './settings.js';
+export { MCP_MODERN_VERSION, MCP_PROTOCOL_VERSIONS, MCP_SUPPORTED_VERSIONS } from './protocol.js';
 export { MCP_RESERVED_ARGUMENTS, fieldSchema, offerable, toolOf, type JsonSchema, type McpTool } from './tools.js';
 export { MCP_SETTINGS_GET, MCP_SETTINGS_SET, mcpSettingsOperations, type McpSettings } from './operations.js';
+export { OAUTH_PATHS, OAUTH_REGISTRATIONS, type McpOAuth, type McpOAuthOptions } from './oauth.js';

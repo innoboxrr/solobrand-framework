@@ -72,6 +72,13 @@ buyersProvider({ admit: async (ctx, email) => isInvited(dbOf(ctx), email) });
 `setBuyerBlocked(db, id, true, at)` cierra todas sus sesiones; un comprador bloqueado no vuelve a
 entrar (`?access=blocked`) hasta que `setBuyerBlocked(db, id, false, at)`.
 
+También termina las conexiones de sus asistentes; desbloquearlo no las revive.
+
+## Su asistente
+
+Con la puerta B encendida para clientes, un comprador conecta su Claude a la app entrando como siempre: ver
+[Acciones](./actions). `buyersProvider` lo deja listo; no hay rutas nuevas que montar.
+
 ## Aviso al CRM
 
 La primera vez que se crea un comprador sale `user.registered` (id `user.registered:<id>`,

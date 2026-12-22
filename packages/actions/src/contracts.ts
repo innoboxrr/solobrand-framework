@@ -53,7 +53,8 @@ export type ActionCredits = 'none' | 'metered' | 'fixed';
  * - `owner`: the record must be the caller's (the runner only sees what `load` returns: filter there).
  * - `permission`: a team permission (`team` 1.1, or one of the plugin's `permissions`).
  * - `scope`: the API token scope a key needs (`auth.api_tokens.scopes`). A key without it is refused.
- * - `public`: anyone, signed in or not. `buyer`: the app's buyers too.
+ * - `public`: anyone, signed in or not. `buyer`: the app's buyers; alone (with or
+ *   without a `scope`), only them: a team member needs `user` or `permission` beside it.
  */
 export interface ActionWho {
   /** Any signed-in member of the app's team; the action's own `authorize` narrows it (the generated CRUD's policy). */
@@ -99,6 +100,8 @@ export interface ActionSpec {
    * screen; the route stays signed-in unless the action is public. The app's MCP and door A have their own.
    */
   readonly middleware?: readonly string[];
+  /** Its screen route's body cap in bytes, when it takes more than the kernel's (an imported template). Up to 64 MiB. */
+  readonly body_limit?: number;
 }
 
 /** What a screen route answers when the action succeeds. */
@@ -126,6 +129,7 @@ export interface ActionDeclaration {
   readonly money: boolean;
   readonly status: ActionSuccessStatus;
   readonly middleware: readonly string[];
+  readonly body_limit: number | null;
   /** The plugin that declares it, or null for the app's own. */
   readonly plugin: string | null;
 }

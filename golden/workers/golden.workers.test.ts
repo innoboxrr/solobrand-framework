@@ -6,7 +6,9 @@
  *                   in, creates a booking and somebody else cannot see it
  *   2. the Worker   the same database through the app's real entry (`src/worker.ts`) via SELF:
  *                   register + login + the API, with the cookies and CSRF production uses
- *   3. R2           the bucket the app gets on deploy answers put / get / delete
+ *   3. OAuth        a person connects an AI client to the app's own MCP by signing in: discovery,
+ *                   registration, consent, tokens, a tool over /mcp, rotation (P26-22-F2)
+ *   4. R2           the bucket the app gets on deploy answers put / get / delete
  */
 import { SELF, env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
@@ -62,6 +64,47 @@ describe('golden on workerd', () => {
 
     const users = await bindings.DB.prepare('select count(*) as n from users').first<{ n: number }>();
     expect(users?.n, 'the Worker wrote to the same D1').toBe(1);
+  });
+
+  it('connects an AI client by OAuth to the app’s MCP, through the real Worker and D1', async () => {
+    const origin = 'http://localhost:8787';
+    const t = await migrated();
+    await t.anotherClient().request('/auth/register', { method: 'POST', json: { email: 'ana@example.com', password: PASSWORD } });
+    // The owner's switch, as SoloBrand's console leaves it.
+    await bindings.DB.prepare('create table if not exists sb_mcp_settings (audience text primary key not null, enabled integer not null, updated_at integer not null)').run();
+    await bindings.DB.prepare("insert into sb_mcp_settings values ('team', 1, 0), ('customers', 1, 0)").run();
+
+    const server = await (await SELF.fetch(`${origin}/.well-known/oauth-authorization-server`)).json<Record<string, string>>();
+    const redirect = 'http://localhost:3118/callback';
+    const client = await (await SELF.fetch(server['registration_endpoint'] ?? '', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude Code', redirect_uris: [redirect] }) })).json<{ client_id: string }>();
+    const verifier = 'v'.repeat(43);
+    const challenge = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const url = `${server['authorization_endpoint']}?${new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', resource: `${origin}/mcp` })}`;
+
+    const post = (fields: [string, string][], cookie = '') =>
+      SELF.fetch(url, { method: 'POST', redirect: 'manual', headers: { origin, 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(fields).toString() });
+    const login = await post([['decision', 'login'], ['email', 'ana@example.com'], ['password', PASSWORD]]);
+    expect(login.status, await login.clone().text()).toBe(303);
+    const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const page = await (await SELF.fetch(url, { headers: { cookie } })).text();
+    const scopes = [...page.matchAll(/name="scope" value="([^"]*)"/g)].map((m): [string, string] => ['scope', m[1] ?? '']);
+    expect(scopes.length).toBeGreaterThan(0);
+    const back = await (await post([['_token', /name="_token" value="([^"]*)"/.exec(page)?.[1] ?? ''], ...scopes, ['decision', 'allow']], cookie)).text();
+    const code = /[?&;]code=([A-Za-z0-9_-]+)/.exec(back)?.[1] ?? '';
+
+    const token = (fields: Record<string, string>) => SELF.fetch(server['token_endpoint'] ?? '', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: client.client_id, ...fields }).toString() });
+    type Tokens = { access_token: string; refresh_token: string };
+    const issued = await token({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirect });
+    expect(issued.status, await issued.clone().text()).toBe(200);
+    const first = await issued.json<Tokens>();
+    const tools = async (bearer: string) => SELF.fetch(`${origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    expect(JSON.stringify(await (await tools(first.access_token)).json())).toContain('bookings.list_bookings');
+    expect((await SELF.fetch(`${origin}/api/bookings`, { headers: { authorization: `Bearer ${first.access_token}` } })).status, 'only /mcp').toBe(401);
+
+    const second = await (await token({ grant_type: 'refresh_token', refresh_token: first.refresh_token })).json<Tokens>();
+    expect((await tools(second.access_token)).status).toBe(200);
+    expect((await token({ grant_type: 'refresh_token', refresh_token: first.refresh_token })).status, 'a refresh token used twice').toBe(400);
+    expect((await tools(second.access_token)).status, 'ends the connection').toBe(401);
   });
 
   it('reads and writes the R2 bucket the app is bound to', async () => {

@@ -22,7 +22,7 @@ Every way of calling an action goes through **the same runner** (`@solobrand/act
 | Surface | Who calls | Credential |
 |---|---|---|
 | `ui` | The app's screen (a person pressing a button) | A session only, never a key |
-| `mcp` | An app user's Claude (or any MCP client) | Their `sb_` token with its scopes |
+| `mcp` | An app user's Claude (or any MCP client) | Their `sb_` token with its scopes, or their OAuth connection |
 | `solobrand` | SoloBrand's MCP, orb and flows | A call signed with the app's key |
 | `assistant`, `flow` | The app's assistant and automations (phase 2) | — |
 
@@ -149,7 +149,60 @@ SoloBrand's console.
   - **Customers** are every other user of the app, including those who sign themselves up (open
     registration), not only buyers. Everything they spend in credits is capped.
 
+  - A person comes in with an `sb_` token or **by signing in** (see below).
+
 `/.well-known/solobrand.json` announces both doors, but never says whether door B is on.
+
+## Connecting an assistant by signing in (OAuth 2.1)
+
+With door B on, a person adds the address `https://<your-app>/mcp` to their Claude, signs in to the app
+with their account and decides what to allow. They copy no key. The app is its own authorization server:
+there is nothing to register anywhere else.
+
+It needs three things to exist:
+
+1. `oauth: true` in `appMcp`, and its routes mounted (`sb new` already brings them in `app/routes/solobrand.ts`).
+2. Scopes declared in `app.json` → `auth.api_tokens.scopes`. With `api_tokens: false` there is no OAuth.
+3. Door B on for that person (team or customers). While it is off, all these routes answer 404.
+
+The consent page shows, under each scope, **the actions that person could run**, and where the access is
+handed. They can untick scopes before allowing. Each person sees and ends their connections at
+`/auth/oauth/connections`.
+
+| Piece | Rule |
+|---|---|
+| Access | An `sboa_` token that lasts one hour and only opens `/mcp` on that domain: never `/api/*` |
+| Refresh | A single-use `sbor_` token that changes on every refresh; using one twice ends the connection |
+| Lifetime | 30 days without a refresh, and 90 in all; then permission is asked again |
+| Ends by itself | When the password is changed or reset, and with `tokens.revokeAll(userId)` when someone is deactivated |
+| Code | PKCE `S256` mandatory, 60 seconds, single use |
+| Limits and caps | The same: 60 requests a minute per connection, and the same credit cap per person and day, added up with their `sb_` tokens |
+
+**Where the access can go.** Anyone can register a client and call it "Claude", so the name proves nothing.
+What protects the person is that the access is only ever handed to `claude.ai`, to `claude.com`, or to a
+program on their own computer (`localhost`). To admit another web client, name its exact host:
+
+```ts
+const doorB = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: ['chat.example.com'] } });
+```
+
+### Buyers connect their own
+
+If the app uses `@solobrand/buyers`, its buyers connect their assistant the same way, with the mailed link or
+the Google they already use to enter the store. There is nothing else to mount. It needs two things:
+
+1. The owner turned door B on for **customers**.
+2. Buyer actions declare their scope: `"who": { "buyer": true, "scope": "orders:read" }`, and that scope is in
+   `auth.api_tokens.scopes`. Without a scope, no assistant sees them.
+
+A buyer only sees actions with `who.buyer` (and the `public` ones), over **their** rows: in `handle` and `load`
+filter by `call.principal.id`. `currentBuyer(call.context)` answers that buyer too, so an action written for the
+store's screen works as it is. Their credit cap is the usual one, per buyer and per day. Blocking a buyer
+(`setBuyerBlocked`) ends their connections, and unblocking revives none.
+
+An action with `who.buyer` is **only** for buyers, also when it declares a `scope`. For the team to run it too,
+declare `user` or `permission` beside it and look at `call.principal.kind`: buyer 5 and user 5 are different
+people.
 
 ## The lock: every route that writes is an action
 
@@ -180,6 +233,13 @@ creates something declares `"status": 201` and its route answers 201, as before.
 A plugin written for 0.1 (`"framework": "^0.1.13"`) still fits an app on 0.2: the plugin contract did not
 change. A plugin that declares `actions` asks for `^0.2`.
 
+In `app.json`, an action on a table of its own (not an `app.json` model) declares its `record` and fetches its row in
+the `<id>.load` hueco (left empty it answers 404). Every action has the `<id>.authorize` hueco: it runs before the
+input is validated, and `false` is a 403. An action for buyers (`who.buyer`) has its route under `/api/buyer`, with
+the buyer's session. `body_limit` raises its route's body cap (up to 64 MiB). If the action calls SoloBrand's
+services, it takes the client from `call.context.container`, not from the root app: only then does it carry
+`X-SoloBrand-Call`.
+
 An action that deletes and returns nothing declares `"status": 204`. Fields may be camelCase (`priceCents`). If its
 route needs a limit per IP, it declares it in `"middleware": ["public-form"]`: it runs on the screen only, after the
 session and the plugin's gate. A middleware that answers before the action is the app's code, not the plugin's:
@@ -195,7 +255,19 @@ without the baseline (the 0.2.0 codemod failed when coming from 0.1.x), `sb upgr
 writes it. The baseline **only shrinks**: each route you move to an
 action leaves it, and a new route outside it fails `--strict`. Doors A and B are not mounted
 automatically in an existing app, because its `app/kernel.ts` is its own: copy
-`app/routes/solobrand.ts` from a new app and call `solobrandRoutes(router)` in the kernel.
+`app/routes/solobrand.ts` from a new app and call `solobrandRoutes(router)` in the kernel. Add to your
+`app.json` the routes that file mounts (`public.routes` and `actions_exempt`), as a new app's has them. If you
+mounted the doors before OAuth existed, everything stays the same until you add `oauth: true` and its routes.
+
+::: warning Apps created with 0.2.0 to 0.2.3
+Their `app/routes/solobrand.ts` does not let SoloBrand's console turn door B on. It is one line:
+
+```ts
+const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
+```
+
+`mcpSettingsOperations` is imported from `@solobrand/mcp/runtime`.
+:::
 
 ## Pitfalls
 

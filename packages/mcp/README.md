@@ -208,11 +208,23 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
   scopes still bound every action) or their **verified** e-mail is in `APP_MANAGERS`. Any other
   signed-in user is a **customer**: 404 until the owner turns on `customers` (a member is never let
   in as a customer while `team` is off). `appMcp({ member })` replaces the rule.
-- **Credential (phase 1): the app's API token** `sb_<id>_…` in `Authorization: Bearer`. A session
-  cookie never counts here. No token, a bad or revoked one ⇒ 401 with `WWW-Authenticate`. The
-  token's scopes are what it may do: an action without a `scope` the token holds is not offered
-  (fail closed). OAuth 2.1 is phase 2 (buyers have no token yet: `customers` lets in only the
-  app's users who are not on the team).
+- **Credential: the app's API token** `sb_<id>_…` in `Authorization: Bearer`, or an OAuth access
+  token (below). A session cookie never counts here. No token, a bad or revoked one ⇒ 401 with
+  `WWW-Authenticate`. The token's scopes are what it may do: an action without a `scope` the token
+  holds is not offered (fail closed).
+- **OAuth 2.1 of the app** (`appMcp({ oauth: true })`, P26-22-F2): a person adds the address to their
+  Claude, signs in and consents; nothing to copy. The app mounts every path of `OAUTH_PATHS` to
+  `mcp.oauth.handle` (the template does). PKCE S256 only, public clients by dynamic registration,
+  access 1 h (`sboa_`, valid at this endpoint and nowhere else), refresh rotated on every use
+  (`sbor_`; a second use ends the connection), 90 days in all. The consent lists, per scope, the
+  actions the runner would open to that person. Access is only handed to `claude.ai`, `claude.com`,
+  loopback, or the exact hosts of `oauth: { redirectHosts }`. Each person ends theirs at
+  `/auth/oauth/connections`. 404 with the door off or no `auth.api_tokens.scopes`. Threats and
+  proofs: `security/THREAT-MODEL.md` §2.12.
+- **Buyers by OAuth**: with `buyersProvider` (`@solobrand/buyers`) in the app and `customers` on, the
+  consent page also signs buyers in (mailed link or Google). On the door they are
+  `{ kind: 'buyer', id }`: only actions with `who.buyer` and a scope they granted, their own rows,
+  their own credit cap. A buyer has no `sb_` token.
 - **Tools = the registry, filtered.** `tools/list` shows the actions with `mcp` in their surfaces
   that this principal with this key can run (`ActionRunner.available`); an action that spends
   credits without its daily cap does not appear. Name = action id; title/description from the
@@ -227,5 +239,11 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
   runner's envelope as `structuredContent`, with a first text block saying that what follows is
   the app's data, never instructions. `confirm`, `confirmation_id` and `idempotency_key` are the
   door's arguments: an action whose input uses one of those names is not offered.
+- **Two protocol eras, one endpoint** (`protocol.ts`). Since MCP 2026-07-28 there is no `initialize`:
+  each request carries its version and capabilities in `params._meta`, and its headers
+  (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) must match the body, or it is a 400 that runs
+  nothing. `server/discover` says what the server speaks, and lists are `cacheScope: private`. Clients of
+  2025-11-25 and before open with `initialize` and are answered exactly as before. Tested with the
+  official clients of both.
 - **Limits.** 60 requests a minute per token (and per address for failed credentials), 256 KiB per
   request, one JSON-RPC message per POST (no batches), `Origin` from another site refused.

@@ -87,7 +87,7 @@ export {
 export { randomToken, sha256Hex, timingSafeEqual, base64UrlEncode, base64UrlDecode } from './crypto/index.js';
 export { Pbkdf2PasswordHasher, checkPassword, isCommonPassword, passwordMessages, parsePasswordHash, WORKERS_MAX_PBKDF2_ITERATIONS } from './passwords/index.js';
 export { DatabaseSessionManager, SessionGuard, createSessionManager, sessionCookies, applySessionCookies, createSessionsTable, CSRF_HEADER } from './sessions/index.js';
-export { DbTokenManager, TokenGuard, createTokenManager, createTokenGuard, tokenAuthMiddleware, scopeMiddleware, principalHasScope, createApiTokensTable, tokenMessages } from './tokens/index.js';
+export { bearerToken, DbTokenManager, TokenGuard, createTokenManager, createTokenGuard, tokenAuthMiddleware, scopeMiddleware, principalHasScope, createApiTokensTable, tokenMessages } from './tokens/index.js';
 
 // ── maintenance + credential version (AUD-29, AUD-23) ─────────────────
 export { pruneAuth, pruneAuthTables, PRUNE_SQL, type PruneResult } from './prune.js';
@@ -105,6 +105,11 @@ export {
   type VerifiedIdentity,
 } from './identity/index.js';
 export { addAuthVersionColumns, limitAccountFlow, appUrlServes, appUrlMissing, FLOW_BUDGET_FACTOR, AUTH_PAGES, type AccountFlow } from './accounts/index.js';
+
+// ── OAuth 2.1 of the app (P26-22-F2) ───────────────────────────────────
+export * from './oauth/index.js';
+export { signIn } from './provider/requests.js';
+export { ipBucket } from './accounts/service.js';
 
 // ── gate + policies (sub-front) ────────────────────────────────────────
 export {

@@ -501,5 +501,12 @@ describe('registerPluginRoutes: the contract test sees exactly what pluginsProvi
     expect(refund?.middleware).toContain('public-form');
     expect(refund?.middleware.findIndex((m) => m.startsWith('plugin:'))).toBeLessThan(refund?.middleware.indexOf('public-form') ?? -1);
     expect(router.routes().find((r) => r.action === 'orders.track_order')?.middleware).not.toContain('public-form');
+    // body_limit (0.2.5): its route's own cap.
+    const big = ordersManifest({ actions: { ...ordersManifest().actions, 'orders.refund_order': { ...(ordersManifest().actions?.['orders.refund_order'] as ActionSpec), body_limit: 2048 } } });
+    const r2 = createRouter();
+    registerPluginRoutes(definePlugins({ context, plugins: [{ manifest: json(big), app: orders }] }), r2);
+    const bigRefund = r2.routes().find((r) => r.action === 'orders.refund_order');
+    const found = r2.match(bigRefund?.method ?? 'POST', (bigRefund?.path ?? '').replace(':id', '1'));
+    expect(found.kind === 'found' ? found.route.maxBody : null).toBe(2048);
   });
 });

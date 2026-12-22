@@ -59,7 +59,9 @@ describe('actions contract (generated from app.json)', () => {
     const run = (principal: ActionPrincipal, surface: 'ui' | 'mcp' | 'solobrand') => runner.run(id, {}, { principal, surface, context: none });
     if (decl.who.public !== true) {
       expect((await run(guest, 'ui')).error?.code).toBe(decl.surfaces.includes('ui') ? 'unauthenticated' : 'surface_off');
-      expect((await run(bareKey, 'mcp')).error?.code).toBe(decl.surfaces.includes('mcp') ? 'key_scope' : 'surface_off');
+      // A team key reaches only what a team member may (an action for buyers alone is forbidden to it, scope or not).
+      const teamMay = decl.who.user === true || decl.who.owner === true || decl.who.permission !== undefined || (decl.who.scope !== undefined && decl.who.buyer !== true);
+      expect((await run(bareKey, 'mcp')).error?.code).toBe(!decl.surfaces.includes('mcp') ? 'surface_off' : teamMay ? 'key_scope' : 'forbidden');
     }
     expect((await run(session, 'mcp')).error?.code).toBe('surface_off');
     expect((await run(session, 'solobrand')).error?.code).toBe('surface_off');
