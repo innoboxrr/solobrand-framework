@@ -575,8 +575,12 @@ export class DatabaseAccountService implements AccountService {
 
   private async mail(to: string, kind: AccountMailKind, params: { url: string; minutes?: number }): Promise<void> {
     const message = renderAccountMail(this.deps.i18n, kind, params);
+    // P26-22-F2 (SB·6): only what the person asks for to get in counts as access. 'exists' can be set off by
+    // anyone toward any address, and 'changed' is a notice: both go on the app's normal count, so a stranger
+    // can never use up the access count that protects verify and reset.
+    const access = kind === 'verify' || kind === 'reset';
     try {
-      const sent = await this.deps.mailer.send({ to, ...message, purpose: 'access' });
+      const sent = await this.deps.mailer.send({ to, ...message, ...(access ? { purpose: 'access' as const } : {}) });
       if (!sent.ok) this.deps.logger?.warn('auth.mail_failed', { kind, code: sent.error.code });
     } catch (e) {
       this.deps.logger?.error('auth.mail_failed', { kind, error: e instanceof Error ? e.message : String(e) });

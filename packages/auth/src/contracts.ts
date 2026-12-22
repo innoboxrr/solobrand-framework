@@ -116,9 +116,10 @@ export interface AccountService {
 }
 
 /**
- * Why a message is sent. `access`: it lets a person into their account (verification, reset, a sign-in
- * link, an invitation, a password-changed notice); SoloBrand counts it apart from the app's other mail
- * (P26-22-F2), so a full daily quota never locks anyone out. Anything else: leave it out.
+ * Why a message is sent. `access`: the person asked for it to get into their account (verification, reset,
+ * a sign-in link, an invitation they were sent); SoloBrand counts it apart from the app's other mail
+ * (P26-22-F2), so a full daily quota never locks anyone out. Never on mail a stranger can set off toward
+ * any address (an «already registered» notice) nor on notices: leave it out.
  */
 export type MailPurpose = 'access';
 
