@@ -19,8 +19,8 @@ export interface PlatformProviderOptions extends Omit<PlatformClientOptions, 'lo
    */
   outbox?: EventOutbox | ((app: Application) => EventOutbox);
   /**
-   * Days a kept event is still worth sending (default 7; null: always). An older one is not sent: it stays
-   * in the outbox marked `expired`, and the app's owners are told how many.
+   * Days a kept event is still worth sending (default 3; null: always). An older one is not sent: its body is
+   * erased, its type, id and dates stay marked `expired`, and the app's owners are told how many.
    */
   outboxMaxAgeDays?: number | null;
   /** Who is told, by e-mail (`mail.send`). Default: the addresses in `APP_MANAGERS`. */

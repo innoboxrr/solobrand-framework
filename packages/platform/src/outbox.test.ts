@@ -239,17 +239,22 @@ describe('durable outbox (AUD-05)', () => {
     expect(t.lines.find((l) => l.message === 'platform.outbox_failed')?.context).toMatchObject({ step: 'update' });
   });
 
-  it('what was kept too long is not sent: it stays, marked, and is counted once; the limit is the app’s', async () => {
+  it('what was kept too long is not sent: its body is erased, its trace stays, and it is counted once; the limit is the app’s', async () => {
     const clock = fakeClock(NOW);
-    const outbox = databaseOutbox(sqlite());
+    const db = sqlite();
+    const outbox = databaseOutbox(db);
     const kept = (id: string, days: number): Promise<void> => outbox.save({ id, type: 'a.b', body: `{"id":"${id}"}` }, new Date(NOW.getTime() - days * 86_400_000));
     await kept('old-2', 30);
-    await kept('old-1', 8);
-    await kept('new-1', 6);
+    await kept('old-1', 3.1);
+    await kept('new-1', 2.9);
     const t = setup([], outbox, clock);
     expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 1, retried: 0, failed: 0, expired: 2 });
     expect(t.calls).toHaveLength(1);
-    expect(t.lines.find((l) => l.message === 'platform.events_expired')?.context).toEqual({ count: 2, oldest: new Date(NOW.getTime() - 30 * 86_400_000).toISOString(), days: 7 });
+    expect(t.lines.find((l) => l.message === 'platform.events_expired')?.context).toEqual({ count: 2, oldest: new Date(NOW.getTime() - 30 * 86_400_000).toISOString(), days: 3 });
+    expect(rows(db)).toMatchObject([
+      { event_id: 'old-2', type: 'a.b', body: '', last_error: 'expired', failed_at: NOW.toISOString() },
+      { event_id: 'old-1', type: 'a.b', body: '', last_error: 'expired' },
+    ]);
     // They are not sent later either, nor told again.
     expect(await flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: null })).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
     await kept('old-3', 30);

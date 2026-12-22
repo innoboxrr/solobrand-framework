@@ -63,8 +63,9 @@ export interface EventOutbox {
   /** The events due at `now`, oldest first. */
   due(now: Date, limit: number): Promise<OutboxEvent[]>;
   /**
-   * What was kept before `before` and never sent is given up: it stays, with `failed_at` and the reason
-   * `expired`, and is not sent. How many, and since when the oldest. Without it, nothing expires.
+   * What was kept before `before` and never sent is given up: its body — the contact, the data — is erased,
+   * and its type, id and dates stay with `failed_at` and the reason `expired`. How many, and since when the
+   * oldest. Without it, nothing expires.
    */
   expire?(before: Date, now: Date): Promise<ExpiredEvents>;
 }
@@ -106,7 +107,7 @@ export function databaseOutbox(db: Pick<Database, 'execute' | 'select'>): EventO
       const oldest = await db.select<{ at: string | null }>(`SELECT MIN("created_at") AS "at" FROM ${t} WHERE ${old}`, [before.toISOString()]);
       if ((oldest[0]?.at ?? null) === null) return { count: 0, oldest: null };
       // Counted by the statement that marks them: of two ticks at once, one has them.
-      const { changes } = await db.execute(`UPDATE ${t} SET "failed_at" = ?, "last_error" = ? WHERE ${old}`, [now.toISOString(), OUTBOX_EXPIRED, before.toISOString()]);
+      const { changes } = await db.execute(`UPDATE ${t} SET "failed_at" = ?, "last_error" = ?, "body" = '' WHERE ${old}`, [now.toISOString(), OUTBOX_EXPIRED, before.toISOString()]);
       return { count: changes, oldest: changes > 0 ? (oldest[0]?.at ?? null) : null };
     },
     async due(now, limit) {
@@ -121,8 +122,11 @@ export function databaseOutbox(db: Pick<Database, 'execute' | 'select'>): EventO
 
 /** `last_error` of an event that got too old to send. */
 export const OUTBOX_EXPIRED = 'expired';
-/** How old a kept event may be and still be sent: past it, it would set off the CRM's flows for something long gone. */
-export const OUTBOX_MAX_AGE_DAYS = 7;
+/**
+ * How old a kept event may be and still be sent (72 hours): past it, it would set off the CRM's flows for something
+ * long gone, or bring back someone who asked to be forgotten meanwhile.
+ */
+export const OUTBOX_MAX_AGE_DAYS = 3;
 /** After this many attempts an event is marked failed (kept, never retried). */
 export const MAX_OUTBOX_ATTEMPTS = 20;
 /** Wait before the k-th outbox retry: 1 min · 2^(k-1), at most 1 h. */
