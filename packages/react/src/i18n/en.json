@@ -97,6 +97,7 @@
   "automations.places": "You can use the event's data:",
   "automations.asks": "It will be prepared, and it runs when you approve it.",
   "automations.alone": "It runs by itself, with your permissions.",
+  "automations.alone_event": "If anyone can cause this event (a public form, an order in the store), anyone can make it run, up to 60 times an hour.",
   "automations.credits": "It spends credits, within your daily cap.",
   "automations.save": "Save",
   "automations.cancel": "Cancel",

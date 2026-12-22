@@ -60,7 +60,7 @@ describe('<Automations />', () => {
     write(/^Do/, 'notes.publish_note');
     expect(screen.getByText(/runs when you approve it.*It spends credits/)).toBeTruthy();
     write(/^Do/, 'notes.create_note');
-    expect(screen.getByText('It runs by itself, with your permissions.')).toBeTruthy();
+    expect(screen.getByText(/It runs by itself.*anyone can make it run, up to 60 times an hour/)).toBeTruthy();
     expect(screen.getByText(/\{\{data\.name\}\}/)).toBeTruthy();
     write(/^body/, 'Call {{data.name}}');
     write(/^count/, '7');
@@ -83,6 +83,7 @@ describe('<Automations />', () => {
     write(/^At/, '7');
     expect(screen.queryByText('Only if (optional)')).toBeNull();
     write(/^Do/, 'notes.create_note');
+    expect(screen.queryByText(/anyone can make it run/)).toBeNull();
     fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form') as HTMLFormElement);
     await screen.findByText('The data sent is not valid.');
     expect(sent[0]?.[1]).toMatchObject({ trigger: { type: 'schedule', every: 'daily', hour: 7 }, when: [], input: {} });

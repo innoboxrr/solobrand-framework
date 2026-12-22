@@ -97,6 +97,7 @@
   "automations.places": "Puedes usar los datos del evento:",
   "automations.asks": "Se prepara, y corre cuando tú la apruebas.",
   "automations.alone": "Corre sola, con tus permisos.",
+  "automations.alone_event": "Si cualquiera puede provocar este evento (un formulario público, un pedido en la tienda), cualquiera puede hacerla correr, hasta 60 veces por hora.",
   "automations.credits": "Gasta créditos, dentro de tu tope diario.",
   "automations.save": "Guardar",
   "automations.cancel": "Cancelar",

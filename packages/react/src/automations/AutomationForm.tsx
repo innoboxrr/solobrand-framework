@@ -147,8 +147,9 @@ export function AutomationForm({ options, initial, onSave, onCancel }: Automatio
         />
         {action !== undefined && (
           <>
-            <Alert tone="info">
+            <Alert tone={!action.asks && event !== null ? 'warning' : 'info'}>
               {t(action.asks ? 'automations.asks' : 'automations.alone')}
+              {!action.asks && event !== null && ` ${t('automations.alone_event')}`}
               {action.credits && ` ${t('automations.credits')}`}
             </Alert>
             {action.fields.length > 0 && (
