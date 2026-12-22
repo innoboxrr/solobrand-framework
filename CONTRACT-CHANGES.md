@@ -26,7 +26,8 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
      variantes y las fotos y documentos de anuncios. La subida por partes de un video (`POST /api/site/media`) sigue
      exenta.
 - **Por qué**: cada exención es una escritura sin la auditoría, la idempotencia ni la vista previa del ejecutor.
-  Con esto la lista baja de 25 a 13 (cada app guarda las de sesión, las puertas, OAuth y los webhooks).
+  De esas 25 migran 15 (5 por app); quedan 10: las que abren o cierran una sesión y la subida por partes de la
+  biblioteca. Las puertas, OAuth y los webhooks siguen exentas por su propia razón.
 - **Quién lo necesita**: P26-22-P6; SB·6, porque toca permisos y cookies.
 
 ## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
