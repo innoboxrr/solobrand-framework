@@ -1,5 +1,14 @@
 # @solobrand/generator
 
+## 0.2.8
+
+### Patch Changes
+
+- ab21b85: The action lock reads JavaScript too: under `sb verify --strict`, routes in `.js`, `.mjs`, `.cjs`, `.mts`, `.cts` and `.jsx` files inside `app/` and plugins are locked like TypeScript ones (and the upgrade codemods see them). A provider's `registry.routes(fn)` in the app's code is refused (`generator.finding.routes_outside_kernel`): the contract test never mounts it; put those routes in the kernel's `appRoutes` or a module's `routes`. `src/worker.ts` must answer through the kernel (`generator.finding.worker_not_delegating`): its `fetch` delegates to `kernelFor(env).fetch(…)`, optionally after a `page` of the app whose first statement leaves for anything but GET/HEAD. A module's `routes: someFunction` naming a function of the app that takes `router: Router` is read where it is written instead of refused. Every `main` of wrangler (each environment's too) must be `src/worker.ts`. An `actions_exempt` entry that names no route the app registers, or an action's route, fails `--strict` and the generated contract test (`generator.finding.exempt_stale`, `exempt_is_action`): a stale exemption would exempt a new route of that name. An `app.json` action's `undone_by` may name an action of one of the app's plugins with the same `who` (`catalog.delete_product`). The 0.2.7 codemod now says plainly, when `app.json` is invalid, that the routes of modules were not baselined and that the step does not run again.
+  - @solobrand/actions@0.2.8
+  - @solobrand/core@0.2.8
+  - @solobrand/plugins@0.2.8
+
 ## 0.2.7
 
 ### Patch Changes
