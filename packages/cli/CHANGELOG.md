@@ -1,5 +1,27 @@
 # @solobrand/cli
 
+## 0.2.0
+
+### Minor Changes
+
+- 119822d: `sb new` is born with the two doors to the app's actions (M12): `app/routes/solobrand.ts` mounts the manifest `/.well-known/solobrand.json`, SoloBrand's signed door `POST /api/solobrand/actions` (it answers 503 until SoloBrand sets the app's own `SOLOBRAND_ACTIONS_KEY`) and the app's own MCP at `/mcp`, born off (its switch lives in the app's D1, so a clone is off too). app.json declares them public and exempt from the action lock. `capabilities.mcp` no longer publishes `enabled`: an off door is not announced, SoloBrand reads the switch through the signed channel. The generated `app/actions.generated.ts` imports `formRequestAction` only when the app has CRUD.
+- 9d1f9ba: `sb upgrade` to 0.2.0 joins an existing app to the actions without changing what it does (codemod `0.2.0-actions`): it adds `@solobrand/actions` to package.json, makes the daily cron prune the action tables (`pruneActions`, as `sb new` now does) and writes `.solobrand/actions-baseline.json` with every route that writes and is not an action yet, so `sb verify --strict` fails only if that list grows. An existing baseline is never touched; a route whose path is computed cannot be baselined and is reported. `sb new` starts with an empty baseline. The app's own MCP is not switched on.
+
+### Patch Changes
+
+- Updated dependencies [c724985]
+- Updated dependencies [9b6c309]
+- Updated dependencies [a32c178]
+- Updated dependencies [119822d]
+- Updated dependencies [7a7ee43]
+- Updated dependencies [c533cb4]
+- Updated dependencies [06b0655]
+- Updated dependencies [9d1f9ba]
+  - @solobrand/generator@0.2.0
+  - @solobrand/plugins@0.2.0
+  - @solobrand/core@0.2.0
+  - @solobrand/db@0.2.0
+
 ## 0.1.71
 
 ### Patch Changes

@@ -1,5 +1,30 @@
 # @solobrand/plugins
 
+## 0.2.0
+
+### Minor Changes
+
+- 7a7ee43: The action contract test now covers plugins (the lock at run time, SB·6b): `tests/actions.contract.test.ts` joins the app's actions with every plugin's (`plugins.actions`) and registers every plugin route exactly as `pluginsProvider` mounts it (`registerPluginRoutes`, new in `@solobrand/plugins`, which the provider itself now uses), so a plugin's hand route that writes without an action fails the app's tests.
+- 06b0655: `plugin.json` → `actions` (M9, CONTRACT-CHANGES A4): a plugin declares what it does as actions — who (a permission it declares), risk, undo (one of its own actions), credits (services it declares), surfaces, an optional `route` and the event it emits — and gives their code in its app entry (`defineAppPlugin({ actions: { 'orders.refund_order': pluginAction({ load, handle }) } })`); the declaration is never repeated. `definePlugins` joins both into `PluginSet.actions` and refuses missing or undeclared code. `pluginsProvider` mounts the route of each action behind `plugin:<id>`, signed-in by default, and runs it through the action runner with `screenAction` (surface `ui`; buyers through `actions.buyer`), so M7's runtime lock recognizes it. `pluginActionActive` is gate 1 for the app's runner: while a plugin is off, its actions are `unknown_action` on every surface. `sb generate` refuses a plugin action that takes the id of one of the app's. `@solobrand/actions` accepts a plugin module with `-` in `who.permission`, and `screenAction` takes who calls (`principal`, for a buyer route).
+
+### Patch Changes
+
+- Updated dependencies [c724985]
+- Updated dependencies [9b6c309]
+- Updated dependencies [f7b71a6]
+- Updated dependencies [a32c178]
+- Updated dependencies [9544571]
+- Updated dependencies [145af01]
+- Updated dependencies [94c5b70]
+- Updated dependencies [68b3ed8]
+- Updated dependencies [06b0655]
+- Updated dependencies [9d1f9ba]
+  - @solobrand/actions@0.2.0
+  - @solobrand/http@0.2.0
+  - @solobrand/core@0.2.0
+  - @solobrand/db@0.2.0
+  - @solobrand/validation@0.2.0
+
 ## 0.1.71
 
 ### Patch Changes

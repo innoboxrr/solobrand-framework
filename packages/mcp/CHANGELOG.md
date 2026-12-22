@@ -1,5 +1,36 @@
 # @solobrand/mcp
 
+## 0.2.0
+
+### Minor Changes
+
+- 119822d: `sb new` is born with the two doors to the app's actions (M12): `app/routes/solobrand.ts` mounts the manifest `/.well-known/solobrand.json`, SoloBrand's signed door `POST /api/solobrand/actions` (it answers 503 until SoloBrand sets the app's own `SOLOBRAND_ACTIONS_KEY`) and the app's own MCP at `/mcp`, born off (its switch lives in the app's D1, so a clone is off too). app.json declares them public and exempt from the action lock. `capabilities.mcp` no longer publishes `enabled`: an off door is not announced, SoloBrand reads the switch through the signed channel. The generated `app/actions.generated.ts` imports `formRequestAction` only when the app has CRUD.
+- bc4a17e: The app's own MCP, door B (M11): `@solobrand/mcp/runtime` (Workers, no Node) serves `POST /mcp` — stateless Streamable HTTP, JSON-RPC `initialize`, `ping`, `tools/list`, `tools/call` — with the app's registered actions as tools, through the same `ActionRunner` as the screen (owner filter, permission, validation, audit, idempotency, credits per person and day, two-step yes for `confirm`). Phase 1 credential: the app's API token `sb_<id>_…` and its scopes. Off when the app is born and in every clone (`sb_mcp_settings` in the app's D1, per audience `team`/`customers`); the owner turns it on with `setMcpAudience`. `capability(ctx)` is `capabilities.mcp` of `/.well-known/solobrand.json`.
+- 23b6178: The owner's console for the app's MCP (P4): `mcpSettingsOperations()` gives door A two signed operations, `mcp.settings.get` (the switch, the credit caps and what still needs one) and `mcp.settings.set` (caps and switch in one call, checked whole before anything is written, never turning an audience on while an MCP action that spends credits has no cap, and never customers without the team). `capabilities.mcp` in `/.well-known/solobrand.json` no longer announces whether the door is on: `mcpCapability()` is synchronous and stateless, `{ version, endpoint, auth }`.
+
+### Patch Changes
+
+- Updated dependencies [c724985]
+- Updated dependencies [9b6c309]
+- Updated dependencies [f7b71a6]
+- Updated dependencies [a32c178]
+- Updated dependencies [9544571]
+- Updated dependencies [145af01]
+- Updated dependencies [94c5b70]
+- Updated dependencies [119822d]
+- Updated dependencies [7a7ee43]
+- Updated dependencies [c533cb4]
+- Updated dependencies [68b3ed8]
+- Updated dependencies [06b0655]
+- Updated dependencies [9d1f9ba]
+- Updated dependencies [311a7cd]
+  - @solobrand/generator@0.2.0
+  - @solobrand/actions@0.2.0
+  - @solobrand/http@0.2.0
+  - @solobrand/auth@0.2.0
+  - @solobrand/core@0.2.0
+  - @solobrand/db@0.2.0
+
 ## 0.1.71
 
 ### Patch Changes

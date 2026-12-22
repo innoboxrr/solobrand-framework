@@ -5,7 +5,7 @@
 // "Version Packages" PR. changesets/action runs this to build that PR. It also rewrites the
 // generator's GENERATOR_VERSION constant to the new version (P24-66).
 import { spawnSync } from 'node:child_process';
-import { syncGeneratorVersion } from './lib.mjs';
+import { setInternalPeerRanges, syncGeneratorVersion } from './lib.mjs';
 
 // On Windows npx and npm are .cmd files, which spawnSync only runs through a shell (the args
 // here are fixed literals, nothing to quote), like publish.mjs.
@@ -17,6 +17,9 @@ function step(cmd, args) {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
+// A minor of a peered package must not turn the 0.x group into 1.0.0 (see setInternalPeerRanges).
+for (const line of await setInternalPeerRanges(process.cwd(), 'open')) console.log(`→ peer ${line}`);
 step('npx', ['changeset', 'version']);
+for (const line of await setInternalPeerRanges(process.cwd(), 'pin')) console.log(`→ peer ${line}`);
 console.log(`→ GENERATOR_VERSION = ${await syncGeneratorVersion(process.cwd())}`);
 step('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
