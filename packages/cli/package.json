@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The sb command line.",
   "license": "MIT",
   "type": "module",
@@ -33,13 +33,13 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.2.0",
-    "@solobrand/db": "0.2.0",
-    "@solobrand/generator": "0.2.0",
+    "@solobrand/core": "0.2.1",
+    "@solobrand/db": "0.2.1",
+    "@solobrand/generator": "0.2.1",
     "cross-spawn": "^7.0.6",
     "esbuild": "^0.28.2",
     "vite": "^7.3.8",
-    "@solobrand/plugins": "0.2.0"
+    "@solobrand/plugins": "0.2.1"
   },
   "repository": {
     "type": "git",
@@ -71,7 +71,8 @@
       "0.1.59": "./codemods/0.1.59-zod-4.mjs",
       "0.1.61": "./codemods/0.1.61-zod-jitless.mjs",
       "0.1.62": "./codemods/0.1.62-api-tokens-off.mjs",
-      "0.2.0": "./codemods/0.2.0-actions.mjs"
+      "0.2.0": "./codemods/0.2.0-actions.mjs",
+      "0.2.1": "./codemods/0.2.0-actions.mjs"
     }
   }
 }

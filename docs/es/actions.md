@@ -151,7 +151,8 @@ invitados nunca gastan. El dueño fija el tope desde la consola de SoloBrand.
 ## El candado: toda ruta que escribe es una acción
 
 Bajo `sb verify --strict` (la revisión que SoloBrand corre antes de desplegar), cada
-`post`/`put`/`patch`/`delete` de `app/routes` debe cumplir una de tres cosas:
+`post`/`put`/`patch`/`delete` de `app/routes`, y cada una que un plugin registre en `routes` o
+`publicRoutes` de `plugins/<id>/app/`, debe cumplir una de tres cosas:
 
 - ser la ruta de una acción (`screenAction(...)` importado de `@solobrand/actions`, o un `resource`
   con las clases generadas);
@@ -159,8 +160,10 @@ Bajo `sb verify --strict` (la revisión que SoloBrand corre antes de desplegar),
 - estar en `.solobrand/actions-baseline.json`, si la app es anterior a las acciones.
 
 Una ruta con el camino calculado nunca pasa. La prueba generada `tests/actions.contract.test.ts`
-comprueba lo mismo en ejecución, también para las rutas de los plugins. Las rutas del framework
-(`/auth/*`, `/api/buyer/*`, `/api/plugins/*`) van exentas de fábrica.
+comprueba lo mismo en ejecución, también para las rutas de los plugins. Las rutas que montan los
+proveedores del framework (`/auth/*`, las de compradores de `@solobrand/buyers`, `/api/plugins/*`)
+no entran en ninguna de las dos revisiones. Un plugin cuyo `routes` es una función definida en otro
+lado no se puede leer y no pasa: escríbela en la entrada.
 
 ## Plugins
 
@@ -170,7 +173,8 @@ Con el plugin apagado, sus acciones no existen en ninguna superficie, igual que 
 ## Apps existentes
 
 `sb upgrade` a 0.2.0 suma `@solobrand/actions`, la purga diaria y la lista base con las rutas que hoy
-escriben sin ser acción. La base **sólo baja**: cada ruta que migras a una acción sale de ella, y una
+escriben sin ser acción, las de la app y las de sus plugins. Si tu app quedó en 0.2.0 sin la lista
+(el codemod de 0.2.0 fallaba al subir desde 0.1.x), `sb upgrade` a 0.2.1 la escribe. La base **sólo baja**: cada ruta que migras a una acción sale de ella, y una
 ruta nueva fuera de ella hace fallar `--strict`. Las puertas A y B no se montan solas en una app
 existente, porque su `app/kernel.ts` es suyo: copia `app/routes/solobrand.ts` de una app nueva y
 llama `solobrandRoutes(router)` en el kernel.

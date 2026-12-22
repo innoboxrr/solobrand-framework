@@ -10,7 +10,7 @@ import { memoryFileSystem } from '../engine/fs.js';
 import { parseManifest, serializeManifest } from '../manifest/manifest.js';
 import { verify } from './checks.js';
 import { isProtectedPath } from '../ownership/ownership.js';
-import { checkSemantics } from './semantic.js';
+import { ACTIONS_BASELINE_PATH, checkSemantics } from './semantic.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const spec = JSON.parse(readFileSync(join(here, '../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
@@ -122,6 +122,37 @@ describe('semantic checks', () => {
     expect(await judge("import { StoreBookingRequest } from '../../vendor/http/requests/booking/StoreBookingRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { store: StoreBookingRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
     // dining_tables declares no destroy: a destroy there is not an action.
     expect(await judge("import { UpdateDiningTableRequest } from '../http/requests/dining-table/UpdateDiningTableRequest.js';\nexport function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('dining-tables', { destroy: UpdateDiningTableRequest }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
+  });
+
+  it('M8 + plugins: under --strict the write routes a plugin registers are locked too (only in routes/publicRoutes), and the baseline holds them', async () => {
+    const { fs, manifest } = await app();
+    const plugin = (routes: string, rest = '') => `export default {\n  routes: ${routes},\n};\n${rest}`;
+    const judge = async (body: string, s: AppSpec = spec) => {
+      fs.files.set('plugins/acme.orders/app/index.ts', body);
+      return (await checkSemantics(fs, '', s, manifest, { strict: true })).filter((f) => f.path.startsWith('plugins/')).map((f) => [f.messageKey, f.params?.['route'] ?? f.params?.['method']]);
+    };
+    const groups = "(router: any) => {\n    router.group({ prefix: '/api/buyer/orders' }, (r: any) => {\n      r.get('/', list);\n      r.post('/', place);\n      r.post('/:id/pay', pay);\n    });\n  }";
+    // The same route the runtime mounts (createRouter joins prefix + '/' as the prefix itself).
+    expect(await judge(plugin(groups))).toEqual([
+      ['generator.finding.write_route_not_action', 'POST /api/buyer/orders'],
+      ['generator.finding.write_route_not_action', 'POST /api/buyer/orders/:id/pay'],
+    ]);
+    // Outside routes/publicRoutes a plugin's `.put(key, …)` is storage, not a route.
+    expect(await judge(plugin("(router: any) => {\n    router.get('/api/x', h);\n  }", "export async function up(ctx: any, n: string) {\n  await storageOf(ctx).put('pdf/' + n, bytes, {});\n}\n"))).toEqual([]);
+    // The framework's screenAction is an action; the baseline and actions_exempt open it like an app route.
+    expect(await judge(plugin("(router: any) => {\n    router.post('/api/x', screenAction(h));\n  }").replace('export default', "import { screenAction } from '@solobrand/actions';\nexport default"))).toEqual([]);
+    fs.files.set(ACTIONS_BASELINE_PATH, JSON.stringify({ version: 1, routes: ['POST /api/buyer/orders', 'POST /api/buyer/orders/:id/pay'] }));
+    expect(await judge(plugin(groups))).toEqual([]);
+    fs.files.delete(ACTIONS_BASELINE_PATH);
+    // What it cannot read is refused (and cannot be baselined): a routes function named elsewhere, a computed path.
+    expect(await judge(plugin('apiRoutes'))).toEqual([['generator.finding.write_route_dynamic', 'routes']]);
+    expect(await judge(plugin("(router: any, id: string) => {\n    router.post(`/api/${id}`, h);\n  }"))).toEqual([['generator.finding.write_route_dynamic', 'POST']]);
+    // Without --strict a plugin is not judged; tests in a plugin are not either.
+    fs.files.set('plugins/acme.orders/app/index.ts', plugin(groups));
+    expect((await checkSemantics(fs, '', spec, manifest)).filter((f) => f.path.startsWith('plugins/'))).toEqual([]);
+    fs.files.delete('plugins/acme.orders/app/index.ts');
+    fs.files.set('plugins/acme.orders/app/index.test.ts', plugin(groups));
+    expect((await checkSemantics(fs, '', spec, manifest, { strict: true })).filter((f) => f.path.startsWith('plugins/'))).toEqual([]);
   });
 
   it('--strict (SoloBrand’s push check): every file of app/ is judged, as errors; app.json `public` and the buyer middleware open it', async () => {

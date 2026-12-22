@@ -1,5 +1,14 @@
 # @solobrand/testing
 
+## 0.2.1
+
+### Patch Changes
+
+- @solobrand/auth@0.2.1
+- @solobrand/core@0.2.1
+- @solobrand/db@0.2.1
+- @solobrand/http@0.2.1
+
 ## 0.2.0
 
 ### Patch Changes

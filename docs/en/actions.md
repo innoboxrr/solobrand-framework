@@ -151,7 +151,8 @@ SoloBrand's console.
 ## The lock: every route that writes is an action
 
 Under `sb verify --strict` (the check SoloBrand runs before deploying), every
-`post`/`put`/`patch`/`delete` of `app/routes` must meet one of three conditions:
+`post`/`put`/`patch`/`delete` of `app/routes`, and every one a plugin registers in `routes` or
+`publicRoutes` under `plugins/<id>/app/`, must meet one of three conditions:
 
 - be the route of an action (`screenAction(...)` imported from `@solobrand/actions`, or a
   `resource` with the generated classes);
@@ -159,8 +160,10 @@ Under `sb verify --strict` (the check SoloBrand runs before deploying), every
 - be listed in `.solobrand/actions-baseline.json`, if the app predates actions.
 
 A route with a computed path never passes. The generated test `tests/actions.contract.test.ts`
-checks the same at run time, plugin routes included. The framework's own routes (`/auth/*`,
-`/api/buyer/*`, `/api/plugins/*`) are exempt out of the box.
+checks the same at run time, plugin routes included. The routes the framework's providers mount
+(`/auth/*`, the buyer routes of `@solobrand/buyers`, `/api/plugins/*`) are in neither check. A
+plugin whose `routes` is a function defined elsewhere cannot be read and does not pass: write it
+in the entry.
 
 ## Plugins
 
@@ -170,7 +173,9 @@ the plugin off, its actions do not exist on any surface, just as its routes answ
 ## Existing apps
 
 `sb upgrade` to 0.2.0 adds `@solobrand/actions`, the daily purge and the baseline with the routes
-that write today without being actions. The baseline **only shrinks**: each route you move to an
+that write today without being actions, the app's and its plugins'. If your app was left on 0.2.0
+without the baseline (the 0.2.0 codemod failed when coming from 0.1.x), `sb upgrade` to 0.2.1
+writes it. The baseline **only shrinks**: each route you move to an
 action leaves it, and a new route outside it fails `--strict`. Doors A and B are not mounted
 automatically in an existing app, because its `app/kernel.ts` is its own: copy
 `app/routes/solobrand.ts` from a new app and call `solobrandRoutes(router)` in the kernel.
