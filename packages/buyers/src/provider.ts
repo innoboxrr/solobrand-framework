@@ -24,8 +24,9 @@ import { platformToken, type PlatformClient } from '@solobrand/platform';
 import { buyersMessages } from './messages.js';
 import { buyerByEmail, buyerById, buyerBySession, buyerView, endBuyerSession, findOrCreateBuyer, normalizeEmail, startBuyerSession, type Buyer, type BuyerRow } from './service.js';
 
-export const BUYER_COOKIE = 'sb_buyer';
-const NEXT_COOKIE = 'sb_buyer_next';
+import { BUYER_COOKIE, BUYER_NEXT_COOKIE as NEXT_COOKIE } from '@solobrand/auth';
+
+export { BUYER_COOKIE };
 const NEXT_SECONDS = 15 * 60;
 
 export interface BuyersProviderOptions {

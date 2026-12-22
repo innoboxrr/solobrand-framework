@@ -10,7 +10,10 @@
 import { authTokens } from '@solobrand/auth';
 import { AppError, token, type Token } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
-import { runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
+import { readLimited, runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
+import { ActionFile, actionFileOf, serializeActionCookie, type QueuedCookie } from './binary.js';
+import { binaryFieldsOf } from './declaration.js';
+import { actionsMessages } from './messages.js';
 import { platformExecutionToken, platformToken } from '@solobrand/platform';
 import type { ActionCall, ActionDeclaration, ActionHandler, ActionInput, ActionLocale, ActionPrincipal, ActionResult, ActionRunnerOptions, ActionSpec, ActionVia, RegisteredAction } from './contracts.js';
 import { d1CreditGate } from './credits.js';
@@ -231,6 +234,30 @@ export function buyerOrSession(find: (ctx: HttpContext) => Promise<{ readonly id
 export type ActionRouteHandler = ((ctx: HttpContext) => Promise<Response>) & { readonly action: string };
 
 /**
+ * A binary action's body as an ActionFile, or `too_large`: a Content-Length past the cap is refused
+ * without reading a byte, and the stream is cut as soon as it passes it (never read whole and measured
+ * after). An empty body gives an empty file, which the runner refuses.
+ */
+async function readActionFile(ctx: HttpContext, max: number): Promise<ActionFile | 'too_large'> {
+  const declared = ctx.request.headers.get('Content-Length');
+  if (declared !== null && (!/^\d+$/.test(declared.trim()) || Number(declared.trim()) > max)) {
+    void ctx.request.body?.cancel().catch(() => undefined);
+    return 'too_large';
+  }
+  try {
+    return await actionFileOf(await readLimited(ctx.request.body, max));
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'payload_too_large') return 'too_large';
+    throw error;
+  }
+}
+
+function tooLargeResponse(locale: ActionLocale, field: string, max: number): Response {
+  const message = (actionsMessages[locale]['actions.error.binary_too_large'] ?? '').replace('{max}', String(max));
+  return actionResponse({ ok: false, status: 413, error: { code: 'invalid_input', message, fields: { [field]: [message] } } });
+}
+
+/**
  * The screen route of a declared action: the person's session calls it through the runner with
  * surface `ui` (a key is refused there: it uses the app's MCP). The route's `:id` is the record;
  * the query (GET) or the body is the input.
@@ -243,20 +270,44 @@ export function screenAction(
   principal: (ctx: HttpContext) => ActionPrincipal | Promise<ActionPrincipal> = principalOf,
 ): ActionRouteHandler {
   const id = action.declaration.id;
+  const binary = action.declaration.binary;
+  const [fileField] = binaryFieldsOf(action.declaration.input);
   const handler = async (ctx: HttpContext): Promise<Response> => {
     const runner = createActionRunner<HttpContext>({ ...options(ctx), actions: [action] });
     const input: Record<string, unknown> = {};
-    const source: Iterable<[string, unknown]> = ctx.method === 'GET' || ctx.method === 'DELETE' ? ctx.query.entries() : Object.entries(await ctx.body());
+    // A binary action (P26-22-P6): the body is the file, read with its cap enforced while reading;
+    // its other fields come in the query string. Anything else: JSON (or the query for GET/DELETE).
+    let file: ActionFile | null = null;
+    if (binary !== null && fileField !== undefined) {
+      const read = await readActionFile(ctx, binary.max_bytes);
+      if (read === 'too_large') return tooLargeResponse(localeOfRequest(ctx.request), fileField, binary.max_bytes);
+      file = read;
+    }
+    const source: Iterable<[string, unknown]> = binary !== null || ctx.method === 'GET' || ctx.method === 'DELETE' ? ctx.query.entries() : Object.entries(await ctx.body());
     // The path's params win over the body's or the query's keys of the same name: what the route
     // names is what runs (a body cannot point `/variants/7` at variant 8). `:id` is the record.
     const params = Object.entries(ctx.params);
     const fromPath = new Set(params.map(([k]) => k));
     for (const [k, v] of source) {
-      if (k !== 'id' && !fromPath.has(k)) Object.defineProperty(input, k, { value: v, enumerable: true });
+      // A binary action's file comes only from the body: no query key stands in for it.
+      if (k !== 'id' && !fromPath.has(k) && k !== fileField) Object.defineProperty(input, k, { value: v, enumerable: true });
     }
     for (const [k, v] of params) Object.defineProperty(input, k, { value: v, enumerable: true });
-    const result = await runner.run(id, input, { principal: await principal(ctx), surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) });
-    return actionResponse(result);
+    if (fileField !== undefined && file !== null && !fromPath.has(fileField)) Object.defineProperty(input, fileField, { value: file, enumerable: true });
+    const cookies: QueuedCookie[] = [];
+    const result = await runner.run(id, input, {
+      principal: await principal(ctx),
+      surface: 'ui',
+      context: ctx,
+      locale: localeOfRequest(ctx.request),
+      cookies: (cookie) => {
+        cookies.push(cookie);
+      },
+    });
+    const response = actionResponse(result);
+    // Only a success sets what the code asked for: a refused call changes no cookie.
+    if (result.ok) for (const cookie of cookies) response.headers.append('Set-Cookie', serializeActionCookie(cookie));
+    return response;
   };
   const marked = Object.defineProperty(handler, 'action', { value: id, enumerable: true }) as ActionRouteHandler;
   adapters.set(marked, action);

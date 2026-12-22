@@ -25,6 +25,28 @@ import type {
 import { parseActionFields, rulesOf } from './fields.js';
 import { actionsMessages } from './messages.js';
 import { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
+import { ActionFile, checkCookie } from './binary.js';
+import { binaryFieldsOf } from './declaration.js';
+
+/** A copy without these keys (own enumerable properties only). */
+function omit(value: Readonly<Record<string, unknown>>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) if (!keys.includes(k)) Object.defineProperty(out, k, { value: v, enumerable: true });
+  return out;
+}
+
+/** A copy with these entries added. */
+function withEntries(value: Readonly<Record<string, unknown>>, extra: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out = omit(value, []);
+  for (const [k, v] of Object.entries(extra)) Object.defineProperty(out, k, { value: v, enumerable: true });
+  return out;
+}
+
+/** A declaration's input without its binary fields (the validator never sees a file). */
+function withoutFiles(input: Readonly<Record<string, string>>): Record<string, string> {
+  const files = binaryFieldsOf(input);
+  return Object.fromEntries(Object.entries(input).filter(([k]) => !files.includes(k)));
+}
 
 export const ACTION_STATUS: Readonly<Record<ActionErrorCode, number>> = {
   unknown_action: 404,
@@ -205,7 +227,20 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
       if (registered === undefined || decl === undefined || !(await exists(decl, opts.context))) return fail(locale, 'unknown_action');
       if (!surfaceOpen(decl, opts)) return fail(locale, 'surface_off');
 
-      const call: ActionCall<C> = { action: decl, principal: opts.principal, surface: opts.surface, locale, context: opts.context };
+      // A cookie is checked wherever it is set (the same code runs on every surface), and lands only
+      // on the screen: the adapter's sink, never the result (so never the audit nor the idempotency store).
+      const sink = opts.surface === 'ui' ? opts.cookies : undefined;
+      const call: ActionCall<C> = {
+        action: decl,
+        principal: opts.principal,
+        surface: opts.surface,
+        locale,
+        context: opts.context,
+        cookie: (name, value, cookieOptions) => {
+          const checked = checkCookie(decl.cookies, decl.id, name, value, cookieOptions);
+          sink?.(checked);
+        },
+      };
       const handler = registered.handler;
       const who = principalKey(opts.principal);
       const source: ActionInput = typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput) ? (rawInput as ActionInput) : {};
@@ -262,22 +297,34 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         // Gate 6, the action's own rule on that row.
         if (handler.authorize && !(await handler.authorize(call, record))) return await finish(fail(locale, 'forbidden'));
 
+        // Gate 7, its file first (P26-22-P6): an ActionFile the screen read, of a type the bytes prove
+        // and the declaration takes. JSON can never make one, so no other surface can pass a file.
+        const files: Record<string, ActionFile> = {};
+        for (const name of binaryFieldsOf(decl.input)) {
+          const file = source[name];
+          if (!(file instanceof ActionFile) || file.size === 0) return await finish(fail(locale, 'invalid_input', { fields: { [name]: [t(locale, 'actions.error.binary_missing')] } }));
+          if (file.type === null || decl.binary === null || !decl.binary.types.includes(file.type)) {
+            return await finish(fail(locale, 'invalid_input', { fields: { [name]: [t(locale, 'actions.error.binary_type', { allowed: decl.binary?.types.join(', ') ?? '' })] } }));
+          }
+          files[name] = file;
+        }
         // Gate 7: only declared fields pass.
-        const rules: RuleSet | null = handler.rules ? await handler.rules(call, record) : rulesOf(parseActionFields(decl.input));
-        const { id: _id, ...fields } = source;
+        const rules: RuleSet | null = handler.rules ? await handler.rules(call, record) : rulesOf(parseActionFields(withoutFiles(decl.input)));
+        const { id: _id, ...withFiles } = source;
+        const fields = omit(withFiles, Object.keys(files));
         let input: ActionInput;
         if (rules === null) {
           // The handler validates (a FormRequest): only the declared keys reach it.
           const own: Record<string, unknown> = {};
           for (const k of Object.keys(decl.input)) if (Object.prototype.hasOwnProperty.call(fields, k)) Object.defineProperty(own, k, { value: fields[k], enumerable: true });
-          input = own;
+          input = withEntries(own, files);
         } else {
-          const validated = await validator.validate(decl.record !== null ? fields : source, rules);
+          const validated = await validator.validate(decl.record !== null ? fields : omit(source, Object.keys(files)), rules);
           if (!validated.ok) {
             const errors = validated.error instanceof AppError ? validated.error.errors : undefined;
             return await finish(fail(locale, 'invalid_input', errors ? { fields: translateFields(locale, errors) } : {}));
           }
-          input = validated.value.data;
+          input = withEntries(validated.value.data, files);
         }
         const fingerprint = await sha256Hex(canonicalJson({ action: decl.id, record: recordId, input }));
         fingerprintOf = fingerprint;

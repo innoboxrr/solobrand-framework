@@ -33,6 +33,7 @@
     "@solobrand/db": "0.2.12",
     "@solobrand/http": "0.2.12",
     "@solobrand/platform": "0.2.12",
+    "@solobrand/storage": "0.2.12",
     "@solobrand/validation": "0.2.12"
   },
   "repository": {

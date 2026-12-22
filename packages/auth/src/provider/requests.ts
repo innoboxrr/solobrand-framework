@@ -20,8 +20,9 @@ import { passwordProblems } from '../accounts/policy.js';
 import { formatMessageKey } from '@solobrand/validation';
 import { CSRF_HEADER, readCookie } from '../sessions/index.js';
 
-/** The known-device cookie (OWASP device cookies): exempts its browser from the account-wide login counter. */
-export const DEVICE_COOKIE = '__Host-sb_device';
+import { DEVICE_COOKIE } from '../cookies.js';
+
+export { DEVICE_COOKIE };
 import { queueDeviceCookie, resolvePrincipal } from './middleware.js';
 import { authTokens } from './tokens.js';
 

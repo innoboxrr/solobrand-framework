@@ -228,7 +228,9 @@ export function actionRoutesFile(app: AppSpec): GeneratedFile | null {
   const register = (id: string, spec: ActionSpec): string => {
     const [method = 'POST', path = '/'] = (spec.route ?? '').split(' ');
     const mw = spec.middleware ?? [];
-    const limit = spec.body_limit !== undefined ? `.bodyLimit(${spec.body_limit})` : '';
+    // A binary action's route takes its file's cap (P26-22-P6).
+    const cap = spec.body_limit ?? spec.binary?.max_bytes;
+    const limit = cap !== undefined ? `.bodyLimit(${cap})` : '';
     return `r.${method.toLowerCase()}(${q(path)}, screenAction(${actionConst(id)}))${mw.length > 0 ? `.middleware(${mw.map(q).join(', ')})` : ''}${limit};`;
   };
   const pub = routed.filter(([, spec]) => spec.who.public === true);

@@ -117,8 +117,8 @@ export interface SolobrandActionsCapability {
 }
 
 /** One action of the catalog `actions.list` answers: its declaration, nothing of its code. */
-// `status`, `middleware` and `body_limit` are how the app's own screen answers: not part of actions@1 (catalogEntry leaves them out).
-export type SolobrandCatalogEntry = Omit<ActionDeclaration, 'status' | 'middleware' | 'body_limit'>;
+// `status`, `middleware`, `body_limit`, `cookies` and `binary` are how the app's own screen answers: not part of actions@1 (catalogEntry leaves them out).
+export type SolobrandCatalogEntry = Omit<ActionDeclaration, 'status' | 'middleware' | 'body_limit' | 'cookies' | 'binary'>;
 
 type EnvHolder = { readonly app: Pick<Application, 'env'> };
 

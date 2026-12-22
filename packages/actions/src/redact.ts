@@ -1,6 +1,7 @@
 /** What is kept of an action (audit, previews, idempotency) never carries a secret. */
 import { isSecretKey, REDACTED } from '@solobrand/core';
 import type { ActionDeclaration } from './contracts.js';
+import { ActionFile } from './binary.js';
 
 /** The fields its declaration marks `secret`, in input or output. */
 export function secretFieldsOf(decl: ActionDeclaration): ReadonlySet<string> {
@@ -16,6 +17,8 @@ const MAX_DEPTH = 8;
 /** A copy with secret fields (declared, or secret-looking keys: password, token…) replaced, at any depth. */
 export function redact(value: unknown, secrets: ReadonlySet<string>, depth = 0): unknown {
   if (depth > MAX_DEPTH) return REDACTED;
+  // A file is kept as its type, size and sha256: never its bytes (P26-22-P6).
+  if (value instanceof ActionFile) return value.summary();
   if (Array.isArray(value)) return value.map((v) => redact(v, secrets, depth + 1));
   if (typeof value === 'object' && value !== null) {
     if (value instanceof Date) return value.toISOString();
@@ -30,6 +33,7 @@ export function redact(value: unknown, secrets: ReadonlySet<string>, depth = 0):
 
 /** JSON with sorted keys: the same data always gives the same bytes. */
 export function canonicalJson(value: unknown): string {
+  if (value instanceof ActionFile) return canonicalJson(value.summary());
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (typeof value === 'object' && value !== null) {
     if (value instanceof Date) return JSON.stringify(value.toISOString());

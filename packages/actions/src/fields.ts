@@ -25,6 +25,8 @@ const TYPES: Readonly<Record<string, readonly string[]>> = {
   money: ['money'],
   enum: ['string'],
   id: ['integer', 'min:1'],
+  // An ActionFile (P26-22-P6): the runner checks it is one, never JSON; no other rule applies.
+  binary: [],
 };
 
 const PASS_THROUGH = new Set([

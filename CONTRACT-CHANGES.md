@@ -2,7 +2,7 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
-## actions: cookies declaradas y cuerpo binario en la superficie `ui` (PROPUESTA, P26-22-P6, 7.14)
+## actions: cookies declaradas y cuerpo binario en la superficie `ui` (P26-22-P6, 7.14; diseño con sí de SB·6 a 9796e54)
 
 - **Dónde está P6**: los plugins de ecommerce nacieron en sb-app-9 y sólo ella los usa; ya son acciones y su base
   (`.solobrand/actions-baseline.json`) está vacía, igual que la de sb-app-1/7. Lo que queda son rutas exentas cuya
@@ -29,6 +29,28 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   De esas 25 migran 15 (5 por app); quedan 10: las que abren o cierran una sesión y la subida por partes de la
   biblioteca. Las puertas, OAuth y los webhooks siguen exentas por su propia razón.
 - **Quién lo necesita**: P26-22-P6; SB·6, porque toca permisos y cookies.
+- **Condiciones de SB·6 (cada una con prueba)**:
+  1. Los nombres del framework salen de UNA constante, `FRAMEWORK_COOKIES` de @solobrand/auth (`cookies.ts`), que
+     buyers reexporta. `cookieNameProblem` rechaza esos nombres con o sin `__Host-` y en cualquier mayúscula, los
+     prefijos `__Host-`/`__Secure-` y lo que no sea token de RFC 6265 (hasta 64). Una prueba de auth falla si un
+     nombre de cookie del framework aparece como literal fuera de `cookies.ts`, y otra exige que
+     `DEFAULT_SESSION_COOKIE` de http coincida.
+  2. `call.cookie` lanza ante un nombre no declarado, un valor que no sea cookie-octet de hasta 256 caracteres
+     (`;`, `,`, espacio, CR, LF, comillas) o un `maxAge` fuera de 0 a 30 días.
+  3. (De la app, al migrar el carrito) el valor de `sb_cart` es un id opaco aleatorio de 128 bits o más. El precio
+     nunca sale de la cookie, y un id ajeno o inventado no abre otro carrito.
+  4. La cookie va a un sumidero del adaptador, nunca al resultado, así que nunca entra a la auditoría ni a la caché
+     de idempotencia. Una repetición idempotente no corre el código y no pone ninguna cookie. Sólo un éxito pone
+     las suyas.
+  5. Un `Content-Length` mayor que `max_bytes` da 413 sin leer. Si no, `readLimited` corta en cuanto pasa el tope.
+     El kernel ya pone `.bodyLimit(max_bytes)` en la ruta.
+  6. `binary.types` es lista cerrada (`BINARY_TYPES`: lo que `sniff` de @solobrand/storage prueba por los bytes).
+     Nada de SVG, HTML, XML ni ejecutables. El ejecutor rechaza un archivo cuyo tipo probado no esté declarado, y
+     el código recibe `ActionFile.type`, el detectado, para servirlo.
+  7. Una acción binaria no puede tener un campo `secret`, porque los demás van en la consulta.
+  8. (De la app, al migrar) cada ruta conserva who, módulo, rol y lo que hacía (EXIF/GPS incluidos), con una prueba
+     de 403 y otra de tipo o tamaño rechazado.
+- **Fuera de actions@1**: `cookies` y `binary` no entran al catálogo (`catalogEntry`), igual que `body_limit`.
 
 ## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
 
