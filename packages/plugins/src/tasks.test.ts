@@ -1,4 +1,5 @@
 /** P24-127: a plugin's scheduled tasks, run by the app's cron only when due and only while active. */
+import { SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { createDatabase, dbTokens } from '@solobrand/db';
 import { createKernel } from '@solobrand/http';
@@ -110,14 +111,44 @@ describe('runPluginTasks', () => {
     expect((await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).ran).toEqual(['s.e.stock:low-stock']);
   });
 
-  it('nothing due: does not even boot; no plugin registry: every due task counts as failed, never thrown', async () => {
+  it('nothing due: nothing runs; no plugin registry: every due task counts as failed, never thrown; the app is told of every tick (its automations listen)', async () => {
     const set = makeSet();
     const app = createApplication({ env: {}, providers: [] });
+    const ticks: ScheduleTick[] = [];
+    app.events.on<ScheduleTick>(SCHEDULE_TICK, (t) => void ticks.push(t));
     // With another daily cron, 03:17 is a 5-minute tick past the hour: only the 5-minute tasks would be due.
     const stockOnly = { ...set, entries: new Map([...set.entries].filter(([id]) => id === 's.e.stock')) };
     expect(await runPluginTasks(app, stockOnly, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') }, { dailyCron: '0 0 * * *' })).toEqual({ ran: [], inactive: [], failed: [] });
-    expect(app.booted).toBe(false);
+    expect(ticks).toEqual([{ at: new Date('2026-12-08T03:17:00Z'), daily: false }]);
     const r = await runPluginTasks(app, set, { cron: FIVE, scheduledTime: at('2026-12-08T10:10:00Z') });
     expect(r.failed).toEqual(['s.e.cart:flaky', 's.e.cart:tick']);
+    await runPluginTasks(app, stockOnly, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') });
+    expect(ticks.map((t) => t.daily)).toEqual([false, false, true]);
+  });
+
+  it('a tick with nothing to do costs one question to D1: the app does not boot; it does when there is something, on the daily cron, or when D1 cannot say', async () => {
+    const idle = { ...makeSet(), entries: new Map() };
+    const tick = async (first: () => Promise<unknown>, cron = FIVE): Promise<[boolean, number, number]> => {
+      let asked = 0;
+      let told = 0;
+      const app = createApplication({ env: { DB: { prepare: () => ({ bind: () => ({ first: () => (asked++, first()) }) }) } } });
+      app.events.on(SCHEDULE_TICK, () => void told++);
+      await runPluginTasks(app, idle, { cron, scheduledTime: at('2026-12-08T10:10:00Z') });
+      return [app.booted, told, asked];
+    };
+    expect(await tick(async () => null)).toEqual([false, 0, 1]);
+    // An app that never made an automation has no tables.
+    expect(await tick(() => Promise.reject(new Error('D1_ERROR: no such table: sb_automations: SQLITE_ERROR')))).toEqual([false, 0, 1]);
+    expect(await tick(async () => ({ due: 1 }))).toEqual([true, 1, 1]);
+    expect(await tick(() => Promise.reject(new Error('D1_ERROR: internal error')))).toEqual([true, 1, 1]);
+    expect(await tick(async () => null, DAILY)).toEqual([true, 1, 0]);
+  });
+
+  it('an app that does not boot: nothing is thrown, and nobody is told', async () => {
+    const app = createApplication({ env: {}, providers: [{ name: 'broken', register() {}, boot: () => Promise.reject(new Error('no')) }] });
+    const ticks: unknown[] = [];
+    app.events.on(SCHEDULE_TICK, (t) => void ticks.push(t));
+    expect(await runPluginTasks(app, { ...makeSet(), entries: new Map() }, { cron: FIVE, scheduledTime: 0 })).toEqual({ ran: [], inactive: [], failed: [] });
+    expect(ticks).toEqual([]);
   });
 });

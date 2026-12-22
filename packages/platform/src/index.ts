@@ -127,12 +127,15 @@ export {
 export { flushPlatformOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
 export {
   MAX_OUTBOX_ATTEMPTS,
+  OUTBOX_EXPIRED,
+  OUTBOX_MAX_AGE_DAYS,
   OUTBOX_TABLE,
   createPlatformOutboxTable,
   databaseOutbox,
   outboxDelayMs,
   platformMigrations,
   type EventOutbox,
+  type ExpiredEvents,
   type OutboxEvent,
 } from './outbox.js';
 export {
@@ -150,9 +153,10 @@ export {
   type PlatformEnvKey,
   type ServicesEnv,
 } from './env.js';
+export { cronPeek } from './cron-peek.js';
 export { platformMailer } from './mailer.js';
 export { platformMessages } from './messages.js';
-export { appCurrencyOf, currenciesView, currencySourceToken, flushPlatformOutboxOf, refreshExchangeRatesOf, platformExecutionToken, platformOutboxToken, platformProvider, type CurrenciesView, type CurrencySource, type ExchangeRatesJobResult, type PlatformProviderOptions } from './provider.js';
+export { PLATFORM_EVENT_EMITTED, PLATFORM_EVENTS_EXPIRED, appCurrencyOf, currenciesView, currencySourceToken, flushPlatformOutboxOf, refreshExchangeRatesOf, platformExecutionToken, platformOutboxToken, platformProvider, type CurrenciesView, type CurrencySource, type ExchangeRatesJobResult, type PlatformEventEmitted, type PlatformProviderOptions } from './provider.js';
 export { saleEvents } from './sale.js';
 export {
   SIGNATURE_HEADER,

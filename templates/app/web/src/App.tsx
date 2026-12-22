@@ -7,6 +7,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useLocale } from './i18n.js';
 import { AppLayout } from './layouts/AppLayout.js';
 import { modules } from './modules/index.js';
+import { AutomationsPage } from './pages/AutomationsPage.js';
 import { Dashboard } from './pages/Dashboard.js';
 import { NotFound } from './pages/NotFound.js';
 import { panelRoutes, publicRoutes } from './plugins.js';
@@ -36,6 +37,7 @@ export function App() {
               }
             >
               <Route index element={<Dashboard />} />
+              <Route path="automations" element={<AutomationsPage />} />
               {modules.flatMap((m) =>
                 m.routes.map((r) => <Route key={`${m.name}/${r.path}`} path={r.path === '' ? m.name : `${m.name}/${r.path}`} element={<r.component />} />),
               )}

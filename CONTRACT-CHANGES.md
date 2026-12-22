@@ -709,6 +709,39 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **A6, dos notas de SB·6**: en `/mcp`, `Mcp-Method` y `Mcp-Name` tienen que coincidir también en la época anterior si
   llegan; el cuerpo se lee acotado en bytes.
 
+### F2.4 · Automatizaciones propias (P26-22-F2, pieza 4, sin publicar) — A1, core, platform, plugins, react
+
+- **Qué**: `@solobrand/actions/automations` (`automationsProvider`, `automationEvents`) y `<Automations />`, `useAutomations`,
+  `useAutomationsAccess` en `@solobrand/react`. Oye los eventos que salen al CRM y los que los plugins se dicen por
+  `app.events` (`events.emits`). Un disparador (evento de la app u horario) corre una acción del catálogo por
+  el ejecutor, superficie `flow`, como la persona que la hizo. Tablas `sb_automations` y `sb_automation_runs`, creadas al
+  primer uso.
+- **Quién**: `authorize` del proveedor (la regla que la app le da a `pluginsProvider`), o `automations.manage` o `team.manage`
+  del gate; comprobado otra vez en cada corrida. El proveedor monta `/api/automations` con `auth`. `autonomy` decide: `auto` corre sola,
+  `assisted` espera el clic de su persona, `manual` no se automatiza. `flow` ya tenía tope de créditos.
+- **`platform`**: `app.events` recibe `platform.event_emitted` (`PLATFORM_EVENT_EMITTED`) por cada evento que la app emite
+  con `platformProvider`, esté o no ligada a SoloBrand; lo que se lee es lo mismo que sale, sin secretos. No cambia lo que se envía.
+- **`plugins`**: `runPluginTasks` emite `schedule.tick` (`SCHEDULE_TICK` de `@solobrand/actions`) cuando hay algo que hacer:
+  una tarea de un plugin, un horario que llegó, una corrida en cola, o el cron diario. Si no, no arranca la app: una pregunta
+  a D1 (`automationsDue`) es todo el tic. `src/worker.ts`, que es de la app, no cambia. Medido en workerd (golden): 2 consultas
+  y unos 5 ms sin trabajo; 4 consultas y unos 12 ms con un evento pendiente.
+- **`platform`, arreglo**: `flushPlatformOutboxOf` no hacía nada en el cron. Buscaba el outbox antes de arrancar la app, así
+  que un evento que SoloBrand no tomó a la primera nunca se reenviaba. Ahora pregunta a D1 si hay algo pendiente
+  (`cronPeek`) y sólo entonces arranca y envía. Sólo los de las últimas 72 horas (`outboxMaxAgeDays`, 3 por omisión, en
+  `platformProvider`; null, sin límite): a los más viejos se les borra el cuerpo (contacto y datos) y quedan tipo, id y
+  fechas con `last_error = 'expired'`, y sus dueños reciben un correo con cuántos
+  (`owners`; por omisión, `APP_MANAGERS`). También se avisa en `app.events` (`platform.events_expired`).
+  `FlushOutboxResult` suma `expired`; `EventOutbox.expire` es opcional: sin él, nada vence.
+- **Compatibilidad**: aditivo. Una app existente no cambia hasta que suma `automationsProvider`.
+
+### F2.5 · `sb upgrade` cablea la fase 2 (P26-22-F2, sin publicar) — cli, mcp
+
+- **Codemod `0.2.6-assistant-automations`** de `@solobrand/cli`: en una app con las puertas suma el OAuth de la puerta B, el
+  asistente y las automatizaciones, con sus rutas en `app.json` y sus pantallas. Cada parte entra completa o no entra, y lo
+  que no encaja se avisa. No enciende nada.
+- **`mcp`**: `appMcp(...).wiring` (`actions`, `name`, `member`, `runnerOptions`) para `appAssistant(doorB.wiring)`: el mismo
+  equipo en los dos sitios. Aditivo.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

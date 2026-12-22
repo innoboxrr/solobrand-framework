@@ -62,6 +62,18 @@ export interface EventOutbox {
   failed(id: string, attempts: number, at: Date, reason: string): Promise<void>;
   /** The events due at `now`, oldest first. */
   due(now: Date, limit: number): Promise<OutboxEvent[]>;
+  /**
+   * What was kept before `before` and never sent is given up: its body — the contact, the data — is erased,
+   * and its type, id and dates stay with `failed_at` and the reason `expired`. How many, and since when the
+   * oldest. Without it, nothing expires.
+   */
+  expire?(before: Date, now: Date): Promise<ExpiredEvents>;
+}
+
+export interface ExpiredEvents {
+  readonly count: number;
+  /** When the oldest was kept (ISO), null when none expired. */
+  readonly oldest: string | null;
 }
 
 const reasonText = (reason: string): string => reason.slice(0, 64);
@@ -90,6 +102,14 @@ export function databaseOutbox(db: Pick<Database, 'execute' | 'select'>): EventO
     async failed(id, attempts, at, reason) {
       await db.execute(`UPDATE ${t} SET "attempts" = ?, "failed_at" = ?, "last_error" = ? WHERE "event_id" = ?`, [attempts, at.toISOString(), reasonText(reason), id]);
     },
+    async expire(before, now) {
+      const old = `"failed_at" IS NULL AND "created_at" < ?`;
+      const oldest = await db.select<{ at: string | null }>(`SELECT MIN("created_at") AS "at" FROM ${t} WHERE ${old}`, [before.toISOString()]);
+      if ((oldest[0]?.at ?? null) === null) return { count: 0, oldest: null };
+      // Counted by the statement that marks them: of two ticks at once, one has them.
+      const { changes } = await db.execute(`UPDATE ${t} SET "failed_at" = ?, "last_error" = ?, "body" = '' WHERE ${old}`, [now.toISOString(), OUTBOX_EXPIRED, before.toISOString()]);
+      return { count: changes, oldest: changes > 0 ? (oldest[0]?.at ?? null) : null };
+    },
     async due(now, limit) {
       const rows = await db.select<{ event_id: string; type: string; body: string; attempts: number }>(
         `SELECT "event_id", "type", "body", "attempts" FROM ${t} WHERE "failed_at" IS NULL AND "next_attempt_at" <= ? ORDER BY "next_attempt_at", "id" LIMIT ?`,
@@ -100,6 +120,13 @@ export function databaseOutbox(db: Pick<Database, 'execute' | 'select'>): EventO
   };
 }
 
+/** `last_error` of an event that got too old to send. */
+export const OUTBOX_EXPIRED = 'expired';
+/**
+ * How old a kept event may be and still be sent (72 hours): past it, it would set off the CRM's flows for something
+ * long gone, or bring back someone who asked to be forgotten meanwhile.
+ */
+export const OUTBOX_MAX_AGE_DAYS = 3;
 /** After this many attempts an event is marked failed (kept, never retried). */
 export const MAX_OUTBOX_ATTEMPTS = 20;
 /** Wait before the k-th outbox retry: 1 min · 2^(k-1), at most 1 h. */

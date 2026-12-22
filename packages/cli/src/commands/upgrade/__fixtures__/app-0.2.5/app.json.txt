@@ -1,0 +1,44 @@
+{
+  "$schema": "https://solobrand.dev/schema/app.json",
+  "app": "{{app_name}}",
+  "framework": "^{{framework_version}}",
+  "locales": ["es", "en"],
+  "naming": "en",
+  "auth": {
+    "sessions": true,
+    "api_tokens": false,
+    "verify_email": false,
+    "registration": "open"
+  },
+  "public": {
+    "routes": [
+      "GET /api/health",
+      "GET /.well-known/solobrand.json",
+      "POST /api/solobrand/actions",
+      "POST /mcp",
+      "GET /mcp",
+      "DELETE /mcp",
+      "GET /.well-known/oauth-protected-resource",
+      "GET /.well-known/oauth-protected-resource/mcp",
+      "GET /.well-known/oauth-authorization-server",
+      "POST /auth/oauth/register",
+      "GET /auth/oauth/authorize",
+      "POST /auth/oauth/authorize",
+      "POST /auth/oauth/token",
+      "POST /auth/oauth/revoke",
+      "GET /auth/oauth/connections",
+      "POST /auth/oauth/connections"
+    ]
+  },
+  "actions_exempt": {
+    "POST /api/solobrand/actions": "Door A: SoloBrand signs each call; it runs declared actions through the runner",
+    "POST /mcp": "Door B: the app's MCP; it runs declared actions through the runner",
+    "DELETE /mcp": "Door B: a stateless MCP answers 405",
+    "POST /auth/oauth/register": "Door B's OAuth: a client registers itself; it gives access to nothing",
+    "POST /auth/oauth/authorize": "Door B's OAuth: the person signs in and consents on the app's own page",
+    "POST /auth/oauth/token": "Door B's OAuth: a code or a refresh token becomes tokens",
+    "POST /auth/oauth/revoke": "Door B's OAuth: the client ends its connection",
+    "POST /auth/oauth/connections": "Door B's OAuth: the person ends one of their connections"
+  },
+  "models": {}
+}

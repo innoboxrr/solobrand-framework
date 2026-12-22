@@ -212,7 +212,7 @@ sesión de ella**: sus permisos, sus filas. `sb new` ya lo trae montado, y no se
 
 ```ts
 // app/routes/solobrand.ts
-const assistant = appAssistant({ actions: catalog, name: spec.app, instructions: 'Vendemos café. No prometas fechas de entrega.' });
+const assistant = appAssistant({ ...doorB.wiring, instructions: 'Vendemos café. No prometas fechas de entrega.' });
 router.get('/api/assistant', (ctx) => assistant.handle(ctx));
 router.post('/api/assistant', (ctx) => assistant.handle(ctx));
 ```
@@ -243,6 +243,62 @@ Para que funcione hacen falta cuatro cosas:
 La conversación vive en el navegador y se olvida al cerrar la página; la auditoría guarda qué acciones corrieron, no lo
 que se dijo. Lo que lee en la app (nombres, notas, mensajes) sí llega al modelo, menos los campos `secret`. Si una
 persona tiene más de 20 acciones, el asistente las busca en el catálogo en vez de recibirlas todas.
+
+## Automatizaciones: cuando pase esto, haz aquello
+
+Quien administra la app hace automatizaciones en `/app/automations`, sin código: un disparador, condiciones opcionales y
+una acción del catálogo con sus valores. `sb new` ya trae la página y su línea en `bootstrap/app.ts`; el enlace del menú
+aparece cuando la app tiene algo que automatizar.
+
+```ts
+// bootstrap/app.ts → providers()
+automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
+```
+
+`authorize` dice quién administra: la misma regla que le das a `pluginsProvider`. Si no la pones, vale el permiso
+`automations.manage` o `team.manage` de tu gate. Un evento que tu app emite a mano (`crm.sale.paid`) se suma en `events`.
+
+Un evento de un modelo o de una acción corre enseguida. El que un plugin emite dentro de la app (`app.events.emit`, los de
+`events.emits`) espera al siguiente tic del cron, hasta 5 minutos. Como un plugin no declara los datos de sus eventos, la
+pantalla enseña los nombres de sus campos a partir del primero que pase.
+
+::: v-pre
+- **Disparador**: un evento de la app (los `events` de sus modelos y acciones, y los que emiten sus plugins) o un
+  horario, cada hora o cada día a una hora (UTC).
+- **Condiciones**: hasta 5, todas a la vez, sobre los datos del evento (`data.status` es `paid`).
+- **Valores**: fijos o con datos del evento: `Hola {{data.name}}`, `{{contact.email}}`, `{{data.id}}`. Un dato solo
+  conserva su tipo. No hay expresiones: lo que trae el evento son datos, y la acción los valida como a cualquiera.
+:::
+
+**Corre como la persona que la hizo**, por el mismo ejecutor (superficie `flow`): sus permisos de hoy, sus filas, su
+nombre en la auditoría. Si esa persona ya no está o ya no administra la app, la automatización se apaga sola. Otra
+persona que administra la app puede apagarla o borrarla, pero no cambiarla, encenderla ni responder por ella.
+
+**Qué corre solo lo decides tú**, en la declaración de cada acción:
+
+| `autonomy` | En una automatización |
+|---|---|
+| `auto` | corre sola |
+| `assisted` (un cambio, por omisión) | se prepara y espera el clic de su persona, hasta 7 días |
+| `manual` (`confirm`, por omisión) | no se puede automatizar |
+
+Una acción `confirm` con `autonomy: "assisted"` se puede automatizar, y cada vez pide la confirmación de lo que se
+revisó. No se ofrecen las lecturas, ni las acciones sin `flow` en `surfaces`, ni las que necesitan un campo `secret`. Las
+del CRUD generado son `assisted`: para que algo corra solo, declara una acción propia con `"autonomy": "auto"`.
+
+**Créditos**: los paga el dueño, con el tope por persona y día de siempre, contado a quien hizo la automatización. Sin
+tope, la acción no se ofrece ni corre.
+
+**Los límites**: una corrida por evento, 60 por hora para cada automatización, 100 automatizaciones por app, y cadenas de
+hasta tres sin repetir ninguna, para que nunca den vueltas. Lo que encontró algo no disponible se intenta tres veces. Lo
+que se cortó a la mitad no se repite: sale en el historial para que alguien lo revise.
+
+::::: v-pre
+::: warning Un evento que cualquiera provoca
+Un formulario público también emite eventos. Una acción `auto` que escribe a `{{contact.email}}` manda correos a quien
+el formulario diga. Déjala `assisted`, o pon el límite en el formulario.
+:::
+:::::
 
 ## El candado: toda ruta que escribe es una acción
 
@@ -314,6 +370,19 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 
 `mcpSettingsOperations` se importa de `@solobrand/mcp/runtime`.
 :::
+
+**`sb upgrade` a 0.2.6 cablea lo demás** en una app que ya tiene las puertas: el OAuth de la puerta B, el asistente
+(rutas, interruptor y botón en el panel) y las automatizaciones (proveedor, página y enlace del menú), administradas por
+quien tu `pluginsProvider` diga. Nada se enciende solo, pero OAuth va con el interruptor de la puerta B: **si ya está
+encendida, al subir también se podrá conectar iniciando sesión, no sólo con llave**. El asistente tiene su propio
+interruptor. Lo que no tenga la forma que escribe `sb new` se deja como está, y la salida dice qué agregar a mano. Después:
+
+- Revisa el equipo del asistente: usa el mismo `member` que la puerta B (`appAssistant(doorB.wiring)`).
+- El asistente para compradores no se monta solo: pon `<Assistant audience="buyer" />` en tu tienda.
+- Si una prueba tuya fija lo que anuncia `/.well-known/solobrand.json` o qué rutas responden sin sesión, actualízala:
+  ahora está `oauth` en `mcp.auth`, y `/api/assistant` responde si está encendido.
+- Si tu app ya usa `/api/automations`, monta `automationsProvider` con otro `prefix` y pasa el mismo a
+  `<Automations endpoint>`.
 
 ## Trampas
 
