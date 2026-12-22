@@ -15,14 +15,17 @@
  * In this order:
  *   1 the switch: off for every audience → 404 (the door is not announced)
  *   2 Origin: a browser page from another site is refused (DNS rebinding)
- *   3 the credential: ONLY an API token `sb_<id>_…` (Authorization: Bearer). A session cookie never
- *     counts here (fase 2 adds the app's own OAuth). Bad or missing → 401 with WWW-Authenticate.
+ *   3 the credential (Authorization: Bearer): an API token `sb_<id>_…` or, with `oauth`, an access
+ *     token of the app's own OAuth (`sboa_…`, issued for this endpoint and no other). A session
+ *     cookie never counts here. Bad or missing → 401 with WWW-Authenticate.
  *   4 the audience: a user on the team is `team`; any other user and a buyer are `customers`; that
  *     audience off → 404. Having a row in `users` is NOT being on the team (with open registration
  *     anyone has one, SB·6): a user is on the team only when the gate grants `mcp.team` (the app
  *     defines it, e.g. from its roles) or their VERIFIED e-mail is in APP_MANAGERS.
  *   5 the rate: 60 requests per minute per token (and 60 failed credentials per minute per address)
- *   6 JSON-RPC: initialize, ping, tools/list, tools/call (+ notifications, answered 202)
+ *   6 JSON-RPC, in the two eras of the protocol (`protocol.ts`): since 2026-07-28, server/discover,
+ *     tools/list and tools/call; before it, initialize, ping, tools/list and tools/call
+ *     (+ notifications, answered 202)
  *
  * What a tool answers is the runner's envelope. The text that comes from the app's users is data,
  * never instructions: the server's instructions say so and every result carries that note.
@@ -42,16 +45,18 @@ import {
   type RegisteredAction,
   type ScreenRunnerOptions,
 } from '@solobrand/actions';
-import { authGuards, authTokens, Throttle } from '@solobrand/auth';
+import { authGuards, authTokens, bearerToken, checkRedirectHosts, DEFAULT_REDIRECT_HOSTS, OAUTH_ACCESS_PREFIX, Throttle } from '@solobrand/auth';
 import { dbTokens, type Database } from '@solobrand/db';
 import type { HttpContext, Principal } from '@solobrand/http';
+import { createMcpOAuth, type McpOAuth, type McpOAuthOptions } from './oauth.js';
 import { MCP_OFF, mcpSwitch, type McpAudience, type McpSwitch } from './settings.js';
+import { eraOf, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, isRecord, MCP_PROTOCOL_VERSIONS, MCP_SUPPORTED_VERSIONS, META_SERVER, METHOD_NOT_FOUND, PARSE_ERROR } from './protocol.js';
 import { MCP_RESERVED_ARGUMENTS, offerable, toolOf } from './tools.js';
 
 export const MCP_VERSION = 1;
 export const MCP_ENDPOINT = '/mcp';
-/** Newest first; the first one is answered when the client asks for one we do not speak. */
-export const MCP_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+/** How long a client may keep the list of tools: a plugin, a cap or a permission can change it. */
+export const MCP_TOOLS_TTL_MS = 60_000;
 export const MCP_MAX_BODY = 256 * 1024;
 export const MCP_RATE_PER_MINUTE = 60;
 /** The gate ability that puts a user on the team for the app's MCP (the app defines it; denied by default). */
@@ -60,7 +65,7 @@ export const MCP_TEAM_ABILITY = 'mcp.team';
 export interface McpCapability {
   readonly version: number;
   readonly endpoint: string;
-  /** Fase 1: the app's API tokens. */
+  /** `token`: the app's API tokens. `oauth`: also its own OAuth 2.1 (`appMcp({ oauth })`). */
   readonly auth: readonly string[];
 }
 
@@ -78,6 +83,12 @@ export interface AppMcpOptions {
   readonly ratePerMinute?: number;
   /** Whether a signed-in user is on the app's team (default: `teamMember`). Never «has a users row». */
   member?(ctx: HttpContext, user: Principal): boolean | Promise<boolean>;
+  /**
+   * The app's own OAuth 2.1 (default: off): a person connects their AI by signing in, with no key to
+   * copy. The app mounts its routes to `oauth.handle`. A connection is only ever handed to Claude, to
+   * a program on the person's own computer, or to the hosts listed here.
+   */
+  readonly oauth?: boolean | McpOAuthOptions;
 }
 
 export interface AppMcp {
@@ -85,15 +96,13 @@ export interface AppMcp {
   handle(ctx: HttpContext): Promise<Response>;
   /** `capabilities.mcp` of `/.well-known/solobrand.json`: public, no secrets. */
   capability(ctx: HttpContext): McpCapability;
+  /** The OAuth routes (`OAUTH_PATHS`); 404 without the `oauth` option or while the door is off. */
+  readonly oauth: McpOAuth;
 }
 
 // ── JSON-RPC ─────────────────────────────────────────────────────────────
 
 type Id = string | number;
-const PARSE_ERROR = -32700;
-const INVALID_REQUEST = -32600;
-const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
@@ -102,7 +111,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 }
 
 const rpcResult = (id: Id, result: unknown): Response => json({ jsonrpc: '2.0', id, result });
-const rpcError = (id: Id | null, code: number, message: string, status = 200): Response => json({ jsonrpc: '2.0', id, error: { code, message } }, status);
+const rpcError = (id: Id | null, code: number, message: string, status = 200, data?: unknown): Response => json({ jsonrpc: '2.0', id, error: { code, message, ...(data !== undefined ? { data } : {}) } }, status);
 
 /** A plain HTTP refusal (before JSON-RPC): the door's own short codes. */
 const refuse = (status: number, code: string, headers: Record<string, string> = {}): Response => json({ error: { code } }, status, headers);
@@ -141,7 +150,6 @@ export async function teamMember(ctx: HttpContext, user: Principal): Promise<boo
   return ctx.container.make(authTokens.gate).allows(person, MCP_TEAM_ABILITY);
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const validId = (v: unknown): v is Id => (typeof v === 'string' && v.length <= 200) || (typeof v === 'number' && Number.isSafeInteger(v));
 
 const INSTRUCTIONS: Readonly<Record<ActionLocale, (app: string) => string>> = {
@@ -181,10 +189,10 @@ function bearerId(request: Request): string | null {
  * `capabilities.mcp` of `/.well-known/solobrand.json`, standalone (for the manifest that
  * owner-access composes): public, no secrets. The same as `appMcp(...).capability(ctx)`.
  */
-export function mcpCapability(_ctx?: unknown, endpoint: string = MCP_ENDPOINT): McpCapability {
+export function mcpCapability(_ctx?: unknown, endpoint: string = MCP_ENDPOINT, oauth = false): McpCapability {
   // No `enabled` (owner's decision via the parent, 2026-12-21): an off door is not announced;
   // SoloBrand reads the switch through the signed channel.
-  return { version: MCP_VERSION, endpoint, auth: ['token'] };
+  return { version: MCP_VERSION, endpoint, auth: oauth ? ['token', 'oauth'] : ['token'] };
 }
 
 /** The door's switch as stored in the app's D1; unreadable is off (the door never opens by accident). */
@@ -218,6 +226,48 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     return (await throttle.hit(await Throttle.key('mcp', ...key))) > rate;
   }
 
+  /**
+   * 4. Whether the door is on for this person. A row in `users` is not the team: membership is the
+   * app's to grant (SB·6); anyone else signed in is a customer, and waits for the customers' switch.
+   */
+  async function admits(ctx: HttpContext, on: McpSwitch, user: Principal | null): Promise<boolean> {
+    // null: one of the app's buyers.
+    const audience = user === null ? audienceOf({ kind: 'buyer' }, false) : audienceOf({ kind: 'user' }, await (options.member ?? teamMember)(ctx, user));
+    return audience !== null && on[audience];
+  }
+
+  const oauthOptions: McpOAuthOptions = typeof options.oauth === 'object' ? options.oauth : {};
+  const oauth =
+    options.oauth === undefined || options.oauth === false
+      ? null
+      : createMcpOAuth({
+          name: options.name,
+          endpoint,
+          offered,
+          redirectHosts: checkRedirectHosts([...DEFAULT_REDIRECT_HOSTS, ...(oauthOptions.redirectHosts ?? [])]),
+          runnerOptions,
+          on: async (ctx) => Object.values(await readSwitch(ctx)).some((v) => v),
+          admits: async (ctx, user) => admits(ctx, await readSwitch(ctx), user),
+          failed: (ctx) => limited(ctx, ['oauth-failed', ctx.ip]),
+        });
+
+  /** Who presents this request, and what its rate is counted by; or null and whether it was once ours. */
+  async function credential(ctx: HttpContext): Promise<{ readonly principal: ActionPrincipal; readonly user: Principal | null; readonly rate: readonly string[] } | { readonly principal: null; readonly stale: boolean }> {
+    const presented = bearerToken(ctx.request);
+    if (oauth !== null && presented !== null && presented.startsWith(OAUTH_ACCESS_PREFIX)) {
+      const check = await oauth.authenticate(ctx, presented);
+      if (!check.ok) return { principal: null, stale: check.stale };
+      const { person, subject, scopes, grantId } = check.access;
+      return {
+        principal: { ...subject, scopes, via: { kind: 'app' } },
+        user: subject.kind === 'user' ? { id: person.id, email: person.email, emailVerifiedAt: person.emailVerifiedAt, via: 'token', scopes } : null,
+        rate: ['oauth', String(grantId)],
+      };
+    }
+    const user = ctx.container.has(authGuards.token) ? await ctx.container.make(authGuards.token).authenticate(ctx) : null;
+    return user === null || user.via !== 'token' ? { principal: null, stale: false } : { principal: principalOf({ user }), user, rate: ['token', bearerId(ctx.request) ?? String(user.id)] };
+  }
+
   /** The tools this principal sees, in its language. */
   async function tools(ctx: HttpContext, principal: ActionPrincipal, locale: ActionLocale): Promise<unknown[]> {
     const runner = createActionRunner<HttpContext>({ ...runnerOptions(ctx), actions: offered });
@@ -235,7 +285,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     return 'hidden';
   }
 
-  function toolResult(result: ActionResult, locale: ActionLocale, decl: ActionDeclaration | null): unknown {
+  function toolResult(result: ActionResult, locale: ActionLocale, decl: ActionDeclaration | null): Readonly<Record<string, unknown>> {
     // A field the declaration marks `secret` (and any secret-looking key) never leaves by this door (design §5).
     const secrets = decl === null ? new Set<string>() : secretFieldsOf(decl);
     const envelope: Record<string, unknown> = { ok: result.ok, status: result.status };
@@ -264,14 +314,26 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     return { ok: false, status: code === 'unknown_action' ? 404 : 403, error: { code, message: messages[locale][code] } };
   }
 
-  async function call(ctx: HttpContext, id: Id, params: unknown, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
+  const serverInfo = { name: options.name, version: options.version ?? '1.0.0' };
+  const capabilities = { tools: { listChanged: false } };
+
+  /** Answers a request in its era: since 2026-07-28 every result says it is complete and who answered. */
+  type Reply = (result: Readonly<Record<string, unknown>>) => Response;
+  const replyIn =
+    (id: Id, modern: boolean): Reply =>
+    (result) =>
+      rpcResult(id, modern ? { resultType: 'complete', ...result, _meta: { [META_SERVER]: serverInfo } } : result);
+  /** What is listed is this person's, with this credential: no shared cache may keep it. */
+  const caching = (modern: boolean): Readonly<Record<string, unknown>> => (modern ? { ttlMs: MCP_TOOLS_TTL_MS, cacheScope: 'private' } : {});
+
+  async function call(ctx: HttpContext, id: Id, reply: Reply, params: unknown, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
     if (!isRecord(params) || typeof params['name'] !== 'string') return rpcError(id, INVALID_PARAMS, 'params.name is required');
     const args = params['arguments'] ?? {};
     if (!isRecord(args)) return rpcError(id, INVALID_PARAMS, 'params.arguments must be an object');
     const action = byId.get(params['name']);
     // Not on this principal's list ⇒ it does not exist for them: nothing runs, nothing says why.
     const seen = action === undefined ? 'hidden' : await listed(ctx, action, principal);
-    if (action === undefined || seen !== 'listed') return rpcResult(id, toolResult(absent(locale, seen === 'uncapped' ? 'credit_cap_missing' : 'unknown_action'), locale, null));
+    if (action === undefined || seen !== 'listed') return reply(toolResult(absent(locale, seen === 'uncapped' ? 'credit_cap_missing' : 'unknown_action'), locale, null));
 
     const input: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(args)) if (!MCP_RESERVED_ARGUMENTS.includes(k)) Object.defineProperty(input, k, { value: v, enumerable: true });
@@ -288,43 +350,41 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       ...(typeof confirmationId === 'string' ? { confirmation_id: confirmationId } : {}),
       ...(idempotencyKey !== undefined && idempotencyKey !== null ? { idempotency_key: idempotencyKey as string } : {}),
     });
-    return rpcResult(id, toolResult(result, locale, action.declaration));
+    return reply(toolResult(result, locale, action.declaration));
   }
 
   async function rpc(ctx: HttpContext, message: Readonly<Record<string, unknown>>, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
     const method = message['method'];
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
     if (message['jsonrpc'] !== '2.0' || typeof method !== 'string') return rpcError(hasId && validId(message['id']) ? message['id'] : null, INVALID_REQUEST, 'Invalid Request');
-    // A notification (no id) is accepted and answered with nothing.
-    if (!hasId) return new Response(null, { status: 202, headers: NO_STORE });
     const id = message['id'];
-    if (!validId(id)) return rpcError(null, INVALID_REQUEST, 'Invalid Request');
+    if (hasId && !validId(id)) return rpcError(null, INVALID_REQUEST, 'Invalid Request');
+    const era = eraOf(ctx.request.headers, message);
+    if ('error' in era) return rpcError(validId(id) ? id : null, era.error.code, era.error.message, 400, era.error.data);
+    // A notification (no id) is accepted and answered with nothing.
+    if (!validId(id)) return new Response(null, { status: 202, headers: NO_STORE });
     const params = message['params'];
+    const { modern } = era;
+    const reply = replyIn(id, modern);
 
-    switch (method) {
-      case 'initialize': {
-        const asked = isRecord(params) ? params['protocolVersion'] : undefined;
-        const protocolVersion = typeof asked === 'string' && MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
-        return rpcResult(id, {
-          protocolVersion,
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: options.name, version: options.version ?? '1.0.0' },
-          instructions: INSTRUCTIONS[locale](options.name),
-        });
-      }
-      case 'ping':
-        return rpcResult(id, {});
-      case 'tools/list':
-        return rpcResult(id, { tools: await tools(ctx, principal, locale) });
-      case 'tools/call':
-        return call(ctx, id, params, principal, locale);
-      default:
-        return rpcError(id, METHOD_NOT_FOUND, 'Method not found');
+    if (method === 'tools/list') return reply({ tools: await tools(ctx, principal, locale), ...caching(modern) });
+    if (method === 'tools/call') return call(ctx, id, reply, params, principal, locale);
+    if (modern) {
+      if (method === 'server/discover') return reply({ supportedVersions: MCP_SUPPORTED_VERSIONS, capabilities, instructions: INSTRUCTIONS[locale](options.name), ...caching(modern) });
+      return rpcError(id, METHOD_NOT_FOUND, 'Method not found', 404);
     }
+    if (method === 'initialize') {
+      const asked = isRecord(params) ? params['protocolVersion'] : undefined;
+      const protocolVersion = typeof asked === 'string' && MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
+      return reply({ protocolVersion, capabilities, serverInfo, instructions: INSTRUCTIONS[locale](options.name) });
+    }
+    if (method === 'ping') return reply({});
+    return rpcError(id, METHOD_NOT_FOUND, 'Method not found');
   }
 
   return {
-    capability: (ctx) => mcpCapability(ctx, endpoint),
+    capability: (ctx) => mcpCapability(ctx, endpoint, oauth !== null),
+    oauth: { handle: async (ctx) => (oauth === null ? refuse(404, 'not_found') : oauth.handle(ctx)) },
 
     async handle(ctx) {
       // 1. Off for everyone: the door is not there.
@@ -335,30 +395,29 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       const origin = ctx.request.headers.get('Origin');
       if (origin !== null && origin !== ctx.url.origin) return refuse(403, 'mcp.origin');
 
-      // 3. The credential: an API token only. A cookie on the same request never counts.
-      const user = ctx.container.has(authGuards.token) ? await ctx.container.make(authGuards.token).authenticate(ctx) : null;
-      if (user === null || user.via !== 'token') {
+      // 3. The credential: a bearer only. A cookie on the same request never counts.
+      const who = await credential(ctx);
+      if (who.principal === null) {
         ctx.user = null;
-        if (await limited(ctx, ['unauthenticated', ctx.ip])) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
-        return refuse(401, 'unauthenticated', { 'WWW-Authenticate': `Bearer realm="${options.name}"` });
+        // An expired connection is not a guess: it is told to refresh whatever its address did before,
+        // within a limit of its own (an old token must not hammer the database).
+        if (await limited(ctx, who.stale ? ['stale', bearerId(ctx.request)] : ['unauthenticated', ctx.ip])) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
+        const challenge = oauth?.challenge(ctx) ?? null;
+        const invalid = challenge !== null && ctx.request.headers.has('Authorization') ? ', error="invalid_token"' : '';
+        return refuse(401, 'unauthenticated', { 'WWW-Authenticate': `Bearer realm="${options.name}"${challenge === null ? '' : `, ${challenge}`}${invalid}` });
       }
-      ctx.user = user;
-      const principal = principalOf(ctx);
+      ctx.user = who.user;
+      const principal = who.principal;
 
-      // 4. Its audience must be on. A row in `users` is not the team: membership is the app's to
-      // grant (SB·6); anyone else signed in is a customer, and waits for the customers' switch.
-      const member = principal.kind === 'user' && (await (options.member ?? teamMember)(ctx, user));
-      const audience = audienceOf(principal, member);
-      if (audience === null || !on[audience]) return refuse(404, 'not_found');
+      // 4. Its audience must be on.
+      if (!(await admits(ctx, on, who.user))) return refuse(404, 'not_found');
 
       // Stateless: one POST, one JSON-RPC message. No stream to open, no session to end.
       if (ctx.request.method !== 'POST') return refuse(405, 'method_not_allowed', { Allow: 'POST' });
 
-      // 5. The rate, per token.
-      if (await limited(ctx, ['token', bearerId(ctx.request) ?? String(user.id)])) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
+      // 5. The rate, per token or connection.
+      if (await limited(ctx, who.rate)) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
 
-      const version = ctx.request.headers.get('MCP-Protocol-Version');
-      if (version !== null && !MCP_PROTOCOL_VERSIONS.includes(version)) return rpcError(null, INVALID_REQUEST, 'Unsupported MCP-Protocol-Version', 400);
       if (!(ctx.request.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json')) return refuse(415, 'unsupported_media_type');
       const raw = await ctx.request.text();
       if (raw.length > MCP_MAX_BODY) return refuse(413, 'payload_too_large');
@@ -378,7 +437,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       } catch (error) {
         ctx.app.logger.error('mcp request failed', { error: errorName(error) });
         const id = validId(message['id']) ? message['id'] : null;
-        return rpcError(id, -32603, 'Internal error', 500);
+        return rpcError(id, INTERNAL_ERROR, 'Internal error', 500);
       }
     },
   };

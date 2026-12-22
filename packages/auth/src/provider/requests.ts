@@ -10,6 +10,7 @@
  * hashing or mailing, and answer 429 past `maxAttempts × FLOW_BUDGET_FACTOR`.
  */
 import { AppError, type AppErrorShape, type Translator } from '@solobrand/core';
+import type { User } from '../contracts.js';
 import { dbTokens } from '@solobrand/db';
 import { FormRequest, hasBearerToken, respond, type HttpContext } from '@solobrand/http';
 import type { RuleSet } from '@solobrand/validation';
@@ -113,26 +114,32 @@ export class LoginRequest extends FormRequest {
     return { email: 'required|string|max:255', password: PASSWORD_RULES };
   }
   async handle(ctx: HttpContext, input: Readonly<Record<string, unknown>>): Promise<Response> {
-    const accounts = ctx.container.make(authTokens.accounts);
-    const known = accounts instanceof DatabaseAccountService;
-    const device = readCookie(ctx.request.headers.get('Cookie'), DEVICE_COOKIE);
-    const result = known
-      ? await accounts.attemptFrom(str(input.email), str(input.password), ctx.ip, device)
-      : await accounts.attempt(str(input.email), str(input.password), ctx.ip);
-    if (!result.ok) raise(result.error);
-    await ctx.container.make(authTokens.sessions).login(ctx, result.value);
-    // `auth.cookies` writes the rotated session cookie and the new X-CSRF-Token.
-    const res = respond({ user: result.value }, 200, { message: message(ctx, 'auth.login.ok') });
-    if (known) {
-      // Known-device cookie (SEC-011): rotated on every login, opaque, only its digest stored.
-      // Bound to the credential this login verified, not to a re-read (AUD-23).
-      const next = await accounts.trustDevice(result.value, device);
-      // Queued, not set: `auth.cookies` writes it AFTER the session cookie, so a client that keeps
-      // only the first Set-Cookie still gets the session.
-      queueDeviceCookie(ctx, `${DEVICE_COOKIE}=${next}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_TTL_DAYS * 86_400}`);
-    }
-    return res;
+    const user = await signIn(ctx, str(input.email), str(input.password));
+    return respond({ user }, 200, { message: message(ctx, 'auth.login.ok') });
   }
+}
+
+/**
+ * E-mail and password → a session, the same from the login route and from the OAuth sign-in page:
+ * the same throttles, the same rotation, the same known-device cookie. Throws on a refusal.
+ * `auth.cookies` writes the rotated session cookie and the new X-CSRF-Token.
+ */
+export async function signIn(ctx: HttpContext, email: string, password: string): Promise<User> {
+  const accounts = ctx.container.make(authTokens.accounts);
+  const known = accounts instanceof DatabaseAccountService;
+  const device = readCookie(ctx.request.headers.get('Cookie'), DEVICE_COOKIE);
+  const result = known ? await accounts.attemptFrom(email, password, ctx.ip, device) : await accounts.attempt(email, password, ctx.ip);
+  if (!result.ok) raise(result.error);
+  await ctx.container.make(authTokens.sessions).login(ctx, result.value);
+  if (known) {
+    // Known-device cookie (SEC-011): rotated on every login, opaque, only its digest stored.
+    // Bound to the credential this login verified, not to a re-read (AUD-23).
+    const next = await accounts.trustDevice(result.value, device);
+    // Queued, not set: `auth.cookies` writes it AFTER the session cookie, so a client that keeps
+    // only the first Set-Cookie still gets the session.
+    queueDeviceCookie(ctx, `${DEVICE_COOKIE}=${next}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEVICE_TTL_DAYS * 86_400}`);
+  }
+  return result.value;
 }
 
 export class LogoutRequest extends FormRequest {

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { ACTION_INVOCATIONS_TABLE, actionActiveToken, defineAction } from '@solobrand/actions';
 import type { HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
-import { MCP_PROTOCOL_VERSIONS } from './server.js';
+import { MCP_PROTOCOL_VERSIONS } from './protocol.js';
 import { MCP_OFF, mcpReadiness, mcpSwitch, setMcpAudience } from './settings.js';
 import { APP, notesActions, sqlite, world, type World } from './world.test-helper.js';
 

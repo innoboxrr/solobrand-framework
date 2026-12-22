@@ -292,6 +292,7 @@ describe('AUD-29: prune', () => {
       sessions: 3,
       attempts: 1,
       links: 3,
+      oauth: 0,
     });
     expect(raw.prepare('SELECT id_hash FROM sessions').all()).toEqual([{ id_hash: 'live' }]);
     expect(raw.prepare('SELECT key FROM auth_attempts').all()).toEqual([{ key: 'open' }]);

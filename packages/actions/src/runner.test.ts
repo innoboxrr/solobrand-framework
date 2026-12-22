@@ -243,6 +243,19 @@ describe('gate 3 — principal', () => {
     expect((await r.run('orders.list_my_orders', {}, { principal: buyer, surface: 'ui', context: ctx })).ok).toBe(true);
     expect((await r.run('orders.list_my_orders', {}, { principal: user(1), surface: 'ui', context: ctx })).error?.code).toBe('forbidden');
   });
+
+  it('nor when it declares a scope for the buyers’ assistants: user 1 with that scope is not buyer 1', async () => {
+    const orders = defineAction<Ctx>('orders.list_orders', { label: { es: 'Pedidos', en: 'Orders' }, kind: 'read', who: { buyer: true, scope: 'orders:read' }, risk: 'safe', undone_by: 'nothing' }, { handle: (call) => ({ of: call.principal.id }) });
+    const r = createActionRunner<Ctx>({ actions: [orders] });
+    const mine = { kind: 'buyer', id: 1, scopes: ['orders:read'], via: { kind: 'app' } } as const;
+    expect((await r.run('orders.list_orders', {}, { principal: mine, surface: 'mcp', context: ctx })).data).toEqual({ of: 1 });
+    expect((await r.run('orders.list_orders', {}, { principal: { ...mine, scopes: [] }, surface: 'mcp', context: ctx })).error?.code).toBe('key_scope');
+    for (const [scopes, surface] of [[['orders:read'], 'mcp'], ['*', 'ui']] as const) {
+      const member = user(1, scopes);
+      expect((await r.run('orders.list_orders', {}, { principal: member, surface, context: ctx })).error?.code).toBe('forbidden');
+      expect(await r.available({ principal: member, surface, context: ctx })).toEqual([]);
+    }
+  });
 });
 
 describe('gate 3 — a buyer action with a scope (0.2.4, found by 7.32)', () => {

@@ -5,9 +5,10 @@
  *  - Door A, `POST /api/solobrand/actions`: SoloBrand (its MCP, its orb, its flows) runs the app's
  *    actions, signed with SOLOBRAND_ACTIONS_KEY, on behalf of one of the app's managers. Without
  *    the key it answers 503: SoloBrand sets the key when it deploys the app; a clone never carries it.
- *  - Door B, `/mcp`: the app's own MCP for its users' AI, with their API tokens. It is born OFF
- *    (and off again in a clone: the switch lives in the app's D1); the app's owner switches it on
- *    from SoloBrand, first for the team, later for customers.
+ *  - Door B, `/mcp`: the app's own MCP for its users' AI, with their API tokens or by signing in
+ *    (the app's own OAuth 2.1, `/auth/oauth/*`: what Claude uses when a person adds the address). It
+ *    is born OFF (and off again in a clone: the switch lives in the app's D1), OAuth included; the
+ *    app's owner switches it on from SoloBrand, first for the team, later for customers.
  *
  * Both run every action through the same runner, gates and audit as the screen. Framework wiring:
  * app.json lists these routes in `public` (their credential is their own) and `actions_exempt`.
@@ -40,7 +41,7 @@ async function manager(ctx: HttpContext, actor: { readonly email: string }): Pro
 
 // `operations`: how SoloBrand's console reads and moves door B's switch and its credit caps.
 const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
-const doorB = appMcp({ actions: catalog, name: spec.app });
+const doorB = appMcp({ actions: catalog, name: spec.app, oauth: true });
 
 export function solobrandRoutes(router: Router): void {
   // What SoloBrand reads after each deploy: public, no secret, no switch (an off door is not announced).
@@ -52,4 +53,16 @@ export function solobrandRoutes(router: Router): void {
   router.post('/mcp', (ctx) => doorB.handle(ctx));
   router.get('/mcp', (ctx) => doorB.handle(ctx));
   router.delete('/mcp', (ctx) => doorB.handle(ctx));
+  // Door B's OAuth 2.1: discovery, the client's registration, the person's consent, tokens, and
+  // the page where each person sees and ends their connections.
+  router.get('/.well-known/oauth-protected-resource', (ctx) => doorB.oauth.handle(ctx));
+  router.get('/.well-known/oauth-protected-resource/mcp', (ctx) => doorB.oauth.handle(ctx));
+  router.get('/.well-known/oauth-authorization-server', (ctx) => doorB.oauth.handle(ctx));
+  router.post('/auth/oauth/register', (ctx) => doorB.oauth.handle(ctx));
+  router.get('/auth/oauth/authorize', (ctx) => doorB.oauth.handle(ctx));
+  router.post('/auth/oauth/authorize', (ctx) => doorB.oauth.handle(ctx));
+  router.post('/auth/oauth/token', (ctx) => doorB.oauth.handle(ctx));
+  router.post('/auth/oauth/revoke', (ctx) => doorB.oauth.handle(ctx));
+  router.get('/auth/oauth/connections', (ctx) => doorB.oauth.handle(ctx));
+  router.post('/auth/oauth/connections', (ctx) => doorB.oauth.handle(ctx));
 }

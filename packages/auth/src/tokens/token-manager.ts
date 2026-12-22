@@ -1,5 +1,6 @@
 import { AppError, err, ok, type Result } from '@solobrand/core';
 import type { IssuedToken, TokenManager } from '../contracts.js';
+import { revokeOAuthSubject } from '../oauth/schema.js';
 import { formatToken } from './format.js';
 import { API_TOKENS_TABLE } from './migration.js';
 import { decodeScopes, resolveOptions, type ResolvedTokenOptions, type TokenOptions } from './shared.js';
@@ -93,12 +94,14 @@ export class DbTokenManager implements TokenManager {
     return changes > 0;
   }
 
-  /** Revokes every live token of a user (password reset, account deletion). Returns how many. */
+  /** Revokes every live token of a user (password reset, account deletion) and ends their OAuth connections. Returns how many tokens. */
   async revokeAll(userId: number): Promise<number> {
+    const now = this.o.clock.now();
     const { changes } = await this.o.db.execute(
       `UPDATE ${API_TOKENS_TABLE} SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
-      [this.o.clock.now().toISOString(), userId],
+      [now.toISOString(), userId],
     );
+    await revokeOAuthSubject(this.o.db, 'user', userId, now);
     return changes;
   }
 
