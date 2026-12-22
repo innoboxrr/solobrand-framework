@@ -95,6 +95,7 @@
   "automations.do": "Do",
   "automations.with": "With these values",
   "automations.places": "You can use the event's data:",
+  "automations.not_seen": "This event has not happened yet: its data will show here after the first one.",
   "automations.asks": "It will be prepared, and it runs when you approve it.",
   "automations.alone": "It runs by itself, with your permissions.",
   "automations.alone_event": "If anyone can cause this event (a public form, an order in the store), anyone can make it run, up to 60 times an hour.",

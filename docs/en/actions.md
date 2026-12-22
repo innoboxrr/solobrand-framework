@@ -259,6 +259,10 @@ automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.mo
 `authorize` says who manages: the same rule you give `pluginsProvider`. Without it, your gate's `automations.manage` or
 `team.manage` counts. An event your app emits by hand (`crm.sale.paid`) is added in `events`.
 
+An event of a model or an action runs right away. One a plugin emits inside the app (`app.events.emit`, those in
+`events.emits`) waits for the next tick of the cron, up to 5 minutes. As a plugin does not declare its events' data, the
+screen shows the names of their fields from the first one that happens.
+
 ::: v-pre
 - **Trigger**: an event of the app (the `events` of its models and actions, and the ones its plugins emit) or a
   schedule, every hour or every day at an hour (UTC).

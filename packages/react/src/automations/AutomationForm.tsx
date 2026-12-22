@@ -109,6 +109,7 @@ export function AutomationForm({ options, initial, onSave, onCancel }: Automatio
         {event !== null && (
           <fieldset className="sb-automations__set">
             <legend>{t('automations.only_if')}</legend>
+            {offered.length === 1 && <p className="sb-automations__hint">{t('automations.not_seen')}</p>}
             <datalist id={places}>
               {offered.map((p) => (
                 <option key={p} value={p} />

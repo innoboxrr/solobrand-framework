@@ -701,7 +701,8 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 ### F2.4 · Automatizaciones propias (P26-22-F2, pieza 4, sin publicar) — A1, core, platform, plugins, react
 
 - **Qué**: `@solobrand/actions/automations` (`automationsProvider`, `automationEvents`) y `<Automations />`, `useAutomations`,
-  `useAutomationsAccess` en `@solobrand/react`. Un disparador (evento de la app u horario) corre una acción del catálogo por
+  `useAutomationsAccess` en `@solobrand/react`. Oye los eventos que salen al CRM y los que los plugins se dicen por
+  `app.events` (`events.emits`). Un disparador (evento de la app u horario) corre una acción del catálogo por
   el ejecutor, superficie `flow`, como la persona que la hizo. Tablas `sb_automations` y `sb_automation_runs`, creadas al
   primer uso.
 - **Quién**: `authorize` del proveedor (la regla que la app le da a `pluginsProvider`), o `automations.manage` o `team.manage`

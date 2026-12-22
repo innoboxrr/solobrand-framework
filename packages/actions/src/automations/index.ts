@@ -5,7 +5,8 @@
  *   // bootstrap/app.ts → providers()
  *   automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
  *
- * It listens to the app's events and to its cron, and mounts `/api/automations`; `<Automations />` of
+ * It listens to the events the app sends to its CRM, to the ones its plugins tell each other (`app.events`)
+ * and to its cron, and mounts `/api/automations`; `<Automations />` of
  * `@solobrand/react` is the page.
  *
  * What holds:
@@ -30,14 +31,14 @@ import { authTokens } from '@solobrand/auth';
 import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { createContext, httpTokens, kernelRegistry, type HttpContext, type Principal } from '@solobrand/http';
-import { PLATFORM_EVENT_EMITTED, platformExecutionToken, type PlatformEventEmitted } from '@solobrand/platform';
+import { PLATFORM_EVENT_EMITTED, platformExecutionToken, scrubData, ulid, type PlatformEventEmitted } from '@solobrand/platform';
 import type { ActionCall, ActionDeclaration, ActionInput, ActionPrincipal, ActionResult, ActionSpec, RegisteredAction, RunOptions } from '../contracts.js';
 import { defineAction } from '../define.js';
 import { parseActionFields } from '../fields.js';
 import { gateCan, requestRunnerOptions, screenAction, type ActionRouteHandler, type ScreenRunnerOptions } from '../http.js';
 import { createActionRunner } from '../runner.js';
 import { SCHEDULE_TICK, type ScheduleTick } from '../schedule.js';
-import { approves, automatable, fill, holds, parseDefinition, type AutomationEvent, type Fired } from './definition.js';
+import { approves, automatable, fill, holds, parseDefinition, placesOf, type AutomationEvent, type Fired } from './definition.js';
 import { automationEvents, type AutomationEventSources } from './events.js';
 import { automationStore, CHAIN_MAX, type Automation, type AutomationRun, type AutomationStore, type RunView } from './store.js';
 
@@ -72,8 +73,20 @@ export interface AutomationsProviderOptions extends Omit<AutomationEventSources,
   runnerOptions?(ctx: HttpContext): ScreenRunnerOptions;
 }
 
-/** The automations that led to what this container is doing. */
-const chains = new WeakMap<Container, readonly number[]>();
+/** The automations that led to what this container is doing, or to this event told inside the app. */
+const chains = new WeakMap<Container | object, readonly number[]>();
+
+/** The app as a run sees it: what it tells the others (`ctx.app.events.emit`) says which automations led there. */
+function appOf(app: Application, chain: readonly number[]): Application {
+  const events: Application['events'] = {
+    on: (event, listener) => app.events.on(event, listener),
+    emit: (event, payload) => {
+      if (typeof payload === 'object' && payload !== null) chains.set(payload, chain);
+      return app.events.emit(event, payload);
+    },
+  };
+  return Object.create(app, { events: { value: events, enumerable: true } }) as Application;
+}
 
 const storeOf = (ctx: { readonly container: Container }): AutomationStore => automationStore(ctx.container.make(dbTokens.database));
 
@@ -82,6 +95,12 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
   const declared = automationEvents(options);
   const known: readonly AutomationEvent[] = [...declared, ...(options.events ?? []).filter((e) => !declared.some((d) => d.event === e.event))];
   const events = new Set(known.map((e) => e.event));
+  /**
+   * What plugins tell inside the app and nobody sends to the CRM: `events.emits` of their manifests, and
+   * what the app adds. An event of a model or an action is heard on its way to the CRM, once.
+   */
+  const inside = new Set([...(options.plugins ?? []).flatMap((p) => p.events.emits), ...(options.events ?? []).map((e) => e.event)]);
+  for (const e of automationEvents({ actions: options.actions, ...(options.models !== undefined ? { models: options.models } : {}) })) inside.delete(e.event);
   const base = options.runnerOptions ?? requestRunnerOptions;
   const prefix = options.prefix ?? '/api/automations';
 
@@ -98,7 +117,7 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
   /** A request of nobody's browser, as that person: no cookie, no body, its own container. */
   function contextFor(app: Application, user: Principal, execution: ExecutionContext, chain: readonly number[]): HttpContext {
     const container = app.scope();
-    const ctx = createContext({ request: new Request(`${app.make(authTokens.config).appUrl}${prefix}`, { method: 'POST' }), app, container, execution, user });
+    const ctx = createContext({ request: new Request(`${app.make(authTokens.config).appUrl}${prefix}`, { method: 'POST' }), app: appOf(app, chain), container, execution, user });
     container.instance(httpTokens.context, ctx);
     container.instance(platformExecutionToken, execution);
     chains.set(container, chain);
@@ -166,12 +185,11 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
     return waits ? null : id;
   }
 
-  async function onEvent({ event, container, execution }: PlatformEventEmitted, app: Application): Promise<void> {
-    if (!events.has(event.type)) return;
-    const chain = chains.get(container) ?? [];
-    const fired: Fired = { event: { type: event.type, id: event.id, at: event.occurredAt }, data: event.data, contact: event.contact ?? {} };
+  /** Starts what listens to an event. Without a request to go on after, the cron takes the runs. */
+  async function fire(app: Application, fired: Fired, chain: readonly number[], execution: ExecutionContext | null): Promise<void> {
+    const store = automationStore(app.make(dbTokens.database));
     const ids: number[] = [];
-    for (const a of await automationStore(app.make(dbTokens.database)).listening(event.type)) {
+    for (const a of await store.listening(fired.event.type)) {
       if (!holds(a.when, fired)) continue;
       if (chain.includes(a.id) || chain.length >= CHAIN_MAX) {
         app.logger.warn('automations.circle', { automation: a.id, chain });
@@ -180,7 +198,6 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
       const id = await enqueue(app, a, fired, chain);
       if (id !== null) ids.push(id);
     }
-    // Written already: without a request to go on after, the cron takes them.
     if (execution !== null && ids.length > 0) {
       execution.waitUntil(
         (async () => {
@@ -188,6 +205,21 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
         })(),
       );
     }
+    // An event that declares no fields shows, from the first one on, the names (never the values) it brought.
+    if (known.find((e) => e.event === fired.event.type)?.places.length === 0) await store.learn(fired.event.type, placesOf(fired));
+  }
+
+  async function onEvent({ event, container, execution }: PlatformEventEmitted, app: Application): Promise<void> {
+    if (!events.has(event.type)) return;
+    await fire(app, { event: { type: event.type, id: event.id, at: event.occurredAt }, data: event.data, contact: event.contact ?? {} }, chains.get(container) ?? [], execution);
+  }
+
+  /** An event told inside the app: it has no id (each telling is one) nor a request. */
+  async function onInside(type: string, payload: unknown, app: Application): Promise<void> {
+    const isObject = typeof payload === 'object' && payload !== null;
+    const now = app.clock.now();
+    const data = scrubData(isObject && !Array.isArray(payload) ? payload : { value: payload ?? null }) as Fired['data'];
+    await fire(app, { event: { type, id: ulid(now.getTime()), at: now.toISOString() }, data, contact: {} }, isObject ? (chains.get(payload) ?? []) : [], null);
   }
 
   async function onTick({ at, daily }: ScheduleTick, app: Application): Promise<void> {
@@ -208,6 +240,12 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
 
   const me = (call: ActionCall<HttpContext>): number => call.principal.id ?? 0;
   const mine = (call: ActionCall<HttpContext>, a: Automation): boolean => a.created_by === me(call);
+
+  /** The events, with the fields seen of the ones that declare none. */
+  async function withLearned(store: AutomationStore): Promise<readonly AutomationEvent[]> {
+    const learned = await store.learned();
+    return known.map((e) => (e.places.length > 0 ? e : { event: e.event, places: learned.get(e.event) ?? [] }));
+  }
 
   /** What this person may automate today, with their permissions and the caps. */
   async function offered(ctx: HttpContext): Promise<ReadonlyMap<string, ActionDeclaration>> {
@@ -253,7 +291,7 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
             by: people.get(a.created_by) ?? null,
           })),
           runs: (await store.history(me(call), HISTORY)).flatMap((r) => runView(call, r, byId.get(r.automation_id))),
-          events: known,
+          events: await withLearned(store),
           actions: [...(await offered(call.context)).values()].map((d) => actionView(d, call.locale)),
         };
       },
@@ -434,6 +472,7 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
     boot(app) {
       app.events.on<PlatformEventEmitted>(PLATFORM_EVENT_EMITTED, onEvent);
       app.events.on<ScheduleTick>(SCHEDULE_TICK, onTick);
+      for (const type of inside) app.events.on<unknown>(type, (payload, a) => onInside(type, payload, a));
     },
   };
 }

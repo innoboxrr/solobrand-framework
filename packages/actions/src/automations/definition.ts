@@ -58,7 +58,7 @@ const HOLE = /\{\{([^{}]*)\}\}/g;
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPrimitive = (v: unknown): v is Primitive => v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= MAX_VALUE);
-const placesOf = (text: string): string[] => [...text.matchAll(HOLE)].map((m) => (m[1] ?? '').trim());
+const holesOf = (text: string): string[] => [...text.matchAll(HOLE)].map((m) => (m[1] ?? '').trim());
 
 export interface Known {
   /** The actions this person may automate (`automatable`), by id. */
@@ -109,7 +109,7 @@ export function parseDefinition(raw: Readonly<Record<string, unknown>>, known: K
       // A definition is kept and shown: a secret does not belong in it.
       else if (secrets.has(k) || isSecretKey(k)) bad(`input.${k}`, 'secret');
       else if (!isPrimitive(v)) bad(`input.${k}`, 'input');
-      else if (typeof v === 'string' && placesOf(v).some((p) => !PLACE.test(p) || (trigger?.type === 'schedule' && !p.startsWith('event.')))) bad(`input.${k}`, 'place');
+      else if (typeof v === 'string' && holesOf(v).some((p) => !PLACE.test(p) || (trigger?.type === 'schedule' && !p.startsWith('event.')))) bad(`input.${k}`, 'place');
       else Object.defineProperty(input, k, { value: v, enumerable: true });
     }
     const has = (k: string): boolean => Object.prototype.hasOwnProperty.call(given, k);
@@ -172,3 +172,11 @@ export function automatable(d: ActionDeclaration): boolean {
 }
 /** `assisted`: prepared by the automation, run by a person's yes. Money and what cannot be undone, always. */
 export const approves = (d: ActionDeclaration): boolean => d.autonomy !== 'auto' || d.risk === 'confirm';
+
+const FIELD = /^[A-Za-z0-9_]{1,64}$/;
+/** The places of what fired, two levels deep: the names of its fields, never what they hold. */
+export function placesOf(fired: Fired): string[] {
+  const names = (at: string, value: Readonly<Record<string, unknown>>, deep: number): string[] =>
+    Object.entries(value).flatMap(([k, v]) => (!FIELD.test(k) ? [] : isRecord(v) && deep > 1 ? names(`${at}.${k}`, v, deep - 1) : [`${at}.${k}`]));
+  return [...names('data', fired.data, 2), ...names('contact', fired.contact, 1).filter((p) => PLACE.test(p))].slice(0, 40);
+}

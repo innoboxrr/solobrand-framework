@@ -9,6 +9,9 @@ import type { AutomationCondition, AutomationDefinition, AutomationTrigger } fro
 
 export const AUTOMATIONS_TABLE = 'sb_automations';
 export const AUTOMATION_RUNS_TABLE = 'sb_automation_runs';
+export const AUTOMATION_EVENTS_TABLE = 'sb_automation_events';
+/** Places kept of an event. */
+const PLACES_MAX = 40;
 /** Automations an app may have. */
 export const AUTOMATIONS_MAX = 100;
 /** Runs one automation may start in an hour: past it, what happens is not automated. */
@@ -83,10 +86,14 @@ const DDL: readonly string[] = [
     UNIQUE (automation_id, event_id)
   )`,
   `CREATE INDEX IF NOT EXISTS ${AUTOMATION_RUNS_TABLE}_status ON ${AUTOMATION_RUNS_TABLE} (status, next_at)`,
+  // The names of the fields seen of an event that declares none.
+  `CREATE TABLE IF NOT EXISTS ${AUTOMATION_EVENTS_TABLE} (event TEXT PRIMARY KEY NOT NULL, places TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ${AUTOMATION_RUNS_TABLE}_automation ON ${AUTOMATION_RUNS_TABLE} (automation_id, created_at)`,
 ];
 
 const ready = new WeakSet<object>();
+/** What this isolate already knows was written: an event is learnt once, not on every one. */
+const seen = new WeakMap<object, Map<string, ReadonlySet<string>>>();
 
 export async function ensureAutomationTables(db: Database): Promise<void> {
   if (ready.has(db)) return;
@@ -201,6 +208,22 @@ export function automationStore(db: Database) {
         { sql: `DELETE FROM ${AUTOMATION_RUNS_TABLE} WHERE automation_id = ?`, params: [id] },
         { sql: `DELETE FROM ${AUTOMATIONS_TABLE} WHERE id = ?`, params: [id] },
       ]);
+    },
+
+    async learned(): Promise<ReadonlyMap<string, readonly string[]>> {
+      await ensure();
+      return new Map((await db.select<{ event: string; places: string }>(`SELECT event, places FROM ${AUTOMATION_EVENTS_TABLE}`)).map((r) => [r.event, JSON.parse(r.places) as string[]]));
+    },
+
+    /** Adds the places seen of an event to the ones before. */
+    async learn(event: string, places: readonly string[]): Promise<void> {
+      const mine = seen.get(db) ?? new Map<string, ReadonlySet<string>>();
+      seen.set(db, mine);
+      const before = mine.get(event);
+      if (before !== undefined && (before.size >= PLACES_MAX || places.every((p) => before.has(p)))) return;
+      const all = new Set([...((await this.learned()).get(event) ?? []), ...places].slice(0, PLACES_MAX));
+      await db.execute(`INSERT INTO ${AUTOMATION_EVENTS_TABLE} (event, places) VALUES (?, ?) ON CONFLICT (event) DO UPDATE SET places = excluded.places`, [event, JSON.stringify([...all])]);
+      mine.set(event, all);
     },
 
     /** The ones on, for an event. */

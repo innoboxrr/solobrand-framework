@@ -14,7 +14,7 @@ type Json = Record<string, unknown>;
 const item = (over: Json = {}): Json => ({ id: 1, name: 'Welcome', trigger: { type: 'event', event: 'lead.created' }, when: [], action: 'notes.create_note', action_label: 'Create note', input: { body: 'Hi {{data.name}}' }, enabled: true, stopped: null, mine: true, by: 'ana@example.test', ...over });
 const run = (over: Json = {}): Json => ({ id: 5, automation_id: 1, name: 'Welcome', status: 'done', code: null, message: null, mine: true, created_at: '2026-12-21T10:00:00.000Z', finished_at: null, ...over });
 const OPTIONS: Json = {
-  events: [{ event: 'lead.created', places: ['data.id', 'data.name'] }],
+  events: [{ event: 'lead.created', places: ['data.id', 'data.name'] }, { event: 'orders.paid', places: [] }],
   actions: [
     { id: 'notes.create_note', label: 'Create note', description: 'A short note.', asks: false, credits: false, fields: [{ name: 'body', type: 'string', required: true }, { name: 'count', type: 'integer', required: false }] },
     { id: 'notes.publish_note', label: 'Publish note', description: null, asks: true, credits: true, fields: [] },
@@ -52,7 +52,10 @@ describe('<Automations />', () => {
     expect(screen.getByText('No automations yet')).toBeTruthy();
     click('New automation');
     write(/^Name/, 'Big leads');
+    write(/^When/, 'event:orders.paid');
+    expect(screen.getByText(/has not happened yet/)).toBeTruthy();
     write(/^When/, 'event:lead.created');
+    expect(screen.queryByText(/has not happened yet/)).toBeNull();
     click('Add a condition');
     write(/^Data of the event/, 'data.total');
     write(/^Comparison/, 'gt');

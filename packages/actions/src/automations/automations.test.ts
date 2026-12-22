@@ -255,6 +255,55 @@ describe('what runs by itself', () => {
   });
 });
 
+describe('what plugins tell each other inside the app', () => {
+  const plugins = [{ events: { emits: ['orders.paid', 'note.created'] } }];
+
+  it('starts an automation too, without its secrets, from the next tick; a told event is one, however it is told', async () => {
+    const w = await world({ plugins });
+    await w.make('1', { trigger: { type: 'event', event: 'orders.paid' }, when: [{ field: 'data.total.minor', op: 'gt', value: 100 }], action: 'notes.create_note', input: { body: 'Order {{data.orderId}} {{data.token}}' } });
+    await w.app.events.emit('orders.paid', { orderId: 7, total: { minor: 500, currency: 'MXN' }, token: 'x' });
+    await w.app.events.emit('orders.paid', { orderId: 8, total: { minor: 50 } });
+    await w.app.events.emit('orders.paid', 'nothing');
+    expect(w.runs()).toMatchObject([{ status: 'queued' }]);
+    await w.tick();
+    expect(w.ran).toMatchObject([{ user: 1, surface: 'flow', input: { body: 'Order 7 ' } }]);
+  });
+
+  it('an event an action already sends to the CRM is not heard twice', async () => {
+    const w = await world({ plugins });
+    await w.make('1', { trigger: { type: 'event', event: 'note.created' }, action: 'notes.publish_note', input: { body: 'x' } });
+    await w.app.events.emit('note.created', { id: 1 });
+    expect(w.runs()).toEqual([]);
+    await w.happen('note.created', { id: 1 });
+    expect(w.runs()).toHaveLength(1);
+  });
+
+  it('never in a circle either: what an action tells carries the automations that led to it', async () => {
+    const tell = defineAction<HttpContext>('orders.tell_order', base('Tell', { risk: 'safe', autonomy: 'auto', undone_by: 'orders.tell_order' }), {
+      handle: async (call) => {
+        await call.context.app.events.emit('orders.paid', { orderId: 1 });
+      },
+    });
+    const w = await world({ plugins, actions: [tell] });
+    await w.make('1', { trigger: { type: 'event', event: 'orders.paid' }, action: 'orders.tell_order' });
+    await w.app.events.emit('orders.paid', { orderId: 1 });
+    for (let i = 0; i < 4; i++) await w.tick();
+    expect(w.runs()).toHaveLength(1);
+    expect(w.logged).toContain('automations.circle');
+  });
+
+  it('shows the names of the fields it has seen, never what they hold', async () => {
+    const w = await world({ plugins });
+    const places = async (): Promise<unknown> => (await w.api('1', 'GET', '')).data.events.find((e: { event: string }) => e.event === 'orders.paid');
+    expect(await places()).toEqual({ event: 'orders.paid', places: [] });
+    await w.app.events.emit('orders.paid', { orderId: 7, total: { minor: 500, currency: 'MXN' }, 'bad key': 1, password: 'x' });
+    await w.app.events.emit('orders.paid', { orderId: 8, email: 'a@example.test' });
+    await w.app.events.emit('orders.paid', { orderId: 9 });
+    expect(await places()).toEqual({ event: 'orders.paid', places: ['data.orderId', 'data.total.minor', 'data.total.currency', 'data.email'] });
+    expect(JSON.stringify(w.db.raw.prepare('SELECT * FROM sb_automation_events').all())).not.toMatch(/500|MXN|a@example/);
+  });
+});
+
 describe('what waits for its person', () => {
   it('a change is prepared and runs with their click, once; the person sees what it would do now', async () => {
     const w = await world();
