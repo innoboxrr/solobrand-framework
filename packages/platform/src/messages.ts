@@ -19,7 +19,7 @@ export const platformMessages: Readonly<Record<'es' | 'en', Readonly<Record<stri
     'platform.caller_invalid': 'The caller of a service is not valid.',
     'platform.expired.subject': 'Events of {app} that did not reach your CRM: {count}',
     'platform.expired.text':
-      'Your app {app} had events kept for more than {days} days that had not reached your SoloBrand CRM.\n\nHow many: {count}\nThe oldest is from: {oldest}\n\nWe did not send them, so that they do not set off messages or flows for something long gone. They are still kept in the app. The newer ones were sent as usual, and you do not need to do anything.',
+      'Your app {app} had events kept for more than {days} days that had not reached your SoloBrand CRM.\n\nHow many: {count}\nThe oldest is from: {oldest}\n\nWe did not send them, so that they do not set off messages or flows for something long gone. We erased their data and kept only what kind of event each one was, and when. The newer ones were sent as usual, and you do not need to do anything.',
   },
   es: {
     'platform.env_missing': 'La plataforma SoloBrand no está configurada. Falta: {missing}.',
@@ -40,6 +40,6 @@ export const platformMessages: Readonly<Record<'es' | 'en', Readonly<Record<stri
     'platform.caller_invalid': 'Quien llama al servicio no es válido.',
     'platform.expired.subject': 'Eventos de {app} que no llegaron a tu CRM: {count}',
     'platform.expired.text':
-      'Tu app {app} tenía eventos guardados desde hace más de {days} días que no habían llegado a tu CRM de SoloBrand.\n\nCuántos: {count}\nEl más antiguo es del: {oldest}\n\nNo los enviamos, para que no disparen mensajes ni flujos por algo que ya pasó. Siguen guardados en la app. Los más recientes se enviaron como siempre, y no tienes que hacer nada.',
+      'Tu app {app} tenía eventos guardados desde hace más de {days} días que no habían llegado a tu CRM de SoloBrand.\n\nCuántos: {count}\nEl más antiguo es del: {oldest}\n\nNo los enviamos, para que no disparen mensajes ni flujos por algo que ya pasó. Borramos sus datos y dejamos sólo qué tipo de evento fue cada uno y cuándo. Los más recientes se enviaron como siempre, y no tienes que hacer nada.',
   },
 };

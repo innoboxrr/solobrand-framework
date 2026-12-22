@@ -7,7 +7,7 @@ export interface FlushOutboxOptions extends Omit<PlatformClientOptions, 'outbox'
   readonly outbox: EventOutbox;
   /** Events tried per run (oldest due first). Default 50. */
   readonly limit?: number;
-  /** Events kept longer than this are not sent any more (kept, marked `expired`). Default 7; null: no limit. */
+  /** Events kept longer than this are not sent any more (their body is erased; type, id and dates stay). Default 3; null: no limit. */
   readonly maxAgeDays?: number | null;
 }
 
@@ -18,7 +18,7 @@ export interface FlushOutboxResult {
   readonly retried: number;
   /** Never will be (a 4xx, or MAX_OUTBOX_ATTEMPTS): kept with `failed_at`, logged. */
   readonly failed: number;
-  /** Too old to send now: kept with `failed_at` and `expired`, logged. */
+  /** Too old to send now: without their body, with `failed_at` and `expired`, logged. */
   readonly expired: number;
 }
 

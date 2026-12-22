@@ -172,7 +172,7 @@ describe('golden on workerd', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (sent.push(`${String(input)} ${String(init?.body)}`), new Response('', { status: 202 }))) as typeof fetch;
     try {
       await bindings.DB.prepare(`insert into platform_event_outbox (event_id, type, body, attempts, next_attempt_at, created_at) values ('kept-1', 'booking.created', '{"id":"kept-1"}', 1, 0, ?), ('old-1', 'booking.created', '{"id":"old-1"}', 1, 0, ?)`)
-        .bind(new Date().toISOString(), new Date(Date.now() - 8 * 86_400_000).toISOString())
+        .bind(new Date().toISOString(), new Date(Date.now() - 4 * 86_400_000).toISOString())
         .run();
       const busy = await tick(linked);
       console.log(`cron tick, one kept event: ${busy.statements} D1 statements, ${busy.ms.toFixed(1)} ms`);
@@ -180,8 +180,8 @@ describe('golden on workerd', () => {
       globalThis.fetch = real;
     }
     expect(sent).toEqual(['https://events.solobrand.test/v1/events {"id":"kept-1"}']);
-    // Eight days old: kept, never sent.
-    expect((await bindings.DB.prepare('select event_id, last_error from platform_event_outbox').all()).results).toEqual([{ event_id: 'old-1', last_error: 'expired' }]);
+    // Four days old: never sent, and its data is gone.
+    expect((await bindings.DB.prepare('select event_id, body, last_error from platform_event_outbox').all()).results).toEqual([{ event_id: 'old-1', body: '', last_error: 'expired' }]);
   });
 
   it('reads and writes the R2 bucket the app is bound to', async () => {

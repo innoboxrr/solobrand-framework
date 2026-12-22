@@ -268,7 +268,7 @@ describe('platformProvider with SOLOBRAND_*', () => {
     };
     const template = await run({}, { APP_MANAGERS: 'Ana@example.test, beto@example.test,' });
     expect(template.result).toMatchObject({ expired: 3 });
-    expect(template.told).toEqual([{ count: 3, oldest: '2026-11-01', days: 7 }]);
+    expect(template.told).toEqual([{ count: 3, oldest: '2026-11-01', days: 3 }]);
     expect(template.mails.map((m) => m.to)).toEqual(['ana@example.test', 'beto@example.test']);
     expect(template.mails[0]).toMatchObject({ subject: 'Eventos de shop.example.test que no llegaron a tu CRM: 3', text: expect.stringContaining('El más antiguo es del: 2026-11-01') });
     // An app with its own roles says who; mail that fails, or a rule that throws, is only logged.
