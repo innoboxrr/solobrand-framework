@@ -13,14 +13,23 @@ const pkg = JSON.parse(readFileSync(join(CLI, 'package.json'), 'utf8')) as { fil
 const TEMPLATE = JSON.parse(readFileSync(join(CLI, '../../templates/app/package.json'), 'utf8')) as { dependencies: Record<string, string>; devDependencies?: Record<string, string> };
 
 describe('upgrade-deps.json', () => {
-  it('is published, versioned by framework version, and never names a @solobrand package', () => {
+  it('is published, versioned by framework version, and names a @solobrand package only as a lockstep requirement', () => {
     expect(doc.contract).toBe('upgrade-deps@1');
     expect(pkg.files).toContain('upgrade-deps.json');
     for (const [version, entry] of Object.entries(doc.versions)) {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
-      for (const name of [...Object.keys(entry.requires), ...Object.keys(entry.allows)]) expect(name.startsWith('@solobrand/')).toBe(false);
+      for (const name of Object.keys(entry.allows)) expect(name.startsWith('@solobrand/')).toBe(false);
+      // A @solobrand/* package moves with the others: never a range of its own, only "lockstep" (SoloBrand's push check reads it so).
+      for (const [name, range] of Object.entries(entry.requires)) expect(name.startsWith('@solobrand/') ? range === 'lockstep' : range !== 'lockstep', `${version} ${name}`).toBe(true);
       expect(entry.why.length).toBeGreaterThan(0);
     }
+  });
+
+  it('0.2.0 adds @solobrand/actions in lockstep: what its codemod writes is the version of the other @solobrand/*', async () => {
+    expect(doc.versions['0.2.0']?.requires).toEqual({ '@solobrand/actions': 'lockstep' });
+    const codemod = (await import(join(CLI, pkg.solobrand.codemods['0.2.0'] ?? ''))) as { addActionsDependency: (t: string) => string | null };
+    const out = JSON.parse(codemod.addActionsDependency(JSON.stringify({ dependencies: { '@solobrand/core': '0.2.3', '@solobrand/http': '0.2.3' } })) ?? '{}') as { dependencies: Record<string, string> };
+    expect(out.dependencies['@solobrand/actions']).toBe('0.2.3');
   });
 
   it('what a version requires is what its codemod writes and what sb new writes now', async () => {

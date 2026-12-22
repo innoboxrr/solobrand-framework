@@ -246,7 +246,7 @@ export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions
     // The record is `:id`; any other param of the path is an input field the action declares (screenAction
     // passes it as input, over the body's), so the runner validates it like the rest of the input.
     const params = path.split('/').filter((seg) => seg.startsWith(':') && seg !== ':id');
-    const loose = params.filter((seg) => !/^:[a-z][a-z0-9_]*$/.test(seg) || spec.input?.[seg.slice(1)] === undefined);
+    const loose = params.filter((seg) => !/^:[a-z][a-zA-Z0-9_]*$/.test(seg) || spec.input?.[seg.slice(1)] === undefined);
     if (loose.length > 0) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_params', params: { action, route: spec.route, param: loose.join(', ') } });
     // The record is the route's `:id`: a record action without it could never find its row.
     if (spec.record !== undefined && !path.split('/').includes(':id')) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_record', params: { action, route: spec.route } });

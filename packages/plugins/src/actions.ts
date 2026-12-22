@@ -42,7 +42,9 @@ export interface PluginActionRouteOptions {
 /** Who calls a plugin action's screen route: the team session, else (for `who.buyer`) the app's buyer, else a guest. */
 function principalFor(declaration: ActionDeclaration, options: PluginActionRouteOptions): (ctx: HttpContext) => Promise<ActionPrincipal> {
   return async (ctx) => {
-    if (ctx.user === null && declaration.who.buyer === true && options.buyer !== undefined) {
+    // A buyer action's route is under /api/buyer: the buyer of the request is who calls, even with a team
+    // session open in the same browser (the store's owner buying in her own store).
+    if (declaration.who.buyer === true && options.buyer !== undefined) {
       const buyer = await options.buyer(ctx);
       if (buyer !== null) return { kind: 'buyer', id: buyer.id, scopes: '*', via: { kind: 'app' } };
     }

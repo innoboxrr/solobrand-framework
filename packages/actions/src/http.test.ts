@@ -151,4 +151,40 @@ describe('requestRunnerOptions and plugins (SB·6b)', () => {
     c.container.instance(actionActiveToken, gate);
     expect(requestRunnerOptions(c).active).toBe(gate);
   });
+
+  it("translates with the app's texts (a plugin's 409 keeps its sentence), and what the app does not know with the runner's (0.2.3)", async () => {
+    const { createDatabase, dbTokens } = await import('@solobrand/db');
+    const { AppError } = await import('@solobrand/core');
+    const app = createApplication({ env: {}, messages: { es: { 'orders.errors.bad_transition': 'El pedido no puede pasar a ese estado.' }, en: { 'orders.errors.bad_transition': 'The order cannot move to that state.' } } });
+    const c = { ...context(), app, container: app } as unknown as HttpContext;
+    c.container.instance(dbTokens.database, createDatabase({} as D1Database));
+    const options = requestRunnerOptions(c);
+    expect(options.translate?.('es', 'orders.errors.bad_transition')).toBe('El pedido no puede pasar a ese estado.');
+    const move = defineAction<HttpContext>(
+      'orders.move_order',
+      { label: { es: 'Mover', en: 'Move' }, who: { user: true }, risk: 'confirm', undone_by: 'irreversible' },
+      { handle: () => { throw new AppError('conflict', 'orders.errors.bad_transition'); } },
+    );
+    const runner = createActionRunner<HttpContext>({ actions: [move], translate: options.translate });
+    const session: ActionPrincipal = { kind: 'user', id: 1, scopes: '*', via: { kind: 'app' } };
+    const res = await runner.run('orders.move_order', {}, { principal: session, surface: 'ui', context: c, locale: 'en' });
+    expect(res.error?.message).toBe('The order cannot move to that state.');
+    // A key the app does not have (the runner's own): its own text, never the bare key.
+    const missing = await runner.run('orders.nope_nope', {}, { principal: session, surface: 'ui', context: c, locale: 'es' });
+    expect(missing.error?.message).not.toBe('actions.error.unknown_action');
+    expect(missing.error?.message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('0.2.3: 204, camelCase, middleware', () => {
+  it('a declared 204 answers no body; camelCase fields are fields', async () => {
+    const del = defineAction<HttpContext>(
+      'catalog.delete_variant',
+      { label: { es: 'Borrar', en: 'Delete' }, input: { variantId: 'integer' }, who: { user: true }, risk: 'confirm', undone_by: 'irreversible', status: 204 },
+      { handle: () => null },
+    );
+    const res = await screenAction(del, () => ({}))({ ...context(), params: { variantId: '3' } });
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+  });
 });

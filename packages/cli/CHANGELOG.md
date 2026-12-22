@@ -1,5 +1,16 @@
 # @solobrand/cli
 
+## 0.2.3
+
+### Patch Changes
+
+- `upgrade-deps.json` declares `"0.2.0": { "requires": { "@solobrand/actions": "lockstep" } }`: the upgrade to 0.2.x adds `@solobrand/actions` at exactly the version every other `@solobrand/*` of the app moves to, so SoloBrand's push check accepts that new package (a `@solobrand/*` only ever appears there with the value `lockstep`).
+- Updated dependencies [7e80069]
+  - @solobrand/plugins@0.2.3
+  - @solobrand/generator@0.2.3
+  - @solobrand/core@0.2.3
+  - @solobrand/db@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

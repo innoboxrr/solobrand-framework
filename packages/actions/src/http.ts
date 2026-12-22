@@ -167,6 +167,8 @@ export async function gateCan(_principal: ActionPrincipal, permission: string, c
 
 /** An action's answer as the app's HTTP envelope: `{ data }`, or `{ data: null, message, code, errors? }`. */
 export function actionResponse(result: ActionResult): Response {
+  // 204 has no body (a DELETE that answered 204 before it was an action still does).
+  if (result.ok && result.status === 204) return new Response(null, { status: 204 });
   if (result.ok) return Response.json({ data: result.data ?? null }, { status: result.status });
   const error = result.error;
   return Response.json(
@@ -208,6 +210,8 @@ export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
     emit: emitActionEvent,
     ...(active !== null ? { active } : {}),
     onError: (error, action) => ctx.app.logger.error('action failed', { action, error: String(error) }),
+    // The app's texts (its own and its plugins'): a 409's «El pedido no puede pasar a ese estado.», not its key.
+    translate: (locale, key, params) => ctx.app.i18n.withLocale(locale).t(key, params),
     now,
   };
 }

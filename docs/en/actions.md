@@ -215,6 +215,11 @@ creates something declares `"status": 201` and its route answers 201, as before.
 A plugin written for 0.1 (`"framework": "^0.1.13"`) still fits an app on 0.2: the plugin contract did not
 change. A plugin that declares `actions` asks for `^0.2`.
 
+An action that deletes and returns nothing declares `"status": 204`. Fields may be camelCase (`priceCents`). If its
+route needs a limit per IP, it declares it in `"middleware": ["public-form"]`: it runs on the screen only. Errors
+carry the app's texts (its plugins' included), not the key. A buyer action answers the buyer even when the browser
+also holds a team session.
+
 ## Existing apps
 
 `sb upgrade` to 0.2.0 adds `@solobrand/actions`, the daily purge and the baseline with the routes

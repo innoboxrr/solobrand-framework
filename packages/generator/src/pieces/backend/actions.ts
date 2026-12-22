@@ -193,7 +193,8 @@ export function actionRoutesFile(app: AppSpec): GeneratedFile | null {
   if (routed.length === 0) return null;
   const register = (id: string, spec: ActionSpec): string => {
     const [method = 'POST', path = '/'] = (spec.route ?? '').split(' ');
-    return `r.${method.toLowerCase()}(${q(path)}, screenAction(${actionConst(id)}));`;
+    const mw = spec.middleware ?? [];
+    return `r.${method.toLowerCase()}(${q(path)}, screenAction(${actionConst(id)}))${mw.length > 0 ? `.middleware(${mw.map(q).join(', ')})` : ''};`;
   };
   const pub = routed.filter(([, spec]) => spec.who.public === true);
   const priv = routed.filter(([, spec]) => spec.who.public !== true);
