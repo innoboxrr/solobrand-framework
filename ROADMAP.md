@@ -43,6 +43,10 @@ versión de destino) y de SB·6.
 - Un campo `json` de `output` se vuelve `required` y rechaza `[]`: hoy hay que declararlo `json|nullable`.
 - sb-app-1/7: las fotos de borradores viven en `listings/`, prefijo público; moverlas a `listings-draft/`.
 
+- `sb upgrade` lee la versión instalada de `node_modules`, no de `package.json`: con `node_modules` por delante
+  (p. ej. al cambiar de rama sin `npm ci`) dice «Everything is already at x», sube `framework` en app.json y no
+  fija versiones ni corre codemods. Debería comparar contra los pines de `package.json` o negarse si no cuadran.
+- Codemod de storage: el aviso de archivo no reconocido debería dar archivo:línea de cada `servePublic` (SB·6).
 - `ai.search` debería devolver los créditos que cobró.
 - `parseLinkedServices` debería dejar pasar `ai_off`.
 - Acciones con cuerpo crudo (binario): hoy `PUT /api/legal/documents/:kind/pdf` va exenta.
