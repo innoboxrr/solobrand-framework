@@ -694,3 +694,6 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   límite por IP). Sólo en la pantalla; el MCP y la puerta A tienen sus propios límites. Fuera del catálogo `actions@1`.
 - **A4 · comprador primero en una acción de comprador**: su ruta vive en `/api/buyer`, así que el comprador de la
   petición es quien llama aunque haya una sesión del equipo abierta en el mismo navegador.
+- **upgrade-deps@1 · `lockstep`** (con 7.22, vía B de SoloBrand): un `@solobrand/*` sólo aparece en `requires`, con el valor
+  exacto `"lockstep"`: el salto lo añade con la misma versión exacta que todos los demás `@solobrand/*` del push.
+  `"0.2.0": { "requires": { "@solobrand/actions": "lockstep" } }`. Nunca en `allows`, nunca con un rango.
