@@ -33,6 +33,8 @@ describe('register', () => {
     const mail = h.mailer.last('ana@example.com');
     expect(mail?.subject).toBe('Verify your e-mail address');
     expect(mail?.text).toContain('https://app.example.com/auth/verify-email?token=');
+    // P26-22-F2: account mail is access mail, counted apart from the app's daily quota.
+    expect(mail?.purpose).toBe('access');
     expect(h.events.map((e) => e.event)).toContain('auth.registered');
   });
 

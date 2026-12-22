@@ -471,6 +471,13 @@ describe('mail', () => {
     expect(t.calls[0]!.url).toMatch(/\/mail\.send$/);
     expect(JSON.parse(t.calls[0]!.body)).toEqual({ to: 'a@b.co', subject: 'Hola', text: 't', html: '<p>t</p>' });
   });
+  it("P26-22-F2: purpose 'access' goes to SoloBrand (counted apart); without it, nothing is added", async () => {
+    const t = harness([json({ ok: true }), json({ ok: true })]);
+    expect(await t.client.mail.send({ to: 'a@b.co', subject: 's', text: 't', purpose: 'access' })).toEqual({ ok: true, value: undefined });
+    expect(JSON.parse(t.calls[0]!.body)).toEqual({ to: 'a@b.co', subject: 's', text: 't', purpose: 'access' });
+    await t.client.mail.send({ to: 'a@b.co', subject: 's', text: 't' });
+    expect(JSON.parse(t.calls[1]!.body)).not.toHaveProperty('purpose');
+  });
   it('maps failures (no credits)', async () => {
     const t = harness([json({}, 402)]);
     expect(await t.client.mail.send({ to: 'a@b.co', subject: 's', text: 't' })).toMatchObject({ ok: false, error: { messageKey: 'platform.no_credits' } });
@@ -483,6 +490,9 @@ describe('mail', () => {
     { to: 'victim@x.com,attacker', subject: 's', text: 't' },
     { to: 'victim@x.com;attacker@y.com', subject: 's', text: 't' },
     { to: 'victim@x.com,attacker@y.com', subject: 's', text: 't' },
+    // P26-22-F2: only 'access' is a purpose; anything else is refused, never passed along.
+    { to: 'a@b.co', subject: 's', text: 't', purpose: 'marketing' },
+    { to: 'a@b.co', subject: 's', text: 't', purpose: 'ACCESS' },
   ])('refuses %j without calling SoloBrand', async (m) => {
     const t = harness();
     expect(await t.client.mail.send(m)).toMatchObject({ ok: false, error: { code: 'validation_failed', messageKey: 'platform.mail_invalid' } });

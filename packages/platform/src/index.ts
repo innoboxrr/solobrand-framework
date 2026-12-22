@@ -89,8 +89,22 @@ export interface PlatformClient {
     wait<O = unknown>(operationId: string, options?: ServiceWaitOptions): Promise<Result<O>>;
   };
   readonly mail: {
-    send(message: { to: string; subject: string; text: string; html?: string }): Promise<Result<void>>;
+    /** `purpose: 'access'` only for mail that lets a person into their account: SoloBrand counts it apart. */
+    send(message: MailMessage): Promise<Result<void>>;
   };
+}
+
+/**
+ * One message for `mail.send`: one recipient. `purpose: 'access'` only for mail that lets a person into
+ * their account (verification, reset, a sign-in link, an invitation): SoloBrand counts it apart from the
+ * app's daily quota (P26-22-F2). The same shape as @solobrand/auth's `MailMessage`.
+ */
+export interface MailMessage {
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  readonly html?: string;
+  readonly purpose?: 'access';
 }
 
 export const platformToken: Token<PlatformClient> = token<PlatformClient>('platform');

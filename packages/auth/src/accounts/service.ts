@@ -576,7 +576,7 @@ export class DatabaseAccountService implements AccountService {
   private async mail(to: string, kind: AccountMailKind, params: { url: string; minutes?: number }): Promise<void> {
     const message = renderAccountMail(this.deps.i18n, kind, params);
     try {
-      const sent = await this.deps.mailer.send({ to, ...message });
+      const sent = await this.deps.mailer.send({ to, ...message, purpose: 'access' });
       if (!sent.ok) this.deps.logger?.warn('auth.mail_failed', { kind, code: sent.error.code });
     } catch (e) {
       this.deps.logger?.error('auth.mail_failed', { kind, error: e instanceof Error ? e.message : String(e) });

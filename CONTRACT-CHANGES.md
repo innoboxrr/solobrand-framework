@@ -2,6 +2,18 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
+
+- **Qué**: el puerto `Mailer` de @solobrand/auth y `client.mail.send` de @solobrand/platform aceptan
+  `purpose?: 'access'` (tipos `MailMessage` / `MailPurpose`). El cliente lo manda a `mail.send` sólo si es
+  exactamente `'access'`; cualquier otro valor se rechaza con `platform.mail_invalid` sin llamar a SoloBrand.
+  Todos los correos de cuentas de @solobrand/auth (verificación, restablecer, «ya existe», contraseña cambiada) lo
+  ponen. El enlace del comprador (@solobrand/buyers) no pasa por `mail.send` (lo manda `beginIdentity`).
+- **Por qué**: SoloBrand topa `mail.send` en 30 correos al día por app y destinatario; el correo de acceso cuenta
+  aparte para que el tope nunca deje a alguien fuera de su cuenta. Un SoloBrand sin el tope ignora el campo.
+- **Quién lo necesita**: brandai (7.35, rama claude/p26-22-f2-dest); las invitaciones propias de cada app
+  (sb-app-1/7) deben poner `purpose: 'access'` al subir; SB·6.
+
 ## cli: el codemod de storage reconoce la plantilla de sitio (0.2.11, 7.22)
 
 - **Qué**: el paso `0.2.9-storage` (registrado también bajo 0.2.11) declara `storage.public` cuando todo archivo que
