@@ -51,6 +51,7 @@ export {
 export {
   actionActiveToken,
   actionResponse,
+  buyerOrSession,
   adaptedAction,
   deriveContext,
   emitActionEvent,

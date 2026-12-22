@@ -198,6 +198,11 @@ describe('app.json actions (M6)', () => {
     expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, route: 'POST /api/bookings/confirm' } }))).toContain('actions.bookings.confirm_booking.route generator.spec.action_route_id');
     const open = { label: { es: 'x', en: 'x' }, kind: 'read', who: { public: true }, risk: 'safe', undone_by: 'nothing' };
     expect(problems(spec({ 'stats.show_stats': { ...open, route: 'GET /api/stats/:day' } }))).toContain('actions.stats.show_stats.route generator.spec.action_route_params');
+    // 0.2.5: a record of the app's own tables is allowed (its load is a hueco), except with who.owner; buyers under /api/buyer.
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, record: 'SitePage', who: { user: true } } }))).not.toContain('actions.bookings.confirm_booking.record generator.spec.unknown_model');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, record: 'SitePage', who: { owner: true } } }))).toContain('actions.bookings.confirm_booking.record generator.spec.unknown_model');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, who: { buyer: true } } }))).toContain('actions.bookings.confirm_booking.route generator.spec.action_route_buyer');
+    expect(problems(spec({ 'bookings.confirm_booking': { ...confirm, who: { user: true }, route: 'POST /api/buyer/bookings/:id/confirm' } }))).toContain('actions.bookings.confirm_booking.route generator.spec.action_route_buyer');
     // Besides :id, a path param is an input field the action declares (0.2.2); :id stays the record's.
     expect(problems(spec({ 'stats.show_stats': { ...open, input: { day: 'date' }, route: 'GET /api/stats/:day' } }))).not.toContain('actions.stats.show_stats.route generator.spec.action_route_params');
     expect(problems(spec({ 'stats.show_stats': { ...open, input: { day: 'date' }, route: 'GET /api/stats/:id' } }))).toContain('actions.stats.show_stats.route generator.spec.action_route_params');

@@ -319,6 +319,13 @@ creates something declares `"status": 201` and its route answers 201, as before.
 A plugin written for 0.1 (`"framework": "^0.1.13"`) still fits an app on 0.2: the plugin contract did not
 change. A plugin that declares `actions` asks for `^0.2`.
 
+In `app.json`, an action on a table of its own (not an `app.json` model) declares its `record` and fetches its row in
+the `<id>.load` hueco (left empty it answers 404). Every action has the `<id>.authorize` hueco: it runs before the
+input is validated, and `false` is a 403. An action for buyers (`who.buyer`) has its route under `/api/buyer`, with
+the buyer's session. `body_limit` raises its route's body cap (up to 64 MiB). If the action calls SoloBrand's
+services, it takes the client from `call.context.container`, not from the root app: only then does it carry
+`X-SoloBrand-Call`.
+
 An action that deletes and returns nothing declares `"status": 204`. Fields may be camelCase (`priceCents`). If its
 route needs a limit per IP, it declares it in `"middleware": ["public-form"]`: it runs on the screen only, after the
 session and the plugin's gate. A middleware that answers before the action is the app's code, not the plugin's:

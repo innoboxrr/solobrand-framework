@@ -2,7 +2,7 @@ import { createApplication } from '@solobrand/core';
 import { FormRequest, type HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import type { ActionPrincipal } from './contracts.js';
-import { actionActiveToken, actionResponse, adaptedAction, requestRunnerOptions, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData, screenAction } from './http.js';
+import { actionActiveToken, actionResponse, adaptedAction, buyerOrSession, requestRunnerOptions, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData, screenAction } from './http.js';
 import { defineAction } from './define.js';
 import { createActionRunner } from './runner.js';
 
@@ -188,3 +188,14 @@ describe('0.2.3: 204, camelCase, middleware', () => {
     expect(await res.text()).toBe('');
   });
 });
+
+describe('buyerOrSession (0.2.5: buyer actions of app.json)', () => {
+  it('the request\'s buyer first, even with a team session; without one, the session', async () => {
+    const withBuyer = buyerOrSession(async () => ({ id: 7 }));
+    expect(await withBuyer(context())).toEqual({ kind: 'buyer', id: 7, scopes: '*', via: { kind: 'app' } });
+    const none = buyerOrSession(async () => null);
+    expect((await none(context())).kind).toBe('user');
+    expect((await none(context(null))).kind).toBe('guest');
+  });
+});
+

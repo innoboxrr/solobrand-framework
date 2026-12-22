@@ -163,7 +163,29 @@ export function customActionFile(app: AppSpec, id: string, spec: ActionSpec): Ge
       `    return ${model.name}.query<${attrs}>(db)${owner}${soft}.where('id', Number(id)).first();`,
       '  },',
     );
+  } else if (spec.record !== undefined) {
+    // A record of the app's own tables (0.2.5): its row is the app's code; none found is a 404.
+    load.push(
+      `  // The ${spec.record} row \`id\` names, or null (a 404, the same for someone else's and a missing one).`,
+      '  async load(call, id): Promise<unknown> {',
+      `    // @hueco ${id}.load`,
+      '    void call;',
+      '    void id;',
+      '    return null;',
+      '    // @fin-hueco',
+      '  },',
+    );
   }
+  // Beyond `who`, before the input is validated (0.2.5): a team permission, the row's own rule. false is a 403.
+  const authorize: string[] = [
+    '  async authorize(call, record) {',
+    `    // @hueco ${id}.authorize`,
+    '    void call;',
+    '    void record;',
+    '    return true;',
+    '    // @fin-hueco',
+    '  },',
+  ];
   const lines: Lines = [
     GENERATED_HEADER,
     "import { defineAction } from '@solobrand/actions';",
@@ -177,6 +199,7 @@ export function customActionFile(app: AppSpec, id: string, spec: ActionSpec): Ge
     ...declarationLines(spec).map((l) => `  ${l}`),
     '}, {',
     ...load,
+    ...authorize,
     '  async handle(call, input, record) {',
     `    // @hueco ${id}.handle`,
     "    throw new AppError('internal', 'errors.not_implemented', { params: { front: " + q(id) + ' } });',
@@ -194,13 +217,18 @@ export function actionRoutesFile(app: AppSpec): GeneratedFile | null {
   const register = (id: string, spec: ActionSpec): string => {
     const [method = 'POST', path = '/'] = (spec.route ?? '').split(' ');
     const mw = spec.middleware ?? [];
-    return `r.${method.toLowerCase()}(${q(path)}, screenAction(${actionConst(id)}))${mw.length > 0 ? `.middleware(${mw.map(q).join(', ')})` : ''};`;
+    const limit = spec.body_limit !== undefined ? `.bodyLimit(${spec.body_limit})` : '';
+    return `r.${method.toLowerCase()}(${q(path)}, screenAction(${actionConst(id)}))${mw.length > 0 ? `.middleware(${mw.map(q).join(', ')})` : ''}${limit};`;
   };
   const pub = routed.filter(([, spec]) => spec.who.public === true);
-  const priv = routed.filter(([, spec]) => spec.who.public !== true);
+  // A buyer action (0.2.5): the buyers' own session (`buyer`), and the request's buyer is who calls.
+  const buyers = routed.filter(([, spec]) => spec.who.public !== true && spec.who.buyer === true);
+  const priv = routed.filter(([, spec]) => spec.who.public !== true && spec.who.buyer !== true);
+  const buyerRoute = (id: string, spec: ActionSpec): string => register(id, spec).replace(`screenAction(${actionConst(id)})`, `screenAction(${actionConst(id)}, requestRunnerOptions, buyerOrSession(currentBuyer))`);
   const lines: Lines = [
     GENERATED_HEADER,
-    "import { screenAction } from '@solobrand/actions';",
+    buyers.length > 0 ? "import { buyerOrSession, requestRunnerOptions, screenAction } from '@solobrand/actions';" : "import { screenAction } from '@solobrand/actions';",
+    buyers.length > 0 ? "import { currentBuyer } from '@solobrand/buyers';" : null,
     "import type { Router } from '@solobrand/http';",
     ...routed.map(([id]) => `import { ${actionConst(id)} } from ${q(`../${actionPath(id).slice('app/'.length).replace(/\.ts$/, '.js')}`)};`),
     '',
@@ -208,6 +236,7 @@ export function actionRoutesFile(app: AppSpec): GeneratedFile | null {
     'export function actionRoutes(router: Router): void {',
     pub.length > 0 ? ['  router.group({}, (r) => {', ...pub.map(([id, spec]) => `    ${register(id, spec)}`), '  });'] : null,
     priv.length > 0 ? ["  router.group({ middleware: ['auth'] }, (r) => {", ...priv.map(([id, spec]) => `    ${register(id, spec)}`), '  });'] : null,
+    buyers.length > 0 ? ["  router.group({ middleware: ['buyer'] }, (r) => {", ...buyers.map(([id, spec]) => `    ${buyerRoute(id, spec)}`), '  });'] : null,
     '}',
   ];
   return { path: 'app/routes/actions.ts', contents: render(lines), kind: 'generated', generator: 'actions' };
@@ -318,7 +347,9 @@ export function actionsContractTest(app: AppSpec): GeneratedFile {
     "    const run = (principal: ActionPrincipal, surface: 'ui' | 'mcp' | 'solobrand') => runner.run(id, {}, { principal, surface, context: none });",
     '    if (decl.who.public !== true) {',
     "      expect((await run(guest, 'ui')).error?.code).toBe(decl.surfaces.includes('ui') ? 'unauthenticated' : 'surface_off');",
-    "      expect((await run(bareKey, 'mcp')).error?.code).toBe(decl.surfaces.includes('mcp') ? 'key_scope' : 'surface_off');",
+    '      // A team key reaches only what a team member may (an action for buyers alone is forbidden to it, scope or not).',
+    '      const teamMay = decl.who.user === true || decl.who.owner === true || decl.who.permission !== undefined || (decl.who.scope !== undefined && decl.who.buyer !== true);',
+    "      expect((await run(bareKey, 'mcp')).error?.code).toBe(!decl.surfaces.includes('mcp') ? 'surface_off' : teamMay ? 'key_scope' : 'forbidden');",
     '    }',
     "    expect((await run(session, 'mcp')).error?.code).toBe('surface_off');",
     "    expect((await run(session, 'solobrand')).error?.code).toBe('surface_off');",

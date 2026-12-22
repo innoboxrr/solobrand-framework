@@ -345,7 +345,9 @@ function actionIssues(spec: AppSpec): SpecIssue[] {
     const a = raw as ActionSpec;
     if (crud.has(id)) out.push(issue(at, 'generator.spec.action_crud', { id }));
     const model = a.record === undefined ? undefined : spec.models[a.record];
-    if (a.record !== undefined && model === undefined) out.push(issue([...at, 'record'], 'generator.spec.unknown_model', { model: a.record, known: Object.keys(spec.models).join(', ') || '-' }));
+    // A record of the app's own tables (not an app.json model) is loaded in its `load` hueco (0.2.5); only
+    // who.owner needs a model, whose owner column the generated load filters by.
+    if (a.record !== undefined && model === undefined && a.who.owner === true) out.push(issue([...at, 'record'], 'generator.spec.unknown_model', { model: a.record, known: Object.keys(spec.models).join(', ') || '-' }));
     if (a.who.owner === true && model !== undefined && model.policy?.owner === undefined) out.push(issue([...at, 'who', 'owner'], 'generator.spec.action_owner', { model: a.record ?? '' }));
     if (a.who.owner === true && a.who.buyer === true) out.push(issue([...at, 'who'], 'generator.spec.action_owner_buyer'));
     if (a.who.scope !== undefined && !scopes.includes(a.who.scope)) out.push(issue([...at, 'who', 'scope'], 'generator.spec.scope_unknown', { scope: a.who.scope }));
@@ -353,6 +355,9 @@ function actionIssues(spec: AppSpec): SpecIssue[] {
     if (a.route !== undefined) {
       const [method = '', path = ''] = a.route.split(' ');
       if (!path.startsWith('/api/')) out.push(issue([...at, 'route'], 'generator.spec.action_route_api'));
+      // A buyer action's route is the buyers' (their own session, `middleware: ['buyer']`), and only theirs.
+      const forBuyer = a.who.buyer === true && a.who.public !== true;
+      if (forBuyer !== (path === '/api/buyer' || path.startsWith('/api/buyer/'))) out.push(issue([...at, 'route'], 'generator.spec.action_route_buyer'));
       if (a.record !== undefined && !path.split('/').includes(':id')) out.push(issue([...at, 'route'], 'generator.spec.action_route_id'));
       // `:id` is the record's (only with `record`); any other param is an input field the action declares.
       const loose = path.split('/').filter((seg) => seg.startsWith(':') && (seg === ':id' ? a.record === undefined : !/^:[a-z][a-zA-Z0-9_]*$/.test(seg) || a.input?.[seg.slice(1)] === undefined));
