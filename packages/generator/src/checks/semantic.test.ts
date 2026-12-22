@@ -484,7 +484,9 @@ describe('--strict: the bucket (0.2.9, SB·6)', () => {
       'app/c.ts': "const BUCKET = 'FILES';\nexport const c = (env: any) => env[BUCKET];\n",
       'app/d.ts': "export function d(env: any) { const { FILES } = env; return FILES; }\n",
       'app/e.ts': "export const e = (ctx: any, name: string) => ctx.app.env[name];\n",
-      'app/ok.ts': "import { OWNER_ACCESS_KEY_ENV } from '@solobrand/platform/owner-access';\nexport const k = (ctx: any) => [ctx.app.env['APP_KEY'], ctx.app.env[OWNER_ACCESS_KEY_ENV]];\nexport function db(app: any) { const { binding } = app.config.section(databaseConfig); return app.env[binding]; }\n",
+      'app/ok.ts': "import { OWNER_ACCESS_KEY_ENV } from '@solobrand/platform/owner-access';\nimport { d1From } from '@solobrand/db';\nexport const k = (ctx: any) => [ctx.app.env['APP_KEY'], ctx.app.env[OWNER_ACCESS_KEY_ENV]];\nexport function db(app: any) { const { binding } = app.config.section(databaseConfig); return d1From(app.env, binding); }\n",
+      // A name from config/ could be the bucket's (SB·6): read through d1From, never env[name].
+      'app/f.ts': "export function db(app: any) { const { binding } = app.config.section(databaseConfig); return app.env[binding]; }\n",
     };
     expect(await run(files)).toEqual([
       ['storage_bucket_direct', 'app/a.ts', 'FILES'],
@@ -492,6 +494,7 @@ describe('--strict: the bucket (0.2.9, SB·6)', () => {
       ['storage_bucket_direct', 'app/c.ts', 'FILES'],
       ['storage_bucket_direct', 'app/d.ts', 'FILES'],
       ['storage_env_unreadable', 'app/e.ts', null],
+      ['storage_env_unreadable', 'app/f.ts', null],
     ]);
     // The binding is the one wrangler declares.
     expect(await run({ 'wrangler.jsonc': '{ "main": "src/worker.ts", "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "x" }] }', 'app/m.ts': 'export const m = (env: any) => [env.MEDIA, env.FILES];\n' })).toEqual([['storage_bucket_direct', 'app/m.ts', 'MEDIA']]);
@@ -502,6 +505,20 @@ describe('--strict: the bucket (0.2.9, SB·6)', () => {
     expect(await run({ 'app/raw.ts': raw })).toEqual([
       ['storage_raw_response', 'app/raw.ts', null],
       ['storage_raw_response', 'app/raw.ts', null],
+    ]);
+    // By where it comes from, not by its name (SB·6): storageOf, make(storageToken), a parameter typed Storage.
+    const traced = [
+      "import { storageToken, type Storage } from '@solobrand/storage';",
+      'export async function a(ctx: any, k: string) { const s = storageOf(ctx); const o = await s.get(k); return new Response(o.body); }',
+      'export async function b(app: any, k: string) { const x = app.make(storageToken); const y = x; const z = await y.get(k); return new Response(z?.body); }',
+      'export async function c(st: Storage, k: string) { const it = await st.get(k); return new Response(it.body); }',
+      'export async function ok(k: string) { const page = await fetch(k); return new Response(page.body); }',
+      '',
+    ].join('\n');
+    expect(await run({ 'app/traced.ts': traced })).toEqual([
+      ['storage_raw_response', 'app/traced.ts', null],
+      ['storage_raw_response', 'app/traced.ts', null],
+      ['storage_raw_response', 'app/traced.ts', null],
     ]);
     const priv = `${STORAGE}export const p = (ctx: any, id: string) => [servePrivate(ctx.request, storageOf(ctx), \`dossiers/\${id}.pdf\`), servePrivate(ctx.request, storageOf(ctx), \`site/\${id}\`)];\n`;
     expect(await run({ 'app/priv.ts': priv }, { public: ['site/'] })).toEqual([['storage_private_under_public', 'app/priv.ts', 'site/']]);

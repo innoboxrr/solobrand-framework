@@ -12,6 +12,23 @@
 export const description = "the bucket serves to anyone only app.json storage.public; an app that serves nothing starts with none";
 
 const PROVIDER = 'app/providers/StorageServiceProvider.ts';
+const DATABASE = 'app/providers/DatabaseServiceProvider.ts';
+const DB_IMPORT = "import { createDatabase, dbTokens } from '@solobrand/db';";
+const DB_IMPORT_NEW = "import { createDatabase, d1From, dbTokens } from '@solobrand/db';";
+const IS_D1 = "function isD1(value: unknown): value is D1Database {\n  return typeof value === 'object' && value !== null && typeof (value as { prepare?: unknown }).prepare === 'function';\n}\n\n";
+const DB_READ = "      const d1 = app.env[binding];\n      if (!isD1(d1)) throw";
+const DB_READ_NEW = "      // Only a D1 comes out of d1From (never the bucket): the environment is not read by a name here.\n      const d1 = d1From(app.env, binding);\n      if (d1 === null) throw";
+
+/**
+ * DatabaseServiceProvider reading its binding through d1From (0.2.9): `app.env[binding]` is an
+ * environment read by a name `sb verify --strict` cannot tell from the bucket's. Null when done or
+ * not the shape sb new wrote.
+ */
+export function d1Provider(source) {
+  if (source.includes('d1From')) return null;
+  if (source.split(DB_IMPORT).length !== 2 || source.split(IS_D1).length !== 2 || source.split(DB_READ).length !== 2) return null;
+  return source.replace(DB_IMPORT, DB_IMPORT_NEW).replace(IS_D1, '').replace(DB_READ, DB_READ_NEW);
+}
 const OLD_IMPORT = "import { isStrongAppKey } from '../support/appKey.js';";
 const NEW_IMPORT = [
   OLD_IMPORT,
@@ -78,6 +95,16 @@ async function servesPublic(api) {
 }
 
 export default async function (api) {
+  const database = await readOrNull(api, DATABASE);
+  if (database !== null && !database.includes('d1From')) {
+    const next = d1Provider(database.replace(/\r\n/g, '\n'));
+    if (next !== null) {
+      await api.write(DATABASE, next);
+      api.log(`${DATABASE}: the database binding is read through d1From (never as env[name])`);
+    } else if (/env\[\s*binding\s*\]/.test(database)) {
+      api.log(`${DATABASE}: not the shape sb new wrote; read the D1 with d1From(app.env, binding) of @solobrand/db instead of app.env[binding], or sb verify --strict refuses it`);
+    }
+  }
   const provider = await readOrNull(api, PROVIDER);
   if (provider !== null) {
     const wired = wireProvider(provider.replace(/\r\n/g, '\n'));

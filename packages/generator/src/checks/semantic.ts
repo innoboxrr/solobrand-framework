@@ -638,22 +638,6 @@ function isEnv(t: Ts, e: ts.Expression): boolean {
   return (t.isIdentifier(x) && x.text === 'env') || (t.isPropertyAccessExpression(x) && x.name.text === 'env');
 }
 
-/** Names destructured from the app's configuration (`const { binding } = app.config.section(databaseConfig)`): config/ is the app's reviewed code. */
-function configNames(t: Ts, source: ts.SourceFile): Set<string> {
-  const out = new Set<string>();
-  const visit = (n: ts.Node): void => {
-    if (t.isVariableDeclaration(n) && t.isObjectBindingPattern(n.name) && n.initializer !== undefined) {
-      const init = unwrap(t, n.initializer);
-      if (t.isCallExpression(init) && t.isPropertyAccessExpression(init.expression) && init.expression.name.text === 'section' && t.isPropertyAccessExpression(init.expression.expression) && init.expression.expression.name.text === 'config') {
-        for (const el of n.name.elements) if (t.isIdentifier(el.name)) out.add(el.name.text);
-      }
-    }
-    t.forEachChild(n, visit);
-  };
-  visit(source);
-  return out;
-}
-
 /** The string a `const NAME = '…'` of this file holds, or undefined. */
 function constString(t: Ts, source: ts.SourceFile, name: string): string | undefined {
   for (const st of source.statements) {
@@ -697,14 +681,42 @@ function checkStorage({ t, path, source, bindings, publicPrefixes, report }: Sto
   const exposed = (node: ts.Node, key: GeneratorMessageKey, params: Record<string, string> = {}): void => report(finding('storage_exposed', path, key, params, lineOf(source, node)));
   // Identifiers that hold `await <storage>.get(…)`.
   const fromGet = new Set<string>();
-  const fromConfig = configNames(t, source);
+  // Where a Storage comes from (SB·6): `storageOf(…)`, `….make(storageToken)`, a parameter typed
+  // `Storage` of @solobrand/storage, or a variable assigned from one of those; the name too.
+  const types = importsOf(t, source, true);
+  const storageVars = new Set<string>();
+  const isStorageSource = (e: ts.Expression): boolean => {
+    const x = unwrap(t, e);
+    if (t.isIdentifier(x)) return storageVars.has(x.text);
+    if (!t.isCallExpression(x)) return false;
+    if (t.isIdentifier(x.expression) && x.expression.text === 'storageOf') return true;
+    if (t.isPropertyAccessExpression(x.expression) && x.expression.name.text === 'make' && x.arguments.length === 1) {
+      const arg = x.arguments[0] as ts.Expression;
+      const b = t.isIdentifier(arg) ? imports.get(arg.text) : undefined;
+      return b !== undefined && b.module === '@solobrand/storage' && b.imported === 'storageToken';
+    }
+    return false;
+  };
+  const typedStorage = (p: ts.ParameterDeclaration): boolean => {
+    if (p.type === undefined || !t.isTypeReferenceNode(p.type) || !t.isIdentifier(p.type.typeName)) return false;
+    const b = types.get(p.type.typeName.text);
+    return b !== undefined && b.module === '@solobrand/storage' && b.imported === 'Storage';
+  };
+  const collect = (n: ts.Node): void => {
+    if (t.isParameter(n) && t.isIdentifier(n.name) && typedStorage(n)) storageVars.add(n.name.text);
+    if (t.isVariableDeclaration(n) && t.isIdentifier(n.name) && n.initializer !== undefined && isStorageSource(n.initializer)) storageVars.add(n.name.text);
+    t.forEachChild(n, collect);
+  };
+  // Twice: a variable assigned from another one found in the first pass.
+  collect(source);
+  collect(source);
   const isStorageGet = (e: ts.Expression | undefined): boolean => {
     if (e === undefined) return false;
     let x = unwrap(t, e);
     if (t.isAwaitExpression(x)) x = unwrap(t, x.expression);
     if (!t.isCallExpression(x) || !t.isPropertyAccessExpression(x.expression) || x.expression.name.text !== 'get') return false;
-    const target = x.expression.expression.getText(source);
-    return /storage|bucket|files/i.test(target);
+    const target = x.expression.expression;
+    return isStorageSource(target) || /storage|bucket|files/i.test(target.getText(source));
   };
   const visit = (node: ts.Node): void => {
     if (t.isCallExpression(node)) {
@@ -725,7 +737,7 @@ function checkStorage({ t, path, source, bindings, publicPrefixes, report }: Sto
       else if (t.isIdentifier(arg)) {
         const bound = imports.get(arg.text);
         // A constant of a package (`OWNER_ACCESS_KEY_ENV`) is no bucket binding; a local const is read.
-        name = (bound !== undefined && !bound.module.startsWith('.')) || fromConfig.has(arg.text) ? null : constString(t, source, arg.text);
+        name = bound !== undefined && !bound.module.startsWith('.') ? null : constString(t, source, arg.text);
       }
       if (name === undefined) exposed(node, 'generator.finding.storage_env_unreadable');
       else if (name !== null && bindings.has(name)) exposed(node, 'generator.finding.storage_bucket_direct', { binding: name });

@@ -10,6 +10,8 @@ const CLI = fileURLToPath(new URL('../../../', import.meta.url));
 const fixture = (name: string) => readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__', name), 'utf8');
 const OLD_PROVIDER = fixture('storage-provider-0.2.8.ts.txt');
 const OLD_APP = fixture('app-json-0.2.8.json.txt');
+const OLD_DB = fixture('database-provider-0.2.8.ts.txt');
+const NOW_DB = readFileSync(join(CLI, '../../templates/app/app/providers/DatabaseServiceProvider.ts'), 'utf8');
 const NOW_PROVIDER = readFileSync(join(CLI, '../../templates/app/app/providers/StorageServiceProvider.ts'), 'utf8');
 const NOW_APP = readFileSync(join(CLI, '../../templates/app/app.json'), 'utf8');
 const STEP: CodemodStep = { package: '@solobrand/cli', version: '0.2.9', module: './codemods/0.2.9-storage.mjs', dir: CLI };
@@ -25,11 +27,12 @@ async function upgrade(files: Record<string, string>) {
 
 describe('codemod 0.2.9: storage.public', () => {
   it('an app sb new 0.2.8 wrote (it serves nothing) becomes exactly the template of now; again, nothing', async () => {
-    const { r, read } = await upgrade({ 'app.json': OLD_APP, 'app/providers/StorageServiceProvider.ts': OLD_PROVIDER });
-    expect(r.changed).toEqual(['app.json', 'app/providers/StorageServiceProvider.ts']);
+    const { r, read } = await upgrade({ 'app.json': OLD_APP, 'app/providers/StorageServiceProvider.ts': OLD_PROVIDER, 'app/providers/DatabaseServiceProvider.ts': OLD_DB });
+    expect(r.changed).toEqual(['app.json', 'app/providers/DatabaseServiceProvider.ts', 'app/providers/StorageServiceProvider.ts']);
     expect(read('app.json')).toBe(NOW_APP);
     expect(read('app/providers/StorageServiceProvider.ts')).toBe(NOW_PROVIDER);
-    expect((await upgrade({ 'app.json': NOW_APP, 'app/providers/StorageServiceProvider.ts': NOW_PROVIDER })).r.changed).toEqual([]);
+    expect(read('app/providers/DatabaseServiceProvider.ts')).toBe(NOW_DB);
+    expect((await upgrade({ 'app.json': NOW_APP, 'app/providers/StorageServiceProvider.ts': NOW_PROVIDER, 'app/providers/DatabaseServiceProvider.ts': NOW_DB })).r.changed).toEqual([]);
   });
 
   it('an app that serves files is not guessed for: the list is left to the person, and said', async () => {

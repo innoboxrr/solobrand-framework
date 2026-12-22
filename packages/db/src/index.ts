@@ -7,7 +7,7 @@ export const dbTokens: DbTokens = {
   migrator: token<Migrator>('db.migrator'),
 };
 
-export { createDatabase, bindable, mapDriverError } from './database/database.js';
+export { createDatabase, bindable, mapDriverError, d1From } from './database/database.js';
 export { dbMessages } from './database/messages.js';
 export {
   Builder,

@@ -8,13 +8,9 @@
  * it those rules cannot run.
  */
 import { AppError, type Application, type ServiceProvider } from '@solobrand/core';
-import { createDatabase, dbTokens } from '@solobrand/db';
+import { createDatabase, d1From, dbTokens } from '@solobrand/db';
 import { databaseLookup, validationLookupToken } from '@solobrand/http';
 import { databaseConfig } from '../../config/index.js';
-
-function isD1(value: unknown): value is D1Database {
-  return typeof value === 'object' && value !== null && typeof (value as { prepare?: unknown }).prepare === 'function';
-}
 
 export class DatabaseServiceProvider implements ServiceProvider {
   readonly name = 'app.database';
@@ -22,8 +18,9 @@ export class DatabaseServiceProvider implements ServiceProvider {
   register(app: Application): void {
     const { binding } = app.config.section(databaseConfig);
     app.singleton(dbTokens.database, () => {
-      const d1 = app.env[binding];
-      if (!isD1(d1)) throw new AppError('internal', 'app.errors.binding_missing', { params: { binding } });
+      // Only a D1 comes out of d1From (never the bucket): the environment is not read by a name here.
+      const d1 = d1From(app.env, binding);
+      if (d1 === null) throw new AppError('internal', 'app.errors.binding_missing', { params: { binding } });
       return createDatabase(d1);
     });
     app.singleton(validationLookupToken, (c) => databaseLookup(c.make(dbTokens.database)));
