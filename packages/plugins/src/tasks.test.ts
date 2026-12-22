@@ -126,6 +126,24 @@ describe('runPluginTasks', () => {
     expect(ticks.map((t) => t.daily)).toEqual([false, false, true]);
   });
 
+  it('a tick with nothing to do costs one question to D1: the app does not boot; it does when there is something, on the daily cron, or when D1 cannot say', async () => {
+    const idle = { ...makeSet(), entries: new Map() };
+    const tick = async (first: () => Promise<unknown>, cron = FIVE): Promise<[boolean, number, number]> => {
+      let asked = 0;
+      let told = 0;
+      const app = createApplication({ env: { DB: { prepare: () => ({ bind: () => ({ first: () => (asked++, first()) }) }) } } });
+      app.events.on(SCHEDULE_TICK, () => void told++);
+      await runPluginTasks(app, idle, { cron, scheduledTime: at('2026-12-08T10:10:00Z') });
+      return [app.booted, told, asked];
+    };
+    expect(await tick(async () => null)).toEqual([false, 0, 1]);
+    // An app that never made an automation has no tables.
+    expect(await tick(() => Promise.reject(new Error('D1_ERROR: no such table: sb_automations: SQLITE_ERROR')))).toEqual([false, 0, 1]);
+    expect(await tick(async () => ({ due: 1 }))).toEqual([true, 1, 1]);
+    expect(await tick(() => Promise.reject(new Error('D1_ERROR: internal error')))).toEqual([true, 1, 1]);
+    expect(await tick(async () => null, DAILY)).toEqual([true, 1, 0]);
+  });
+
   it('an app that does not boot: nothing is thrown, and nobody is told', async () => {
     const app = createApplication({ env: {}, providers: [{ name: 'broken', register() {}, boot: () => Promise.reject(new Error('no')) }] });
     const ticks: unknown[] = [];

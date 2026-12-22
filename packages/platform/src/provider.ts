@@ -3,7 +3,8 @@ import { appError, buildEventBody, buildPlatformClient, envPart, keepOrDrop, typ
 import { flushPlatformOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
 import type { PlatformClient, PlatformEvent, SaleInput } from './index.js';
 import { platformToken } from './index.js';
-import type { EventOutbox } from './outbox.js';
+import { cronPeek } from './cron-peek.js';
+import { OUTBOX_TABLE, type EventOutbox } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
 import { solobrandCallOf } from './solobrand-call.js';
@@ -181,6 +182,12 @@ export async function flushPlatformOutboxOf(
   options: Omit<FlushOutboxOptions, 'outbox'> = {},
 ): Promise<FlushOutboxResult> {
   const none: FlushOutboxResult = { delivered: 0, retried: 0, failed: 0 };
+  if (!app.booted) {
+    // The cron's app is new: until it boots nothing is bound, the outbox neither. It boots only for what is due.
+    if (!envPart(() => readEventsEnv(app.env)).ok) return none;
+    if ((await cronPeek(app.env, `SELECT 1 AS "due" FROM "${OUTBOX_TABLE}" WHERE "failed_at" IS NULL AND "next_attempt_at" <= ? LIMIT 1`, [app.clock.now().getTime()])) === false) return none;
+    await app.boot();
+  }
   if (!app.has(platformOutboxToken)) return none;
   // Only the events part: the outbox holds events, services are not needed to deliver them.
   const state = envPart(() => readEventsEnv(app.env));

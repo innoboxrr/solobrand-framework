@@ -10,7 +10,7 @@ import type { ActionSpec, RegisteredAction } from '../contracts.js';
 import { setCreditCap } from '../credits.js';
 import { ACTION_INVOCATIONS_TABLE } from '../d1.js';
 import { defineAction } from '../define.js';
-import { SCHEDULE_TICK } from '../schedule.js';
+import { automationsDue, SCHEDULE_TICK } from '../schedule.js';
 import { fill, holds } from './definition.js';
 import { automationsProvider, automationEvents, AUTOMATION_RUNS_TABLE, AUTOMATIONS_MAX, AUTOMATIONS_TABLE, RUNS_PER_HOUR, type AutomationsProviderOptions } from './index.js';
 import { automationStore, type Automation } from './store.js';
@@ -542,6 +542,37 @@ describe('attacks', () => {
     await w.tick();
     expect(w.runs()).toMatchObject([{ status: 'failed', code: 'interrupted' }]);
     expect(w.ran).toEqual([]);
+  });
+});
+
+describe('whether a tick has something to do (asked without booting the app)', () => {
+  it('a schedule whose hour came, a run in the queue or cut, one nobody answered; and nothing else', async () => {
+    const w = await world({ plugins: [{ events: { emits: ['orders.paid'] } }] });
+    const env = { DB: { prepare: (sql: string) => ({ bind: (...p: unknown[]) => ({ first: async () => w.db.raw.prepare(sql).get(...p) ?? null }) }) } };
+    const due = (): Promise<boolean | null> => automationsDue(env, w.clock.now(), w.clock.now());
+    expect(await due()).toBe(false); // no tables yet
+    await w.make('1', { ...CREATE, trigger: { type: 'event', event: 'orders.paid' }, input: { body: 'x' } });
+    const hourly = await w.make('1', { trigger: { type: 'schedule', every: 'hourly' }, action: 'notes.create_note', input: { body: 'h' } });
+    await w.make('1', { trigger: { type: 'schedule', every: 'daily', hour: 12 }, action: 'notes.publish_note', input: { body: 'd' } });
+    expect(await due()).toBe(false); // 10:20, the hour they were made in
+    await w.app.events.emit('orders.paid', { id: 1 });
+    expect(await due()).toBe(true);
+    await w.tick();
+    expect(await due()).toBe(false);
+    w.clock.advance(3_600_000); // 11:20
+    expect(await due()).toBe(true);
+    await w.tick();
+    expect(await due()).toBe(false);
+    await w.api('1', 'POST', `/${hourly}/switch`, { enabled: false });
+    w.clock.advance(3_600_000); // 12:20, the daily one
+    expect(await due()).toBe(true);
+    await w.tick();
+    expect(await due()).toBe(false); // it waits for its person: nothing for the cron
+    w.db.raw.exec(`UPDATE ${AUTOMATION_RUNS_TABLE} SET created_at = created_at - 8 * 86400000 WHERE status = 'waiting'`);
+    expect(await due()).toBe(true);
+    await w.tick();
+    expect(await due()).toBe(false);
+    expect(await automationsDue({ DB: {} }, w.clock.now(), w.clock.now())).toBeNull();
   });
 });
 
