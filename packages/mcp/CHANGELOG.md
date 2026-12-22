@@ -1,5 +1,22 @@
 # @solobrand/mcp
 
+## 0.2.6
+
+### Patch Changes
+
+- 886a6b3: An assistant inside the app: `<Assistant />` (`@solobrand/react`) talks to `appAssistant` (`@solobrand/mcp/assistant`), which uses the app's actions with the session of whoever is signed in. Reads run by themselves; every change is shown first and waits for a click. The owner pays each answer in credits, with the same daily cap per person, and turns it on apart from the MCP. New apps are born with it mounted and off. `sb upgrade` mounts it in an existing app too.
+- ff6c114: `sb upgrade` wires door B's OAuth, the assistant and the automations into an existing app that has the two doors: its routes, its providers, its panel and its `app.json`, next to the app's own lines. If the door for assistants (the app's own MCP) is already on, after upgrading people can also connect to it by signing in (OAuth), not only with a key. Nothing else is switched on, and what does not fit is left alone and told. `appMcp(...).wiring` gives `appAssistant` the same actions and the same team as door B.
+- Updated dependencies [6467a2e]
+- Updated dependencies [d20fa59]
+- Updated dependencies [cba3d90]
+  - @solobrand/actions@0.2.6
+  - @solobrand/platform@0.2.6
+  - @solobrand/generator@0.2.6
+  - @solobrand/auth@0.2.6
+  - @solobrand/core@0.2.6
+  - @solobrand/db@0.2.6
+  - @solobrand/http@0.2.6
+
 ## 0.2.5
 
 ### Patch Changes

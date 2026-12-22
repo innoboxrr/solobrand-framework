@@ -1,5 +1,19 @@
 # @solobrand/actions
 
+## 0.2.6
+
+### Patch Changes
+
+- 6467a2e: Automations inside the app: "when this happens, run that action", made on its screens by whoever manages it (`<Automations />` and `@solobrand/actions/automations`). They run as the person who made them, through the same gates, audit and credit caps as every other surface. Only actions declared `autonomy: auto` run alone; any other change waits for that person's click. New apps are born with the page mounted. `sb upgrade` mounts it in an existing app too. `platformProvider` now also tells the app of each event it emits (`platform.event_emitted` on `app.events`), and `runPluginTasks` of each cron tick (`schedule.tick`).
+- Updated dependencies [6467a2e]
+- Updated dependencies [d20fa59]
+  - @solobrand/platform@0.2.6
+  - @solobrand/auth@0.2.6
+  - @solobrand/core@0.2.6
+  - @solobrand/db@0.2.6
+  - @solobrand/http@0.2.6
+  - @solobrand/validation@0.2.6
+
 ## 0.2.5
 
 ### Patch Changes
