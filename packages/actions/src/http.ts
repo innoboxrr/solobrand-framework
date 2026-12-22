@@ -278,7 +278,13 @@ export function screenAction(
     // A binary action (P26-22-P6): the body is the file, read with its cap enforced while reading;
     // its other fields come in the query string. Anything else: JSON (or the query for GET/DELETE).
     let file: ActionFile | null = null;
+    const who = await principal(ctx);
     if (binary !== null && fileField !== undefined) {
+      // Nobody signed in: the runner answers 401 before a byte of the body is read (SB·6).
+      if (who.kind === 'guest') {
+        void ctx.request.body?.cancel().catch(() => undefined);
+        return actionResponse(await runner.run(id, {}, { principal: who, surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) }));
+      }
       const read = await readActionFile(ctx, binary.max_bytes);
       if (read === 'too_large') return tooLargeResponse(localeOfRequest(ctx.request), fileField, binary.max_bytes);
       file = read;
@@ -296,7 +302,7 @@ export function screenAction(
     if (fileField !== undefined && file !== null && !fromPath.has(fileField)) Object.defineProperty(input, fileField, { value: file, enumerable: true });
     const cookies: QueuedCookie[] = [];
     const result = await runner.run(id, input, {
-      principal: await principal(ctx),
+      principal: who,
       surface: 'ui',
       context: ctx,
       locale: localeOfRequest(ctx.request),

@@ -84,6 +84,7 @@ export const actionsMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'actions.spec.binary_ui': 'A binary action runs only on the app\'s screens: surfaces ["ui"].',
     'actions.spec.binary_route': 'A binary action\'s route is a POST or a PUT.',
     'actions.spec.binary_body_limit': 'A binary action takes its route\'s cap from binary.max_bytes: leave body_limit out.',
+    'actions.spec.binary_public': 'A binary action is never public: an anonymous upload is refused.',
     'actions.spec.binary_secret': 'Field "{field}": a binary action\'s other fields travel in the query string, which logs keep; none may be secret.',
   },
   es: {
@@ -170,6 +171,7 @@ export const actionsMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'actions.spec.binary_ui': 'Una acción binaria sólo corre en las pantallas de la app: surfaces ["ui"].',
     'actions.spec.binary_route': 'La ruta de una acción binaria es un POST o un PUT.',
     'actions.spec.binary_body_limit': 'Una acción binaria toma el tope de su ruta de binary.max_bytes: no pongas body_limit.',
+    'actions.spec.binary_public': 'Una acción binaria nunca es pública: no se acepta una subida anónima.',
     'actions.spec.binary_secret': 'Campo «{field}»: los demás campos de una acción binaria van en la consulta, que queda en los logs; ninguno puede ser secret.',
   },
 };
