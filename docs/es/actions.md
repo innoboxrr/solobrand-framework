@@ -365,8 +365,9 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 
 **`sb upgrade` a 0.2.6 cablea lo demás** en una app que ya tiene las puertas: el OAuth de la puerta B, el asistente
 (rutas, interruptor y botón en el panel) y las automatizaciones (proveedor, página y enlace del menú), administradas por
-quien tu `pluginsProvider` diga. Nada queda encendido: OAuth va con el interruptor de la puerta B y el asistente con el
-suyo. Lo que no tenga la forma que escribe `sb new` se deja como está, y la salida dice qué agregar a mano. Después:
+quien tu `pluginsProvider` diga. Nada se enciende solo, pero OAuth va con el interruptor de la puerta B: **si ya está
+encendida, al subir también se podrá conectar iniciando sesión, no sólo con llave**. El asistente tiene su propio
+interruptor. Lo que no tenga la forma que escribe `sb new` se deja como está, y la salida dice qué agregar a mano. Después:
 
 - Revisa el equipo del asistente: usa el mismo `member` que la puerta B (`appAssistant(doorB.wiring)`).
 - El asistente para compradores no se monta solo: pon `<Assistant audience="buyer" />` en tu tienda.

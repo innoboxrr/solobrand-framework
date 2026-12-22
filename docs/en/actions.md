@@ -368,7 +368,8 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 
 **`sb upgrade` to 0.2.6 wires the rest** in an app that already has the doors: door B's OAuth, the assistant (routes,
 switch and button on the panel) and the automations (provider, page and menu link), managed by whoever your
-`pluginsProvider` says. Nothing is left on: OAuth goes with door B's switch and the assistant with its own. What does not
+`pluginsProvider` says. Nothing turns on by itself, but OAuth goes with door B's switch: **if it is already on, after
+upgrading people can also connect by signing in, not only with a key**. The assistant has a switch of its own. What does not
 have the shape `sb new` writes is left as it is, and the output says what to add by hand. Afterwards:
 
 - Check the assistant's team: it uses the same `member` as door B (`appAssistant(doorB.wiring)`).

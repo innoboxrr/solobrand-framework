@@ -244,7 +244,7 @@ export default async function (api) {
     if (added.length > 0 && declared !== null) {
       await api.write(DOORS, source);
       if (declared.text !== null) await api.write('app.json', declared.text);
-      if (added.includes('oauth')) api.log(`${DOORS}: door B takes a person's sign-in (OAuth) besides API tokens; it stays as its owner has it switched`);
+      if (added.includes('oauth')) api.log(`${DOORS}: door B stays as its owner has it switched; if it is already on, people can now also connect by signing in (OAuth), not only with a key`);
       if (added.includes('assistant')) api.log(`${DOORS}: the assistant, switched off until the owner turns it on in SoloBrand's console`);
     }
     for (const part of missing) api.log(`${DOORS}: not the shape sb new wrote; add ${part === 'oauth' ? "door B's OAuth" : 'the assistant'} by hand ${DOCS}`);
