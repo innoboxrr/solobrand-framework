@@ -76,6 +76,7 @@ export function declare(id: string, spec: ActionSpec, plugin: string | null = nu
     events: spec.events ?? null,
     money: spec.money === true,
     status: spec.status ?? 200,
+    middleware: spec.middleware ?? [],
     plugin,
   });
 }
@@ -168,10 +169,14 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
   const events = spec['events'];
   if (events !== undefined && !(typeof events === 'string' && DOTTED.test(events))) issues.push(issue(at('events'), 'actions.spec.events'));
   const status = spec['status'];
-  if (status !== undefined && status !== 200 && status !== 201 && status !== 202) issues.push(issue(at('status'), 'actions.spec.status'));
+  if (status !== undefined && status !== 200 && status !== 201 && status !== 202 && status !== 204) issues.push(issue(at('status'), 'actions.spec.status'));
+  const middleware = spec['middleware'];
+  if (middleware !== undefined && !(Array.isArray(middleware) && middleware.length <= 8 && new Set(middleware).size === middleware.length && middleware.every((m) => typeof m === 'string' && /^[a-z][a-z0-9._:-]{0,63}$/.test(m)))) {
+    issues.push(issue(at('middleware'), 'actions.spec.middleware'));
+  }
 
   for (const k of Object.keys(spec)) {
-    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status'].includes(k)) {
+    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware'].includes(k)) {
       issues.push(issue(at(k), 'actions.spec.unknown_key', { key: k }));
     }
   }

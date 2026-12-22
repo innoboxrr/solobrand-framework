@@ -679,3 +679,18 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   en una app en 0.2.x (`frameworkFits`). Una línea que cambie el contrato simplemente no se lista. A cambio, un
   plugin que **declara** `actions` no puede admitir 0.1 (`plugins.manifest.actions_framework`).
 - `pluginsMessages` trae los textos de `actions.spec.*`: `sb verify --plugins` ya no muestra claves crudas.
+
+### 0.2.3 · más de P6 (las tres consolas que migran sb-app-9) — A1, A4
+
+- **A1 · textos de la app.** `requestRunnerOptions` pasa `translate` con el traductor de la app (sus textos y los de
+  sus plugins). El runner usa lo que el traductor conoce y, si devuelve la clave tal cual, cae a los textos propios y
+  a los de validación. Así un 409 conserva «El pedido no puede pasar a ese estado.», no su clave. Los textos de
+  quién-puede y de no-existe siguen siendo genéricos (SB·6b).
+- **A1 · `status` 204**: un éxito sin cuerpo (un DELETE que respondía 204 lo sigue haciendo).
+- **A1 · campos en camelCase**: un nombre de campo empieza con minúscula y lleva letras, dígitos y `_`
+  (`priceCents`, `product_id`); igual en los parámetros con nombre de la ruta.
+- **A1/A4 · `middleware`**: lista (hasta 8, sin repetir) de middleware con nombre de la app que corre también la ruta
+  de pantalla de la acción, después de la puerta del plugin y con la sesión de siempre (p. ej. `public-form`, un
+  límite por IP). Sólo en la pantalla; el MCP y la puerta A tienen sus propios límites. Fuera del catálogo `actions@1`.
+- **A4 · comprador primero en una acción de comprador**: su ruta vive en `/api/buyer`, así que el comprador de la
+  petición es quien llama aunque haya una sesión del equipo abierta en el mismo navegador.

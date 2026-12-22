@@ -62,7 +62,7 @@ export type FieldParse = { readonly ok: true; readonly field: ActionField } | { 
 /** Parses one field; every problem is returned, none thrown. */
 export function parseActionField(name: string, spec: string): FieldParse {
   const issues: FieldIssue[] = [];
-  if (!/^[a-z][a-z0-9_]*$/.test(name)) issues.push({ key: 'actions.spec.field_name', params: { field: name } });
+  if (!/^[a-z][a-zA-Z0-9_]*$/.test(name)) issues.push({ key: 'actions.spec.field_name', params: { field: name } });
   const [head = '', ...mods] = spec.split('|').map((s) => s.trim());
   const colon = head.indexOf(':');
   const type = colon === -1 ? head : head.slice(0, colon);
