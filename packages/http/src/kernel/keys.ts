@@ -15,6 +15,8 @@ export interface RouteInfo {
   readonly name: string | null;
   readonly pattern: string;
   readonly method: Method;
+  /** The named middleware the route runs (its groups' first), as written: `auth`, `scope:orders:read`… */
+  readonly middleware: readonly string[];
 }
 
 export interface ThrottleInfo {

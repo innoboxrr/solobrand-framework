@@ -32,6 +32,8 @@ function kernel(withHook: boolean) {
         authRoutes(router);
         router.group({ prefix: '/api', middleware: ['auth'] }, (r) => {
           r.get('/whoami', (ctx) => respond({ id: ctx.user?.id ?? null, via: ctx.user?.via ?? null }));
+          // A route that takes keys says so (P26-22-F2): a plain \`auth\` route refuses them.
+          r.get('/whoami-key', (ctx) => respond({ id: ctx.user?.id ?? null, via: ctx.user?.via ?? null })).middleware('auth:token');
           r.post('/notes', (ctx) => respond({ by: ctx.user?.id ?? null }, 201));
         });
       },
@@ -88,7 +90,8 @@ describe('createTestApp end to end (real core/http/db/auth)', () => {
     const user = await users.create(t.db);
     await assertJsonPath(await t.actingAs(user).request('/api/whoami'), 'data', { id: user.id, via: 'session' });
     assertStatus(await t.request('/api/notes', { method: 'POST' }), 201);
-    await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami'), 'data.via', 'token');
+    await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami-key'), 'data.via', 'token');
+    assertStatus(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami'), 403);
   });
 
   it('actingAs() works with NO testPrincipalMiddleware in global: the real guards read the hook', async () => {
@@ -97,7 +100,7 @@ describe('createTestApp end to end (real core/http/db/auth)', () => {
     const user = await users.create(t.db);
     await assertJsonPath(await t.actingAs(user).request('/api/whoami'), 'data', { id: user.id, via: 'session' });
     assertStatus(await t.request('/api/notes', { method: 'POST' }), 201);
-    await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami'), 'data', { id: user.id, via: 'token' });
+    await assertJsonPath(await t.actingAs(user, { via: 'token', scopes: [] }).request('/api/whoami-key'), 'data', { id: user.id, via: 'token' });
     assertStatus(await t.anotherClient().request('/api/whoami'), 401);
   });
 

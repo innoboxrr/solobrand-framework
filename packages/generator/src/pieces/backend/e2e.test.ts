@@ -67,7 +67,9 @@ import { createKernel } from '@solobrand/http';
 
 export function actionRoutes(router: Router): void {
   registerRoutes(router);
-  router.group({ middleware: ['auth'] }, (r) => {
+  // A stand-in for the app's MCP (sessions and keys alike): a key only enters a route that names a
+  // scope (P26-22-F2), so this one names the fixture's; the runner still checks each action's own.
+  router.group({ middleware: ['auth', 'scope:dining_tables:write'] }, (r) => {
     r.post('/__actions/:action', async (ctx) => {
       const body = await ctx.body();
       const surface = body['surface'] as ActionSurface;
@@ -241,7 +243,8 @@ describe('app.json actions (M6): a generated contract, the app\\'s code in hueco
     const client = t.anotherClient();
     const res = await client.request('/api/bookings/' + id + '/confirm', { method: 'POST', json: {}, headers: { Authorization: 'Bearer ' + token } });
     expect(res.status).toBe(403);
-    expect((await res.json<{ code: string }>()).code).toBe('surface_off');
+    // Refused before the runner since P26-22-F2: a plain \`auth\` route takes no key (it was surface_off).
+    expect((await res.json<{ message: string }>()).message).toMatch(/scope/);
     const viaMcp = await client.request('/__actions/bookings.confirm_booking', { method: 'POST', json: { surface: 'mcp', input: { id } }, headers: { Authorization: 'Bearer ' + token } });
     expect((await viaMcp.json<{ error: { code: string } }>()).error.code).toBe('key_scope');
   });

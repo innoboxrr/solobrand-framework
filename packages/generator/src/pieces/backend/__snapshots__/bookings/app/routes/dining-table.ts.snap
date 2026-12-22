@@ -9,7 +9,7 @@ export function diningTableRoutes(router: Router): void {
   router.group({ prefix: '/api' }, (r) => {
     r.resource('dining-tables', { index: IndexDiningTableRequest, show: ShowDiningTableRequest });
   });
-  router.group({ prefix: '/api', middleware: ['auth'] }, (r) => {
+  router.group({ prefix: '/api', middleware: ['auth', 'scope:dining_tables:write'] }, (r) => {
     r.resource('dining-tables', { store: StoreDiningTableRequest, update: UpdateDiningTableRequest });
   });
 }
