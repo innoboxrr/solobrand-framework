@@ -212,6 +212,9 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
 
 type WriteLock = Pick<Judge, 't' | 'path' | 'source' | 'report' | 'writesAllowed' | 'writesSeen'> & { readonly imports: ReturnType<typeof importsOf> };
 
+/** Write routes seen as the adapter of an action (`screenAction(…)`): an exemption for one is stale (0.2.8). */
+const actionWrites = new WeakMap<Set<string>, Set<string>>();
+
 /** M8, one route: `r.post('/x', h)` is an action adapter, exempt, or baselined; a path it cannot read never is. */
 function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports }: WriteLock, node: ts.CallExpression, method: string): void {
   if (!WRITE_VERBS.has(method) || node.arguments.length < 2) return;
@@ -223,6 +226,11 @@ function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports
   }
   const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
   writesSeen.add(route);
+  if (isActionAdapter(t, node.arguments[1], imports)) {
+    const adapters = actionWrites.get(writesSeen) ?? new Set<string>();
+    adapters.add(route);
+    actionWrites.set(writesSeen, adapters);
+  }
   if (!isActionAdapter(t, node.arguments[1], imports) && !writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
 }
 
@@ -542,14 +550,21 @@ async function checkWorker(t: Ts, fs: FileSystem, root: string, report: (f: Chec
   for (const config of ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml']) {
     const raw = await fs.read(joinPath(root, config));
     if (raw === null) continue;
-    let main: unknown;
-    if (config.endsWith('.toml')) main = /^\s*main\s*=\s*["']([^"']+)["']/m.exec(raw)?.[1];
-    else {
+    // Every `main`, the top one and each environment's (`env.<x>.main`, `[env.x] main`): one that is
+    // not src/worker.ts, or a file this cannot read, fails.
+    const mains: unknown[] = [];
+    if (config.endsWith('.toml')) {
+      for (const m of raw.matchAll(/^\s*main\s*=\s*(.*)$/gm)) mains.push(/^["']([^"']+)["']\s*(?:#.*)?$/.exec((m[1] ?? '').trim())?.[1] ?? null);
+    } else {
       const parsed = t.parseConfigFileTextToJson(config, raw);
-      main = parsed.error === undefined && typeof parsed.config === 'object' && parsed.config !== null ? (parsed.config as { main?: unknown }).main : null;
-      if (parsed.error !== undefined) main = null;
+      const cfg = parsed.error === undefined && typeof parsed.config === 'object' && parsed.config !== null ? (parsed.config as { main?: unknown; env?: unknown }) : null;
+      if (cfg === null) mains.push(null);
+      else {
+        if ('main' in cfg) mains.push(cfg.main);
+        if (typeof cfg.env === 'object' && cfg.env !== null) for (const e of Object.values(cfg.env as Record<string, unknown>)) if (typeof e === 'object' && e !== null && 'main' in e) mains.push((e as { main?: unknown }).main);
+      }
     }
-    if (main !== undefined && (typeof main !== 'string' || main.replace(/^\.\//, '') !== WORKER_PATH)) {
+    if (mains.some((main) => typeof main !== 'string' || main.replace(/^\.\//, '') !== WORKER_PATH)) {
       report(finding('write_route_not_action', config, 'generator.finding.worker_not_delegating'));
     }
   }
@@ -857,6 +872,15 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       if (text === null) continue;
       const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path));
       checkPluginRoutes({ t, path, source, models, report: (f) => out.push(f), all: true, publicRoutes, publicRequests, writesAllowed, writesSeen });
+    }
+  }
+  // An exemption for a route that is gone, or that is an action, would exempt in silence a new route
+  // of that name (0.2.8, SB·6): refused.
+  if (strictAll) {
+    const actionRoutes = new Set([...(actionWrites.get(writesSeen) ?? []), ...Object.values(spec.actions ?? {}).flatMap((a) => (a.route === undefined ? [] : [a.route]))]);
+    for (const route of Object.keys(spec.actions_exempt ?? {})) {
+      if (actionRoutes.has(route)) out.push(finding('write_route_not_action', 'app.json', 'generator.finding.exempt_is_action', { route }));
+      else if (!writesSeen.has(route)) out.push(finding('write_route_not_action', 'app.json', 'generator.finding.exempt_stale', { route }));
     }
   }
   // A baseline entry whose route is gone would reopen that route for a new handler: say so.

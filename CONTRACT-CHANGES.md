@@ -12,7 +12,9 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   `app.json` válido dice que el paso no vuelve a correr. `--strict` exige que `src/worker.ts` sólo delegue en el
   kernel (`generator.finding.worker_not_delegating`), con un `page` previo admitido sólo si su primera sentencia sale
   para todo lo que no es GET/HEAD; `routes: fn` de un módulo se lee donde está `fn` si toma `router: Router`;
-  `undone_by` de plugin exige el mismo `who` (`generator.spec.action_undo_who`).
+  `undone_by` de plugin exige el mismo `who` (`generator.spec.action_undo_who`). Todo `main` de wrangler (también
+  `env.<x>.main`) es `src/worker.ts`. Una entrada de `actions_exempt` que no nombra una ruta montada, o que nombra la de
+  una acción, falla en `--strict` (`exempt_stale`, `exempt_is_action`) y en la prueba de contrato generada.
 - **Por qué**: notas de SB·6 a 0.2.7 (rutas en archivos JS sin leer; rutas del registro del kernel que la
   prueba no monta; mensaje que prometía un reintento que no existe) y `store.import_products` de sb-app-9, que
   se deshace con `catalog.delete_product`.
