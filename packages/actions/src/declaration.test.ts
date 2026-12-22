@@ -94,6 +94,14 @@ describe('declarationProblems', () => {
 });
 
 describe('declare', () => {
+  it('status: the screen route answers a success with it (200 by default; 201 or 202 if declared)', () => {
+    const base: ActionSpec = { label: { es: 'Crear', en: 'Create' }, who: { user: true }, risk: 'confirm', undone_by: 'irreversible' };
+    expect(declare('notes.create_note', base).status).toBe(200);
+    expect(declare('notes.create_note', { ...base, status: 201 }).status).toBe(201);
+    expect(declarationProblems('notes.create_note', { ...base, status: 201 })).toEqual([]);
+    expect(declarationProblems('notes.create_note', { ...base, status: 204 } as unknown as ActionSpec).map((p) => p.key)).toEqual(['actions.spec.status']);
+  });
+
   it('applies the defaults of the design', () => {
     const list = declare('bookings.list_bookings', { label: { es: 'a', en: 'a' }, who: { scope: 'bookings:read' }, risk: 'safe', undone_by: 'nothing', route: 'GET /api/bookings' });
     expect(list).toMatchObject({ kind: 'read', autonomy: 'auto', credits: 'none', services: [], record: null, output: null, plugin: null });

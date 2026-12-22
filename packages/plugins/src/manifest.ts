@@ -6,7 +6,7 @@
 import { declarationProblems, ACTION_ID, UNDONE_IRREVERSIBLE, UNDONE_NOTHING, type ActionSpec } from '@solobrand/actions';
 import { z } from 'zod';
 import { isHostPart } from './host.js';
-import { isRange, isVersion } from './semver.js';
+import { isRange, isVersion, satisfies } from './semver.js';
 
 export const PLUGIN_SCHEMA_URL = 'https://solobrand.ai/schemas/plugin@1.json';
 export const THEME_SCHEMA_URL = 'https://solobrand.ai/schemas/theme@1.json';
@@ -204,8 +204,10 @@ const under = (path: string, prefix: string): boolean => path === prefix || path
  * it declares, services it declares, an event it emits, an undo among its own actions, and a route
  * that the provider can actually serve to the `who` it declares.
  */
-export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions' | 'services' | 'events'> & { readonly actions: Readonly<Record<string, unknown>> }): ManifestIssue[] {
+export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions' | 'services' | 'events'> & { readonly framework?: string; readonly actions: Readonly<Record<string, unknown>> }): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
+  // Actions exist since 0.2: a plugin that declares them cannot also promise to run on 0.1.
+  if (m.framework !== undefined && Object.keys(m.actions).length > 0 && satisfies('0.1.71', m.framework)) issues.push({ path: 'framework', key: 'plugins.manifest.actions_framework', params: { id: m.id, range: m.framework } });
   const module = pluginTablePrefix(m.id);
   const routes = new Map<string, string>();
   for (const [action, raw] of Object.entries(m.actions)) {
@@ -241,9 +243,11 @@ export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions
     if (isPublic !== under(path, OPEN_PUBLIC)) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_public', params: { action, route: spec.route } });
     const isBuyer = spec.who.buyer === true && !isPublic;
     if (isBuyer !== under(path, OPEN_BUYER)) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_buyer', params: { action, route: spec.route } });
-    // The input is the body or the query; the route's only param is the record's `:id` (screenAction).
+    // The record is `:id`; any other param of the path is an input field the action declares (screenAction
+    // passes it as input, over the body's), so the runner validates it like the rest of the input.
     const params = path.split('/').filter((seg) => seg.startsWith(':') && seg !== ':id');
-    if (params.length > 0) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_params', params: { action, route: spec.route, param: params.join(', ') } });
+    const loose = params.filter((seg) => !/^:[a-z][a-z0-9_]*$/.test(seg) || spec.input?.[seg.slice(1)] === undefined);
+    if (loose.length > 0) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_params', params: { action, route: spec.route, param: loose.join(', ') } });
     // The record is the route's `:id`: a record action without it could never find its row.
     if (spec.record !== undefined && !path.split('/').includes(':id')) issues.push({ path: at('route'), key: 'plugins.manifest.action_route_record', params: { action, route: spec.route } });
     const seen = routes.get(`${method} ${path}`);

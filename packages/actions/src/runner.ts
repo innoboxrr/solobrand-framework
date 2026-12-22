@@ -353,7 +353,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
             options.onError?.(error, decl.id);
           }
         }
-        const final = await finish({ ok: true, status: 200, data }, { input, output: data, previous });
+        const final = await finish({ ok: true, status: decl.status, data }, { input, output: data, previous });
         if (store && idemKey !== undefined) {
           // What is kept never carries a secret: a replay shows them redacted (they were delivered once).
           await store.put(decl.id, who, idemKey, { fingerprint, result: redact(final, secrets) as ActionResult }, now());

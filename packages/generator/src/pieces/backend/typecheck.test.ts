@@ -45,7 +45,7 @@ export function sentinel(t: Blueprint, gate: Gate): void {
 /** What every app has even without plugins (the template's composition): the contract test reads it. */
 const PLUGINS_COMPOSITION = `import { definePlugins } from '@solobrand/plugins';
 export const plugins = definePlugins({
-  context: { app: 'bookings', appVersion: '0.1.0', framework: '0.1.71', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
+  context: { app: 'bookings', appVersion: '0.1.0', framework: '0.2.1', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
   plugins: [],
   themes: [],
 });

@@ -75,6 +75,7 @@ export function declare(id: string, spec: ActionSpec, plugin: string | null = nu
     route: spec.route ?? null,
     events: spec.events ?? null,
     money: spec.money === true,
+    status: spec.status ?? 200,
     plugin,
   });
 }
@@ -166,9 +167,11 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
   if (route !== undefined && !(typeof route === 'string' && ROUTE.test(route))) issues.push(issue(at('route'), 'actions.spec.route'));
   const events = spec['events'];
   if (events !== undefined && !(typeof events === 'string' && DOTTED.test(events))) issues.push(issue(at('events'), 'actions.spec.events'));
+  const status = spec['status'];
+  if (status !== undefined && status !== 200 && status !== 201 && status !== 202) issues.push(issue(at('status'), 'actions.spec.status'));
 
   for (const k of Object.keys(spec)) {
-    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money'].includes(k)) {
+    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status'].includes(k)) {
       issues.push(issue(at(k), 'actions.spec.unknown_key', { key: k }));
     }
   }

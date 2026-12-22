@@ -14,7 +14,10 @@ import { pluginActionActive, pluginActionRoute } from './actions.js';
 import { defineAppPlugin, definePlugins, pluginAction, type AppPluginEntry, type PluginSet } from './compose.js';
 import { parsePluginManifest, type PluginManifest } from './manifest.js';
 import { pluginsProvider, pluginsToken } from './provider.js';
-import { plugin } from './resolve.test.js';
+import { plugin as basePlugin } from './resolve.test.js';
+
+/** A plugin of these tests: they declare actions, which exist since 0.2 (plugin.json `framework`). */
+const plugin: typeof basePlugin = (id, patch = {}) => basePlugin(id, { framework: '^0.2', ...patch });
 
 const ORDERS = 'solobrand.ecommerce.orders';
 const COUPONS = 'solobrand.ecommerce.coupons';
@@ -142,7 +145,7 @@ function storeEntries(): { orders: AppPluginEntry; coupons: AppPluginEntry; stat
   return { orders, coupons, state };
 }
 
-const context = { app: 'ecommerce', appVersion: '1.0.0', framework: '0.1.4' };
+const context = { app: 'ecommerce', appVersion: '1.0.0', framework: '0.2.1' };
 
 // ── plugin.json → actions ─────────────────────────────────────────────
 
@@ -202,7 +205,13 @@ describe('plugin.json → actions (A4)', () => {
     expect(at('POST /api/buyer/coupons')).toEqual(['plugins.manifest.action_route_buyer actions.coupons.create_coupon.route']);
     expect(at('POST /api/coupons', { who: { buyer: true } })).toEqual(['plugins.manifest.action_route_buyer actions.coupons.create_coupon.route']);
     expect(at('POST /api/buyer/coupons', { who: { buyer: true } })).toEqual([]);
-    expect(at('POST /api/coupons/:code/redeem')).toEqual(['plugins.manifest.action_route_params actions.coupons.create_coupon.route']);
+    // Besides the record's :id, a path param is an input field the action declares (`code` is): undeclared or odd names are refused.
+    expect(at('POST /api/coupons/:code/redeem')).toEqual([]);
+    expect(at('POST /api/coupons/:coupon/redeem')).toEqual(['plugins.manifest.action_route_params actions.coupons.create_coupon.route']);
+    expect(at('POST /api/coupons/:Code/redeem', { input: { Code: 'string' } })).toEqual(['actions.spec.field_name actions.coupons.create_coupon.input.Code']);
+    // Actions exist since 0.2: a plugin that declares them cannot admit 0.1.
+    expect(issuesOf(basePlugin(COUPONS, { framework: '^0.1', permissions: ['coupons.manage'], actions: { 'coupons.create_coupon': createCoupon, 'coupons.archive_coupon': archiveCoupon } }))).toEqual(['plugins.manifest.actions_framework framework']);
+    expect(issuesOf(basePlugin(COUPONS, { framework: '>=0.1.13 <1', permissions: ['coupons.manage'], actions: { 'coupons.create_coupon': createCoupon, 'coupons.archive_coupon': archiveCoupon } }))).toEqual(['plugins.manifest.actions_framework framework']);
     expect(at('POST /api/coupons/archive', { record: 'Coupon' })).toEqual(['plugins.manifest.action_route_record actions.coupons.create_coupon.route']);
     const twice = plugin(COUPONS, { permissions: ['coupons.manage'], actions: { 'coupons.create_coupon': createCoupon, 'coupons.archive_coupon': { ...archiveCoupon, route: 'POST /api/coupons' } } });
     expect(issuesOf(twice)).toEqual(['plugins.manifest.action_route_record actions.coupons.archive_coupon.route', 'plugins.manifest.action_route_duplicate actions.coupons.archive_coupon.route']);

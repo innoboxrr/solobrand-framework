@@ -23,7 +23,7 @@ export {
   type PluginManifest,
   type ThemeManifest,
 } from './manifest.js';
-export { resolvePlugins, type ResolveContext, type Resolution } from './resolve.js';
+export { frameworkFits, PLUGIN_CONTRACT_SAME_AS, resolvePlugins, type ResolveContext, type Resolution } from './resolve.js';
 export { satisfies, isRange, isVersion, parseVersion, compareVersions, type Version } from './semver.js';
 export { createSecretBox, isStrongAppKey, type SecretBox } from './secrets.js';
 export { createPluginRegistry, createPluginStatesTable, PLUGIN_FREE_SERVICES, STATES_TABLE, type PluginRegistry, type PluginState, type PluginSettingsView, type RegistryOptions, type LinkedServices, type ServiceQuota } from './registry.js';

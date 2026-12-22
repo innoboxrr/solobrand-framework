@@ -663,3 +663,19 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   existentes cuando la línea es la que escribió `sb new` (si no, lo avisa).
 - Una app existente no recibe las puertas con `sb upgrade`: se montan a mano siguiendo la doc (M13), porque su
   `app/kernel.ts` es suyo.
+
+### 0.2.2 · lo que dejó ver la migración de sb-app-9 (P6) — A1, A2, A4
+
+- **A1/A4 · parámetros con nombre en la ruta de una acción.** Además del `:id` del registro, la ruta puede llevar
+  otros parámetros (`PUT /api/catalog/products/:id/variants/:variant`), si cada uno es un campo que la acción
+  declara en `input` (nombre en minúsculas). `screenAction` los pasa como entrada **por encima** del cuerpo o la
+  consulta: lo que nombra la ruta es lo que corre. `app.json` (`generator.spec.action_route_params`) y
+  `plugin.json` (`plugins.manifest.action_route_params`) aplican la misma regla. Antes, sólo `:id`.
+- **A1 · `status` declarado.** `ActionSpec.status` (200 por omisión, 201 o 202): con eso responde un éxito en su
+  ruta de pantalla, así una ruta que hoy da 201 lo sigue dando. No entra en el catálogo `actions@1`
+  (`SolobrandCatalogEntry` lo omite): es cosa de la pantalla de la app.
+- **A4 · compatibilidad 0.x de los plugins.** `PLUGIN_CONTRACT_SAME_AS = { '0.2': '0.1.71' }`: el contrato de
+  plugins de 0.2 es el de 0.1.71, sin cambios (`actions` es opcional). Un plugin con `"framework": "^0.1.13"` cabe
+  en una app en 0.2.x (`frameworkFits`). Una línea que cambie el contrato simplemente no se lista. A cambio, un
+  plugin que **declara** `actions` no puede admitir 0.1 (`plugins.manifest.actions_framework`).
+- `pluginsMessages` trae los textos de `actions.spec.*`: `sb verify --plugins` ya no muestra claves crudas.

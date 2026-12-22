@@ -4,7 +4,7 @@
  * again at boot, so a broken set fails early in both places with the same keys.
  */
 import type { ManifestIssue, PluginManifest, ThemeManifest } from './manifest.js';
-import { satisfies } from './semver.js';
+import { parseVersion, satisfies } from './semver.js';
 
 export interface ResolveContext {
   /** The app's name (`app.json` → `app`). */
@@ -26,11 +26,29 @@ export interface Resolution {
   readonly issues: readonly ManifestIssue[];
 }
 
+/**
+ * Framework lines whose plugin contract is an earlier release's, unchanged (additions only): a
+ * plugin written for that release runs as is. 0.2 keeps 0.1.71's — plugin.json `actions` is
+ * optional and nothing a 0.1 plugin uses changed — so `"framework": "^0.1.13"` still fits an app on
+ * 0.2.x instead of breaking every plugin of an app that upgrades. A line that changes the contract
+ * is simply not listed here.
+ */
+export const PLUGIN_CONTRACT_SAME_AS: Readonly<Record<string, string>> = { '0.2': '0.1.71' };
+
+/** Does the installed framework fit a plugin's `framework` range (directly, or through a line that kept the contract)? */
+export function frameworkFits(version: string, range: string): boolean {
+  if (satisfies(version, range)) return true;
+  const v = parseVersion(version);
+  if (v === null || v.pre.length > 0) return false;
+  const same = PLUGIN_CONTRACT_SAME_AS[`${v.major}.${v.minor}`];
+  return same !== undefined && satisfies(same, range);
+}
+
 function fits(m: PluginManifest | ThemeManifest, ctx: ResolveContext, issues: ManifestIssue[]): void {
   const range = m.targets[ctx.app] ?? m.targets['*'];
   if (range === undefined) issues.push({ path: `${m.id}.targets`, key: 'plugins.resolve.wrong_app', params: { id: m.id, app: ctx.app, targets: Object.keys(m.targets).join(', ') } });
   else if (m.targets[ctx.app] !== undefined && !satisfies(ctx.appVersion, range)) issues.push({ path: `${m.id}.targets.${ctx.app}`, key: 'plugins.resolve.app_version', params: { id: m.id, range, version: ctx.appVersion } });
-  if (!satisfies(ctx.framework, m.framework)) issues.push({ path: `${m.id}.framework`, key: 'plugins.resolve.framework_version', params: { id: m.id, range: m.framework, version: ctx.framework } });
+  if (!frameworkFits(ctx.framework, m.framework)) issues.push({ path: `${m.id}.framework`, key: 'plugins.resolve.framework_version', params: { id: m.id, range: m.framework, version: ctx.framework } });
 }
 
 export function resolvePlugins(plugins: readonly PluginManifest[], themes: readonly ThemeManifest[], ctx: ResolveContext): Resolution {
