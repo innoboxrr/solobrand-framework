@@ -78,6 +78,7 @@
       "0.2.7": "./codemods/0.2.7-app-routes.mjs",
       "0.2.9": "./codemods/0.2.9-storage.mjs",
       "0.2.14": "./codemods/0.2.14-scopes.mjs",
+    "0.2.15": "./codemods/0.2.15-clean-branches.mjs",
       "0.2.11": "./codemods/0.2.9-storage.mjs"
     }
   }
