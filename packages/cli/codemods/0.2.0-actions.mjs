@@ -43,7 +43,10 @@ export function baselineInFreshProcess(input) {
     input: JSON.stringify(input),
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    // A huge tree or a hang must not leave `sb upgrade` waiting forever (SB·6): it fails, untouched.
+    timeout: 60_000,
   });
+  if (r.error?.code === 'ETIMEDOUT') throw new Error('the baseline took more than 60 s; nothing was written');
   if (r.status !== 0) throw new Error(`the baseline could not be computed: ${(r.stderr || r.error?.message || '').trim().split('\n').slice(-3).join(' ')}`);
   return JSON.parse(r.stdout);
 }
