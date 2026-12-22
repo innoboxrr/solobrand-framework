@@ -57,8 +57,8 @@ export function wireProvider(source) {
   return out;
 }
 
-/** app.json with `"storage": { "public": [] }` before `models` (or at the end), or null when it has one. */
-export function addEmptyStorage(text) {
+/** app.json with `"storage": { "public": [...] }` before `actions_exempt` or `models`, or null when it has one. */
+export function addStorage(text, prefixes) {
   let parsed;
   try {
     parsed = JSON.parse(text);
@@ -66,10 +66,43 @@ export function addEmptyStorage(text) {
     return null;
   }
   if (parsed === null || typeof parsed !== 'object' || 'storage' in parsed) return null;
-  const block = '  "storage": {\n    "public": []\n  },\n';
+  const block = `  "storage": {\n    "public": [${prefixes.map((p) => JSON.stringify(p)).join(', ')}]\n  },\n`;
   for (const key of ['"actions_exempt"', '"models"']) {
     const at = text.indexOf(`\n  ${key}:`);
     if (at !== -1) return `${text.slice(0, at + 1)}${block}${text.slice(at + 1)}`;
+  }
+  return null;
+}
+
+/** The empty list: nothing in the bucket is public. */
+export function addEmptyStorage(text) {
+  return addStorage(text, []);
+}
+
+const count = (text, re) => (text.match(re) ?? []).length;
+
+/**
+ * The prefixes a file of the SITE template serves, recognized by its exact shape (0.2.11, found by
+ * 7.22: every app of that template calls servePublic in these two files), or null when it is not
+ * that file as the template wrote it. Never a guess: only these shapes, each with one servePublic.
+ *   - plugins/solobrand.site.legal/app/legal.ts: `PDF_PREFIX + name`, `const PDF_PREFIX = 'legal/';` → legal/
+ *   - app/http/handlers/site/public.ts (publicMedia): a media row's key, written by mediaKey
+ *     (`site/…`, app/services/site/media.ts), or its variant (`variantKeyFor(db, 'media', …)`,
+ *     `variants/${owner}/…` in app/services/media/variants.ts) → site/, variants/media/
+ */
+export function templatePrefixes(path, text, read) {
+  if (count(text, /\bservePublic\s*\(/g) !== 1) return null;
+  if (path === 'plugins/solobrand.site.legal/app/legal.ts') {
+    return /^const PDF_PREFIX = 'legal\/';$/m.test(text) && /servePublic\(ctx\.request, storageOf\(ctx\), PDF_PREFIX \+ name\)/.test(text) ? ['legal/'] : null;
+  }
+  if (path === 'app/http/handlers/site/public.ts') {
+    const media = read('app/services/site/media.ts');
+    const variants = read('app/services/media/variants.ts');
+    if (media === null || variants === null) return null;
+    const keyLine = /const key = row\.content_type\.startsWith\('image\/'\) \? await variantKeyFor\(db, 'media', Number\(row\.id\), row\.r2_key, ctx\.query[^\n]*\) : row\.r2_key;\n(?:(?![^\n]*\bkey\b)[^\n]*\n){0,3}\s*return servePublic\(ctx\.request, storageOf\(ctx\), key, \{/;
+    const mediaKey = /export function mediaKey\(type: string\): string \{\n[^\n]*\n\s*return `site\/\$\{/;
+    const variantKey = /return `variants\/\$\{owner\}\/\$\{ownerId\}\//;
+    return keyLine.test(text) && mediaKey.test(media) && variantKey.test(variants) && count(media, /\breturn `/g) === 1 ? ['site/', 'variants/media/'] : null;
   }
   return null;
 }
@@ -137,5 +170,19 @@ export default async function (api) {
     }
     return;
   }
-  api.log(`app.json: servePublic is used in ${serving.join(', ')}; declare "storage": { "public": [...] } by hand with the key prefixes it serves, as narrow as possible. sb verify --strict refuses servePublic until then`);
+  // Every file that serves is one of the site template's, as it wrote it: its prefixes, and only those.
+  const texts = {};
+  for (const path of ['app/services/site/media.ts', 'app/services/media/variants.ts', ...serving]) texts[path] = await readOrNull(api, path);
+  const known = serving.map((path) => templatePrefixes(path, texts[path] ?? '', (p) => texts[p] ?? null));
+  if (known.every((k) => k !== null)) {
+    const prefixes = [...new Set(known.flat())].sort();
+    const next = addStorage(specText.replace(/\r\n/g, '\n'), prefixes);
+    if (next !== null) {
+      await api.write('app.json', next);
+      api.log(`app.json: "storage": { "public": ${JSON.stringify(prefixes)} } (what the site template's ${serving.join(', ')} serve)`);
+    }
+    return;
+  }
+  const unknown = serving.filter((_, i) => known[i] === null);
+  api.log(`app.json: servePublic is used in ${unknown.join(', ')}, which is not the site template's shape; declare "storage": { "public": [...] } by hand with every key prefix the app serves, as narrow as possible. sb verify --strict refuses servePublic until then`);
 }

@@ -1,0 +1,421 @@
+/**
+ * Legal (docs/legal.md). Four documents — privacy, cookies, terms, returns — each with a draft the team
+ * edits and numbered published versions (history, restore). The site reads only what is published and
+ * on; the cookie banner and the form notice come from the settings. Every change by the team lands in
+ * legal_changes; each visitor's consent in legal_consents with the cookie policy's version.
+ */
+import type { ActionCall } from '@solobrand/actions';
+import { AppError } from '@solobrand/core';
+import type { Database } from '@solobrand/db';
+import { bodyOf, dbOf, fieldError, nowIso, parseJson } from '@solobrand/host/http';
+import { requireManager } from '@solobrand/host/team';
+import { pluginAction } from '@solobrand/plugins';
+import { respond, type HttpContext } from '@solobrand/http';
+import { servePublic, storageToken, type Storage } from '@solobrand/storage';
+import type { ZodError } from 'zod';
+import {
+  CATEGORIES,
+  DEFAULT_SETTINGS,
+  KINDS,
+  OPTIONAL_CATEGORIES,
+  PATHS,
+  draftSchema,
+  isKind,
+  readSettings,
+  settingsSchema,
+  type Draft,
+  type Kind,
+  type LegalSettings,
+  type PublicDocument,
+  type PublicLegal,
+} from '../shared/model.js';
+
+interface DocRow {
+  readonly id: number;
+  readonly kind: string;
+  readonly enabled: number | boolean;
+  readonly format: string;
+  readonly body_es: string;
+  readonly body_en: string;
+  readonly pdf: string | null;
+  readonly published_version: number | null;
+  readonly updated_by: number | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly [k: string]: unknown;
+}
+
+interface VersionRow {
+  readonly id: number;
+  readonly kind: string;
+  readonly number: number;
+  readonly format: string;
+  readonly body_es: string;
+  readonly body_en: string;
+  readonly pdf: string | null;
+  readonly created_by: number | null;
+  readonly created_at: string;
+  readonly author?: string | null;
+  readonly [k: string]: unknown;
+}
+
+const MAX_PDF = 10 * 1024 * 1024;
+const PDF_PREFIX = 'legal/';
+const truthy = (v: unknown): boolean => v === true || v === 1 || v === '1';
+const actorOf = (ctx: HttpContext): number | null => {
+  const id = (ctx.user as { id?: unknown } | null | undefined)?.id;
+  return typeof id === 'number' ? id : null;
+};
+
+function kindOf(raw: unknown): Kind {
+  if (typeof raw !== 'string' || !isKind(raw)) throw new AppError('not_found');
+  return raw;
+}
+const kindParam = (ctx: HttpContext): Kind => kindOf(ctx.params['kind']);
+
+/** zod's first problem → the app's field error (`errors.<field>`). */
+function zodFail(error: ZodError, prefix: string): never {
+  const issue = error.issues[0];
+  const path = [prefix, ...(issue?.path ?? [])].filter((p) => p !== '').join('.');
+  throw fieldError(path === '' ? 'body' : path, 'legal.errors.invalid');
+}
+
+// ── Reading ─────────────────────────────────────────────────────────
+
+export async function settingsOf(db: Database): Promise<LegalSettings> {
+  const row = await db.first<{ data: string }>('select data from legal_settings order by id asc limit 1');
+  return row === null ? DEFAULT_SETTINGS : readSettings(parseJson<unknown>(row.data, {}));
+}
+
+async function documents(db: Database): Promise<Map<Kind, DocRow>> {
+  const rows = await db.select<DocRow>('select * from legal_documents');
+  return new Map(rows.filter((r) => isKind(r.kind)).map((r) => [r.kind as Kind, r]));
+}
+
+async function version(db: Database, kind: Kind, number: number): Promise<VersionRow | null> {
+  return db.first<VersionRow>('select * from legal_versions where kind = ? and number = ? limit 1', [kind, number]);
+}
+
+/** The published documents that are on: kind → their published version. */
+async function live(db: Database): Promise<Map<Kind, VersionRow>> {
+  const rows = await db.select<VersionRow>(
+    'select v.* from legal_documents d join legal_versions v on v.kind = d.kind and v.number = d.published_version where d.enabled = 1 or d.enabled = true',
+  );
+  return new Map(rows.filter((r) => isKind(r.kind)).map((r) => [r.kind as Kind, r]));
+}
+
+const pdfUrl = (name: string | null): string | null => (name === null ? null : `/api/public/legal/files/${name}`);
+
+// ── Public ──────────────────────────────────────────────────────────
+
+/** GET /api/public/legal — what every page of the site needs: the documents on, the banner, the notice. */
+export async function publicLegal(ctx: HttpContext): Promise<Response> {
+  const db = dbOf(ctx);
+  const [settings, on] = await Promise.all([settingsOf(db), live(db)]);
+  const docs = KINDS.flatMap((kind) => {
+    const v = on.get(kind);
+    return v === undefined ? [] : [{ kind, path: PATHS[kind], version: Number(v.number), updatedAt: v.created_at }];
+  });
+  const c = settings.cookie;
+  const body: PublicLegal = {
+    documents: docs,
+    cookie: c.enabled
+      ? { style: c.style, position: c.position, tone: c.tone, categories: OPTIONAL_CATEGORIES.filter((x) => c.categories.includes(x)), title: c.title, body: c.body, accept: c.accept, reject: c.reject, configure: c.configure, version: Number(on.get('cookies')?.number ?? 0) }
+      : null,
+    notice: settings.notice.enabled ? { text: settings.notice.text } : null,
+  };
+  const res = respond(body);
+  res.headers.set('cache-control', 'public, max-age=0, s-maxage=60');
+  return res;
+}
+
+const toPublic = (kind: Kind, v: VersionRow): PublicDocument => ({
+  kind,
+  format: v.format === 'pdf' ? 'pdf' : 'markdown',
+  body: { es: v.body_es, en: v.body_en },
+  pdfUrl: v.format === 'pdf' ? pdfUrl(v.pdf) : null,
+  version: Number(v.number),
+  updatedAt: v.created_at,
+});
+
+/** GET /api/public/legal/documents/:kind — the published text (404 when off or never published). */
+export async function publicDocument(ctx: HttpContext): Promise<Response> {
+  const kind = kindParam(ctx);
+  const v = (await live(dbOf(ctx))).get(kind);
+  if (v === undefined) throw new AppError('not_found');
+  const res = respond(toPublic(kind, v));
+  res.headers.set('cache-control', 'public, max-age=0, s-maxage=60');
+  return res;
+}
+
+/** GET /api/public/legal/llms.txt — the published documents for language models (Markdown, both languages). */
+export async function llmsTxt(ctx: HttpContext): Promise<Response> {
+  const db = dbOf(ctx);
+  const on = await live(db);
+  const origin = new URL(ctx.request.url).origin;
+  const titles: Record<Kind, string> = { privacy: 'Aviso de privacidad / Privacy notice', cookies: 'Política de cookies / Cookie policy', terms: 'Términos y condiciones / Terms and conditions', returns: 'Política de devoluciones / Returns policy' };
+  const parts = ['# Legal', ''];
+  for (const kind of KINDS) {
+    const v = on.get(kind);
+    if (v === undefined) continue;
+    parts.push(`## ${titles[kind]}`, '', `URL: ${origin}${PATHS[kind]}`, `Version: ${Number(v.number)} · ${v.created_at}`, '');
+    if (v.format === 'pdf') parts.push(`PDF: ${origin}${pdfUrl(v.pdf) ?? ''}`, '');
+    else {
+      if (v.body_es.trim() !== '') parts.push('### Español', '', v.body_es.trim(), '');
+      if (v.body_en.trim() !== '') parts.push('### English', '', v.body_en.trim(), '');
+    }
+  }
+  return new Response(parts.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=0, s-maxage=300' } });
+}
+
+/** GET /api/public/legal/files/:name — an uploaded PDF (only one that some document points at). */
+export async function legalFile(ctx: HttpContext): Promise<Response> {
+  const name = ctx.params['name'] ?? '';
+  if (!/^[0-9a-f]{32}\.pdf$/.test(name)) throw new AppError('not_found');
+  const db = dbOf(ctx);
+  const used = await db.first('select id from legal_versions where pdf = ? limit 1', [name]);
+  const drafted = used ?? (ctx.user === null || ctx.user === undefined ? null : await db.first('select id from legal_documents where pdf = ? limit 1', [name]));
+  if (drafted === null) throw new AppError('not_found');
+  return servePublic(ctx.request, storageOf(ctx), PDF_PREFIX + name);
+}
+
+const VISITOR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * `legal.record_consent` (P6), POST /api/public/legal/consent — `{ visitor, categories, version }`: the
+ * visitor's choice, kept with the cookie policy's version and the date. Public, and only from the site
+ * itself (`surfaces: ui`): nobody consents for someone else. The visitor's id never reaches the audit. Necessary is always in; unknown categories are refused.
+ */
+export const recordConsent = pluginAction<null>({
+  rules: () => null,
+  async handle(call, body) {
+    const ctx = call.context;
+    const visitor = body['visitor'];
+    if (typeof visitor !== 'string' || !VISITOR.test(visitor)) throw fieldError('visitor', 'legal.errors.invalid');
+    const raw = body['categories'];
+    if (!Array.isArray(raw) || raw.length > CATEGORIES.length || !raw.every((c) => typeof c === 'string' && (CATEGORIES as readonly string[]).includes(c))) throw fieldError('categories', 'legal.errors.invalid');
+    const categories = CATEGORIES.filter((c) => c === 'necessary' || raw.includes(c));
+    const versionNo = body['version'];
+    if (typeof versionNo !== 'number' || !Number.isInteger(versionNo) || versionNo < 0) throw fieldError('version', 'legal.errors.invalid');
+    const locale = body['locale'] === 'en' ? 'en' : 'es';
+    const at = nowIso(ctx);
+    await dbOf(ctx).execute('insert into legal_consents (visitor, categories, policy_version, locale, created_at) values (?, ?, ?, ?, ?)', [visitor, JSON.stringify(categories), versionNo, locale, at]);
+    await ctx.app.events.emit('legal.consent', { categories, version: versionNo });
+    return { visitor, categories, version: versionNo, at };
+  },
+});
+
+// ── The panel (owners and admins) ───────────────────────────────────
+
+/** Only managers (the host's team contract), whatever surface it comes from. */
+const mayManage = async (call: ActionCall<HttpContext>): Promise<boolean> => {
+  await requireManager(call.context);
+  return true;
+};
+
+async function logChange(ctx: HttpContext, action: string, subject: string, detail: Record<string, unknown> | null): Promise<void> {
+  await dbOf(ctx).execute('insert into legal_changes (actor_id, action, subject, detail, created_at) values (?, ?, ?, ?, ?)', [actorOf(ctx), action, subject, detail === null ? null : JSON.stringify(detail), nowIso(ctx)]);
+}
+
+const draftView = (kind: Kind, row: DocRow | undefined, published: VersionRow | null) => ({
+  kind,
+  path: PATHS[kind],
+  enabled: row === undefined ? false : truthy(row.enabled),
+  draft: {
+    format: row?.format === 'pdf' ? 'pdf' : 'markdown',
+    body: { es: row?.body_es ?? '', en: row?.body_en ?? '' },
+    pdf: row?.pdf ?? null,
+    pdfUrl: pdfUrl(row?.pdf ?? null),
+    updatedAt: row?.updated_at ?? null,
+  },
+  published: published === null ? null : { version: Number(published.number), at: published.created_at },
+  /** The draft differs from the published text (something to publish). */
+  pending: row !== undefined && (published === null || published.format !== row.format || published.body_es !== row.body_es || published.body_en !== row.body_en || published.pdf !== row.pdf),
+});
+
+/** GET /api/legal — the settings and the four documents (draft and published state). */
+export async function overview(ctx: HttpContext): Promise<Response> {
+  await requireManager(ctx);
+  const db = dbOf(ctx);
+  const [settings, docs] = await Promise.all([settingsOf(db), documents(db)]);
+  const out = [];
+  for (const kind of KINDS) {
+    const row = docs.get(kind);
+    const n = row?.published_version ?? null;
+    out.push(draftView(kind, row, n === null ? null : await version(db, kind, Number(n))));
+  }
+  const consents = await db.first<{ n: number }>('select count(*) as n from legal_consents');
+  // `saved`: the team saved the settings once; until then the panel starts from what the app's plugins show.
+  const saved = (await db.first('select id from legal_settings limit 1')) !== null;
+  return respond({ settings, documents: out, consents: Number(consents?.n ?? 0), saved });
+}
+
+/** `legal.update_settings` (P6), PUT /api/legal/settings — `{ business, cookie, notice }` (whole). */
+export const saveSettings = pluginAction<null>({
+  authorize: mayManage,
+  // The plugin's own schema validates (its errors name the field inside each part).
+  rules: () => null,
+  async handle(call, input) {
+    const ctx = call.context;
+    // The runner keeps only the declared fields; the screen's whole body is checked, so an unknown one is still a 422.
+    const parsed = settingsSchema.safeParse(call.surface === 'ui' ? await bodyOf(ctx) : input);
+    if (!parsed.success) zodFail(parsed.error, '');
+    const db = dbOf(ctx);
+    const before = await settingsOf(db);
+    const at = nowIso(ctx);
+    const existing = await db.first<{ id: number }>('select id from legal_settings order by id asc limit 1');
+    if (existing === null) await db.execute('insert into legal_settings (data, updated_by, updated_at) values (?, ?, ?)', [JSON.stringify(parsed.data), actorOf(ctx), at]);
+    else await db.execute('update legal_settings set data = ?, updated_by = ?, updated_at = ? where id = ?', [JSON.stringify(parsed.data), actorOf(ctx), at, existing.id]);
+    const changed = (['business', 'cookie', 'notice'] as const).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(parsed.data[k]));
+    if (changed.length > 0) await logChange(ctx, 'settings.update', 'settings', { parts: changed });
+    return parsed.data;
+  },
+});
+
+async function ensureDoc(db: Database, kind: Kind, at: string): Promise<void> {
+  await db.execute("insert into legal_documents (kind, enabled, format, body_es, body_en, created_at, updated_at) values (?, 0, 'markdown', '', '', ?, ?) on conflict (kind) do nothing", [kind, at, at]);
+}
+
+async function docOf(db: Database, kind: Kind): Promise<DocRow> {
+  const row = await db.first<DocRow>('select * from legal_documents where kind = ? limit 1', [kind]);
+  if (row === null) throw new AppError('internal', 'errors.internal');
+  return row;
+}
+
+async function viewOf(db: Database, kind: Kind) {
+  const row = await docOf(db, kind);
+  const n = row.published_version;
+  return draftView(kind, row, n === null ? null : await version(db, kind, Number(n)));
+}
+
+/** `legal.update_document` (P6), PUT /api/legal/documents/:kind — `{ enabled?, draft? }`: turn it on or off, save the draft. */
+export const saveDocument = pluginAction<null>({
+  authorize: mayManage,
+  rules: () => null,
+  async handle(call, body) {
+    const ctx = call.context;
+    const kind = kindOf(body['kind']);
+    const db = dbOf(ctx);
+    const at = nowIso(ctx);
+    await ensureDoc(db, kind, at);
+    const before = await docOf(db, kind);
+    if (body['enabled'] !== undefined) {
+      if (typeof body['enabled'] !== 'boolean') throw fieldError('enabled', 'legal.errors.invalid');
+      if (body['enabled'] !== truthy(before.enabled)) {
+        await db.execute('update legal_documents set enabled = ?, updated_by = ?, updated_at = ? where kind = ?', [body['enabled'] ? 1 : 0, actorOf(ctx), at, kind]);
+        await logChange(ctx, body['enabled'] ? 'document.enable' : 'document.disable', kind, null);
+      }
+    }
+    if (body['draft'] !== undefined) {
+      const parsed = draftSchema.safeParse(body['draft']);
+      if (!parsed.success) zodFail(parsed.error, 'draft');
+      const d: Draft = parsed.data;
+      if (d.format === 'pdf' && d.pdf === null) throw fieldError('draft.pdf', 'legal.errors.pdf_missing');
+      // Only a PDF this document already has (its draft's, or one of its versions'): never a stranger's file.
+      if (d.pdf !== null && d.pdf !== before.pdf && (await db.first('select id from legal_versions where kind = ? and pdf = ? limit 1', [kind, d.pdf])) === null) {
+        throw fieldError('draft.pdf', 'legal.errors.pdf_missing');
+      }
+      if (d.format !== before.format || d.body.es !== before.body_es || d.body.en !== before.body_en || d.pdf !== before.pdf) {
+        await db.execute('update legal_documents set format = ?, body_es = ?, body_en = ?, pdf = ?, updated_by = ?, updated_at = ? where kind = ?', [d.format, d.body.es, d.body.en, d.pdf, actorOf(ctx), at, kind]);
+        await logChange(ctx, 'document.draft', kind, { format: d.format });
+      }
+    }
+    return viewOf(db, kind);
+  },
+});
+
+/** PUT /api/legal/documents/:kind/pdf — the PDF itself (application/pdf, up to 10 MB); the draft points at it. */
+export async function uploadPdf(ctx: HttpContext): Promise<Response> {
+  await requireManager(ctx);
+  const kind = kindParam(ctx);
+  const type = (ctx.request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
+  if (type !== 'application/pdf') throw fieldError('file', 'legal.errors.pdf_type');
+  const bytes = await ctx.request.arrayBuffer();
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_PDF) throw fieldError('file', 'legal.errors.pdf_size');
+  if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw fieldError('file', 'legal.errors.pdf_type');
+  const name = `${crypto.randomUUID().replace(/-/g, '')}.pdf`;
+  const stored = await storageOf(ctx).put(PDF_PREFIX + name, bytes, { contentType: 'application/pdf', maxBytes: MAX_PDF, accept: ['application/pdf'] });
+  if (!stored.ok) throw fieldError('file', 'legal.errors.pdf_type');
+  const db = dbOf(ctx);
+  const at = nowIso(ctx);
+  await ensureDoc(db, kind, at);
+  await db.execute("update legal_documents set format = 'pdf', pdf = ?, updated_by = ?, updated_at = ? where kind = ?", [name, actorOf(ctx), at, kind]);
+  await logChange(ctx, 'document.pdf', kind, { size: bytes.byteLength });
+  return respond(await viewOf(db, kind), 201);
+}
+
+/** `legal.publish_document` (P6), POST /api/legal/documents/:kind/publish — the draft becomes the next version (422 when it is empty). */
+export const publish = pluginAction<null>({
+  authorize: mayManage,
+  rules: () => null,
+  async handle(call, input) {
+    const ctx = call.context;
+    const kind = kindOf(input['kind']);
+    const db = dbOf(ctx);
+    const at = nowIso(ctx);
+    await ensureDoc(db, kind, at);
+    const row = await docOf(db, kind);
+    if (row.format === 'pdf' ? row.pdf === null : row.body_es.trim() === '' && row.body_en.trim() === '') throw fieldError('draft', 'legal.errors.empty');
+    const last = await db.first<{ n: number | null }>('select max(number) as n from legal_versions where kind = ?', [kind]);
+    const number = Number(last?.n ?? 0) + 1;
+    await db.batch([
+      {
+        sql: 'insert into legal_versions (kind, number, format, body_es, body_en, pdf, created_by, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)',
+        params: [kind, number, row.format, row.body_es, row.body_en, row.format === 'pdf' ? row.pdf : null, actorOf(ctx), at],
+      },
+      { sql: 'update legal_documents set published_version = ?, updated_at = ? where kind = ?', params: [number, at, kind] },
+    ]);
+    await logChange(ctx, 'document.publish', kind, { version: number });
+    await ctx.app.events.emit('legal.published', { kind, version: number });
+    return viewOf(db, kind);
+  },
+});
+
+/** GET /api/legal/documents/:kind/versions — every published version, newest first, with its text and author. */
+export async function versions(ctx: HttpContext): Promise<Response> {
+  await requireManager(ctx);
+  const kind = kindParam(ctx);
+  const rows = await dbOf(ctx).select<VersionRow>(
+    'select v.*, coalesce(u.name, u.email) as author from legal_versions v left join users u on u.id = v.created_by where v.kind = ? order by v.number desc limit 100',
+    [kind],
+  );
+  return respond(rows.map((v) => ({ number: Number(v.number), format: v.format, body: { es: v.body_es, en: v.body_en }, pdfUrl: pdfUrl(v.pdf), author: v.author ?? null, at: v.created_at })));
+}
+
+/** `legal.restore_version` (P6), POST /api/legal/documents/:kind/versions/:number/restore — copies that version into the draft (publishing is apart). */
+export const restore = pluginAction<null>({
+  authorize: mayManage,
+  rules: () => null,
+  async handle(call, input) {
+    const ctx = call.context;
+    const kind = kindOf(input['kind']);
+    const n = Number(input['number'] ?? '');
+    if (!Number.isInteger(n) || n < 1) throw new AppError('not_found');
+    const db = dbOf(ctx);
+    const v = await version(db, kind, n);
+    if (v === null) throw new AppError('not_found');
+    const at = nowIso(ctx);
+    await ensureDoc(db, kind, at);
+    await db.execute('update legal_documents set format = ?, body_es = ?, body_en = ?, pdf = ?, updated_by = ?, updated_at = ? where kind = ?', [v.format, v.body_es, v.body_en, v.pdf, actorOf(ctx), at, kind]);
+    await logChange(ctx, 'document.restore', kind, { version: n });
+    return viewOf(db, kind);
+  },
+});
+
+/** GET /api/legal/changes — the plugin's audit log, newest first (100). */
+export async function changes(ctx: HttpContext): Promise<Response> {
+  await requireManager(ctx);
+  const rows = await dbOf(ctx).select<{ id: number; action: string; subject: string; detail: string | null; created_at: string; actor: string | null }>(
+    'select c.id, c.action, c.subject, c.detail, c.created_at, coalesce(u.name, u.email) as actor from legal_changes c left join users u on u.id = c.actor_id order by c.id desc limit 100',
+  );
+  return respond(rows.map((r) => ({ id: Number(r.id), action: r.action, subject: r.subject, detail: parseJson<Record<string, unknown> | null>(r.detail, null), actor: r.actor, at: r.created_at })));
+}
+
+function storageOf(ctx: HttpContext): Storage {
+  try {
+    return ctx.container.make(storageToken);
+  } catch {
+    // An app without file storage: everything but PDFs works.
+    throw new AppError('unavailable', 'legal.errors.no_storage');
+  }
+}
