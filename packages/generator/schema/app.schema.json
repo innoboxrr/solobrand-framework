@@ -152,7 +152,8 @@
           "route": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /api/[^\\s]*$" },
           "events": { "type": "string" },
           "money": { "type": "boolean" },
-          "status": { "enum": [200, 201, 202], "description": "The HTTP status of a success on its screen route (default 200; 201 when it creates something)." }
+          "status": { "enum": [200, 201, 202, 204], "description": "The HTTP status of a success on its screen route (default 200; 201 when it creates something; 204, no body)." },
+          "middleware": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9._:-]{0,63}$" }, "uniqueItems": true, "maxItems": 8, "description": "The app's named middleware its screen route also runs (a limit per IP)." }
         },
         "additionalProperties": false
       }

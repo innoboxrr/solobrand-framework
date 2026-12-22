@@ -94,7 +94,10 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
   const translators = new Map<ActionLocale, Translator>();
   function t(locale: ActionLocale, key: string, params?: Readonly<Record<string, string | number>>): string {
-    if (options.translate) return options.translate(locale, key, params);
+    if (options.translate) {
+      const own = options.translate(locale, key, params);
+      if (own !== key) return own;
+    }
     let tr = translators.get(locale);
     if (tr === undefined) {
       tr = createTranslator(locale, { en: { ...validationMessages.en, ...actionsMessages.en }, es: { ...validationMessages.es, ...actionsMessages.es } });

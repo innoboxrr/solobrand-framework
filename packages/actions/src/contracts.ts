@@ -92,12 +92,17 @@ export interface ActionSpec {
   readonly events?: string;
   /** Money moves: forces `risk: confirm`. */
   readonly money?: boolean;
-  /** The HTTP status of a success on its screen route (default 200; 201 when it creates something). */
+  /** The HTTP status of a success on its screen route (default 200; 201 when it creates something; 204, no body). */
   readonly status?: ActionSuccessStatus;
+  /**
+   * The app's named middleware its screen route also runs (a limit per IP, `public-form`): only on the
+   * screen; the route stays signed-in unless the action is public. The app's MCP and door A have their own.
+   */
+  readonly middleware?: readonly string[];
 }
 
 /** What a screen route answers when the action succeeds. */
-export type ActionSuccessStatus = 200 | 201 | 202;
+export type ActionSuccessStatus = 200 | 201 | 202 | 204;
 
 /** An action after its defaults are applied: what the runner, the catalog and the adapters read. */
 export interface ActionDeclaration {
@@ -120,6 +125,7 @@ export interface ActionDeclaration {
   readonly events: string | null;
   readonly money: boolean;
   readonly status: ActionSuccessStatus;
+  readonly middleware: readonly string[];
   /** The plugin that declares it, or null for the app's own. */
   readonly plugin: string | null;
 }
@@ -345,7 +351,10 @@ export interface ActionRunnerOptions<C = unknown> {
   readonly idempotency?: IdempotencyStore;
   readonly audit?: AuditSink;
   readonly credits?: CreditGate;
-  /** Translates a message key (the app's translator); default: this package's own messages. */
+  /**
+   * Translates a message key (the app's translator: a plugin's `orders.errors.*`, the app's own). A key it
+   * does not know (it answers the key back) falls back to this package's and validation's messages.
+   */
   translate?(locale: ActionLocale, key: string, params?: Readonly<Record<string, string | number>>): string;
   /** Default: the system clock. */
   now?(): Date;

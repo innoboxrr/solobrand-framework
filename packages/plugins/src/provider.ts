@@ -91,7 +91,9 @@ export function mountPluginRoutes(
         for (const action of routed) {
           const [method = 'POST', path = '/'] = (action.declaration.route ?? '').split(' ');
           const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
-          guarded[verb](path, pluginActionRoute(action, actions)).name(`plugins.action.${action.declaration.id}`);
+          const route = guarded[verb](path, pluginActionRoute(action, actions)).name(`plugins.action.${action.declaration.id}`);
+          // What its screen also runs (a limit per IP): the app's named middleware, declared in plugin.json.
+          if (action.declaration.middleware.length > 0) route.middleware(...action.declaration.middleware);
         }
       }),
     );

@@ -177,6 +177,11 @@ crea algo declara `"status": 201` y su ruta responde 201, como antes.
 Un plugin escrito para 0.1 (`"framework": "^0.1.13"`) sigue cabiendo en una app en 0.2: el contrato de plugins
 no cambió. Un plugin que declara `actions` pide `^0.2`.
 
+Una acción que borra sin devolver nada declara `"status": 204`. Los campos pueden ir en camelCase (`priceCents`). Si
+su ruta necesita un límite por IP, lo declara en `"middleware": ["public-form"]`: corre sólo en la pantalla. Los
+errores llevan los textos de la app (los de sus plugins incluidos), no la clave. Una acción de comprador responde al
+comprador aunque el navegador tenga además una sesión del equipo.
+
 ## Apps existentes
 
 `sb upgrade` a 0.2.0 suma `@solobrand/actions`, la purga diaria y la lista base con las rutas que hoy

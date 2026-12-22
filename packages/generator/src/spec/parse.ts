@@ -355,7 +355,7 @@ function actionIssues(spec: AppSpec): SpecIssue[] {
       if (!path.startsWith('/api/')) out.push(issue([...at, 'route'], 'generator.spec.action_route_api'));
       if (a.record !== undefined && !path.split('/').includes(':id')) out.push(issue([...at, 'route'], 'generator.spec.action_route_id'));
       // `:id` is the record's (only with `record`); any other param is an input field the action declares.
-      const loose = path.split('/').filter((seg) => seg.startsWith(':') && (seg === ':id' ? a.record === undefined : !/^:[a-z][a-z0-9_]*$/.test(seg) || a.input?.[seg.slice(1)] === undefined));
+      const loose = path.split('/').filter((seg) => seg.startsWith(':') && (seg === ':id' ? a.record === undefined : !/^:[a-z][a-zA-Z0-9_]*$/.test(seg) || a.input?.[seg.slice(1)] === undefined));
       if (loose.length > 0) out.push(issue([...at, 'route'], 'generator.spec.action_route_params', { param: loose.join(', ') }));
       const sig = `${method} ${path.replace(/:[^/]+/g, ':')}`;
       const other = routes.get(sig);

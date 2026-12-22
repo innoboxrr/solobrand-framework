@@ -383,6 +383,10 @@ describe('the routes of a plugin’s actions go through the runner', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { code: 'AB12', buyer: 7, kind: 'buyer' } });
     expect((await withBuyers.t.request('/api/buyer/orders/track?code=AB12')).status).toBe(401);
+    // A team session open in the same browser (the owner buying in her own store): the buyer still calls (0.2.3).
+    const both = await withBuyers.t.request('/api/buyer/orders/track?code=AB12', { headers: { 'x-buyer': '7', 'x-user': '1' } });
+    expect(both.status).toBe(200);
+    expect(await both.json()).toEqual({ data: { code: 'AB12', buyer: 7, kind: 'buyer' } });
     const without = await boot();
     await without.t.app.make(pluginsToken).activate(ORDERS);
     expect((await without.t.request('/api/buyer/orders/track?code=AB12', { headers: { 'x-buyer': '7' } })).status).toBe(401);
@@ -483,5 +487,19 @@ describe('registerPluginRoutes: the contract test sees exactly what pluginsProvi
     expect(writes.filter((r) => adaptedAction(r.handler, set.actions) !== null).map((r) => r.action).sort()).toEqual(['coupons.archive_coupon', 'coupons.create_coupon', 'orders.refund_order']);
     // Every one sits behind its plugin's gate.
     for (const r of writes) expect(r.middleware.some((m) => m.startsWith('plugin:'))).toBe(true);
+  });
+
+  it('an action route also runs the middleware its declaration names (a limit per IP), after its plugin gate (0.2.3)', async () => {
+    const { createRouter } = await import('@solobrand/http');
+    const { registerPluginRoutes } = await import('./provider.js');
+    const { orders } = storeEntries();
+    const limited = ordersManifest({ actions: { ...ordersManifest().actions, 'orders.refund_order': { ...(ordersManifest().actions?.['orders.refund_order'] as ActionSpec), middleware: ['public-form'] } } });
+    const set = definePlugins({ context, plugins: [{ manifest: json(limited), app: orders }] });
+    const router = createRouter();
+    registerPluginRoutes(set, router);
+    const refund = router.routes().find((r) => r.action === 'orders.refund_order');
+    expect(refund?.middleware).toContain('public-form');
+    expect(refund?.middleware.findIndex((m) => m.startsWith('plugin:'))).toBeLessThan(refund?.middleware.indexOf('public-form') ?? -1);
+    expect(router.routes().find((r) => r.action === 'orders.track_order')?.middleware).not.toContain('public-form');
   });
 });

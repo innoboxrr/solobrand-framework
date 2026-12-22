@@ -99,7 +99,16 @@ describe('declare', () => {
     expect(declare('notes.create_note', base).status).toBe(200);
     expect(declare('notes.create_note', { ...base, status: 201 }).status).toBe(201);
     expect(declarationProblems('notes.create_note', { ...base, status: 201 })).toEqual([]);
-    expect(declarationProblems('notes.create_note', { ...base, status: 204 } as unknown as ActionSpec).map((p) => p.key)).toEqual(['actions.spec.status']);
+    expect(declarationProblems('notes.create_note', { ...base, status: 204 })).toEqual([]);
+    expect(declarationProblems('notes.create_note', { ...base, status: 203 } as unknown as ActionSpec).map((p) => p.key)).toEqual(['actions.spec.status']);
+    // middleware: the app's named ones, for its screen route only.
+    expect(declare('notes.create_note', base).middleware).toEqual([]);
+    expect(declarationProblems('notes.create_note', { ...base, middleware: ['public-form', 'throttle:api'] })).toEqual([]);
+    for (const bad of [['Public'], ['a', 'a'], 'public-form', [''], Array.from({ length: 9 }, (_, i) => `m${i}`)]) {
+      expect(declarationProblems('notes.create_note', { ...base, middleware: bad } as unknown as ActionSpec).map((p) => p.key), JSON.stringify(bad)).toEqual(['actions.spec.middleware']);
+    }
+    // camelCase fields (the screens send priceCents, productId): a field starts lowercase.
+    expect(declarationProblems('notes.create_note', { ...base, input: { priceCents: 'integer', product_id: 'integer' } })).toEqual([]);
   });
 
   it('applies the defaults of the design', () => {
