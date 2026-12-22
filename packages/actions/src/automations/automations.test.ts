@@ -12,7 +12,7 @@ import { ACTION_INVOCATIONS_TABLE } from '../d1.js';
 import { defineAction } from '../define.js';
 import { SCHEDULE_TICK } from '../schedule.js';
 import { fill, holds } from './definition.js';
-import { appAutomations, automationEvents, AUTOMATION_RUNS_TABLE, AUTOMATIONS_MAX, AUTOMATIONS_TABLE, RUNS_PER_HOUR } from './index.js';
+import { automationsProvider, automationEvents, AUTOMATION_RUNS_TABLE, AUTOMATIONS_MAX, AUTOMATIONS_TABLE, RUNS_PER_HOUR, type AutomationsProviderOptions } from './index.js';
 import { automationStore, type Automation } from './store.js';
 
 type Db = Database & { raw: BetterSqlite3.Database };
@@ -39,7 +39,7 @@ interface Note {
   readonly body: string;
 }
 
-async function world(more: RegisteredAction<HttpContext>[] = []) {
+async function world(options: Partial<AutomationsProviderOptions> = {}) {
   const db = memoryDb();
   db.raw.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, email_verified_at TEXT);
     CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, body TEXT, tag TEXT);
@@ -88,12 +88,12 @@ async function world(more: RegisteredAction<HttpContext>[] = []) {
     defineAction<HttpContext>('notes.set_key', base('Set key', { input: { api: 'string|secret' }, risk: 'safe', autonomy: 'auto', undone_by: 'notes.set_key' }), { handle: () => ({}) }),
     defineAction<HttpContext>('notes.hook_note', base('Hook note', { input: { body: 'string', pin: 'string|secret|sometimes|nullable' }, risk: 'safe', autonomy: 'auto', undone_by: 'notes.hook_note' }), { handle: () => ({}) }),
     defineAction<HttpContext>('notes.admin_note', base('Admin note', { who: { permission: 'notes.admin' }, risk: 'safe', autonomy: 'auto', undone_by: 'notes.admin_note' }), { handle: (call) => note(call, 'admin', call.surface, {}) }),
-    ...more,
   ];
-  const automations = appAutomations({ actions, events: [{ event: 'lead.created', places: ['data.id', 'data.name'] }, { event: 'note.created', places: [] }, { event: 'note.tagged', places: [] }] });
+  // `auth` reads a real session: templates/app tests it. Here the one who calls is a header.
+  const automations = automationsProvider({ actions, events: [{ event: 'lead.created', places: ['data.id', 'data.name'] }], middleware: [], ...options });
   const logged: string[] = [];
   const logger: Logger = { debug() {}, info() {}, warn: (m) => void logged.push(m), error: (m) => void logged.push(m) };
-  const app: Application = createApplication({ logger, env: { APP_URL: 'https://notes.example.test' }, clock, providers: [authProvider({}), platformProvider(), automations.provider()] });
+  const app: Application = createApplication({ logger, env: { APP_URL: 'https://notes.example.test' }, clock, providers: [authProvider({}), platformProvider(), automations] });
   app.instance(dbTokens.database, db);
   await app.boot();
   const managers = new Set([1, 2]);
@@ -113,17 +113,7 @@ async function world(more: RegisteredAction<HttpContext>[] = []) {
       },
     },
     global: ['who'],
-    routes: (r) => {
-      r.get('/api/automations/access', automations.access);
-      r.get('/api/automations', automations.list);
-      r.post('/api/automations', automations.create);
-      r.put('/api/automations/:id', automations.update);
-      r.delete('/api/automations/:id', automations.remove);
-      r.post('/api/automations/:id/switch', automations.toggle);
-      r.post('/api/automations/runs/:id/review', automations.review);
-      r.post('/api/automations/runs/:id/approve', automations.approve);
-      r.post('/api/automations/runs/:id/decline', automations.decline);
-    },
+    routes: () => {},
   });
   const later: Promise<unknown>[] = [];
   const execution = { waitUntil: (p: Promise<unknown>) => void later.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
@@ -363,6 +353,22 @@ describe('attacks', () => {
     }
   });
 
+  it("the app's own rule says who manages it (roles, no gate): asked with the request, and with the person of each run", async () => {
+    const owners = new Set([3]);
+    const w = await world({ authorize: (ctx) => ctx.user !== null && owners.has(ctx.user.id) });
+    expect((await w.api('3', 'GET', '/access')).data).toEqual({ enabled: true, waiting: 0 });
+    expect((await w.api(null, 'GET', '')).status).toBe(401);
+    expect((await w.api('3:token', 'GET', '')).status).toBe(403);
+    await w.make('3', CREATE);
+    // It opens managing, and nothing else: another permission is still the gate's.
+    expect((await w.api('3', 'POST', '', { name: 'x', trigger: { type: 'event', event: 'lead.created' }, action: 'notes.admin_note' })).status).toBe(422);
+    await w.happen('lead.created', { name: 'x' });
+    owners.delete(3);
+    await w.happen('lead.created', { name: 'y' });
+    expect(w.ran).toHaveLength(1);
+    expect(w.runs().at(-1)).toMatchObject({ status: 'failed', code: 'person' });
+  });
+
   it('a permission taken away after it was made is not kept by the automation', async () => {
     const w = await world();
     await w.make('1', { action: 'notes.admin_note' });
@@ -580,7 +586,8 @@ describe('the list', () => {
     ]);
     expect(data.actions[1].fields[0]).toEqual({ name: 'id', type: 'id', required: true });
     expect(JSON.stringify(data.actions)).not.toContain('pin');
-    expect(data.events[0]).toEqual({ event: 'lead.created', places: ['data.id', 'data.name'] });
+    // What the actions declare, and what the app adds.
+    expect(data.events).toEqual([{ event: 'note.created', places: ['data.id', 'data.body'] }, { event: 'note.tagged', places: ['data.id'] }, { event: 'lead.created', places: ['data.id', 'data.name'] }]);
 
     const waits = await w.make('1', { action: 'notes.publish_note', input: { body: 'a' } });
     await w.happen('lead.created');

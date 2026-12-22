@@ -9,7 +9,7 @@ import { plugins } from '../app/plugins.generated.js';
 import { registerRoutes } from '../app/routes/index.js';
 
 /** app.json `actions_exempt`: write routes that are not actions on purpose. */
-const EXEMPT: readonly string[] = ['POST /api/solobrand/actions', 'POST /mcp', 'DELETE /mcp', 'POST /auth/oauth/register', 'POST /auth/oauth/authorize', 'POST /auth/oauth/token', 'POST /auth/oauth/revoke', 'POST /auth/oauth/connections', 'POST /api/assistant', 'POST /api/automations', 'PUT /api/automations/:id', 'DELETE /api/automations/:id', 'POST /api/automations/:id/switch', 'POST /api/automations/runs/:id/review', 'POST /api/automations/runs/:id/approve', 'POST /api/automations/runs/:id/decline'];
+const EXEMPT: readonly string[] = ['POST /api/solobrand/actions', 'POST /mcp', 'DELETE /mcp', 'POST /auth/oauth/register', 'POST /auth/oauth/authorize', 'POST /auth/oauth/token', 'POST /auth/oauth/revoke', 'POST /auth/oauth/connections', 'POST /api/assistant'];
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** The baseline of an app that predates actions (only shrinks; none when absent or unreadable). */

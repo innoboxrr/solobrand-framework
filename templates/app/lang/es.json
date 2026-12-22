@@ -3,7 +3,6 @@
   "app.errors.binding_missing": "Falta el binding {binding} en wrangler.jsonc.",
   "app.errors.json_only": "Envía el cuerpo como JSON.",
   "web.nav.dashboard": "Panel",
-  "web.nav.automations": "Automatizaciones",
   "web.nav.logout": "Cerrar sesión",
   "web.nav.logout_failed": "No se pudo cerrar la sesión: sigues dentro. Revisa tu conexión e inténtalo de nuevo.",
   "web.theme.toggle": "Cambiar tema",

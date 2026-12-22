@@ -700,17 +700,18 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 
 ### F2.4 · Automatizaciones propias (P26-22-F2, pieza 4, sin publicar) — A1, core, platform, plugins, react
 
-- **Qué**: `@solobrand/actions/automations` (`appAutomations`, `automationEvents`) y `<Automations />`, `useAutomations`,
+- **Qué**: `@solobrand/actions/automations` (`automationsProvider`, `automationEvents`) y `<Automations />`, `useAutomations`,
   `useAutomationsAccess` en `@solobrand/react`. Un disparador (evento de la app u horario) corre una acción del catálogo por
   el ejecutor, superficie `flow`, como la persona que la hizo. Tablas `sb_automations` y `sb_automation_runs`, creadas al
   primer uso.
-- **Quién**: `automations.manage` o `team.manage`, comprobado otra vez en cada corrida. `autonomy` decide: `auto` corre sola,
+- **Quién**: `authorize` del proveedor (la regla que la app le da a `pluginsProvider`), o `automations.manage` o `team.manage`
+  del gate; comprobado otra vez en cada corrida. El proveedor monta `/api/automations` con `auth`. `autonomy` decide: `auto` corre sola,
   `assisted` espera el clic de su persona, `manual` no se automatiza. `flow` ya tenía tope de créditos.
 - **`platform`**: `app.events` recibe `platform.event_emitted` (`PLATFORM_EVENT_EMITTED`) por cada evento que la app emite
   con `platformProvider`, esté o no ligada a SoloBrand; lo que se lee es lo mismo que sale, sin secretos. No cambia lo que se envía.
 - **`plugins`**: `runPluginTasks` arranca la app en cada tic y emite `schedule.tick` (`SCHEDULE_TICK` de
   `@solobrand/actions`), aunque ningún plugin tenga tarea. Así `src/worker.ts`, que es de la app, no cambia.
-- **Compatibilidad**: aditivo. Una app existente no cambia hasta que monta `automations.provider()` y sus rutas.
+- **Compatibilidad**: aditivo. Una app existente no cambia hasta que suma `automationsProvider`.
 
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 

@@ -246,10 +246,17 @@ persona tiene más de 20 acciones, el asistente las busca en el catálogo en vez
 
 ## Automatizaciones: cuando pase esto, haz aquello
 
-Quien administra la app (`team.manage`, o el permiso `automations.manage` si tu app lo define) hace automatizaciones en
-`/app/automations`, sin código: un disparador, condiciones opcionales y una acción del catálogo con sus valores. `sb new`
-ya trae la página y su cableado (`app/automations.ts`); el enlace del menú aparece cuando la app tiene algo que
-automatizar.
+Quien administra la app hace automatizaciones en `/app/automations`, sin código: un disparador, condiciones opcionales y
+una acción del catálogo con sus valores. `sb new` ya trae la página y su línea en `bootstrap/app.ts`; el enlace del menú
+aparece cuando la app tiene algo que automatizar.
+
+```ts
+// bootstrap/app.ts → providers()
+automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
+```
+
+`authorize` dice quién administra: la misma regla que le das a `pluginsProvider`. Si no la pones, vale el permiso
+`automations.manage` o `team.manage` de tu gate. Un evento que tu app emite a mano (`crm.sale.paid`) se suma en `events`.
 
 ::: v-pre
 - **Disparador**: un evento de la app (los `events` de sus modelos y acciones, y los que emiten sus plugins) o un
@@ -352,10 +359,11 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 `mcpSettingsOperations` se importa de `@solobrand/mcp/runtime`.
 :::
 
-Las automatizaciones tampoco se montan solas. De una app nueva copia `app/automations.ts`, su línea en `providers()`
-(`bootstrap/app.ts`), sus rutas de `app/routes/solobrand.ts`, sus entradas de `actions_exempt`, y la página y el enlace
-de `web/src`. El cron no cambia: usan el de `runPluginTasks`, que ya está en `src/worker.ts`. Si tu app tiene un modelo
-`Automation`, sus rutas chocan con `/api/automations`: monta éstas en otro camino y pásalo a `<Automations endpoint>`.
+Las automatizaciones tampoco se montan solas. De una app nueva copia la línea de `automationsProvider` en `bootstrap/app.ts`
+(con el `authorize` de tu `pluginsProvider`), `web/src/pages/AutomationsPage.tsx` con su ruta en `App.tsx`, y
+`web/src/layouts/AutomationsLink.tsx` con su línea en el menú. El cron no cambia: usan el de `runPluginTasks`, que ya está
+en `src/worker.ts`. Si tu app tiene un modelo `Automation`, sus rutas chocan con `/api/automations`: pasa otro `prefix`, y el
+mismo a `<Automations endpoint>`.
 
 ## Trampas
 

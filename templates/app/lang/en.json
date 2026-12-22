@@ -3,7 +3,6 @@
   "app.errors.binding_missing": "The {binding} binding is missing from wrangler.jsonc.",
   "app.errors.json_only": "Send the body as JSON.",
   "web.nav.dashboard": "Dashboard",
-  "web.nav.automations": "Automations",
   "web.nav.logout": "Log out",
   "web.nav.logout_failed": "The sign-out did not go through: you are still signed in. Check your connection and try again.",
   "web.theme.toggle": "Toggle theme",

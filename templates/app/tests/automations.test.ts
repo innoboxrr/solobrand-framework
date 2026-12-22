@@ -1,4 +1,4 @@
-/** The automations (app/automations.ts): only for who manages the app, with a real session. */
+/** The automations (bootstrap/app.ts): only for who manages the app, with a real session. */
 import { assertStatus } from '@solobrand/testing';
 import { describe, expect, it } from 'vitest';
 import { makeApp, registerAndLogin } from './support.js';

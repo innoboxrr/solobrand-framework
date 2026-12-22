@@ -1,6 +1,6 @@
 // @a-mano — written by `sb new`, the app's from here on (framework wiring of the two doors).
 /**
- * The two doors, the assistant and the automations an app is born with (design «las apps nacen con MCP»):
+ * The two doors and the assistant an app is born with (design «las apps nacen con MCP»):
  *
  *  - Door A, `POST /api/solobrand/actions`: SoloBrand (its MCP, its orb, its flows) runs the app's
  *    actions, signed with SOLOBRAND_ACTIONS_KEY, on behalf of one of the app's managers. Without
@@ -13,8 +13,6 @@
  *  - The assistant, `/api/assistant`: the same actions, talked to from the app's own screens
  *    (`<Assistant />`, web/src/layouts/AppLayout.tsx), with the session of whoever is there. Born off too.
  *
- *  - The automations, `/api/automations`: what runs by itself when something happens (app/automations.ts).
- *
  * All run every action through the same runner, gates and audit as the screen. Framework wiring:
  * app.json lists these routes in `public` (their credential is their own) and `actions_exempt`.
  */
@@ -25,7 +23,6 @@ import { appAssistant, assistantSettingsOperations } from '@solobrand/mcp/assist
 import { appMcp, mcpSettingsOperations } from '@solobrand/mcp/runtime';
 import spec from '../../app.json';
 import { actions } from '../actions.generated.js';
-import { automations } from '../automations.js';
 import { plugins } from '../plugins.generated.js';
 import { managerEmails } from '../providers/AuthServiceProvider.js';
 
@@ -77,16 +74,4 @@ export function solobrandRoutes(router: Router): void {
   // The assistant: whether it is there for this person, and one turn of the conversation.
   router.get('/api/assistant', (ctx) => assistant.handle(ctx));
   router.post('/api/assistant', (ctx) => assistant.handle(ctx));
-  // The automations (app/automations.ts): only for who manages the app, each route an action of its own.
-  router.group({ middleware: ['auth'] }, (r) => {
-    r.get('/api/automations/access', automations.access);
-    r.get('/api/automations', automations.list);
-    r.post('/api/automations', automations.create);
-    r.put('/api/automations/:id', automations.update);
-    r.delete('/api/automations/:id', automations.remove);
-    r.post('/api/automations/:id/switch', automations.toggle);
-    r.post('/api/automations/runs/:id/review', automations.review);
-    r.post('/api/automations/runs/:id/approve', automations.approve);
-    r.post('/api/automations/runs/:id/decline', automations.decline);
-  });
 }

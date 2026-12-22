@@ -2,15 +2,17 @@
  * Automations made from the app's own catalog (P26-22-F2, piece 4): when this happens, run that
  * action. A person who manages the app makes them on its screens; no code, no other service.
  *
- *   // app/automations.ts
- *   export const automations = appAutomations({ actions: catalog, events: automationEvents({ models: spec.models, plugins: plugins.plugins, actions: catalog }) });
- *   // bootstrap/app.ts → providers(): automations.provider()
- *   router.get('/api/automations', automations.list); // …and the rest, app/routes/solobrand.ts
+ *   // bootstrap/app.ts → providers()
+ *   automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
+ *
+ * It listens to the app's events and to its cron, and mounts `/api/automations`; `<Automations />` of
+ * `@solobrand/react` is the page.
  *
  * What holds:
  * - **It runs as the person who made it**, through the same runner as every other surface (`flow`):
  *   their permissions of today, their rows, the audit in their name. Each time, the app checks that they
- *   are still there and still manage it (`automations.manage`, or `team.manage`); if not, it turns off.
+ *   are still there and still manage it (`authorize`, or the gate's `automations.manage` or
+ *   `team.manage`); if not, it turns off.
  *   Nobody edits another's automation nor answers for them: it would be acting as someone else.
  * - **Only what the developer opened runs alone.** `autonomy: auto` runs; `assisted` (what a change is
  *   by default) is prepared and waits for that person's click; `manual` cannot be automated, and what
@@ -27,7 +29,7 @@
 import { authTokens } from '@solobrand/auth';
 import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
-import { createContext, httpTokens, type HttpContext, type Principal } from '@solobrand/http';
+import { createContext, httpTokens, kernelRegistry, type HttpContext, type Principal } from '@solobrand/http';
 import { PLATFORM_EVENT_EMITTED, platformExecutionToken, type PlatformEventEmitted } from '@solobrand/platform';
 import type { ActionCall, ActionDeclaration, ActionInput, ActionPrincipal, ActionResult, ActionSpec, RegisteredAction, RunOptions } from '../contracts.js';
 import { defineAction } from '../define.js';
@@ -36,11 +38,12 @@ import { gateCan, requestRunnerOptions, screenAction, type ActionRouteHandler, t
 import { createActionRunner } from '../runner.js';
 import { SCHEDULE_TICK, type ScheduleTick } from '../schedule.js';
 import { approves, automatable, fill, holds, parseDefinition, type AutomationEvent, type Fired } from './definition.js';
+import { automationEvents, type AutomationEventSources } from './events.js';
 import { automationStore, CHAIN_MAX, type Automation, type AutomationRun, type AutomationStore, type RunView } from './store.js';
 
 export type { AutomationCondition, AutomationDefinition, AutomationEvent, AutomationTrigger } from './definition.js';
 export { AUTOMATION_RUNS_TABLE, AUTOMATIONS_MAX, AUTOMATIONS_TABLE, RUNS_PER_HOUR, type RunStatus } from './store.js';
-export { automationEvents, type AutomationEventSources } from './events.js';
+export { automationEvents, type AutomationEventSources };
 
 /** Who makes and answers automations: this permission, or `team.manage`. */
 export const AUTOMATIONS_PERMISSION = 'automations.manage';
@@ -51,35 +54,22 @@ const HISTORY = 50;
 const TRIES = 3;
 const BACKOFF_MS = 5 * 60_000;
 
-export interface AppAutomationsOptions {
+export interface AutomationsProviderOptions extends Omit<AutomationEventSources, 'actions'> {
   /** The app's registry and its plugins'. Only changes with `flow` in `surfaces` and an autonomy other than `manual` are offered. */
   readonly actions: readonly RegisteredAction<HttpContext>[];
-  /** What the app emits (`automationEvents`). */
-  readonly events: readonly AutomationEvent[];
+  /** Events of the app that its models (`app.json`), actions and plugins do not declare (`crm.sale.paid`…). */
+  readonly events?: readonly AutomationEvent[];
+  /**
+   * Who manages the app, by its own rule (the one it gives `pluginsProvider`). It is asked with the
+   * request of whoever is there, and again with the person of each run: read `ctx.user`. Without it, or
+   * when it says no, the gate's `automations.manage` or `team.manage`.
+   */
+  authorize?(ctx: HttpContext): boolean | Promise<boolean>;
+  /** Default `/api/automations`; the page's `endpoint` is the same. */
+  readonly prefix?: string;
+  /** The routes' middleware. Default `['auth']`. */
+  readonly middleware?: readonly string[];
   runnerOptions?(ctx: HttpContext): ScreenRunnerOptions;
-}
-
-export interface AppAutomations {
-  /** Listens to the app's events and to its cron. */
-  provider(): ServiceProvider;
-  /** `GET /api/automations/access`: whether this person makes automations here, and how many runs wait for them. */
-  access(ctx: HttpContext): Promise<Response>;
-  /** `GET /api/automations`: the automations, their runs, and what new ones can be made of. */
-  readonly list: ActionRouteHandler;
-  /** `POST /api/automations` */
-  readonly create: ActionRouteHandler;
-  /** `PUT /api/automations/:id`, its own person only. */
-  readonly update: ActionRouteHandler;
-  /** `DELETE /api/automations/:id` */
-  readonly remove: ActionRouteHandler;
-  /** `POST /api/automations/:id/switch` `{ enabled }`: any manager turns one off, its own person on. */
-  readonly toggle: ActionRouteHandler;
-  /** `POST /api/automations/runs/:id/review`: what a waiting run would do, now. */
-  readonly review: ActionRouteHandler;
-  /** `POST /api/automations/runs/:id/approve` */
-  readonly approve: ActionRouteHandler;
-  /** `POST /api/automations/runs/:id/decline` */
-  readonly decline: ActionRouteHandler;
 }
 
 /** The automations that led to what this container is doing. */
@@ -87,17 +77,28 @@ const chains = new WeakMap<Container, readonly number[]>();
 
 const storeOf = (ctx: { readonly container: Container }): AutomationStore => automationStore(ctx.container.make(dbTokens.database));
 
-export function appAutomations(options: AppAutomationsOptions): AppAutomations {
+export function automationsProvider(options: AutomationsProviderOptions): ServiceProvider {
   const registry = new Map(options.actions.filter((a) => automatable(a.declaration)).map((a) => [a.declaration.id, a]));
-  const events = new Set(options.events.map((e) => e.event));
-  const runnerOptions = options.runnerOptions ?? requestRunnerOptions;
+  const declared = automationEvents(options);
+  const known: readonly AutomationEvent[] = [...declared, ...(options.events ?? []).filter((e) => !declared.some((d) => d.event === e.event))];
+  const events = new Set(known.map((e) => e.event));
+  const base = options.runnerOptions ?? requestRunnerOptions;
+  const prefix = options.prefix ?? '/api/automations';
+
+  /** Whether the person of this request manages the app. */
+  const manages = async (principal: ActionPrincipal, ctx: HttpContext): Promise<boolean> => ctx.user !== null && ((await options.authorize?.(ctx)) === true || (await gateCan(principal, AUTOMATIONS_PERMISSION, ctx)));
+  const runnerOptions = (ctx: HttpContext): ScreenRunnerOptions => {
+    const own = base(ctx);
+    // Only for managing them: what an action asks of its person is the app's to answer, as always.
+    return { ...own, can: (principal, permission, c) => (permission === AUTOMATIONS_PERMISSION ? manages(principal, c) : (own.can?.(principal, permission, c) ?? false)) };
+  };
 
   // ── Running ──────────────────────────────────────────────────────────
 
   /** A request of nobody's browser, as that person: no cookie, no body, its own container. */
   function contextFor(app: Application, user: Principal, execution: ExecutionContext, chain: readonly number[]): HttpContext {
     const container = app.scope();
-    const ctx = createContext({ request: new Request(`${app.make(authTokens.config).appUrl}/api/automations`, { method: 'POST' }), app, container, execution, user });
+    const ctx = createContext({ request: new Request(`${app.make(authTokens.config).appUrl}${prefix}`, { method: 'POST' }), app, container, execution, user });
     container.instance(httpTokens.context, ctx);
     container.instance(platformExecutionToken, execution);
     chains.set(container, chain);
@@ -113,7 +114,7 @@ export function appAutomations(options: AppAutomationsOptions): AppAutomations {
     // As from their session: it is what their permissions are read with.
     const user: Principal = { id: Number(row.id), email: row.email, emailVerifiedAt: row.email_verified_at, via: 'session', scopes: '*' };
     const ctx = contextFor(app, user, execution, chain);
-    return (await gateCan(asPerson(user), AUTOMATIONS_PERMISSION, ctx)) ? ctx : null;
+    return (await manages(asPerson(user), ctx)) ? ctx : null;
   }
 
   /** The action of a run, through the runner, as whoever `ctx` is. */
@@ -252,7 +253,7 @@ export function appAutomations(options: AppAutomationsOptions): AppAutomations {
             by: people.get(a.created_by) ?? null,
           })),
           runs: (await store.history(me(call), HISTORY)).flatMap((r) => runView(call, r, byId.get(r.automation_id))),
-          events: options.events,
+          events: known,
           actions: [...(await offered(call.context)).values()].map((d) => actionView(d, call.locale)),
         };
       },
@@ -404,30 +405,36 @@ export function appAutomations(options: AppAutomationsOptions): AppAutomations {
     return new Map(rows.map((r) => [Number(r.id), r.email]));
   }
 
+  /** Whether this person makes automations here, and how many runs wait for them: the menu's link. */
+  async function access(ctx: HttpContext): Promise<Response> {
+    const user = ctx.user;
+    const enabled = registry.size > 0 && user !== null && user.via === 'session' && (await manages(asPerson(user), ctx));
+    return Response.json({ data: { enabled, waiting: enabled ? await storeOf(ctx).countWaiting(user.id) : 0 } }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
   const route = (action: RegisteredAction<HttpContext>): ActionRouteHandler => screenAction(action, runnerOptions);
 
   return {
-    provider: () => ({
-      name: 'automations',
-      register() {},
-      boot(app) {
-        app.events.on<PlatformEventEmitted>(PLATFORM_EVENT_EMITTED, onEvent);
-        app.events.on<ScheduleTick>(SCHEDULE_TICK, onTick);
-      },
-    }),
-    async access(ctx) {
-      const user = ctx.user;
-      const enabled = registry.size > 0 && user !== null && user.via === 'session' && (await gateCan(asPerson(user), AUTOMATIONS_PERMISSION, ctx));
-      return Response.json({ data: { enabled, waiting: enabled ? await storeOf(ctx).countWaiting(user.id) : 0 } }, { headers: { 'Cache-Control': 'no-store' } });
+    name: 'automations',
+    register(app) {
+      kernelRegistry(app).routes((router) =>
+        router.group({ prefix, middleware: [...(options.middleware ?? ['auth'])], name: 'automations.' }, (r) => {
+          r.get('/access', access);
+          r.get('/', route(list));
+          r.post('/', route(create));
+          r.put('/:id', route(update));
+          r.delete('/:id', route(remove));
+          r.post('/:id/switch', route(toggle));
+          r.post('/runs/:id/review', route(review));
+          r.post('/runs/:id/approve', route(approve));
+          r.post('/runs/:id/decline', route(decline));
+        }),
+      );
     },
-    list: route(list),
-    create: route(create),
-    update: route(update),
-    remove: route(remove),
-    toggle: route(toggle),
-    review: route(review),
-    approve: route(approve),
-    decline: route(decline),
+    boot(app) {
+      app.events.on<PlatformEventEmitted>(PLATFORM_EVENT_EMITTED, onEvent);
+      app.events.on<ScheduleTick>(SCHEDULE_TICK, onTick);
+    },
   };
 }
 
