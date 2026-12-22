@@ -52,19 +52,3 @@ export * from './kit/index.js';
 export { ChargedIn, Converted, loadCurrencies, resetCurrencies, useCurrencies, type CurrenciesView } from './currency/index.js';
 export { Assistant, type AssistantProps } from './assistant/Assistant.js';
 export { useAssistant, type AssistantAsk, type AssistantLine, type AssistantState, type UseAssistantOptions } from './assistant/useAssistant.js';
-export { Automations, type AutomationsProps } from './automations/Automations.js';
-export {
-  useAutomations,
-  useAutomationsAccess,
-  type AutomationActionOption,
-  type AutomationAnswer,
-  type AutomationCondition,
-  type AutomationDraft,
-  type AutomationItem,
-  type AutomationReview,
-  type AutomationRunItem,
-  type AutomationsData,
-  type AutomationsState,
-  type AutomationTrigger,
-  type AutomationValue,
-} from './automations/useAutomations.js';

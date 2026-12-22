@@ -361,7 +361,7 @@ export function buildPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
   options: PlatformClientOptions = {},
-  build: { readonly refuseInvalid?: boolean; readonly solobrandCall?: () => string | undefined; readonly emitted?: (body: string) => Promise<void> } = {},
+  build: { readonly refuseInvalid?: boolean; readonly solobrandCall?: () => string | undefined } = {},
 ): PlatformClient {
   const eventsEnv: EnvPart<EventsEnv> = envPart(() => readEventsEnv(env));
   const servicesEnv: EnvPart<ServicesEnv> = envPart(() => readServicesEnv(env));
@@ -424,7 +424,6 @@ export function buildPlatformClient(
       logger.error('platform.event_failed', { type, id, error: errorName(error) });
     });
     ctx.waitUntil(job);
-    await build.emitted?.(body);
   }
 
   function saleEmitter(type: string): (sale: SaleInput) => Promise<void> {

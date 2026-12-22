@@ -5,7 +5,6 @@ import { t } from '../i18n.js';
 import { modules } from '../modules/index.js';
 import { panelNav } from '../plugins.js';
 import { toggleTheme } from '../theme.js';
-import { AutomationsLink } from './AutomationsLink.js';
 
 const link = ({ isActive }: { isActive: boolean }): string =>
   `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-brand/10 text-brand font-medium' : 'text-muted hover:text-ink'}`;
@@ -39,7 +38,6 @@ export function AppLayout() {
               {t(entry.labelKey)}
             </NavLink>
           ))}
-          <AutomationsLink className={link} />
         </nav>
       </aside>
       <div className="flex-1">

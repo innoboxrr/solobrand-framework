@@ -245,58 +245,6 @@ The conversation lives in the browser and is forgotten when the page closes; the
 what was said. What it reads in the app (names, notes, messages) does reach the model, except `secret` fields. If a
 person has more than 20 actions, the assistant searches the catalog instead of being given them all.
 
-## Automations: when this happens, do that
-
-Who manages the app makes automations at `/app/automations`, with no code: a trigger, optional conditions and an action
-of the catalog with its values. `sb new` already brings the page and its line in `bootstrap/app.ts`; the link in the menu
-shows up once the app has something to automate.
-
-```ts
-// bootstrap/app.ts → providers()
-automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
-```
-
-`authorize` says who manages: the same rule you give `pluginsProvider`. Without it, your gate's `automations.manage` or
-`team.manage` counts. An event your app emits by hand (`crm.sale.paid`) is added in `events`.
-
-::: v-pre
-- **Trigger**: an event of the app (the `events` of its models and actions, and the ones its plugins emit) or a
-  schedule, every hour or every day at an hour (UTC).
-- **Conditions**: up to 5, all at once, on the event's data (`data.status` is `paid`).
-- **Values**: fixed or with the event's data: `Hi {{data.name}}`, `{{contact.email}}`, `{{data.id}}`. A place alone
-  keeps its type. There are no expressions: what the event brings is data, and the action validates it like anyone's.
-:::
-
-**It runs as the person who made it**, through the same runner (surface `flow`): their permissions of today, their rows,
-their name in the audit. If that person is gone or no longer manages the app, the automation turns itself off. Someone
-else who manages the app can turn it off or delete it, but not change it, turn it on or answer for them.
-
-**You decide what runs alone**, in each action's declaration:
-
-| `autonomy` | In an automation |
-|---|---|
-| `auto` | runs by itself |
-| `assisted` (a change, by default) | is prepared and waits for its person's click, for up to 7 days |
-| `manual` (`confirm`, by default) | cannot be automated |
-
-A `confirm` action with `autonomy: "assisted"` can be automated, and each time asks for the confirmation of what was
-reviewed. Reads are not offered, nor actions without `flow` in `surfaces`, nor the ones that need a `secret` field. The
-generated CRUD's are `assisted`: for something to run alone, declare an action of your own with `"autonomy": "auto"`.
-
-**Credits**: the owner pays, with the usual cap per person and day, counted to who made the automation. Without a cap
-the action is not offered and does not run.
-
-**The limits**: one run per event, 60 an hour for each automation, 100 automations per app, and chains of up to three
-without repeating any, so they never go in circles. What found something unavailable is tried three times. What was cut
-halfway is not repeated: it shows in the history for someone to check.
-
-::::: v-pre
-::: warning An event anyone can cause
-A public form emits events too. An `auto` action that writes to `{{contact.email}}` sends mail to whoever the form says.
-Leave it `assisted`, or put the limit on the form.
-:::
-:::::
-
 ## The lock: every route that writes is an action
 
 Under `sb verify --strict` (the check SoloBrand runs before deploying), every
@@ -361,12 +309,6 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 
 `mcpSettingsOperations` is imported from `@solobrand/mcp/runtime`.
 :::
-
-Automations are not mounted automatically either. From a new app, copy the `automationsProvider` line of `bootstrap/app.ts`
-(with your `pluginsProvider`'s `authorize`), `web/src/pages/AutomationsPage.tsx` with its route in `App.tsx`, and
-`web/src/layouts/AutomationsLink.tsx` with its line in the menu. The cron does not change: they use the one of
-`runPluginTasks`, already in `src/worker.ts`. If your app has an `Automation` model, its routes clash with
-`/api/automations`: pass another `prefix`, and the same to `<Automations endpoint>`.
 
 ## Pitfalls
 

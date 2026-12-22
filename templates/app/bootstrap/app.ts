@@ -5,7 +5,6 @@
  * Every section in `config/` is validated once, at boot: a bad value stops
  * the app naming its path (`app.url`), never halfway through a request.
  */
-import { automationsProvider } from '@solobrand/actions/automations';
 import { authProvider } from '@solobrand/auth';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
@@ -13,8 +12,6 @@ import { clientErrorsProvider } from '@solobrand/http';
 import { databaseOutbox, platformProvider } from '@solobrand/platform';
 import { pluginsProvider } from '@solobrand/plugins';
 import { platformLinkedServices } from '@solobrand/plugins/services';
-import spec from '../app.json';
-import { actions } from '../app/actions.generated.js';
 import { isManager } from '../app/providers/AuthServiceProvider.js';
 import { plugins } from '../app/plugins.generated.js';
 import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
@@ -40,9 +37,6 @@ export function providers(): ServiceProvider[] {
     // (APP_MANAGERS, AuthServiceProvider) list, activate and configure them under /api/plugins.
     // A plugin whose SoloBrand services are not linked to the app is not turned on (P24-114).
     pluginsProvider({ set: plugins, authorize: isManager, adminMiddleware: ['auth'], linkedServices: platformLinkedServices }),
-    // «When this happens, run that action»: made by the same managers on /app/automations, under
-    // /api/automations. Alone runs only what an action declares (`autonomy: auto`); the rest waits for a click.
-    automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
     // What breaks in the visitor's browser (installErrorReporting in web/src/main.tsx) lands in
     // the app's logs as client.error, and in the agency's Sentry when SENTRY_DSN is set.
     clientErrorsProvider(),

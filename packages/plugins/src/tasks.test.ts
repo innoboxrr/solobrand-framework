@@ -1,5 +1,4 @@
 /** P24-127: a plugin's scheduled tasks, run by the app's cron only when due and only while active. */
-import { SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { createDatabase, dbTokens } from '@solobrand/db';
 import { createKernel } from '@solobrand/http';
@@ -111,26 +110,14 @@ describe('runPluginTasks', () => {
     expect((await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).ran).toEqual(['s.e.stock:low-stock']);
   });
 
-  it('nothing due: nothing runs; no plugin registry: every due task counts as failed, never thrown; the app is told of every tick (its automations listen)', async () => {
+  it('nothing due: does not even boot; no plugin registry: every due task counts as failed, never thrown', async () => {
     const set = makeSet();
     const app = createApplication({ env: {}, providers: [] });
-    const ticks: ScheduleTick[] = [];
-    app.events.on<ScheduleTick>(SCHEDULE_TICK, (t) => void ticks.push(t));
     // With another daily cron, 03:17 is a 5-minute tick past the hour: only the 5-minute tasks would be due.
     const stockOnly = { ...set, entries: new Map([...set.entries].filter(([id]) => id === 's.e.stock')) };
     expect(await runPluginTasks(app, stockOnly, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') }, { dailyCron: '0 0 * * *' })).toEqual({ ran: [], inactive: [], failed: [] });
-    expect(ticks).toEqual([{ at: new Date('2026-12-08T03:17:00Z'), daily: false }]);
+    expect(app.booted).toBe(false);
     const r = await runPluginTasks(app, set, { cron: FIVE, scheduledTime: at('2026-12-08T10:10:00Z') });
     expect(r.failed).toEqual(['s.e.cart:flaky', 's.e.cart:tick']);
-    await runPluginTasks(app, stockOnly, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') });
-    expect(ticks.map((t) => t.daily)).toEqual([false, false, true]);
-  });
-
-  it('an app that does not boot: nothing is thrown, and nobody is told', async () => {
-    const app = createApplication({ env: {}, providers: [{ name: 'broken', register() {}, boot: () => Promise.reject(new Error('no')) }] });
-    const ticks: unknown[] = [];
-    app.events.on(SCHEDULE_TICK, (t) => void ticks.push(t));
-    expect(await runPluginTasks(app, { ...makeSet(), entries: new Map() }, { cron: FIVE, scheduledTime: 0 })).toEqual({ ran: [], inactive: [], failed: [] });
-    expect(ticks).toEqual([]);
   });
 });

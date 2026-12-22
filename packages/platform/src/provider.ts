@@ -1,7 +1,7 @@
 import { err, token, type Application, type Container, type Logger, type ServiceProvider, type Token } from '@solobrand/core';
 import { appError, buildEventBody, buildPlatformClient, envPart, keepOrDrop, type EmitInput, type EnvPart, type PlatformClientOptions } from './client.js';
 import { flushPlatformOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
-import type { PlatformClient, PlatformEvent, SaleInput } from './index.js';
+import type { PlatformClient, SaleInput } from './index.js';
 import { platformToken } from './index.js';
 import type { EventOutbox } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
@@ -43,21 +43,6 @@ export const platformExecutionToken: Token<ExecutionContext> = token<ExecutionCo
 /** The outbox the provider was given (resolved from the app), for the cron. */
 export const platformOutboxToken: Token<EventOutbox> = token<EventOutbox>('platform.outbox');
 
-/**
- * `app.events`: every event the app emits, inside the app too (its automations listen to it), linked
- * to SoloBrand or not. What a listener reads is what leaves for the CRM: checked, with its id, without
- * secrets.
- */
-export const PLATFORM_EVENT_EMITTED = 'platform.event_emitted';
-
-export interface PlatformEventEmitted {
-  readonly event: PlatformEvent;
-  /** Where it was emitted: the request's scope, or the app itself. */
-  readonly container: Container;
-  /** The request's, when there is one: what a listener leaves for later goes in its `waitUntil`. */
-  readonly execution: ExecutionContext | null;
-}
-
 const detached: ExecutionContext = {
   waitUntil(promise: Promise<unknown>) {
     void promise.catch(() => undefined);
@@ -83,14 +68,13 @@ function checkEnv(env: Readonly<Record<string, unknown>>): EnvState {
  * (the cron sends it once the app is linked) or dropped with a warning; services and mail
  * answer `err(platform.env_missing | platform.env_invalid)`.
  */
-function unconfiguredClient(state: Problem, app: Application, outbox: () => EventOutbox | undefined, emitted: (body: string) => Promise<void>): PlatformClient {
+function unconfiguredClient(state: Problem, app: Application, outbox: () => EventOutbox | undefined): PlatformClient {
   const logger: Logger = app.logger;
   const problem = (): ReturnType<typeof appError> => appError('unavailable', state.messageKey, { params: state.params });
   async function emit(event: EmitInput): Promise<void> {
     const built = buildEventBody(event, app.clock, logger);
     if (built === null) return;
     await keepOrDrop(built, outbox(), app.clock, logger);
-    await emitted(built.body);
   }
   const sale =
     (type: string) =>
@@ -149,13 +133,10 @@ export function platformProvider(options: PlatformProviderOptions = {}): Service
         if (cached) return cached;
         const s = envState();
         const box = resolveOutbox();
-        const execution = executionOf(c);
-        const emitted = (body: string): Promise<void> =>
-          app.events.emit<PlatformEventEmitted>(PLATFORM_EVENT_EMITTED, { event: JSON.parse(body) as PlatformEvent, container: c, execution: execution === detached ? null : execution });
         // A part that cannot be used degrades alone (inside the client); with neither, nothing reaches SoloBrand.
         const client = s.events.ok || s.services.ok
-          ? buildPlatformClient(app.env, execution, { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) }, { solobrandCall: () => solobrandCallOf(c), emitted })
-          : unconfiguredClient(s.services as Problem, app, resolveOutbox, emitted);
+          ? buildPlatformClient(app.env, executionOf(c), { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) }, { solobrandCall: () => solobrandCallOf(c) })
+          : unconfiguredClient(s.services as Problem, app, resolveOutbox);
         clients.set(c, client);
         return client;
       });
