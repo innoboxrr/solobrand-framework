@@ -48,6 +48,20 @@ export interface ReplayResult {
 }
 
 const CLI_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+
+/** At most this many files and bytes are replayed (SB·6): a repository past them is refused, untouched. */
+export const MAX_REPLAY_FILES = 5_000;
+export const MAX_REPLAY_BYTES = 64 * 1024 * 1024;
+/** The whole replay (codemods and generation) runs in a child process killed past this (SB·6). */
+export const REPLAY_TIMEOUT_MS = 180_000;
+
+/**
+ * What the replay's processes see of the environment (SB·6): no variable of the host that runs it
+ * (SoloBrand's server keeps secrets there), only what node needs to start.
+ */
+function minimalEnv(home: string): NodeJS.ProcessEnv {
+  return { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: home, NODE_ENV: 'production' };
+}
 const SKIP = /^(?:node_modules|\.git|dist|coverage|\.wrangler|\.solobrand\/build|\.solobrand\/sourcemaps)(?:\/|$)/;
 
 async function cliPackage(): Promise<{ version: string; json: Record<string, unknown> }> {
@@ -82,7 +96,35 @@ function ledgerIds(text: string | undefined): string[] {
   }
 }
 
+/**
+ * The replay, in a child process with no variable of this one and a time limit: a codemod or a
+ * generation that hangs, or that would read the host's secrets, cannot. Throws when the input is
+ * past the limits, the child fails or the time runs out.
+ */
 export async function replayUpgrade(input: ReplayInput): Promise<ReplayResult> {
+  const paths = Object.keys(input.files);
+  const bytes = Object.values(input.files).reduce((n, text) => n + Buffer.byteLength(text, 'utf8'), 0);
+  if (paths.length > MAX_REPLAY_FILES || bytes > MAX_REPLAY_BYTES) throw new Error(`replay: too large to replay (${paths.length} files, ${bytes} bytes; at most ${MAX_REPLAY_FILES} and ${MAX_REPLAY_BYTES})`);
+  const home = mkdtempSync(join(tmpdir(), 'sb-replay-home-'));
+  try {
+    const r = spawnSync(process.execPath, [join(CLI_ROOT, 'dist', 'commands', 'upgrade', 'replay-child.js')], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      env: minimalEnv(home),
+      cwd: home,
+      timeout: REPLAY_TIMEOUT_MS,
+      maxBuffer: 4 * MAX_REPLAY_BYTES,
+    });
+    if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') throw new Error(`replay: took more than ${REPLAY_TIMEOUT_MS / 1000} s`);
+    if (r.status !== 0) throw new Error(`replay: ${(r.stderr || r.error?.message || 'failed').trim().split('\n').slice(-3).join(' ')}`);
+    return JSON.parse(r.stdout) as ReplayResult;
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/** The replay itself, in this process: what `replay-child` runs. Use `replayUpgrade`. */
+export async function replayInProcess(input: ReplayInput): Promise<ReplayResult> {
   const cli = await cliPackage();
   if (parseVersion(input.from) === null || parseVersion(input.to) === null) throw new Error('replay: from and to are versions (x.y.z)');
   if (input.to !== cli.version) throw new Error(`replay: this cli is ${cli.version}; it replays an upgrade to ${cli.version} only, not ${input.to}`);
@@ -110,7 +152,7 @@ export async function replayUpgrade(input: ReplayInput): Promise<ReplayResult> {
     const files0 = await listAll(dir);
     const hasSpec = files0.includes('app.json');
     if (hasSpec) {
-      const generate = (args: string[]) => spawnSync(process.execPath, [join(CLI_ROOT, 'dist', 'bin.js'), ...args], { cwd: dir, encoding: 'utf8', timeout: 120_000 });
+      const generate = (args: string[]) => spawnSync(process.execPath, [join(CLI_ROOT, 'dist', 'bin.js'), ...args], { cwd: dir, encoding: 'utf8', timeout: 120_000, env: minimalEnv(dir) });
       let g = generate(['generate']);
       // An app with no model yet: only its plugin composition (as `sb upgrade` does).
       if (g.status !== 0 && /no_models|no model/i.test(`${g.stdout}${g.stderr}`) && files0.includes('.solobrand/manifest.json')) g = generate(['generate', '--plugins']);

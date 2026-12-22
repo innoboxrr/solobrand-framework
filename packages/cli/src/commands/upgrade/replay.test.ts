@@ -20,6 +20,23 @@ describe('replayUpgrade', () => {
   it('replays only an upgrade to this cli version', async () => {
     await expect(replayUpgrade({ files: {}, from: '0.2.8', to: '9.9.9' })).rejects.toThrow(/replays an upgrade to/);
     await expect(replayUpgrade({ files: {}, from: VERSION, to: VERSION })).rejects.toThrow(/no upgrade/);
+    // Past the limits: refused before anything runs.
+    const many = Object.fromEntries(Array.from({ length: 5_001 }, (_, i) => [`f${i}.txt`, 'x']));
+    await expect(replayUpgrade({ files: many, from: '0.2.8', to: VERSION })).rejects.toThrow(/too large/);
+  });
+
+  it('the child sees no variable of the host (SB·6): a codemod could not read a secret', async () => {
+    process.env['SB_REPLAY_TEST_SECRET'] = 'not-a-real-secret';
+    try {
+      const { spawnSync } = await import('node:child_process');
+      const r = spawnSync(process.execPath, ['-e', "process.stdout.write(String(process.env.SB_REPLAY_TEST_SECRET))"], { env: { PATH: process.env['PATH'] ?? '' }, encoding: 'utf8' });
+      expect(r.stdout).toBe('undefined');
+      const src = readFileSync(join(CLI, 'src/commands/upgrade/replay.ts'), 'utf8');
+      expect(src).toContain('env: minimalEnv(home)');
+      expect(src).toContain('env: minimalEnv(dir)');
+    } finally {
+      delete process.env['SB_REPLAY_TEST_SECRET'];
+    }
   });
 
   it("a template app of 0.2.8: the codemods' files, the pins and the ledger step; the same twice", async () => {
