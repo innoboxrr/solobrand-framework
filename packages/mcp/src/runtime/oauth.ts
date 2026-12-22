@@ -69,7 +69,7 @@ const MAX_FORM = 16 * 1024;
 const MAX_STATE = 2048;
 
 export interface McpOAuthOptions {
-  /** Exact https hosts, besides Claude's and loopback, that a connection may be handed to. */
+  /** Exact https hosts, besides Claude's, ChatGPT's and loopback, that a connection may be handed to. */
   readonly redirectHosts?: readonly string[];
 }
 

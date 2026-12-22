@@ -85,7 +85,7 @@ export interface AppMcpOptions {
   member?(ctx: HttpContext, user: Principal): boolean | Promise<boolean>;
   /**
    * The app's own OAuth 2.1 (default: off): a person connects their AI by signing in, with no key to
-   * copy. The app mounts its routes to `oauth.handle`. A connection is only ever handed to Claude, to
+   * copy. The app mounts its routes to `oauth.handle`. A connection is only ever handed to Claude, ChatGPT, to
    * a program on the person's own computer, or to the hosts listed here.
    */
   readonly oauth?: boolean | McpOAuthOptions;

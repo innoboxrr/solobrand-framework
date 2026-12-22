@@ -4,8 +4,14 @@
  * the APP trusts or to the person's own computer (loopback), never to a site of the attacker.
  */
 
-/** Anthropic's hosts (claude.ai, Desktop and mobile share `https://claude.ai/api/mcp/auth_callback`). */
-export const DEFAULT_REDIRECT_HOSTS: readonly string[] = Object.freeze(['claude.ai', 'claude.com']);
+/**
+ * The hosts every app trusts out of the box, exact names only:
+ * - Anthropic's (claude.ai, Desktop and mobile share `https://claude.ai/api/mcp/auth_callback`);
+ * - OpenAI's ChatGPT (developers.openai.com/apps-sdk/build/auth, «Redirect URL»): a connector's code comes back to
+ *   `https://chatgpt.com/connector_platform_oauth_redirect` when the server returns `iss` (RFC 9207, ours does),
+ *   or to `https://chatgpt.com/connector/oauth/{callback_id}` otherwise. Both on `chatgpt.com`, nothing else.
+ */
+export const DEFAULT_REDIRECT_HOSTS: readonly string[] = Object.freeze(['claude.ai', 'claude.com', 'chatgpt.com']);
 
 export const MAX_REDIRECT_URI = 512;
 

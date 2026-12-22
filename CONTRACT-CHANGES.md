@@ -2,6 +2,19 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## auth: `chatgpt.com` entre los hosts de confianza del OAuth de la app (0.2.16, P26-22, pedido de la padre vía 7.32)
+
+- **Qué**: `DEFAULT_REDIRECT_HOSTS` pasa de `['claude.ai', 'claude.com']` a `['claude.ai', 'claude.com', 'chatgpt.com']`.
+  Según developers.openai.com/apps-sdk/build/auth («Redirect URL»), ChatGPT recibe el código de un conector en
+  `https://chatgpt.com/connector_platform_oauth_redirect` si el servidor devuelve `iss` (RFC 9207; el nuestro lo
+  anuncia y lo devuelve) o en `https://chatgpt.com/connector/oauth/{callback_id}` si no. Ningún otro host.
+- **Por qué**: que una persona conecte ChatGPT a su app como conecta Claude, sin que la app nombre hosts.
+- **Compatibilidad**: aditivo. La comparación sigue siendo de host exacto, https y sin puerto; `redirectHosts` de la app
+  se suma igual. Prueba: `attack: where the code goes` (mcp/runtime/oauth.test.ts) acepta las dos rutas de ChatGPT y
+  rechaza parecidos (`chatgpt.com.evil.test`, `evil-chatgpt.com`, `chatgpt.co`, `www.`/`sub.chatgpt.com`), otros hosts
+  (`chat.openai.com`, `openai.com`), otros puertos (`:8443`, `:80`), `http:`, `@` y fragmento.
+- **Quién lo necesita**: la padre (ChatGPT de fábrica); SB·6 da el sí.
+
 ## auth + http: una llave sólo entra en rutas que piden un alcance (siguiente versión, P26-22-F2, SB·6 alto)
 
 - **Qué**: `RouteInfo` (`ctx.locals[routeKey]`) gana `middleware`, los nombres que corre la ruta (sus grupos

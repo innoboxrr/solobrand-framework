@@ -226,6 +226,38 @@ describe('attack: where the code goes', () => {
     for (const uris of [undefined, [], 'x', Array(6).fill(REDIRECT)]) expect((await send(w, '/auth/oauth/register', { redirect_uris: uris })).status).toBe(400);
   });
 
+  it('ChatGPT out of the box: exactly chatgpt.com (its two connector callbacks); look-alikes, other hosts and ports are refused', async () => {
+    const w = await door();
+    await w.user('ana@example.test', []);
+    for (const uri of ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/cb_7f3a9e']) {
+      const client = await register(w, { client_name: 'ChatGPT', redirect_uris: [uri] });
+      const { browser, shown } = await consent(w, 'ana@example.test', client, { redirect_uri: uri });
+      expect(shown.text).toContain('<span class="to">chatgpt.com</span>');
+      expect(shown.text).toContain('from chatgpt.com. If someone sent you this link, cancel');
+      const back = await browser.submit(shown, 'allow');
+      expect([back.goTo?.origin, back.goTo?.pathname, back.goTo?.searchParams.get('iss')]).toEqual(['https://chatgpt.com', new URL(uri).pathname, APP]);
+    }
+    for (const uri of [
+      'https://chatgpt.com.evil.test/connector_platform_oauth_redirect',
+      'https://evil-chatgpt.com/connector_platform_oauth_redirect',
+      'https://chatgpt.co/connector_platform_oauth_redirect',
+      'https://chatgpt.com.co/connector_platform_oauth_redirect',
+      'https://www.chatgpt.com/connector_platform_oauth_redirect',
+      'https://sub.chatgpt.com/connector/oauth/cb_7f3a9e',
+      'https://chat.openai.com/aip/g-1/oauth/callback',
+      'https://openai.com/connector_platform_oauth_redirect',
+      'https://chatgpt.com:8443/connector_platform_oauth_redirect',
+      'https://chatgpt.com:80/connector_platform_oauth_redirect',
+      'http://chatgpt.com/connector_platform_oauth_redirect',
+      'https://chatgpt.com@evil.test/connector_platform_oauth_redirect',
+      'https://evil.test/https://chatgpt.com/connector_platform_oauth_redirect',
+      'https://chatgpt.com/connector_platform_oauth_redirect#x',
+    ]) {
+      const res = await send(w, '/auth/oauth/register', { client_name: 'ChatGPT', redirect_uris: [uri] });
+      expect([uri, res.status, res.body['error']]).toEqual([uri, 400, 'invalid_redirect_uri']);
+    }
+  });
+
   it('a request with another redirect URI, or an unknown client, is told on our page and redirected nowhere', async () => {
     const w = await door();
     const client = await register(w);

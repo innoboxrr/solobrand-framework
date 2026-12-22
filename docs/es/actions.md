@@ -193,8 +193,12 @@ dónde se entrega el acceso. Puede quitar alcances antes de aceptar. Cada quien 
 | Límites y topes | Los mismos: 60 peticiones por minuto por conexión, y el mismo tope de créditos por persona y día, sumado con sus tokens `sb_` |
 
 **A dónde puede ir el acceso.** Cualquiera puede registrar un cliente y ponerle «Claude», así que el nombre no
-prueba nada. Lo que protege a la persona es que el acceso sólo se entrega a `claude.ai`, a `claude.com` o a un
-programa de su propia computadora (`localhost`). Para admitir otro cliente web, nombra su dominio exacto:
+prueba nada. Lo que protege a la persona es que el acceso sólo se entrega a `claude.ai`, a `claude.com`, a
+`chatgpt.com` o a un programa de su propia computadora (`localhost`). Así Claude y ChatGPT se conectan sin
+configurar nada: ChatGPT recibe el permiso en `https://chatgpt.com/connector_platform_oauth_redirect` (o en
+`https://chatgpt.com/connector/oauth/<id>`), según la documentación de OpenAI. Se compara el nombre exacto:
+`www.chatgpt.com`, `chat.openai.com` o `chatgpt.com:8443` no entran.
+Para admitir otro cliente web, nombra su dominio exacto:
 
 ```ts
 const doorB = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: ['chat.ejemplo.com'] } });
