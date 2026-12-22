@@ -72,6 +72,13 @@ buyersProvider({ admit: async (ctx, email) => isInvited(dbOf(ctx), email) });
 `setBuyerBlocked(db, id, true, at)` ends every session; a blocked buyer cannot sign in again
 (`?access=blocked`) until `setBuyerBlocked(db, id, false, at)`.
 
+It also ends their assistants' connections; unblocking revives none.
+
+## Their assistant
+
+With door B on for customers, a buyer connects their Claude to the app by signing in as always: see
+[Actions](./actions). `buyersProvider` leaves it ready; there are no new routes to mount.
+
 ## To the CRM
 
 The first time a buyer is created, `user.registered` goes out (id `user.registered:<id>`,

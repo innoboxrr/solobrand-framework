@@ -46,6 +46,16 @@ export const TEXT = {
     not_for_you: 'Tu cuenta no tiene abierta la conexión con asistentes en esta app.',
     nothing: 'Tu cuenta no tiene acciones que un asistente pueda usar con esos permisos.',
     verify: 'Primero confirma tu correo: abre el enlace que te enviamos y vuelve a intentar.',
+    team: 'Con tu cuenta y contraseña',
+    buyer: 'Soy cliente',
+    buyer_lead: 'Te enviamos un enlace a tu correo; no necesitas contraseña.',
+    send_link: 'Enviarme el enlace',
+    google: 'Continuar con Google',
+    link_failed: 'No pudimos enviar el enlace. Revisa el correo e intenta de nuevo.',
+    link_sent: 'Revisa tu correo',
+    link_sent_lead: 'Si ese correo puede entrar, te llega un enlace. Ábrelo en este mismo navegador para seguir con la conexión.',
+    too_many: 'Demasiados intentos. Espera unos minutos.',
+    other: 'Seguir como {email}',
     foreign: 'La petición no salió de esta página. Vuelve a la aplicación e intenta de nuevo.',
     expired: 'La página caducó. Vuelve a intentar.',
   },
@@ -87,6 +97,16 @@ export const TEXT = {
     not_for_you: 'Your account cannot connect assistants in this app.',
     nothing: 'Your account has no actions an assistant could use with those permissions.',
     verify: 'Confirm your e-mail first: open the link we sent you and try again.',
+    team: 'With your account and password',
+    buyer: 'I am a customer',
+    buyer_lead: 'We e-mail you a link; you need no password.',
+    send_link: 'E-mail me the link',
+    google: 'Continue with Google',
+    link_failed: 'We could not send the link. Check the address and try again.',
+    link_sent: 'Check your e-mail',
+    link_sent_lead: 'If that address can sign in, a link is on its way. Open it in this same browser to go on with the connection.',
+    too_many: 'Too many attempts. Wait a few minutes.',
+    other: 'Go on as {email}',
     foreign: 'The request did not come from this page. Go back to the application and try again.',
     expired: 'The page expired. Try again.',
   },
@@ -124,7 +144,7 @@ const STYLE = `:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#161
 @media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1a1d24;--ink:#eceef2;--soft:#a5acba;--line:#343945;--go:#7aa7ff;--on:#0d1422;--warn:#f0b35c}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 main{max-width:30rem;margin:0 auto;padding:2rem 1rem}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.5rem}
-h1{font-size:1.35rem;line-height:1.25;margin:0 0 .75rem}p{margin:0 0 1rem;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:.9rem}.warn{color:var(--warn);font-weight:600}
+h1{font-size:1.35rem;line-height:1.25;margin:0 0 .75rem}h2{font-size:1.05rem;margin:1.5rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--line)}p{margin:0 0 1rem;overflow-wrap:anywhere}.soft{color:var(--soft);font-size:.9rem}.warn{color:var(--warn);font-weight:600}
 label{display:block;margin:0 0 1rem}input[type=email],input[type=password]{display:block;width:100%;margin-top:.25rem;padding:.65rem .75rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
 .to{font-weight:600;font-size:1.05rem}.perm{border-top:1px solid var(--line);padding:.75rem 0;margin:0;display:flex;gap:.75rem}.perm input{margin-top:.35rem;flex:none}.perm ul{margin:.25rem 0 0;padding-left:1.1rem;font-size:.95rem}
 .row{display:flex;gap:.75rem;margin-top:1.25rem;flex-wrap:wrap}button,.button{font:inherit;font-weight:600;padding:.65rem 1.1rem;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer;text-decoration:none}
@@ -166,17 +186,51 @@ export function returnPage(ctx: HttpContext, locale: ActionLocale, app: string, 
   return page(ctx, locale, text(locale, 'connect', { app }), html`<h1>${text(locale, 'returning')}</h1><p><a class="button go" href="${goTo}">${text(locale, 'continue')}</a></p>`, { goTo });
 }
 
-export function signInPage(ctx: HttpContext, locale: ActionLocale, input: { readonly app: string; readonly action: string; readonly lead: TextKey; readonly title: TextKey; readonly email?: string; readonly error?: string; readonly status?: number }): Response {
-  const { app } = input;
-  const title = text(locale, input.title, { app });
+/** The CSRF tokens a form carries, by field. */
+export type Hidden = Readonly<Record<string, string | undefined>>;
+const fields = (hidden: Hidden): Html => join(Object.entries(hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value ?? ''}">`));
+
+/** The person's account, how to change it, and the other one open on this browser. */
+type Account = { readonly email: string; readonly other: { readonly email: string; readonly url: string } | null };
+const otherLink = (locale: ActionLocale, account: Account): Html => (account.other === null ? NONE : html` <a href="${account.other.url}">${text(locale, 'other', { email: account.other.email })}</a>`);
+
+export function linkSentPage(ctx: HttpContext, locale: ActionLocale): Response {
+  return page(ctx, locale, text(locale, 'link_sent'), html`<h1>${text(locale, 'link_sent')}</h1><p>${text(locale, 'link_sent_lead')}</p>`);
+}
+
+export function signInPage(
+  ctx: HttpContext,
+  locale: ActionLocale,
+  input: {
+    readonly app: string;
+    readonly action: string;
+    readonly lead: TextKey;
+    readonly title: TextKey;
+    readonly hidden: Hidden;
+    /** The user's e-mail and password form. */
+    readonly user: boolean;
+    /** The buyers' ways in: where Google starts, and whether a link can be mailed. */
+    readonly google: string | null;
+    readonly link: boolean;
+    readonly email?: string;
+    readonly error?: string;
+    readonly status?: number;
+  },
+): Response {
+  const t = (key: TextKey, params?: Readonly<Record<string, string>>): string => text(locale, key, params);
+  const title = t(input.title, { app: input.app });
   const error = input.error === undefined ? NONE : html`<p class="warn" role="alert">${input.error}</p>`;
-  return page(
-    ctx,
-    locale,
-    title,
-    html`<h1>${title}</h1><p>${text(locale, input.lead, { app })}</p>${error}<form method="post" action="${input.action}"><label>${text(locale, 'email')}<input type="email" name="email" autocomplete="username" required value="${input.email ?? ''}"></label><label>${text(locale, 'password')}<input type="password" name="password" autocomplete="current-password" required></label><div class="row"><button class="go" name="decision" value="login">${text(locale, 'signin')}</button></div></form><p class="soft row"><a href="/forgot-password">${text(locale, 'forgot')}</a></p>`,
-    { status: input.status ?? 200 },
-  );
+  const both = input.user && (input.google !== null || input.link);
+  const mail = (complete: string): Html => html`<label>${t('email')}<input type="email" name="email" autocomplete="${complete}" required value="${input.email ?? ''}"></label>`;
+  const link = input.link
+    ? html`<form method="post" action="${input.action}">${fields(input.hidden)}<p class="soft">${t('buyer_lead')}</p>${mail('email')}<div class="row"><button class="go" name="decision" value="link">${t('send_link')}</button></div></form>`
+    : NONE;
+  const google = input.google === null ? NONE : html`<p class="row"><a class="button" href="${input.google}">${t('google')}</a></p>`;
+  const buyer = input.google === null && !input.link ? NONE : html`${both ? html`<h2>${t('buyer')}</h2>` : NONE}${link}${google}`;
+  const user = input.user
+    ? html`${both ? html`<h2>${t('team')}</h2>` : NONE}<form method="post" action="${input.action}">${fields(input.hidden)}${mail('username')}<label>${t('password')}<input type="password" name="password" autocomplete="current-password" required></label><div class="row"><button class="go" name="decision" value="login">${t('signin')}</button></div></form><p class="soft row"><a href="/forgot-password">${t('forgot')}</a></p>`
+    : NONE;
+  return page(ctx, locale, title, html`<h1>${title}</h1><p>${t(input.lead, { app: input.app })}</p>${error}${buyer}${user}`, { status: input.status ?? 200 });
 }
 
 export interface ConsentScope {
@@ -187,7 +241,7 @@ export interface ConsentScope {
 export function consentPage(
   ctx: HttpContext,
   locale: ActionLocale,
-  input: { readonly app: string; readonly action: string; readonly csrf: string; readonly client: string; readonly redirect: URL; readonly loopback: boolean; readonly email: string; readonly scopes: readonly ConsentScope[]; readonly until: Date; readonly connectionsUrl: string; readonly error?: TextKey },
+  input: { readonly app: string; readonly action: string; readonly hidden: Hidden; readonly client: string; readonly redirect: URL; readonly loopback: boolean; readonly email: string; readonly other: Account['other']; readonly scopes: readonly ConsentScope[]; readonly until: Date; readonly connectionsUrl: string; readonly error?: TextKey },
 ): Response {
   const t = (key: TextKey, params?: Readonly<Record<string, string>>): string => text(locale, key, params);
   const { app } = input;
@@ -204,7 +258,7 @@ export function consentPage(
     ctx,
     locale,
     title,
-    html`<h1>${title}</h1>${input.error === undefined ? NONE : html`<p class="warn" role="alert">${t(input.error)}</p>`}<p>${t('asks', { client, app })} <span class="soft">${t('unverified')}</span></p><p>${t('goes_to')}<br><span class="to">${to}</span></p>${input.loopback ? html`<p class="warn">${t('loopback_warn')}</p>` : NONE}<form method="post" action="${input.action}"><input type="hidden" name="_token" value="${input.csrf}"><p class="soft">${t('account', { email: input.email })} <button class="link" name="decision" value="switch">${t('switch')}</button></p><p>${t('may')}</p>${scopes}<p class="soft perm"><span>${t('until', { date: day(locale, input.until) })} <a href="${input.connectionsUrl}" target="_blank" rel="noopener">${t('connections')}</a></span></p><div class="row"><button class="go" name="decision" value="allow">${t('allow')}</button><button name="decision" value="deny">${t('deny')}</button></div></form>`,
+    html`<h1>${title}</h1>${input.error === undefined ? NONE : html`<p class="warn" role="alert">${t(input.error)}</p>`}<p>${t('asks', { client, app })} <span class="soft">${t('unverified')}</span></p><p>${t('goes_to')}<br><span class="to">${to}</span></p>${input.loopback ? html`<p class="warn">${t('loopback_warn')}</p>` : NONE}<form method="post" action="${input.action}">${fields(input.hidden)}<p class="soft">${t('account', { email: input.email })} <button class="link" name="decision" value="switch">${t('switch')}</button>${otherLink(locale, input)}</p><p>${t('may')}</p>${scopes}<p class="soft perm"><span>${t('until', { date: day(locale, input.until) })} <a href="${input.connectionsUrl}" target="_blank" rel="noopener">${t('connections')}</a></span></p><div class="row"><button class="go" name="decision" value="allow">${t('allow')}</button><button name="decision" value="deny">${t('deny')}</button></div></form>`,
     { status: input.error === undefined ? 200 : 422 },
   );
 }
@@ -212,18 +266,18 @@ export function consentPage(
 export function connectionsPage(
   ctx: HttpContext,
   locale: ActionLocale,
-  input: { readonly app: string; readonly action: string; readonly csrf: string; readonly email: string; readonly done: boolean; readonly connections: readonly { readonly id: number; readonly client: string; readonly scopes: readonly string[]; readonly createdAt: Date; readonly lastUsedAt: Date | null }[] },
+  input: { readonly app: string; readonly action: string; readonly hidden: Hidden; readonly email: string; readonly other: Account['other']; readonly done: boolean; readonly connections: readonly { readonly id: number; readonly client: string; readonly scopes: readonly string[]; readonly createdAt: Date; readonly lastUsedAt: Date | null }[] },
 ): Response {
   const t = (key: TextKey, params?: Readonly<Record<string, string>>): string => text(locale, key, params);
   const items = input.connections.map(
     (c) =>
-      html`<div class="item"><strong>${c.client === '' ? t('nameless') : c.client}</strong><p class="soft">${t('since', { date: day(locale, c.createdAt) })} · ${c.lastUsedAt === null ? t('never_used') : t('last_used', { date: day(locale, c.lastUsedAt) })}<br>${c.scopes.join(', ')}</p><form method="post" action="${input.action}"><input type="hidden" name="_token" value="${input.csrf}"><input type="hidden" name="connection" value="${c.id}"><button name="decision" value="disconnect">${t('disconnect')}</button></form></div>`,
+      html`<div class="item"><strong>${c.client === '' ? t('nameless') : c.client}</strong><p class="soft">${t('since', { date: day(locale, c.createdAt) })} · ${c.lastUsedAt === null ? t('never_used') : t('last_used', { date: day(locale, c.lastUsedAt) })}<br>${c.scopes.join(', ')}</p><form method="post" action="${input.action}">${fields(input.hidden)}<input type="hidden" name="connection" value="${c.id}"><button name="decision" value="disconnect">${t('disconnect')}</button></form></div>`,
   );
   const title = t('connections');
   return page(
     ctx,
     locale,
     title,
-    html`<h1>${title}</h1>${input.done ? html`<p role="status">${t('disconnected')}</p>` : NONE}<p>${t('connections_lead', { app: input.app })}</p><p class="soft">${t('account', { email: input.email })}</p>${items.length === 0 ? html`<p>${t('none')}</p>` : join(items)}`,
+    html`<h1>${title}</h1>${input.done ? html`<p role="status">${t('disconnected')}</p>` : NONE}<p>${t('connections_lead', { app: input.app })}</p><p class="soft">${t('account', { email: input.email })}${otherLink(locale, input)}</p>${items.length === 0 ? html`<p>${t('none')}</p>` : join(items)}`,
   );
 }

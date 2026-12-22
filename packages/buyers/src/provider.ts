@@ -16,13 +16,13 @@
  * of a new buyer emits `user.registered` to the app's CRM, only when the app turned it on
  * (`events.enabled('user.registered')`, P24-120): off, nothing about the buyer leaves the app.
  */
-import { beginIdentity, completeIdentity, type IdentityProvider } from '@solobrand/auth';
-import { AppError, type Application, type ServiceProvider } from '@solobrand/core';
+import { base64UrlEncode, beginIdentity, completeIdentity, oauthBuyersToken, type IdentityProvider, type OAuthBuyers } from '@solobrand/auth';
+import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext } from '@solobrand/http';
 import { platformToken, type PlatformClient } from '@solobrand/platform';
 import { buyersMessages } from './messages.js';
-import { buyerByEmail, buyerBySession, buyerView, endBuyerSession, findOrCreateBuyer, normalizeEmail, startBuyerSession, type Buyer, type BuyerRow } from './service.js';
+import { buyerByEmail, buyerById, buyerBySession, buyerView, endBuyerSession, findOrCreateBuyer, normalizeEmail, startBuyerSession, type Buyer, type BuyerRow } from './service.js';
 
 export const BUYER_COOKIE = 'sb_buyer';
 const NEXT_COOKIE = 'sb_buyer_next';
@@ -50,6 +50,8 @@ export interface BuyersProviderOptions {
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const PHONE = /^\+[1-9][0-9]{6,14}$/;
 const NEXT = /^\/[A-Za-z0-9/_?=&%.,~-]{0,300}$/;
+/** The app's own consent page, whose request is longer than a path of the site (P26-22-F2). */
+const OAUTH_NEXT = /^\/auth\/oauth\/(?:authorize|connections)\?[A-Za-z0-9/_?=&%.,~*+:-]{0,2500}$/;
 
 function readCookie(ctx: HttpContext, name: string): string | null {
   for (const part of (ctx.request.headers.get('cookie') ?? '').split(';')) {
@@ -77,6 +79,7 @@ function goTo(location: string, cookies: readonly string[] = []): Response {
 
 /** Only a path of this site, never another host (`//evil`) nor the panel. */
 export function safeNext(raw: unknown, landing: string): string {
+  if (typeof raw === 'string' && OAUTH_NEXT.test(raw)) return raw;
   return typeof raw === 'string' && NEXT.test(raw) && !raw.startsWith('//') && !raw.startsWith('/app') && !raw.startsWith('/api') ? raw : landing;
 }
 
@@ -108,8 +111,16 @@ const fieldError = (field: string, key: string): AppError => new AppError('valid
 
 const CURRENT = Symbol('buyers.current');
 
+/**
+ * Requests that act as a buyer without their cookie (a connection's token on the app's MCP), by their
+ * container: an action's derived context shares it, its `locals` not.
+ */
+const assumed = new WeakMap<Container, Buyer | null>();
+
 /** The signed-in buyer, or null (no cookie, an ended session, a blocked buyer). Once per request. */
 export async function currentBuyer(ctx: HttpContext): Promise<Buyer | null> {
+  const as = assumed.get(ctx.container);
+  if (as !== undefined) return as;
   if (ctx.locals.has(CURRENT)) return ctx.locals.get(CURRENT) as Buyer | null;
   const row = await buyerBySession(dbOf(ctx), readCookie(ctx, BUYER_COOKIE), ctx.app.clock.now());
   const buyer = row === null ? null : buyerView(row);
@@ -182,6 +193,52 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
       return false;
     }
   };
+  /** The mailed link: the cookies that recognise this browser when it comes back. Not admitted: nothing is sent, and it looks the same. */
+  const sendLink = async (ctx: HttpContext, email: string, next: string): Promise<readonly string[]> => {
+    if (!(await admitted(ctx, email))) return [];
+    const begun = await beginIdentity(ctx.container.make(platformToken), { provider: 'email', email, returnTo: `${ctx.url.origin}${accessPath}/callback` });
+    if (!begun.ok) {
+      ctx.app.logger.warn('buyers.email_unavailable', { messageKey: begun.error.messageKey });
+      throw new AppError('unavailable', 'buyers.unavailable');
+    }
+    return [begun.value.setCookie, cookie(ctx, NEXT_COOKIE, next, NEXT_SECONDS, accessPath)];
+  };
+  const signOut = async (ctx: HttpContext): Promise<string> => {
+    const token = readCookie(ctx, BUYER_COOKIE);
+    if (token !== null) await endBuyerSession(dbOf(ctx), token);
+    return cookie(ctx, BUYER_COOKIE, '', 0);
+  };
+  const alive = async (ctx: HttpContext, id: number): Promise<Buyer | null> => {
+    const row = await buyerById(dbOf(ctx), id);
+    return row === null || (row.blocked_at !== null && row.blocked_at !== undefined) ? null : buyerView(row);
+  };
+  /** The buyers as the app's OAuth server needs them: the same accounts, sessions, `admit` and mail. */
+  const oauthBuyers: OAuthBuyers = {
+    current: currentBuyer,
+    find: alive,
+    async assume(ctx, id) {
+      const buyer = id === null ? null : await alive(ctx, id);
+      assumed.set(ctx.container, buyer);
+      return buyer;
+    },
+    async csrf(ctx) {
+      const session = readCookie(ctx, BUYER_COOKIE);
+      if (session === null || (await currentBuyer(ctx)) === null) return null;
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(session), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      return base64UrlEncode(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('solobrand.buyers.csrf.v1'))));
+    },
+    async ways(ctx) {
+      const on = ctx.container.has(platformToken) && (await identityLinked(ctx.container.make(platformToken)));
+      return { google: on, email: on };
+    },
+    googleUrl: (next) => `${accessPath}/google?next=${encodeURIComponent(next)}`,
+    async sendLink(ctx, raw, next) {
+      const email = normalizeEmail(raw);
+      if (!EMAIL.test(email) || email.length > 255) return null;
+      return sendLink(ctx, email, safeNext(next, landing)).catch(() => null);
+    },
+    signOut,
+  };
   const fail = (ctx: HttpContext, why: string, next: string): Response =>
     goTo(`${landing}?access=${why}${next === landing ? '' : `&next=${encodeURIComponent(next)}`}`, [cookie(ctx, NEXT_COOKIE, '', 0, accessPath)]);
 
@@ -190,6 +247,7 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
     register(app: Application) {
       app.i18n.add('en', buyersMessages.en);
       app.i18n.add('es', buyersMessages.es);
+      app.instance(oauthBuyersToken, oauthBuyers);
 
       // `middleware: ['buyer']`: a route only a signed-in buyer reaches (401 `buyers.signed_out`
       // otherwise). `sb verify --strict` counts it as signed in, like `auth` (P24-180).
@@ -212,15 +270,8 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
             if (!EMAIL.test(email) || email.length > 255) throw fieldError('email', 'buyers.email_invalid');
             const next = safeNext(body['next'], landing);
             // Not admitted: the same 202, nothing sent (never says which addresses exist).
-            if (!(await admitted(ctx, email))) return noStore(respond({ sent: true }, 202));
-            const begun = await beginIdentity(ctx.container.make(platformToken), { provider: 'email', email, returnTo: `${ctx.url.origin}${accessPath}/callback` });
-            if (!begun.ok) {
-              ctx.app.logger.warn('buyers.email_unavailable', { messageKey: begun.error.messageKey });
-              throw new AppError('unavailable', 'buyers.unavailable');
-            }
             const res = noStore(respond({ sent: true }, 202));
-            res.headers.append('Set-Cookie', begun.value.setCookie);
-            res.headers.append('Set-Cookie', cookie(ctx, NEXT_COOKIE, next, NEXT_SECONDS, accessPath));
+            for (const line of await sendLink(ctx, email, next)) res.headers.append('Set-Cookie', line);
             return res;
           }).name('access.email').middleware(...throttle);
 
@@ -256,10 +307,8 @@ export function buyersProvider(options: BuyersProviderOptions = {}): ServiceProv
 
           g.post('/logout', async (ctx) => {
             sameOrigin(ctx);
-            const token = readCookie(ctx, BUYER_COOKIE);
-            if (token !== null) await endBuyerSession(dbOf(ctx), token);
             const res = new Response(null, { status: 204 });
-            res.headers.append('Set-Cookie', cookie(ctx, BUYER_COOKIE, '', 0));
+            res.headers.append('Set-Cookie', await signOut(ctx));
             return noStore(res);
           }).name('logout');
 

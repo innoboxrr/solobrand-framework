@@ -654,6 +654,22 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   fuera de esta pieza: obliga a la app a descargar una URL que elige un desconocido.
 - **Compatibilidad**: aditivo. Una app que ya montó las puertas no cambia hasta que suma la opción y las rutas.
 
+### F2.2 · La puerta B para compradores, por OAuth (P26-22-F2, pieza 2, sin publicar) — A1, A6, auth, buyers
+
+- **Qué**: un comprador de `@solobrand/buyers` conecta su asistente entrando con su enlace o su Google. `@solobrand/auth`
+  define el puerto `OAuthBuyers` (`oauthBuyersToken`); `buyersProvider` lo registra y `appMcp({ oauth })` lo usa si existe.
+  Sin rutas nuevas. En `/mcp` el principal es `{ kind: 'buyer', id, scopes }`, con la audiencia `customers`.
+- **A1, cambio de comportamiento**: una acción `who: { buyer: true, scope }` sin `user`, `owner` ni `permission` ya **no**
+  la corre un usuario del equipo que tenga ese alcance (`forbidden`, y no se lista). Antes el `scope` lo dejaba pasar, con su
+  id de usuario en el lugar del id de comprador. Sin `scope` ya era así. Para los dos públicos: `user: true` a su lado.
+- **buyers**: `currentBuyer(ctx)` responde al comprador de la conexión en `/mcp`, y a nadie si la conexión es de un usuario
+  (una cookie que viaje al lado no cuenta); `setBuyerBlocked` termina sus conexiones; `safeNext` admite la página de
+  consentimiento de la propia app.
+- **Quién decide** cuando el navegador tiene las dos sesiones (la dueña comprando en su tienda): la página lo pregunta
+  (`?as=user|buyer`) y exige el token CSRF de cada sesión.
+- **Compatibilidad**: aditivo salvo el cambio de A1. Con la puerta B ya encendida para clientes, los compradores pueden
+  conectarse en cuanto una acción suya declare un `scope`.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

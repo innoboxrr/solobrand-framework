@@ -98,8 +98,8 @@ export interface OAuthServerOptions {
   readonly scopes: readonly string[];
   /** Exact https hosts a code may be sent to, besides loopback (default: Claude's). */
   readonly redirectHosts?: readonly string[];
-  /** Reads a subject (default: `users`, and nobody for a buyer). */
-  readonly findPerson?: (subject: OAuthSubject) => Promise<OAuthPerson | null>;
+  /** The buyer as they are now, or null when gone or blocked. Without it, no buyer has a connection. */
+  readonly findBuyer?: (id: number) => Promise<{ readonly id: number; readonly email: string } | null>;
 }
 
 const CLIENT_ID = /^mcp_[A-Za-z0-9_-]{43}$/;
@@ -167,20 +167,14 @@ export class OAuthServer {
   private readonly clock: Clock;
   private readonly declared: ReadonlySet<string>;
   readonly redirectHosts: readonly string[];
-  private readonly findPerson: (subject: OAuthSubject) => Promise<OAuthPerson | null>;
+  private readonly findBuyer: OAuthServerOptions['findBuyer'];
 
   constructor(options: OAuthServerOptions) {
     this.db = options.db;
     this.clock = options.clock;
     this.declared = new Set(options.scopes);
     this.redirectHosts = checkRedirectHosts(options.redirectHosts ?? DEFAULT_REDIRECT_HOSTS);
-    this.findPerson =
-      options.findPerson ??
-      (async (subject) => {
-        if (subject.kind !== 'user') return null;
-        const row = await this.db.first<{ id: number; email: string; email_verified_at: string | null; auth_version: number | null }>('SELECT id, email, email_verified_at, auth_version FROM users WHERE id = ?', [subject.id]);
-        return row === null ? null : { id: Number(row.id), email: String(row.email), emailVerifiedAt: row.email_verified_at ?? null, version: Number(row.auth_version ?? 0) };
-      });
+    this.findBuyer = options.findBuyer;
   }
 
   private now(): number {
@@ -373,6 +367,16 @@ export class OAuthServer {
   async disconnect(subject: OAuthSubject, grantId: number): Promise<boolean> {
     await ensureOAuthTables(this.db);
     return (await this.db.execute(`UPDATE ${OAUTH_GRANTS_TABLE} SET revoked_at = ? WHERE id = ? AND subject_kind = ? AND subject_id = ? AND revoked_at IS NULL`, [this.now(), grantId, subject.kind, subject.id])).changes === 1;
+  }
+
+  /** The person as they are now. A buyer has no password: blocking is what ends their connections. */
+  private async findPerson(subject: OAuthSubject): Promise<OAuthPerson | null> {
+    if (subject.kind === 'buyer') {
+      const buyer = (await this.findBuyer?.(subject.id)) ?? null;
+      return buyer === null || buyer.id !== subject.id ? null : { id: buyer.id, email: buyer.email, emailVerifiedAt: null, version: 0 };
+    }
+    const row = await this.db.first<{ id: number; email: string; email_verified_at: string | null; auth_version: number | null }>('SELECT id, email, email_verified_at, auth_version FROM users WHERE id = ?', [subject.id]);
+    return row === null ? null : { id: Number(row.id), email: String(row.email), emailVerifiedAt: row.email_verified_at ?? null, version: Number(row.auth_version ?? 0) };
   }
 
   // ── inside ─────────────────────────────────────────────────────────────

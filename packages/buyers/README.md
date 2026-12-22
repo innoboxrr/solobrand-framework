@@ -4,6 +4,10 @@ An app's buyers, apart from its team: sign-in by e-mail link or Google through S
 
 Docs: `docs/en/buyers.md` (es: `docs/es/buyers.md`).
 
+With the app's MCP on for customers, a buyer connects their own assistant by OAuth: `buyersProvider` binds
+`oauthBuyersToken` (`@solobrand/auth`) and the consent page of `appMcp({ oauth: true })` signs them in with the
+same accounts, `admit` and mail. `currentBuyer(ctx)` answers them there too.
+
 ## Status
 
 - **Implemented**: the `buyers` and `buyer_sessions` tables (`buyerMigrations`), sign-in through

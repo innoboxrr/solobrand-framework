@@ -146,7 +146,9 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
     if (who.public !== true) {
       if (principal.kind === 'guest') return 'unauthenticated';
       if (principal.kind === 'buyer' && who.buyer !== true) return 'forbidden';
-      if (principal.kind === 'user' && who.user !== true && who.owner !== true && who.permission === undefined && who.scope === undefined) return 'forbidden';
+      // A scope is what a key needs, not who may: on an action for buyers it never lets a user in
+      // (their id would be read as a buyer's).
+      if (principal.kind === 'user' && who.user !== true && who.owner !== true && who.permission === undefined && (who.scope === undefined || who.buyer === true)) return 'forbidden';
     }
     // Gate 4: what the credential (not the person) may do. A key needs the action's scope; fail closed.
     if (principal.scopes !== '*' && who.public !== true) {

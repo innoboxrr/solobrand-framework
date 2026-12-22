@@ -183,8 +183,23 @@ programa de su propia computadora (`localhost`). Para admitir otro cliente web, 
 const doorB = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: ['chat.ejemplo.com'] } });
 ```
 
-Hoy inician sesión así los **usuarios** de la app (su equipo y quien se registró). Los compradores de
-`@solobrand/buyers` todavía no.
+### Los compradores conectan el suyo
+
+Si la app usa `@solobrand/buyers`, sus compradores conectan su asistente igual, con el enlace por correo o el
+Google con el que ya entran a la tienda. No hay que montar nada más. Hacen falta dos cosas:
+
+1. El dueño encendió la puerta B para **clientes**.
+2. Las acciones de comprador declaran su alcance: `"who": { "buyer": true, "scope": "orders:read" }`, y ese
+   alcance está en `auth.api_tokens.scopes`. Sin alcance, ningún asistente las ve.
+
+Un comprador sólo ve acciones con `who.buyer` (y las `public`), sobre **sus** filas: en `handle` y `load` filtra
+por `call.principal.id`. `currentBuyer(call.context)` también responde a ese comprador, así que una acción escrita
+para la pantalla de la tienda sirve igual. Su tope de créditos es el de siempre, por comprador y por día.
+Bloquear a un comprador (`setBuyerBlocked`) termina sus conexiones, y desbloquearlo no las revive.
+
+Una acción con `who.buyer` es **sólo** para compradores, también si declara `scope`. Para que además la corra el
+equipo, declara `user` o `permission` a su lado y mira `call.principal.kind`: el comprador 5 y el usuario 5 son
+personas distintas.
 
 ## El candado: toda ruta que escribe es una acción
 

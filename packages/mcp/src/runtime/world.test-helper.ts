@@ -8,8 +8,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { defineAction, formRequestAction, setCreditCap, type RegisteredAction } from '@solobrand/actions';
 import { authProvider, authTokens, authMigrations, memoryMailer } from '@solobrand/auth';
-import { createApplication, fakeClock, type Application } from '@solobrand/core';
-import { createMigrator, dbTokens, type Database, type Primitive, type Row } from '@solobrand/db';
+import { createApplication, fakeClock, type Application, type ServiceProvider } from '@solobrand/core';
+import { createMigrator, dbTokens, type Database, type Migration, type Primitive, type Row } from '@solobrand/db';
 import { createKernel, FormRequest, respond, type HttpContext, type Kernel } from '@solobrand/http';
 import { OAUTH_PATHS } from './oauth.js';
 import { appMcp, type AppMcp, type AppMcpOptions } from './server.js';
@@ -150,15 +150,15 @@ export interface World {
   fetch(request: Request): Promise<Response>;
 }
 
-export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; oauth?: AppMcpOptions['oauth']; tokens?: { enabled?: boolean; scopes?: string[] }; verify?: boolean; env?: Record<string, unknown> } = {}): Promise<World> {
+export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; oauth?: AppMcpOptions['oauth']; tokens?: { enabled?: boolean; scopes?: string[] }; verify?: boolean; providers?: ServiceProvider[]; migrations?: readonly Migration[]; env?: Record<string, unknown> } = {}): Promise<World> {
   const database = sqlite();
-  await createMigrator(database, authMigrations).migrate();
+  await createMigrator(database, [...authMigrations, ...(options.migrations ?? [])]).migrate();
   await database.execute('CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, body TEXT NOT NULL)');
   const clock = fakeClock('2026-12-21T10:00:00.000Z');
   const app = createApplication({
     env: { APP_URL: APP, ...options.env },
     clock,
-    providers: [authProvider({ tokens: { scopes: ['notes:read', 'notes:write', 'notes:delete', 'notes:unused'], ...options.tokens }, verification: { required: options.verify === true }, passwords: { iterations: 10_000 } })],
+    providers: [authProvider({ tokens: { scopes: ['notes:read', 'notes:write', 'notes:delete', 'notes:unused'], ...options.tokens }, verification: { required: options.verify === true }, passwords: { iterations: 10_000 } }), ...(options.providers ?? [])],
   });
   app.instance(dbTokens.database, database);
   app.instance(authTokens.mailer, memoryMailer());

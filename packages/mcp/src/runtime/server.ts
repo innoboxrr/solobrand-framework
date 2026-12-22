@@ -229,11 +229,12 @@ export function appMcp(options: AppMcpOptions): AppMcp {
   }
 
   /**
-   * 4. Whether the door is on for this user. A row in `users` is not the team: membership is the
+   * 4. Whether the door is on for this person. A row in `users` is not the team: membership is the
    * app's to grant (SB·6); anyone else signed in is a customer, and waits for the customers' switch.
    */
-  async function admits(ctx: HttpContext, on: McpSwitch, user: Principal): Promise<boolean> {
-    const audience = audienceOf({ kind: 'user' }, await (options.member ?? teamMember)(ctx, user));
+  async function admits(ctx: HttpContext, on: McpSwitch, user: Principal | null): Promise<boolean> {
+    // null: one of the app's buyers.
+    const audience = user === null ? audienceOf({ kind: 'buyer' }, false) : audienceOf({ kind: 'user' }, await (options.member ?? teamMember)(ctx, user));
     return audience !== null && on[audience];
   }
 
@@ -253,17 +254,20 @@ export function appMcp(options: AppMcpOptions): AppMcp {
         });
 
   /** Who presents this request, and what its rate is counted by; or null and whether it was once ours. */
-  async function credential(ctx: HttpContext): Promise<{ readonly user: Principal; readonly rate: readonly string[] } | { readonly user: null; readonly stale: boolean }> {
+  async function credential(ctx: HttpContext): Promise<{ readonly principal: ActionPrincipal; readonly user: Principal | null; readonly rate: readonly string[] } | { readonly principal: null; readonly stale: boolean }> {
     const presented = bearerToken(ctx.request);
     if (oauth !== null && presented !== null && presented.startsWith(OAUTH_ACCESS_PREFIX)) {
       const check = await oauth.authenticate(ctx, presented);
-      if (!check.ok) return { user: null, stale: check.stale };
+      if (!check.ok) return { principal: null, stale: check.stale };
       const { person, subject, scopes, grantId } = check.access;
-      if (subject.kind !== 'user') return { user: null, stale: false };
-      return { user: { id: person.id, email: person.email, emailVerifiedAt: person.emailVerifiedAt, via: 'token', scopes }, rate: ['oauth', String(grantId)] };
+      return {
+        principal: { ...subject, scopes, via: { kind: 'app' } },
+        user: subject.kind === 'user' ? { id: person.id, email: person.email, emailVerifiedAt: person.emailVerifiedAt, via: 'token', scopes } : null,
+        rate: ['oauth', String(grantId)],
+      };
     }
     const user = ctx.container.has(authGuards.token) ? await ctx.container.make(authGuards.token).authenticate(ctx) : null;
-    return user === null || user.via !== 'token' ? { user: null, stale: false } : { user, rate: ['token', bearerId(ctx.request) ?? String(user.id)] };
+    return user === null || user.via !== 'token' ? { principal: null, stale: false } : { principal: principalOf({ user }), user, rate: ['token', bearerId(ctx.request) ?? String(user.id)] };
   }
 
   /** The tools this principal sees, in its language. */
@@ -386,7 +390,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
 
       // 3. The credential: a bearer only. A cookie on the same request never counts.
       const who = await credential(ctx);
-      if (who.user === null) {
+      if (who.principal === null) {
         ctx.user = null;
         // An expired connection is not a guess: it is told to refresh, whatever its address did before.
         if (!who.stale && (await limited(ctx, ['unauthenticated', ctx.ip]))) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
@@ -395,7 +399,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
         return refuse(401, 'unauthenticated', { 'WWW-Authenticate': `Bearer realm="${options.name}"${challenge === null ? '' : `, ${challenge}`}${invalid}` });
       }
       ctx.user = who.user;
-      const principal = principalOf(ctx);
+      const principal = who.principal;
 
       // 4. Its audience must be on.
       if (!(await admits(ctx, on, who.user))) return refuse(404, 'not_found');

@@ -200,6 +200,10 @@ Proofs are in `packages/mcp/src/runtime/oauth.test.ts` (`attack: …`), and end 
 | T-OA-8 | It outlives the person: password reset, deactivation, deleted account, door switched off. | `auth_version` on the grant, `revokeAll`, the user read on every call, the switch read on every call. | `a new password, or a deactivated member…`. |
 | T-OA-9 | The sign-in on the consent page as a way around the login throttle. | The same `signIn` as `/auth/login`: same counters, rotation and device cookie. | `guessing the password on this page…`. |
 | T-OA-10 | Filling D1 with clients, or guessing tokens. | 60 registrations per address in 10 minutes, unused clients purged after 24 h; failures counted per address. Residual: many addresses can still insert rows until the daily purge. | `registering without end…`, `an expired connection…`. |
+| T-OA-11 | **Buyer 5 read as user 5** (or the reverse): two tables, two people, one number. | The principal carries its kind everywhere (grant, cap, audit, confirmation); a buyer action never runs for a user because of a scope (actions runner). | `oauth-buyers.test.ts` — `buyer 1 is not user 1`; `runner.test.ts`. |
+| T-OA-12 | A cookie that travels beside a connection's token changes whose data an action reads. | The door fixes the request's buyer (or nobody) before anything runs. | `a buyer cookie beside a connection’s token…`. |
+| T-OA-13 | The sign-in page as a mail cannon, or as a way to learn who is a customer. | 5 links per address and 20 per source in 15 minutes; the same page whatever happens. | `our page is no mail cannon…`. |
+| T-OA-14 | Consent given with the wrong session when a browser holds both. | The page names the account and asks; each session's own CSRF token is required. | `another site cannot say yes as a buyer`. |
 
 ## 3. ASVS L2 coverage map
 

@@ -183,8 +183,23 @@ program on their own computer (`localhost`). To admit another web client, name i
 const doorB = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: ['chat.example.com'] } });
 ```
 
-Today the app's **users** sign in this way (its team, and whoever registered). The buyers of
-`@solobrand/buyers` cannot yet.
+### Buyers connect their own
+
+If the app uses `@solobrand/buyers`, its buyers connect their assistant the same way, with the mailed link or
+the Google they already use to enter the store. There is nothing else to mount. It needs two things:
+
+1. The owner turned door B on for **customers**.
+2. Buyer actions declare their scope: `"who": { "buyer": true, "scope": "orders:read" }`, and that scope is in
+   `auth.api_tokens.scopes`. Without a scope, no assistant sees them.
+
+A buyer only sees actions with `who.buyer` (and the `public` ones), over **their** rows: in `handle` and `load`
+filter by `call.principal.id`. `currentBuyer(call.context)` answers that buyer too, so an action written for the
+store's screen works as it is. Their credit cap is the usual one, per buyer and per day. Blocking a buyer
+(`setBuyerBlocked`) ends their connections, and unblocking revives none.
+
+An action with `who.buyer` is **only** for buyers, also when it declares a `scope`. For the team to run it too,
+declare `user` or `permission` beside it and look at `call.principal.kind`: buyer 5 and user 5 are different
+people.
 
 ## The lock: every route that writes is an action
 

@@ -23,6 +23,7 @@ import {
   authGuards,
   authTokens,
   ipBucket,
+  oauthBuyersToken,
   isLoopback,
   isPkceChallenge,
   OAUTH_GRANT_DAYS,
@@ -32,16 +33,18 @@ import {
   signIn,
   Throttle,
   timingSafeEqual,
+  type OAuthBuyers,
   type OAuthCheck,
   type OAuthClient,
   type OAuthErrorCode,
   type OAuthResult,
+  type OAuthSubject,
   type OAuthTokens,
 } from '@solobrand/auth';
 import { AppError } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { readLimited, type HttpContext, type Principal } from '@solobrand/http';
-import { connectionsPage, consentPage, messagePage, returnPage, signInPage, type ConsentScope, type TextKey } from './oauth-pages.js';
+import { connectionsPage, consentPage, linkSentPage, messagePage, returnPage, signInPage, text, type ConsentScope, type TextKey } from './oauth-pages.js';
 
 export const OAUTH_PATHS = Object.freeze({
   server: '/.well-known/oauth-authorization-server',
@@ -56,6 +59,12 @@ export const OAUTH_PATHS = Object.freeze({
 /** Registrations per address in ten minutes (Claude registers from few addresses, one per person who connects). */
 export const OAUTH_REGISTRATIONS = 60;
 const REGISTRATION_WINDOW = 600;
+/** Sign-in links mailed from our page in 15 minutes: to one address, and asked from one source. */
+const LINKS_PER_ADDRESS = 5;
+const LINKS_PER_SOURCE = 20;
+const LINK_WINDOW = 900;
+/** Whose session decides, when this browser has both: chosen by the person on our page. */
+const AS = 'as';
 const MAX_FORM = 16 * 1024;
 const MAX_STATE = 2048;
 
@@ -78,8 +87,8 @@ export interface McpOAuthDoor {
   runnerOptions(ctx: HttpContext): ScreenRunnerOptions;
   /** Whether the door is on for anyone. */
   on(ctx: HttpContext): Promise<boolean>;
-  /** Whether it is on for this person. */
-  admits(ctx: HttpContext, user: Principal): Promise<boolean>;
+  /** Whether it is on for this person; null: a buyer. */
+  admits(ctx: HttpContext, user: Principal | null): Promise<boolean>;
   /** Counts one failure of this address; true past the limit. */
   failed(ctx: HttpContext): Promise<boolean>;
 }
@@ -120,6 +129,14 @@ function once(params: URLSearchParams, name: string): string | undefined | null 
   return all.length > 1 ? null : all[0];
 }
 
+/** Who is looking at the page: an app's user, or one of its buyers. */
+interface Person {
+  readonly subject: OAuthSubject;
+  readonly email: string;
+  /** The user's session; null for a buyer. */
+  readonly user: Principal | null;
+}
+
 interface AuthorizeRequest {
   readonly client: OAuthClient;
   readonly redirectUri: string;
@@ -144,8 +161,12 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
   const resourceOf = (origin: string): string => `${origin}${door.endpoint}`;
 
   function server(ctx: HttpContext): OAuthServer {
-    return new OAuthServer({ db: ctx.container.make(dbTokens.database), clock: ctx.app.clock, scopes: scopes(ctx), redirectHosts: door.redirectHosts });
+    const buyers = buyersOf(ctx);
+    return new OAuthServer({ db: ctx.container.make(dbTokens.database), clock: ctx.app.clock, scopes: scopes(ctx), redirectHosts: door.redirectHosts, ...(buyers !== null ? { findBuyer: (id) => buyers.find(ctx, id) } : {}) });
   }
+
+  /** The app's buyers, when it has them (`@solobrand/buyers`). */
+  const buyersOf = (ctx: HttpContext): OAuthBuyers | null => (ctx.container.has(oauthBuyersToken) ? ctx.container.make(oauthBuyersToken) : null);
 
   // ── metadata ───────────────────────────────────────────────────────────
 
@@ -252,21 +273,30 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
 
   // ── the person: sign-in and consent ────────────────────────────────────
 
-  /** The person signed in on this browser. A bearer on the same request never counts. */
-  async function person(ctx: HttpContext): Promise<Principal | null> {
+  /** The user's session on this browser. A bearer on the same request never counts. */
+  async function session(ctx: HttpContext): Promise<Principal | null> {
     const user = await ctx.container.make(authGuards.session).authenticate(ctx);
     return user !== null && user.via === 'session' ? user : null;
   }
 
+  /** Who decides on this page: the session `as` names, else the user's, else the buyer's. */
+  async function person(ctx: HttpContext, user: Principal | null): Promise<Person | null> {
+    const as = ctx.query.get(AS);
+    if (user !== null && as !== 'buyer') return { subject: { kind: 'user', id: user.id }, email: user.email, user };
+    if (as === 'user') return null;
+    const buyer = (await buyersOf(ctx)?.current(ctx)) ?? null;
+    return buyer === null ? null : { subject: { kind: 'buyer', id: buyer.id }, email: buyer.email, user: null };
+  }
+
   /** What each scope would open to this person through the door, decided by the runner itself. */
-  async function openedBy(ctx: HttpContext, user: Principal, candidates: readonly string[], locale: ActionLocale): Promise<ConsentScope[]> {
+  async function openedBy(ctx: HttpContext, who: Person, candidates: readonly string[], locale: ActionLocale): Promise<ConsentScope[]> {
     // As the connection will be: a key with that one scope, not the session that is looking.
     const as = deriveContext(ctx, { method: 'POST' });
     const runner = createActionRunner<HttpContext>({ ...door.runnerOptions(ctx), actions: door.offered });
     const out: ConsentScope[] = [];
     for (const scope of candidates) {
-      as.user = { ...user, via: 'token', scopes: [scope] };
-      const seen = await runner.available({ principal: { kind: 'user', id: user.id, scopes: [scope], via: { kind: 'app' } }, surface: 'mcp', context: as });
+      as.user = who.user === null ? null : { ...who.user, via: 'token', scopes: [scope] };
+      const seen = await runner.available({ principal: { ...who.subject, scopes: [scope], via: { kind: 'app' } }, surface: 'mcp', context: as });
       const actions = seen.filter((d) => d.who.scope === scope).map((d) => ({ label: d.label[locale], confirms: d.risk === 'confirm' }));
       if (actions.length > 0) out.push({ scope, actions });
     }
@@ -310,66 +340,127 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
     return { client, redirectUri, redirect, challenge, resource, asked, state };
   }
 
-  /** Where this page's forms post: itself, with the same request. */
-  const here = (ctx: HttpContext): string => `${ctx.url.pathname}${ctx.url.search}`;
-  const again = (ctx: HttpContext, to = here(ctx)): Response => new Response(null, { status: 303, headers: { Location: to, ...NO_STORE } });
+  /** This same page with the same request, optionally as one of the two kinds of person. */
+  function here(ctx: HttpContext, as?: 'user' | 'buyer'): string {
+    const url = new URL(ctx.url.href);
+    if (as !== undefined) url.searchParams.set(AS, as);
+    return `${url.pathname}${url.search}`;
+  }
+  const again = (ctx: HttpContext, as?: 'user' | 'buyer'): Response => new Response(null, { status: 303, headers: { Location: here(ctx, as), ...NO_STORE } });
 
   /**
    * The form of one of our own pages, or the refusal: it must come from this origin (every browser
-   * sends `Origin` with a POST) and, once signed in, carry the session's CSRF token. The app's
-   * global CSRF check says the same; this does not depend on it being there.
+   * sends `Origin` with a POST) and carry the CSRF token of each session it could act with. The app's
+   * global CSRF check says part of it; this does not depend on it being there.
    */
-  async function ownForm(ctx: HttpContext, locale: ActionLocale, user: Principal | null): Promise<URLSearchParams | Response> {
+  async function ownForm(ctx: HttpContext, locale: ActionLocale, user: Principal | null, who: Person | null): Promise<URLSearchParams | Response> {
     if (ctx.request.headers.get('Origin') !== ctx.url.origin) return messagePage(ctx, locale, 403, 'foreign');
     const raw = isForm(ctx) ? await bodyText(ctx) : null;
     if (raw === null) return messagePage(ctx, locale, 400, 'expired');
     const form = new URLSearchParams(raw);
-    if (user !== null) {
-      const given = once(form, '_token');
-      const expected = await ctx.container.make(authTokens.sessions).csrfToken(ctx);
-      if (typeof given !== 'string' || !timingSafeEqual(given, expected)) return messagePage(ctx, locale, 403, 'expired');
+    const { _token: userToken, _buyer: buyerToken } = await csrfOf(ctx, user, who);
+    for (const [name, expected] of [['_token', userToken], ['_buyer', buyerToken]] as const) {
+      if (expected === undefined) continue;
+      const given = once(form, name);
+      if (expected === '' || typeof given !== 'string' || !timingSafeEqual(given, expected)) return messagePage(ctx, locale, 403, 'expired');
     }
     return form;
   }
 
-  /** Signs in from our page: the login route's own throttles, rotation and cookies. */
-  async function login(ctx: HttpContext, locale: ActionLocale, form: URLSearchParams, page: { title: TextKey; lead: TextKey }): Promise<Response> {
+  /** The hidden fields every form of ours carries. An empty value never matches (fails closed). */
+  async function csrfOf(ctx: HttpContext, user: Principal | null, who: Person | null): Promise<{ readonly _token?: string; readonly _buyer?: string }> {
+    return {
+      ...(user !== null ? { _token: await ctx.container.make(authTokens.sessions).csrfToken(ctx) } : {}),
+      ...(who?.subject.kind === 'buyer' ? { _buyer: (await buyersOf(ctx)?.csrf(ctx)) ?? '' } : {}),
+    };
+  }
+
+  type SignIn = { readonly title: TextKey; readonly lead: TextKey };
+
+  async function signInAs(ctx: HttpContext, locale: ActionLocale, texts: SignIn, user: Principal | null, extra: { readonly email?: string; readonly error?: string; readonly status?: number } = {}): Promise<Response> {
+    const buyers = buyersOf(ctx);
+    const as = ctx.query.get(AS);
+    // Buyers are customers: their door is offered only while it is open to them.
+    const ways = buyers !== null && as !== 'user' && (await door.admits(ctx, null)) ? await buyers.ways(ctx) : { google: false, email: false };
+    return signInPage(ctx, locale, {
+      app: door.name,
+      action: here(ctx),
+      ...texts,
+      hidden: await csrfOf(ctx, user, null),
+      user: as !== 'buyer' || !(ways.google || ways.email),
+      google: buyers !== null && ways.google ? buyers.googleUrl(here(ctx, 'buyer')) : null,
+      link: ways.email,
+      ...extra,
+    });
+  }
+
+  /** What the sign-in page's buttons do; null when the form is none of them. */
+  async function signInDecision(ctx: HttpContext, locale: ActionLocale, form: URLSearchParams, texts: SignIn, user: Principal | null): Promise<Response | null> {
     const email = form.get('email') ?? '';
-    try {
-      await signIn(ctx, email, form.get('password') ?? '');
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-      return signInPage(ctx, locale, { app: door.name, action: here(ctx), ...page, email, error: requestTranslator(ctx).t(error.messageKey, error.params), status: error.code === 'rate_limited' ? 429 : 401 });
+    if (form.get('decision') === 'login' && user === null) {
+      try {
+        await signIn(ctx, email, form.get('password') ?? '');
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        return signInAs(ctx, locale, texts, null, { email, error: requestTranslator(ctx).t(error.messageKey, error.params), status: error.code === 'rate_limited' ? 429 : 401 });
+      }
+      return again(ctx, 'user');
     }
-    return again(ctx);
+    if (form.get('decision') === 'link') {
+      const buyers = buyersOf(ctx);
+      if (buyers === null || !(await door.admits(ctx, null))) return messagePage(ctx, locale, 403, 'not_for_you');
+      const throttle = new Throttle(ctx.container.make(dbTokens.database), ctx.app.clock, { maxAttempts: LINKS_PER_SOURCE, decaySeconds: LINK_WINDOW });
+      if ((await throttle.hit(await Throttle.key('mcp-oauth-link-ip', ctx.ip === null ? null : ipBucket(ctx.ip)))) > LINKS_PER_SOURCE) return messagePage(ctx, locale, 429, 'too_many');
+      // Past the address's own cap nothing more is mailed, and the page looks the same: it must not say who asked before.
+      const toMail = (await throttle.hit(await Throttle.key('mcp-oauth-link-to', email.trim().toLowerCase()))) <= LINKS_PER_ADDRESS;
+      const cookies = toMail ? await buyers.sendLink(ctx, email, here(ctx, 'buyer')) : [];
+      if (cookies === null) return signInAs(ctx, locale, texts, user, { email, error: text(locale, 'link_failed'), status: 422 });
+      const sent = linkSentPage(ctx, locale);
+      for (const line of cookies) sent.headers.append('Set-Cookie', line);
+      return sent;
+    }
+    return null;
+  }
+
+  /** Signs this person out of this browser and starts the page again, for anyone. */
+  async function switchAccount(ctx: HttpContext, who: Person): Promise<Response> {
+    const url = new URL(ctx.url.href);
+    url.searchParams.delete(AS);
+    const res = new Response(null, { status: 303, headers: { Location: `${url.pathname}${url.search}`, ...NO_STORE } });
+    if (who.subject.kind === 'user') await ctx.container.make(authTokens.sessions).logout(ctx);
+    else res.headers.append('Set-Cookie', (await buyersOf(ctx)?.signOut(ctx)) ?? '');
+    return res;
+  }
+
+  /** The other session open on this browser, to decide as that person instead. */
+  async function otherAccount(ctx: HttpContext, user: Principal | null, who: Person): Promise<{ readonly email: string; readonly url: string } | null> {
+    if (who.subject.kind === 'buyer') return user === null ? null : { email: user.email, url: here(ctx, 'user') };
+    const buyer = (await buyersOf(ctx)?.current(ctx)) ?? null;
+    return buyer === null || !(await door.admits(ctx, null)) ? null : { email: buyer.email, url: here(ctx, 'buyer') };
   }
 
   async function authorize(ctx: HttpContext, locale: ActionLocale, offered: readonly string[]): Promise<Response> {
     const request = await authorizeRequest(ctx, locale, offered);
     if (request instanceof Response) return request;
-    const signin = { title: 'connect', lead: 'signin_lead' } as const;
-    const user = await person(ctx);
+    const texts = { title: 'connect', lead: 'signin_lead' } as const;
+    const user = await session(ctx);
+    const who = await person(ctx, user);
     let form: URLSearchParams | null = null;
     if (ctx.request.method === 'POST') {
-      const own = await ownForm(ctx, locale, user);
+      const own = await ownForm(ctx, locale, user, who);
       if (own instanceof Response) return own;
       form = own;
     }
-    if (user === null) {
-      if (form?.get('decision') === 'login') return login(ctx, locale, form, signin);
-      return signInPage(ctx, locale, { app: door.name, action: here(ctx), ...signin });
-    }
+    if (who === null) return (form !== null ? await signInDecision(ctx, locale, form, texts, user) : null) ?? signInAs(ctx, locale, texts, user);
     const decision = form?.get('decision') ?? null;
-    if (decision === 'login') return again(ctx);
-    if (decision === 'switch') {
-      await ctx.container.make(authTokens.sessions).logout(ctx);
-      return again(ctx);
-    }
+    if (decision === 'login' || decision === 'link') return again(ctx);
+    if (decision === 'switch') return switchAccount(ctx, who);
     if (decision === 'deny') return returnPage(ctx, locale, door.name, answer(ctx, request, { error: 'access_denied', error_description: 'The person did not allow it.' }));
 
-    if (!(await door.admits(ctx, user))) return messagePage(ctx, locale, 403, 'not_for_you');
-    if (ctx.container.make(authTokens.config).verification.required && user.emailVerifiedAt === null) return messagePage(ctx, locale, 403, 'verify');
-    const opened = await openedBy(ctx, user, request.asked ?? offered, locale);
+    if (!(await door.admits(ctx, who.user))) return messagePage(ctx, locale, 403, 'not_for_you');
+    // A buyer's address was proven by how they signed in; a user's only when the app asked for it.
+    if (who.user !== null && ctx.container.make(authTokens.config).verification.required && who.user.emailVerifiedAt === null) return messagePage(ctx, locale, 403, 'verify');
+    const opened = await openedBy(ctx, who, request.asked ?? offered, locale);
     if (opened.length === 0) return messagePage(ctx, locale, 403, 'nothing');
 
     let error: TextKey | undefined;
@@ -377,46 +468,50 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
       const ticked = new Set(form?.getAll('scope') ?? []);
       const granted = opened.map((o) => o.scope).filter((s) => ticked.has(s));
       if (granted.length > 0) {
-        const code = await server(ctx).authorize({ client: request.client, redirectUri: request.redirectUri, challenge: request.challenge, resource: request.resource, scopes: granted, subject: { kind: 'user', id: user.id } });
-        ctx.app.logger.info('mcp oauth connected', { userId: user.id, client: request.client.id, scopes: granted });
+        const code = await server(ctx).authorize({ client: request.client, redirectUri: request.redirectUri, challenge: request.challenge, resource: request.resource, scopes: granted, subject: who.subject });
+        ctx.app.logger.info('mcp oauth connected', { [who.subject.kind === 'user' ? 'userId' : 'buyerId']: who.subject.id, client: request.client.id, scopes: granted });
         return returnPage(ctx, locale, door.name, answer(ctx, request, { code }));
       }
       error = 'pick';
     }
     return consentPage(ctx, locale, {
       app: door.name,
-      action: here(ctx),
-      csrf: await ctx.container.make(authTokens.sessions).csrfToken(ctx),
+      action: here(ctx, who.subject.kind),
+      hidden: await csrfOf(ctx, user, who),
       client: request.client.name,
       redirect: request.redirect,
       loopback: isLoopback(request.redirect),
-      email: user.email,
+      email: who.email,
+      other: await otherAccount(ctx, user, who),
       scopes: opened,
-      connectionsUrl: OAUTH_PATHS.connections,
+      connectionsUrl: `${OAUTH_PATHS.connections}?${AS}=${who.subject.kind}`,
       until: new Date(ctx.app.clock.now().getTime() + OAUTH_GRANT_DAYS * 86_400_000),
       ...(error !== undefined ? { error } : {}),
     });
   }
 
   async function connections(ctx: HttpContext, locale: ActionLocale): Promise<Response> {
-    const signin = { title: 'connections', lead: 'signin_connections' } as const;
-    const user = await person(ctx);
-    let done = false;
+    const texts = { title: 'connections', lead: 'signin_connections' } as const;
+    const user = await session(ctx);
+    const who = await person(ctx, user);
+    let form: URLSearchParams | null = null;
     if (ctx.request.method === 'POST') {
-      const form = await ownForm(ctx, locale, user);
-      if (form instanceof Response) return form;
-      if (user === null) return form.get('decision') === 'login' ? login(ctx, locale, form, signin) : again(ctx);
-      const id = Number(form.get('connection'));
-      if (form.get('decision') === 'disconnect' && Number.isSafeInteger(id)) done = await server(ctx).disconnect({ kind: 'user', id: user.id }, id);
+      const own = await ownForm(ctx, locale, user, who);
+      if (own instanceof Response) return own;
+      form = own;
     }
-    if (user === null) return signInPage(ctx, locale, { app: door.name, action: here(ctx), ...signin });
+    if (who === null) return (form !== null ? await signInDecision(ctx, locale, form, texts, user) : null) ?? signInAs(ctx, locale, texts, user);
+    let done = false;
+    const id = Number(form?.get('connection') ?? 0);
+    if (form?.get('decision') === 'disconnect' && Number.isSafeInteger(id)) done = await server(ctx).disconnect(who.subject, id);
     return connectionsPage(ctx, locale, {
       app: door.name,
-      action: OAUTH_PATHS.connections,
-      csrf: await ctx.container.make(authTokens.sessions).csrfToken(ctx),
-      email: user.email,
+      action: here(ctx, who.subject.kind),
+      hidden: await csrfOf(ctx, user, who),
+      email: who.email,
+      other: await otherAccount(ctx, user, who),
       done,
-      connections: await server(ctx).connections({ kind: 'user', id: user.id }),
+      connections: await server(ctx).connections(who.subject),
     });
   }
 
@@ -424,7 +519,11 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
     async authenticate(ctx, presented) {
       const origin = originOf(ctx);
       if (origin === null || scopes(ctx).length === 0) return { ok: false, stale: false };
-      return server(ctx).authenticate(presented, resourceOf(origin));
+      const check = await server(ctx).authenticate(presented, resourceOf(origin));
+      // The request is this connection's person and nobody else: a buyer cookie beside it never counts.
+      const buyers = buyersOf(ctx);
+      if (check.ok && buyers !== null) await buyers.assume(ctx, check.access.subject.kind === 'buyer' ? check.access.subject.id : null);
+      return check;
     },
 
     challenge(ctx) {

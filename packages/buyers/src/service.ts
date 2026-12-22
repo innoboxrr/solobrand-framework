@@ -2,7 +2,7 @@
  * Buyers in the database: found or created by a verified e-mail, their sessions (only the
  * token's SHA-256 is stored), blocking. No HTTP here: provider.ts is the HTTP side.
  */
-import { randomToken, sha256Hex } from '@solobrand/auth';
+import { randomToken, revokeOAuthSubject, sha256Hex } from '@solobrand/auth';
 import type { Database } from '@solobrand/db';
 
 export interface BuyerRow {
@@ -87,11 +87,14 @@ export async function endBuyerSession(db: Database, token: string): Promise<void
   await db.execute('delete from buyer_sessions where token_hash = ?', [await sha256Hex(token)]);
 }
 
-/** Blocks the buyer (every session ends at once) or lets them back. Answers false when there is no such buyer. */
+/** Blocks the buyer (every session and every connected assistant ends at once) or lets them back. Answers false when there is no such buyer. */
 export async function setBuyerBlocked(db: Database, buyerId: number, blocked: boolean, at: string): Promise<boolean> {
   const res = await db.execute('update buyers set blocked_at = ?, updated_at = ? where id = ?', [blocked ? at : null, at, buyerId]);
   if (res.changes === 0) return false;
-  if (blocked) await db.execute('delete from buyer_sessions where buyer_id = ?', [buyerId]);
+  if (blocked) {
+    await db.execute('delete from buyer_sessions where buyer_id = ?', [buyerId]);
+    await revokeOAuthSubject(db, 'buyer', buyerId, new Date(at));
+  }
   return true;
 }
 
