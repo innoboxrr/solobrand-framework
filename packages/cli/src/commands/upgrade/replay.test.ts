@@ -47,7 +47,8 @@ describe('replayUpgrade', () => {
       '.solobrand/codemods.json': '{\n  "applied": []\n}\n',
     };
     const one = await replayUpgrade({ files, from: '0.2.8', to: VERSION });
-    expect(Object.keys(one.files)).toEqual(['app/providers/DatabaseServiceProvider.ts', 'app/providers/StorageServiceProvider.ts', 'package.json']);
+    // 0.2.15 adds the workflow that deletes merged claude/* branches (.github: protected, so the replay must produce it).
+    expect(Object.keys(one.files)).toEqual(['.github/workflows/clean-merged-branches.yml', 'app/providers/DatabaseServiceProvider.ts', 'app/providers/StorageServiceProvider.ts', 'package.json']);
     expect(one.files['package.json']).toContain(`"@solobrand/core": "${VERSION}"`);
     expect(one.files['app/providers/DatabaseServiceProvider.ts']).toContain('d1From(app.env, binding)');
     expect(one.ledger).toContain('@solobrand/cli@0.2.9:./codemods/0.2.9-storage.mjs');
