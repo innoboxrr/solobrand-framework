@@ -45,8 +45,11 @@ export function kernel(env: Record<string, unknown>): Kernel {
     sessionGuard: (_config, c) => new SessionGuard(c.make(authTokens.sessions) as DatabaseSessionManager, { readTestPrincipal }),
   });
   const app = createApplication({ env, providers: [auth, appProvider] });
-  return createKernel({ app, routes: registerRoutes });
+  return createKernel({ app, routes: appRoutes });
 }
+
+// What the template's kernel exports: the routes the kernel mounts, which the contract test mounts too.
+export const appRoutes = registerRoutes;
 `;
 
 /**

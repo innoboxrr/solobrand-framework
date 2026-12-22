@@ -1,5 +1,18 @@
 # @solobrand/cli
 
+## 0.2.7
+
+### Patch Changes
+
+- 063e596: The action lock covers the whole API. `app/kernel.ts` exports `appRoutes(router)` and mounts it; the generated contract test mounts that same function, so a business module's routes, a provider's and the doors are checked at run time too (before, only `app/routes/index.ts`). `sb verify --strict` fails when the kernel mounts its routes any other way (`generator.finding.routes_not_mounted`) and locks the routes of modules, of any function that takes `router: Router` and of `registry.routes(fn)` across `app/**`. `sb upgrade` moves the kernel's routes into `appRoutes` without changing them, and adds to the baseline the write routes of modules and providers that are not actions yet (it only shrinks from there); it names those it cannot read, to be written literally or exempted with a reason.
+- a78142f: The CRM outbox keeps no personal data past its limit (72 hours by default): events SoloBrand refused, or that ran out of tries, lose their contact and data too, and so do those of an app not linked to the CRM yet. Linking an app later sends the events of the last 72 hours, not everything since it was made. `sb verify` warns, without failing, when an app sets no limit (`outboxMaxAgeDays: null`).
+- Updated dependencies [063e596]
+- Updated dependencies [a78142f]
+  - @solobrand/generator@0.2.7
+  - @solobrand/plugins@0.2.7
+  - @solobrand/core@0.2.7
+  - @solobrand/db@0.2.7
+
 ## 0.2.6
 
 ### Patch Changes

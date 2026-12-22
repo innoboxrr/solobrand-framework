@@ -9,6 +9,7 @@ import { scanHuecos } from '../engine/huecos.js';
 import { skeletonHash, specHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
 import { lintHuecos } from './lint.js';
+import { checkOutbox } from './outbox.js';
 import { checkPageSecurity } from './page-security.js';
 import { checkSchemaIdentifiers } from './schema-english.js';
 import { checkSemantics } from './semantic.js';
@@ -38,6 +39,7 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
 
   out.push(...(await checkSchemaIdentifiers(fs, root)));
   out.push(...(await checkPageSecurity(fs, root)));
+  out.push(...(await checkOutbox(fs, root)));
 
   const spec = await readSpec(fs, root);
   if (!spec.ok) return sortFindings([...out, ...spec.findings]);

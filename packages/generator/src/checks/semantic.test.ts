@@ -15,9 +15,13 @@ import { ACTIONS_BASELINE_PATH, checkSemantics } from './semantic.js';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const spec = JSON.parse(readFileSync(join(here, '../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 
+const TEMPLATE_KERNEL = readFileSync(new URL('../../../../templates/app/app/kernel.ts', import.meta.url), 'utf8');
+
 async function app() {
   const fs = memoryFileSystem();
   await generate(spec, fs, { root: '' });
+  // sb new's kernel: it mounts `appRoutes`, which the contract test mounts too (0.2.7).
+  fs.files.set('app/kernel.ts', TEMPLATE_KERNEL);
   const manifest = parseManifest(fs.files.get(MANIFEST_PATH) ?? null) as Manifest;
   return { fs, manifest };
 }
@@ -279,5 +283,73 @@ describe('verify: an action whose code was set aside (P6, 7.28)', () => {
     expect(orphaned.length).toBeGreaterThan(0);
     const found = (await verify(fs, '')).filter((f) => f.messageKey === 'generator.finding.orphaned_action');
     expect(found.map((f) => f.path).sort()).toEqual(orphaned.filter((p) => p.endsWith('.txt')).sort());
+  });
+});
+
+describe('--strict: the whole API the kernel mounts is locked (0.2.7, found by 7.19 in sb-app-1)', () => {
+  const strict = async (fs: Awaited<ReturnType<typeof app>>['fs'], manifest: Manifest, s: AppSpec = spec) =>
+    (await checkSemantics(fs, '', s, manifest, { strict: true })).map((f) => [f.messageKey, f.path, f.params?.['route'] ?? f.params?.['method'] ?? null]);
+
+  it('a kernel that does not mount an exported appRoutes is refused, and so is a missing kernel', async () => {
+    const { fs, manifest } = await app();
+    const inline = TEMPLATE_KERNEL.replace('    routes: appRoutes,', '    routes: (router) => {\n      appRoutes(router);\n    },');
+    expect(inline).not.toBe(TEMPLATE_KERNEL);
+    fs.files.set('app/kernel.ts', inline);
+    expect(await strict(fs, manifest)).toEqual([['generator.finding.routes_not_mounted', 'app/kernel.ts', null]]);
+    fs.files.set('app/kernel.ts', TEMPLATE_KERNEL.replace('export function appRoutes', 'function appRoutes'));
+    expect(await strict(fs, manifest)).toEqual([['generator.finding.routes_not_mounted', 'app/kernel.ts', null]]);
+    fs.files.delete('app/kernel.ts');
+    expect(await strict(fs, manifest)).toEqual([['generator.finding.routes_not_mounted', 'app/kernel.ts', null]]);
+  });
+
+  it("a business module's routes, a function that takes router: Router and a provider's registry.routes are locked like app/routes", async () => {
+    const { fs, manifest } = await app();
+    fs.files.set('app/store/index.ts', [
+      "import { registerAppModule } from '../modules.js';",
+      "import { importBatch, listProducts } from './handlers.js';",
+      "const ENDPOINT = '/api/store/import';",
+      'registerAppModule({',
+      "  id: 'store',",
+      '  routes(router) {',
+      "    router.get('/api/store/products', listProducts);",
+      "    router.post('/api/store/checkout', importBatch);",
+      '    router.post(ENDPOINT, importBatch);',
+      '  },',
+      '});',
+    ].join('\n'));
+    fs.files.set('app/catalog/routes.ts', [
+      "import type { Router } from '@solobrand/http';",
+      "import { save } from './handlers.js';",
+      'export function catalogRoutes(router: Router): void {',
+      "  router.group({ prefix: '/api/catalog' }, (r) => r.put('/items/:id', save));",
+      '}',
+    ].join('\n'));
+    fs.files.set('app/providers/hooks.ts', [
+      "import { kernelRegistryToken } from '@solobrand/http';",
+      "import { hook } from './hook.js';",
+      "export const hooks = { name: 'hooks', register() {}, boot(a: any) { a.make(kernelRegistryToken).routes((r: any) => r.post('/api/hooks/pay', hook)); } };",
+    ].join('\n'));
+    expect(await strict(fs, manifest)).toEqual([
+      ['generator.finding.write_route_not_action', 'app/catalog/routes.ts', 'PUT /api/catalog/items/:id'],
+      ['generator.finding.write_route_not_action', 'app/providers/hooks.ts', 'POST /api/hooks/pay'],
+      ['generator.finding.write_route_not_action', 'app/store/index.ts', 'POST /api/store/checkout'],
+      ['generator.finding.write_route_dynamic', 'app/store/index.ts', 'POST'],
+    ]);
+    // Exempt on purpose, with a reason: they pass; a path the lock cannot read never does.
+    const exempt = { ...spec, actions_exempt: { 'PUT /api/catalog/items/:id': 'x', 'POST /api/hooks/pay': 'x', 'POST /api/store/checkout': 'x' } };
+    expect(await strict(fs, manifest, exempt)).toEqual([['generator.finding.write_route_dynamic', 'app/store/index.ts', 'POST']]);
+  });
+
+  it('a module whose routes is a function named elsewhere cannot be read, so it is refused', async () => {
+    const { fs, manifest } = await app();
+    fs.files.set('app/blog/index.ts', "import { registerAppModule } from '../modules.js';\nimport { blogRoutes } from './routes.js';\nregisterAppModule({ id: 'blog', routes: blogRoutes });\n");
+    expect(await strict(fs, manifest)).toEqual([['generator.finding.write_route_dynamic', 'app/blog/index.ts', 'routes']]);
+  });
+
+  it('without --strict nothing of this is reported', async () => {
+    const { fs, manifest } = await app();
+    fs.files.delete('app/kernel.ts');
+    fs.files.set('app/store/index.ts', "registerAppModule({ id: 'store', routes(router) { router.post('/api/x', h); } });");
+    expect(await checkSemantics(fs, '', spec, manifest)).toEqual([]);
   });
 });

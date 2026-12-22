@@ -384,6 +384,19 @@ interruptor. Lo que no tenga la forma que escribe `sb new` se deja como está, y
 - Si tu app ya usa `/api/automations`, monta `automationsProvider` con otro `prefix` y pasa el mismo a
   `<Automations endpoint>`.
 
+**`sb upgrade` a 0.2.7 pone todas las rutas bajo el candado.** Hasta 0.2.6, la prueba de contrato montaba sólo
+`app/routes/index.ts` y `--strict` sólo leía `app/routes/`: las rutas de un módulo (`registerAppModule({ routes })`),
+las de un proveedor (`registry.routes(…)`) y las puertas no pasaban por el candado. Ahora `app/kernel.ts` exporta
+`appRoutes(router)` y la monta (`createKernel({ routes: appRoutes })`), y la prueba de contrato monta esa misma función.
+`--strict` falla si el kernel monta sus rutas de otro modo, y lee las de los módulos, las de cualquier función con
+`router: Router` y las de `registry.routes`. El codemod:
+
+- pasa el cuerpo de `routes: (router) => { … }` de tu kernel a `appRoutes`, con las mismas rutas en el mismo orden;
+- suma a la base las rutas de escritura de módulos y proveedores que todavía no son acciones (existían sin candado; desde
+  ahora se listan y la lista sólo baja). Las de `app/routes/` y las de plugins ya estaban bajo el candado: nunca se suman;
+- dice cuáles no puede nombrar (un camino que no está escrito literal, como `router.post(ENDPOINT, …)`): escríbelas
+  literales. Si la llama un tercero firmado (un webhook), exéntala en `actions_exempt` con su razón.
+
 ## Trampas
 
 - **Una llave en la pantalla**: una ruta de acción con un token responde `surface_off`; las llaves

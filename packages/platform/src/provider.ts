@@ -1,6 +1,6 @@
 import { err, token, type Application, type Container, type Logger, type ServiceProvider, type Token } from '@solobrand/core';
 import { appError, buildEventBody, buildPlatformClient, envPart, keepOrDrop, type EmitInput, type EnvPart, type PlatformClientOptions } from './client.js';
-import { flushOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
+import { expireOutbox, flushOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
 import type { PlatformClient, PlatformEvent, SaleInput } from './index.js';
 import { platformToken } from './index.js';
 import { cronPeek } from './cron-peek.js';
@@ -220,20 +220,26 @@ export async function flushPlatformOutboxOf(
 ): Promise<FlushOutboxResult> {
   const none: FlushOutboxResult = { delivered: 0, retried: 0, failed: 0, expired: 0 };
   if (!app.booted) {
-    // The cron's app is new: until it boots nothing is bound, the outbox neither. It boots only for what is due.
-    if (!envPart(() => readEventsEnv(app.env)).ok) return none;
-    if ((await cronPeek(app.env, `SELECT 1 AS "due" FROM "${OUTBOX_TABLE}" WHERE "failed_at" IS NULL AND "next_attempt_at" <= ? LIMIT 1`, [app.clock.now().getTime()])) === false) return none;
+    // The cron's app is new: until it boots nothing is bound, the outbox neither, nor is the app's own limit
+    // known. It boots only for what is due, if it can be sent, and for data kept over a day, to see if it is time.
+    const now = app.clock.now().getTime();
+    const linked = envPart(() => readEventsEnv(app.env)).ok;
+    const old = new Date(now - 86_400_000).toISOString();
+    if ((await cronPeek(app.env, `SELECT 1 AS "due" FROM "${OUTBOX_TABLE}" WHERE (? = 1 AND "failed_at" IS NULL AND "next_attempt_at" <= ?) OR ("body" <> '' AND "created_at" < ?) LIMIT 1`, [linked ? 1 : 0, now, old])) === false) return none;
     await app.boot();
   }
   if (!app.has(platformOutboxToken)) return none;
+  const policy: OutboxPolicy = app.has(outboxPolicyToken) ? app.make(outboxPolicyToken) : { maxAgeDays: OUTBOX_MAX_AGE_DAYS, owners: managersOf };
+  const maxAgeDays = options.maxAgeDays === undefined ? policy.maxAgeDays : options.maxAgeDays;
   // Only the events part: the outbox holds events, services are not needed to deliver them.
   const state = envPart(() => readEventsEnv(app.env));
   if (!state.ok) {
     app.logger.warn('platform.not_configured', { part: 'events', messageKey: state.messageKey, ...state.params });
-    return none;
+    // Not linked, nothing is sent; people's data does not stay for ever either. Only the log says so: an app that
+    // was never linked would tell its owners again and again.
+    const { count } = await expireOutbox({ outbox: app.make(platformOutboxToken), logger: options.logger ?? app.logger, clock: options.clock ?? app.clock, maxAgeDays });
+    return { ...none, expired: count };
   }
-  const policy: OutboxPolicy = app.has(outboxPolicyToken) ? app.make(outboxPolicyToken) : { maxAgeDays: OUTBOX_MAX_AGE_DAYS, owners: managersOf };
-  const maxAgeDays = options.maxAgeDays === undefined ? policy.maxAgeDays : options.maxAgeDays;
   const { result, expired } = await flushOutbox(app.env, { logger: app.logger, clock: app.clock, ...options, maxAgeDays, outbox: app.make(platformOutboxToken) });
   if (expired.count > 0) await tellExpired(app, expired, { ...policy, maxAgeDays });
   return result;

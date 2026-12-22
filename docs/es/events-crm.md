@@ -167,7 +167,7 @@ eventos; los **servicios** (`services.call`, el correo) sólo las dos de servici
 es fuente de eventos del CRM manda sus eventos sin las de servicios.
 
 Si a una parte le falta algo, o algo está mal, sólo esa parte se degrada. Los eventos se guardan
-en el outbox (el cron los manda cuando la parte esté completa) o se descartan con un aviso; los
+en el outbox (el cron manda los de las últimas 72 horas cuando la parte esté completa) o se descartan con un aviso; los
 servicios y el correo responden `platform.env_missing`, que nombra **las que faltan** de su
 parte (nunca sus valores). Una URL que no es `https`, que lleva usuario, contraseña, query o
 fragmento, o una clave corta, da `platform.env_invalid`. `createPlatformClient(env, ctx,
@@ -180,6 +180,9 @@ Un evento que SoloBrand no tomó queda en el outbox de la app y el cron lo reint
 últimas **72 horas**: uno más viejo podría disparar mensajes del CRM por algo que ya pasó, o traer de vuelta a alguien que
 pidió que lo borraran. Ése no se manda: se borran su contacto y sus datos, quedan su tipo, su id y sus fechas con
 `last_error = 'expired'`, y los dueños de la app reciben un correo que dice cuántos fueron.
+
+El mismo plazo vale para lo que SoloBrand rechazó y para una app que aún no está ligada al CRM: no se envía ni se avisa por
+correo, pero sus datos tampoco se quedan. Con `null` se quedarían para siempre, y `sb verify` lo avisa.
 
 ```ts
 platformProvider({

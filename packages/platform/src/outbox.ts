@@ -65,7 +65,8 @@ export interface EventOutbox {
   /**
    * What was kept before `before` and never sent is given up: its body — the contact, the data — is erased,
    * and its type, id and dates stay with `failed_at` and the reason `expired`. How many, and since when the
-   * oldest. Without it, nothing expires.
+   * oldest. The ones of that age that ended otherwise (refused, or out of tries) lose their body too: nobody will
+   * send it, and they are not counted. Without it, nothing expires.
    */
   expire?(before: Date, now: Date): Promise<ExpiredEvents>;
 }
@@ -103,6 +104,7 @@ export function databaseOutbox(db: Pick<Database, 'execute' | 'select'>): EventO
       await db.execute(`UPDATE ${t} SET "attempts" = ?, "failed_at" = ?, "last_error" = ? WHERE "event_id" = ?`, [attempts, at.toISOString(), reasonText(reason), id]);
     },
     async expire(before, now) {
+      await db.execute(`UPDATE ${t} SET "body" = '' WHERE "failed_at" IS NOT NULL AND "body" <> '' AND "created_at" < ?`, [before.toISOString()]);
       const old = `"failed_at" IS NULL AND "created_at" < ?`;
       const oldest = await db.select<{ at: string | null }>(`SELECT MIN("created_at") AS "at" FROM ${t} WHERE ${old}`, [before.toISOString()]);
       if ((oldest[0]?.at ?? null) === null) return { count: 0, oldest: null };

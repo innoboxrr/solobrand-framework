@@ -259,7 +259,22 @@ describe('durable outbox (AUD-05)', () => {
     expect(await flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: null })).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
     await kept('old-3', 30);
     expect(await flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: null })).toMatchObject({ delivered: 1, expired: 0 });
-    await expect(flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: 0 })).rejects.toThrow('maxAgeDays');
+    for (const wrong of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) await expect(flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: wrong })).rejects.toThrow('maxAgeDays');
+  });
+
+  it('one that SoloBrand refused loses its data after the same time, and keeps why; it is not counted as expired', async () => {
+    const clock = fakeClock(NOW);
+    const db = sqlite();
+    const outbox = databaseOutbox(db);
+    await outbox.save({ id: 'bad', type: 'a.b', body: '{"contact":"x"}' }, NOW);
+    const t = setup([new Response('', { status: 422 })], outbox, clock);
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toMatchObject({ failed: 1 });
+    clock.advance(2 * 86_400_000);
+    await flushPlatformOutbox(ENV, { ...t.options, outbox });
+    expect(rows(db)).toMatchObject([{ body: '{"contact":"x"}', last_error: 'status_422' }]);
+    clock.advance(86_400_001);
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toMatchObject({ expired: 0 });
+    expect(rows(db)).toMatchObject([{ event_id: 'bad', body: '', last_error: 'status_422', failed_at: NOW.toISOString() }]);
   });
 
   it('outboxDelayMs grows and is capped at an hour', () => {

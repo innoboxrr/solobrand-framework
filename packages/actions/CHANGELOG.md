@@ -1,5 +1,17 @@
 # @solobrand/actions
 
+## 0.2.7
+
+### Patch Changes
+
+- Updated dependencies [a78142f]
+  - @solobrand/platform@0.2.7
+  - @solobrand/auth@0.2.7
+  - @solobrand/core@0.2.7
+  - @solobrand/db@0.2.7
+  - @solobrand/http@0.2.7
+  - @solobrand/validation@0.2.7
+
 ## 0.2.6
 
 ### Patch Changes
