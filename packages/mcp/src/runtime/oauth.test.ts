@@ -510,7 +510,10 @@ describe('attack: the tokens', () => {
     const value = await code(w, 'ana@example.test', client);
     const { body } = await exchange(w, client, value);
     const kept = JSON.stringify([await w.db.select('SELECT * FROM sb_oauth_codes'), await w.db.select('SELECT * FROM sb_oauth_tokens'), await w.db.select('SELECT * FROM sb_oauth_grants')]);
-    for (const secret of [value, String(body['access_token']).split('_')[2], String(body['refresh_token']).split('_')[2]]) expect(kept).not.toContain(secret);
+    for (const secret of [value, ...['access_token', 'refresh_token'].map((k) => String(body[k]).replace(/^sbo[ar]_\d+_/, ''))]) {
+      expect(secret).toHaveLength(43);
+      expect(kept).not.toContain(secret);
+    }
   });
 
   it('an expired connection is told to refresh, however many there are; guesses are stopped', async () => {
