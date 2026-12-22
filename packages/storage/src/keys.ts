@@ -88,3 +88,8 @@ export function decodeKeyPath(path: string): Result<string, AppError> {
     return err(invalid('key'));
   }
 }
+
+/** A key that is never public, whatever the list says (SB·6): `..`, `//`, `\`, `%`, control characters, a leading `/`. */
+export function oddKey(key: string): boolean {
+  return key === '' || key.startsWith('/') || key.includes('..') || key.includes('//') || key.includes('\\') || key.includes('%') || /[\u0000-\u001f\u007f]/.test(key);
+}

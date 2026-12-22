@@ -8,7 +8,7 @@
  * without it), and 416 for a range past the end (#18).
  */
 import { AppError, type Application } from '@solobrand/core';
-import { normalizeKey } from './keys.js';
+import { normalizeKey, oddKey } from './keys.js';
 import { INLINE_TYPES, normalizeMime } from './mime.js';
 import { verifySignedUrl, type SignOptions } from './signing.js';
 import { storageToken, type Storage } from './index.js';
@@ -178,7 +178,9 @@ export async function servePublic(request: Request, storage: Storage, key: strin
   const cache = options.cache ?? DEFAULT_PUBLIC_CACHE;
   if (!/^public(,|$)/.test(cache.trim()) || /[\r\n]/.test(cache)) throw new AppError('internal', 'storage.errors.public_cache_invalid');
   const valid = normalizeKey(key);
-  if (!valid.ok) throw new AppError('not_found', 'storage.errors.not_found');
+  if (!valid.ok || oddKey(key)) throw new AppError('not_found', 'storage.errors.not_found');
+  // Only the app's public prefixes (app.json `storage.public`, 0.2.9): any other key is not there.
+  if (storage.isPublic !== undefined && !storage.isPublic(valid.value)) throw new AppError('not_found', 'storage.errors.not_found');
   const read = await readFor(request, storage, valid.value);
   if (read === null) throw new AppError('not_found', 'storage.errors.not_found');
   if ('unsatisfiable' in read) return unsatisfiable(read.unsatisfiable);
@@ -197,6 +199,52 @@ export async function servePublic(request: Request, storage: Storage, key: strin
     return new Response(null, { status: 200, headers });
   }
   return withBody(object, part, headers);
+}
+
+export interface PrivateServeOptions {
+  /** The name the download gets (sanitized: letters, digits, `.`, `-`, `_`; the rest becomes `_`). */
+  readonly filename?: string;
+}
+
+/** A download name with nothing that could break the header (SB·6): no quotes, no line breaks, no paths. */
+function downloadName(name: string | undefined, key: string): string {
+  const base = (name ?? key.split('/').pop() ?? 'file').normalize('NFC').slice(0, 120);
+  const safe = base.replace(/[^\p{L}\p{N}._-]/gu, '_').replace(/^\.+/, '_');
+  return safe === '' ? 'file' : safe;
+}
+
+/**
+ * A private file, to a person the route has ALREADY authorized (0.2.9, SB·6): always a download
+ * (`attachment`, the name sanitized as RFC 5987 `filename*`), never cached (`private, no-store`),
+ * nosniff, sandboxed, and never served as HTML or SVG (`application/octet-stream` then). Use it
+ * instead of `new Response(object.body)`: `sb verify --strict` refuses that.
+ */
+export async function servePrivate(request: Request, storage: Storage, key: string, options: PrivateServeOptions = {}): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  const valid = normalizeKey(key);
+  if (!valid.ok || oddKey(key)) throw new AppError('not_found', 'storage.errors.not_found');
+  const object = await storage.get(valid.value);
+  if (object === null) throw new AppError('not_found', 'storage.errors.not_found');
+  const stored = normalizeMime(object.httpMetadata?.contentType ?? '') ?? 'application/octet-stream';
+  const type = /^text\/html|^image\/svg|xml|javascript|^text\//.test(stored) ? 'application/octet-stream' : stored;
+  const name = downloadName(options.filename, valid.value);
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_');
+  const headers = new Headers({
+    'Content-Type': type,
+    'Content-Length': String(object.size),
+    'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "sandbox; default-src 'none'",
+    'Referrer-Policy': 'no-referrer',
+  });
+  if (request.method === 'HEAD') {
+    await object.body.cancel().catch(() => undefined);
+    return new Response(null, { status: 200, headers });
+  }
+  return new Response(object.body, { status: 200, headers });
 }
 
 /** `If-None-Match`: `*`, or a list of (weak or strong) tags compared weakly. */
