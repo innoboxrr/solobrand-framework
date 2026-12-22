@@ -375,7 +375,11 @@ export interface CreditGate {
 export interface ActionRunnerOptions<C = unknown> {
   readonly actions: readonly RegisteredAction<C>[];
   readonly validator?: Validator;
-  /** Gate 1: whether the plugin that declares it is on (default: on). */
+  /**
+   * Gate 1: whether the plugin that declares it is on. Without it, only the app's own actions exist.
+   * Decide by `declaration.plugin` alone: `available()` asks once per plugin and gives the answer to
+   * all its actions. What depends on the action itself belongs to its `who` or its `authorize`.
+   */
   active?(declaration: ActionDeclaration, context: C): boolean | Promise<boolean>;
   /** Gate 6: whether the principal holds a team permission. Without it, no permission is held. */
   can?(principal: ActionPrincipal, permission: string, context: C): boolean | Promise<boolean>;

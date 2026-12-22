@@ -1,6 +1,7 @@
 import { AppError } from '@solobrand/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  ActionDeclaration,
   ActionAuditEntry,
   ActionPrincipal,
   ActionSpec,
@@ -606,6 +607,20 @@ describe('available — what tools/list shows', () => {
     // Nothing is remembered from one call to the next: a plugin turned off is off at once.
     await r.available({ principal: user(1, ['orders:read']), surface: 'mcp', context: ctx });
     expect(asked).toEqual(['orders', 'gone', 'orders', 'gone']);
+  });
+
+  it('`active` decides for the whole plugin: one that looks at the action gives its first answer to them all', async () => {
+    const two = ['first', 'second'].map((name) => {
+      const a = defineAction<Ctx>(`shop.list_${name}`, { label: { es: 'Ver', en: 'List' }, kind: 'read', who: { user: true, scope: 'shop:read' }, risk: 'safe', undone_by: 'nothing', surfaces: ['mcp'] }, { handle: () => ({}) });
+      return { ...a, declaration: { ...a.declaration, plugin: 'shop' } } as RegisteredAction<Ctx>;
+    });
+    const listed = async (active: (d: ActionDeclaration) => boolean) =>
+      (await createActionRunner<Ctx>({ actions: two, active }).available({ principal: user(1, ['shop:read']), surface: 'mcp', context: ctx })).map((d) => d.id);
+    expect(await listed((d) => d.plugin === 'shop')).toEqual(['shop.list_first', 'shop.list_second']);
+    expect(await listed(() => false)).toEqual([]);
+    // Not a way to hide one action: the contract says so, and this is what it means.
+    expect(await listed((d) => d.id !== 'shop.list_first')).toEqual([]);
+    expect(await listed((d) => d.id !== 'shop.list_second')).toEqual(['shop.list_first', 'shop.list_second']);
   });
 });
 
