@@ -122,6 +122,9 @@ describe('ActionFile', () => {
     const file = await actionFileOf(PDF);
     expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(file.size).toBe(PDF.byteLength);
+    expect(new Uint8Array(file.arrayBuffer())).toEqual(PDF);
+    const window = new ActionFile(new Uint8Array(PNG.buffer, 2, 4), null, '0');
+    expect(window.arrayBuffer().byteLength).toBe(4);
   });
 
   it('what is kept of it is its type, size and sha256: never its bytes', async () => {

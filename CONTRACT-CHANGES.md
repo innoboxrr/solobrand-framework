@@ -26,8 +26,10 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
      variantes y las fotos y documentos de anuncios. La subida por partes de un video (`POST /api/site/media`) sigue
      exenta.
 - **Por qué**: cada exención es una escritura sin la auditoría, la idempotencia ni la vista previa del ejecutor.
-  De esas 25 migran 15 (5 por app); quedan 10: las que abren o cierran una sesión y la subida por partes de la
-  biblioteca. Las puertas, OAuth y los webhooks siguen exentas por su propia razón.
+  Al migrar apareció una más en sb-app-1/7 (`PUT /api/documents/:id/file`, reemplazar el archivo de un documento),
+  así que son 27: migran 17 (5 en sb-app-9, 6 en sb-app-1 y 6 en sb-app-7) y quedan 10, las que abren o cierran
+  una sesión y la subida por partes de la biblioteca. Las puertas, OAuth y los webhooks siguen exentas por su
+  propia razón.
 - **Quién lo necesita**: P26-22-P6; SB·6, porque toca permisos y cookies.
 - **Condiciones de SB·6 (cada una con prueba)**:
   1. Los nombres del framework salen de UNA constante, `FRAMEWORK_COOKIES` de @solobrand/auth (`cookies.ts`), que
@@ -53,6 +55,7 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
 - **Fuera de actions@1**: `cookies` y `binary` no entran al catálogo (`catalogEntry`), igual que `body_limit`.
 - **Después del sí a bd0e904 (SB·6)**: una acción binaria nunca es `who.public` (`actions.spec.binary_public`), y en
   su ruta un invitado recibe 401 del ejecutor antes de leer un byte del cuerpo.
+- `ActionFile.arrayBuffer()`: los bytes exactos del archivo como ArrayBuffer, lo que toma `storage.put`.
 
 ## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
 

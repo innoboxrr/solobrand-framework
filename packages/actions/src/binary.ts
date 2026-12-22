@@ -45,6 +45,13 @@ export class ActionFile {
     return this.bytes.byteLength;
   }
 
+  /** The bytes as an ArrayBuffer of exactly the file (what `storage.put` takes). */
+  arrayBuffer(): ArrayBuffer {
+    const { buffer, byteOffset, byteLength } = this.bytes;
+    if (buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength) return buffer;
+    return this.bytes.slice().buffer as ArrayBuffer;
+  }
+
   /** What is kept of it: never the bytes. */
   summary(): { readonly type: string | null; readonly size: number; readonly sha256: string } {
     return { type: this.type, size: this.size, sha256: this.sha256 };
