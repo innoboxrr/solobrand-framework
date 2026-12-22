@@ -2,6 +2,18 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## cli: el replay de `sb upgrade` para la frontera de SoloBrand (0.2.10, P26-22)
+
+- **Qué**: `@solobrand/cli` exporta `replayUpgrade({ files, from, to })`: con los archivos de la app (la base de
+  confianza) y sin red, devuelve lo que `sb upgrade` escribe: los pins `@solobrand/*` en `to` (no los locales), los
+  codemods del salto (sin los que el registro ya tiene), el `framework` de app.json y `sb generate` de este CLI.
+  `files` trae cada archivo cambiado, creado o borrado (null) salvo `.solobrand/codemods.json`; `ledger`, los pasos
+  nuevos. Sólo replica un salto a la versión del propio CLI. Determinista.
+- **Por qué**: la frontera rechazaba el main de sb-app-9 por los archivos protegidos que escribe `sb upgrade`; con el
+  replay los acepta sólo si coinciden byte a byte. Medido contra el `sb upgrade` real: sb-app-9 0.2.8→0.2.9 (6
+  archivos), 0.2.5→0.2.9 (47) y sb-app-1 0.2.8→0.2.9 (6), sin una diferencia.
+- **Quién lo necesita**: la frontera (7.22, el banco con `op: 'replay'`); SB·6.
+
 ## storage + generator: el bucket se protege solo (0.2.9, P26-22, SB·6)
 
 - **Qué**: `app.json` gana `storage.public` (prefijos de llaves públicas). `@solobrand/storage`: `StorageOptions.public`,

@@ -3,7 +3,7 @@
 Lo que viene, con su porqué y de quién depende. Lo hecho va en los CHANGELOG de cada paquete y en
 CONTRACT-CHANGES.md.
 
-## 0.2.9 — los buckets se protegen solos (P26-22, tras la fuga del 2026-12-22)
+## Hecho en 0.2.9 — los buckets se protegen solos (P26-22, tras la fuga del 2026-12-22)
 
 **Por qué.** Cada app tiene su bucket R2 (`FILES`) y su D1. Lo que el bucket guarda no siempre es público
 (sb-app-1 guarda expedientes de tratos en `dossiers/`), y hoy nada en el framework impide que una ruta
@@ -20,7 +20,7 @@ sirva una llave cualquiera o que el código use el bucket directo.
 La salida pública del bucket (r2.dev o un dominio propio) es una opción del bucket en Cloudflare, no del
 repositorio: el framework no la ve.
 
-**Qué (diseño en revisión de SB·6).**
+**Qué (publicado en 0.2.9; las apps 1, 7 y 9 tienen su rama).**
 
 1. `app.json` → `"storage": { "public": [prefijos] }`; la plantilla nace con la lista vacía.
 2. `servePublic` responde 404 a una llave fuera de esa lista; `servePrivate` nuevo para descargas con sesión.
@@ -32,7 +32,16 @@ repositorio: el framework no la ve.
 **Depende de.** SB·6 (sí al diseño y al SHA). 7.22 (brandai): comprobar al aprovisionar y con un sweep que
 ningún bucket de app tenga r2.dev ni dominio público.
 
+## 0.2.10 — el replay de `sb upgrade` para la frontera
+
+La frontera de SoloBrand acepta los archivos protegidos de un salto de versión sólo si coinciden con
+`replayUpgrade` (CLI del banco) sobre la base de confianza. Depende de 7.22 (la frontera y el banco en la
+versión de destino) y de SB·6.
+
 ## Pendientes anotados
+
+- Un campo `json` de `output` se vuelve `required` y rechaza `[]`: hoy hay que declararlo `json|nullable`.
+- sb-app-1/7: las fotos de borradores viven en `listings/`, prefijo público; moverlas a `listings-draft/`.
 
 - `ai.search` debería devolver los créditos que cobró.
 - `parseLinkedServices` debería dejar pasar `ai_off`.

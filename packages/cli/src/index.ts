@@ -54,3 +54,5 @@ export { createOutput, useColor, setData, type CliOutput, type Report } from './
 export { cliMessages, t, describe, type CliMessageKey } from './output/messages.js';
 export { nodeFileSystem, confinedPath, OutsideRootError } from './commands/support/fs.js';
 export type { Runner, RunOptions, RunResult } from './commands/support/process.js';
+// The replay of `sb upgrade` (0.2.10): what an upgrade turns an app into, for SoloBrand's push guard.
+export { replayUpgrade, pinFramework, type ReplayInput, type ReplayResult } from './commands/upgrade/replay.js';
