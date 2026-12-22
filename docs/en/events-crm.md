@@ -91,6 +91,9 @@ An event SoloBrand did not take stays in the app's outbox, and the cron tries ag
 asked to be forgotten. That one is not sent: its contact and data are erased, its type, id and dates stay with
 `last_error = 'expired'`, and the app's owners get an e-mail that says how many there were.
 
+The same limit holds for what SoloBrand refused and for an app not linked to the CRM yet: nothing is sent nor mailed,
+but its data does not stay either. With `null` it would, for ever, and `sb verify` says so.
+
 ```ts
 platformProvider({
   outbox: (a) => databaseOutbox(a.make(dbTokens.database)),
