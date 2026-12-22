@@ -40,7 +40,7 @@ describe('the template carries no key and wires both doors', () => {
     expect(readFileSync(join(TEMPLATE, 'app/kernel.ts'), 'utf8')).toContain('solobrandRoutes(router);');
     const spec = JSON.parse(readFileSync(join(TEMPLATE, 'app.json'), 'utf8')) as { public: { routes: string[] }; actions_exempt: Record<string, string> };
     expect(spec.public.routes).toEqual(expect.arrayContaining(['GET /.well-known/solobrand.json', 'POST /api/solobrand/actions', 'POST /mcp']));
-    expect(Object.keys(spec.actions_exempt).sort()).toEqual(['DELETE /mcp', 'POST /api/solobrand/actions', 'POST /auth/oauth/authorize', 'POST /auth/oauth/connections', 'POST /auth/oauth/register', 'POST /auth/oauth/revoke', 'POST /auth/oauth/token', 'POST /mcp']);
+    expect(Object.keys(spec.actions_exempt).sort()).toEqual(['DELETE /mcp', 'POST /api/assistant', 'POST /api/solobrand/actions', 'POST /auth/oauth/authorize', 'POST /auth/oauth/connections', 'POST /auth/oauth/register', 'POST /auth/oauth/revoke', 'POST /auth/oauth/token', 'POST /mcp']);
     expect(JSON.parse(readFileSync(join(TEMPLATE, '.solobrand/actions-baseline.json'), 'utf8'))).toEqual({ version: 1, routes: [] });
     // Door B has no switch in the repository: it lives in the app's D1 (off when absent, so a clone is off).
     expect(readFileSync(join(TEMPLATE, 'app/routes/solobrand.ts'), 'utf8')).not.toMatch(/setMcpAudience|enabled\s*:\s*true/);

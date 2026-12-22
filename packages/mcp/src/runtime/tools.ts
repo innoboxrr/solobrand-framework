@@ -7,7 +7,7 @@
  * `confirmation_id` (the two-step yes of a `confirm` action) and `idempotency_key`. An action that
  * declares an input with one of those names is not offered on the door (fail closed).
  */
-import { parseActionField, type ActionDeclaration, type ActionField, type ActionLocale } from '@solobrand/actions';
+import { parseActionField, type ActionDeclaration, type ActionField, type ActionLocale, type ActionSurface } from '@solobrand/actions';
 
 export const MCP_RESERVED_ARGUMENTS: readonly string[] = ['confirm', 'confirmation_id', 'idempotency_key'];
 
@@ -84,8 +84,8 @@ export function fieldSchema(field: ActionField): JsonSchema {
 }
 
 /** Whether an action can be a tool of the door at all (its declaration fits the door's arguments). */
-export function offerable(decl: ActionDeclaration): boolean {
-  if (!decl.surfaces.includes('mcp')) return false;
+export function offerable(decl: ActionDeclaration, surface: ActionSurface = 'mcp'): boolean {
+  if (!decl.surfaces.includes(surface)) return false;
   if (Object.keys(decl.input).some((k) => MCP_RESERVED_ARGUMENTS.includes(k))) return false;
   if (decl.record !== null && Object.prototype.hasOwnProperty.call(decl.input, 'id')) return false;
   for (const [name, spec] of Object.entries(decl.input)) if (!parseActionField(name, spec).ok) return false;

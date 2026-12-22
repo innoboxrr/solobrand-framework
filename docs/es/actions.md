@@ -24,7 +24,8 @@ Todas las formas de llamar a una acción pasan por **el mismo ejecutor** (`@solo
 | `ui` | La pantalla de la app (una persona que aprieta un botón) | Sólo sesión, nunca una llave |
 | `mcp` | El Claude (o cualquier cliente MCP) de un usuario de la app | Su token `sb_` con alcances, o su conexión OAuth |
 | `solobrand` | El MCP, el orbe y los flujos de SoloBrand | Llamada firmada con la llave de la app |
-| `assistant`, `flow` | El asistente y las automatizaciones de la app (fase 2) | — |
+| `assistant` | El asistente de la app, con quien tiene la sesión abierta | La sesión de esa persona |
+| `flow` | Las automatizaciones de la app (fase 2) | — |
 
 Cada resultado tiene la misma forma en todas las superficies:
 
@@ -203,6 +204,45 @@ Bloquear a un comprador (`setBuyerBlocked`) termina sus conexiones, y desbloquea
 Una acción con `who.buyer` es **sólo** para compradores, también si declara `scope`. Para que además la corra el
 equipo, declara `user` o `permission` a su lado y mira `call.principal.kind`: el comprador 5 y el usuario 5 son
 personas distintas.
+
+## El asistente dentro de la app
+
+`<Assistant />` es un botón en la esquina de la app. La persona le habla y él usa las acciones de la app con **la
+sesión de ella**: sus permisos, sus filas. `sb new` ya lo trae montado, y no se ve hasta que el dueño lo enciende.
+
+```ts
+// app/routes/solobrand.ts
+const assistant = appAssistant({ actions: catalog, name: spec.app, instructions: 'Vendemos café. No prometas fechas de entrega.' });
+router.get('/api/assistant', (ctx) => assistant.handle(ctx));
+router.post('/api/assistant', (ctx) => assistant.handle(ctx));
+```
+
+```tsx
+import { Assistant, useAuth } from '@solobrand/react';
+
+<Assistant client={useAuth().client} />   // en el panel, para los usuarios
+<Assistant audience="buyer" />            // en la tienda, para los compradores (@solobrand/buyers)
+```
+
+**Nada cambia sin un clic.** Las lecturas corren solas. Un cambio se le enseña a la persona con sus datos y corre
+sólo si pulsa «Hacerlo». El modelo no puede decir que sí por ella, aunque un texto de la app se lo pida, y
+ninguna declaración quita ese clic.
+
+**Lo paga el dueño, con el mismo tope.** Cada respuesta del modelo es una corrida de la acción
+`assistant.send_message`, que gasta créditos (`ai.chat`). Una pregunta puede necesitar varias. Sin tope por persona y
+día no se enciende, y al llegar al tope se detiene. El tope es el de siempre: `'*'` o uno propio de esa acción.
+
+Para que funcione hacen falta cuatro cosas:
+
+1. El dueño lo enciende, para su **equipo** y después para sus **clientes**. Es otro interruptor que el de la puerta B
+   (`assistant.settings.get` y `assistant.settings.set`, por la puerta A).
+2. El tope de créditos.
+3. El servicio `ai.chat` ligado a la app, con herramientas encendidas en SoloBrand.
+4. Las acciones que quieras darle, con `assistant` en `surfaces` (por omisión, todas).
+
+La conversación vive en el navegador y se olvida al cerrar la página; la auditoría guarda qué acciones corrieron, no lo
+que se dijo. Lo que lee en la app (nombres, notas, mensajes) sí llega al modelo, menos los campos `secret`. Si una
+persona tiene más de 20 acciones, el asistente las busca en el catálogo en vez de recibirlas todas.
 
 ## El candado: toda ruta que escribe es una acción
 

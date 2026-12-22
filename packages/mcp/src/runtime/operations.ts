@@ -28,12 +28,13 @@ import {
   type ActionDeclaration,
   type ActionErrorCode,
   type ActionResult,
+  type ActionSurface,
   type CreditCap,
   type SolobrandOperation,
   type SolobrandOperationCall,
 } from '@solobrand/actions';
 import { dbTokens, type Database } from '@solobrand/db';
-import { MCP_AUDIENCES, mcpReadiness, mcpSwitch, setMcpAudience, type McpAudience, type McpSwitch } from './settings.js';
+import { audienceSwitch, MCP_AUDIENCES, MCP_SETTINGS_TABLE, mcpReadiness, setAudience, type McpAudience, type McpSwitch } from './settings.js';
 
 export const MCP_SETTINGS_GET = 'mcp.settings.get';
 export const MCP_SETTINGS_SET = 'mcp.settings.set';
@@ -63,15 +64,25 @@ function nowOf(call: SolobrandOperationCall): Date {
   return call.runner.now ? call.runner.now() : call.context.app.clock.now();
 }
 
-/** Only the actions that can reach the app's MCP count for its readiness. */
-function mcpActions(call: SolobrandOperationCall): readonly ActionDeclaration[] {
-  return call.declarations.filter((d) => d.surfaces.includes('mcp'));
+/** What a pair of operations governs: a surface, its switch's table, and what of the framework spends there too. */
+export interface SwitchedSurface {
+  /** `mcp.settings`, `assistant.settings`: the operations are `<name>.get` and `<name>.set`. */
+  readonly name: string;
+  readonly surface: ActionSurface;
+  readonly table: string;
+  /** Actions of the framework itself on that surface (the assistant's own turn). */
+  readonly own?: readonly ActionDeclaration[];
 }
 
-async function settingsOf(db: Database, declarations: readonly ActionDeclaration[]): Promise<McpSettings> {
+/** Only the actions that can reach the surface count for its readiness. */
+function actionsOf(on: SwitchedSurface, call: SolobrandOperationCall): readonly ActionDeclaration[] {
+  return [...call.declarations, ...(on.own ?? [])].filter((d) => d.surfaces.includes(on.surface));
+}
+
+async function settingsOf(on: SwitchedSurface, db: Database, declarations: readonly ActionDeclaration[]): Promise<McpSettings> {
   const caps: Record<string, { daily: number; per_call: number }> = {};
   for (const [action, cap] of Object.entries(await creditCaps(db))) Object.defineProperty(caps, action, { value: { daily: cap.daily, per_call: cap.perCall }, enumerable: true });
-  return { enabled: await mcpSwitch(db), caps, missing_caps: (await mcpReadiness(db, declarations)).missingCaps };
+  return { enabled: await audienceSwitch(db, on.table), caps, missing_caps: (await mcpReadiness(db, declarations, on.surface)).missingCaps };
 }
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -149,39 +160,44 @@ async function missingAfter(db: Database, declarations: readonly ActionDeclarati
 
 /** `mcp.settings.get` and `mcp.settings.set`, for `solobrandActions({ operations })`. */
 export function mcpSettingsOperations(): Readonly<Record<string, SolobrandOperation>> {
+  return switchOperations({ name: 'mcp.settings', surface: 'mcp', table: MCP_SETTINGS_TABLE });
+}
+
+/** The same pair for any switched surface: read, and set with everything checked before anything is written. */
+export function switchOperations(on: SwitchedSurface): Readonly<Record<string, SolobrandOperation>> {
   return Object.freeze({
-    [MCP_SETTINGS_GET]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
+    [`${on.name}.get`]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
       const extra = Object.keys(call.input);
       if (extra.length > 0) return refusal(call, 'invalid_input', Object.fromEntries(extra.map((k) => [k, ['unknown']])));
-      return { ok: true, status: 200, data: await settingsOf(databaseOf(call), mcpActions(call)) };
+      return { ok: true, status: 200, data: await settingsOf(on, databaseOf(call), actionsOf(on, call)) };
     },
 
-    [MCP_SETTINGS_SET]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
+    [`${on.name}.set`]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
       const db = databaseOf(call);
-      const declarations = mcpActions(call);
-      const checked = planOf(call.input, new Set(call.declarations.map((d) => d.id)));
+      const declarations = actionsOf(on, call);
+      const checked = planOf(call.input, new Set([...call.declarations, ...(on.own ?? [])].map((d) => d.id)));
       if (!checked.ok) return refusal(call, 'invalid_input', checked.fields);
       const valid = checked.plan;
 
       // customers only with team: asking for it alone is a conflict; the team off takes customers with it.
-      const current = await mcpSwitch(db);
+      const current = await audienceSwitch(db, on.table);
       const team = valid.enabled.get('team') ?? current.team;
-      if (!team && valid.enabled.get('customers') === true) return { ...refusal(call, 'conflict', { 'enabled.customers': ['needs_team'] }), data: await settingsOf(db, declarations) };
+      if (!team && valid.enabled.get('customers') === true) return { ...refusal(call, 'conflict', { 'enabled.customers': ['needs_team'] }), data: await settingsOf(on, db, declarations) };
       const enabled = new Map(valid.enabled);
       if (!team && current.customers) enabled.set('customers', false);
 
       // Never on while something that spends would run uncapped (counting this call's caps).
-      const turningOn = [...valid.enabled.values()].some((on) => on);
+      const turningOn = [...valid.enabled.values()].some((open) => open);
       if (turningOn) {
         const missing = await missingAfter(db, declarations, valid);
-        if (missing.length > 0) return { ...refusal(call, 'credit_cap_missing', { missing_caps: missing }), data: await settingsOf(db, declarations) };
+        if (missing.length > 0) return { ...refusal(call, 'credit_cap_missing', { missing_caps: missing }), data: await settingsOf(on, db, declarations) };
       }
 
       const now = nowOf(call);
       for (const [action, cap] of valid.caps) await setCreditCap(db, action, cap, now);
       // Off before on: the switch is never, even for a moment, wider than what was asked.
-      for (const [audience, on] of [...enabled].sort(([, a], [, b]) => Number(a) - Number(b))) await setMcpAudience(db, audience, on, now);
-      return { ok: true, status: 200, data: await settingsOf(db, declarations) };
+      for (const [audience, open] of [...enabled].sort(([, a], [, b]) => Number(a) - Number(b))) await setAudience(db, on.table, audience, open, now);
+      return { ok: true, status: 200, data: await settingsOf(on, db, declarations) };
     },
   });
 }

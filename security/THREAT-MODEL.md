@@ -206,6 +206,22 @@ Proofs are in `packages/mcp/src/runtime/oauth.test.ts` (`attack: …`), and end 
 | T-OA-14 | The sign-in page as a mail cannon, or as a way to learn who is a customer. | 5 links per address and 20 per source in 15 minutes; the same page whatever happens. | `our page is no mail cannon…`. |
 | T-OA-15 | Consent given with the wrong session when a browser holds both. | The page names the account and asks; each session's own CSRF token is required. | `another site cannot say yes as a buyer`. |
 
+### 2.13 The assistant inside the app (P26-22-F2) — API1, API4 · OWASP LLM01, LLM06, LLM10
+
+Proofs are in `packages/mcp/src/assistant/assistant.test.ts` and `packages/react/src/assistant/Assistant.test.tsx`.
+
+| ID | Threat | Defense (owner) | Proof |
+|---|---|---|---|
+| T-AS-1 | **Prompt injection**: a note, a name or a review tells the model to delete, pay or send. | A change waits for the person's click on what it would do; the model cannot approve and never sees a confirmation id (mcp). No declaration takes the click away. **Residual**: a reply can be misleading text. | `text in the app's data that gives orders…`. |
+| T-AS-2 | The model reaches what the person cannot. | The tools are the runner's list for that person; every call goes through every gate with their session. | `what the gates refuse is not even asked`. |
+| T-AS-3 | What runs is not what was shown. | `confirm` is bound to the person and to that exact input, single use; the same turn sent twice runs once (idempotency). | `what cannot be undone needs the id…`, `a change waits for her click`. |
+| T-AS-4 | Another site uses the person's session. | Strict `Origin`, JSON only, plus the app's CSRF check for users. | `another site cannot make it work…`. |
+| T-AS-5 | Someone burns the owner's credits, or it loops. | Off until turned on; a daily cap per person on every turn; 8 turns in a row, 30 a minute; a failed turn gives its credits back. | `who pays, and who may`, `it stops by itself`. |
+| T-AS-6 | A forged history (it lives in the browser). | Checked whole; it grants nothing: only the session, the runner and the click do. | `a history that is not one…`. |
+| T-AS-7 | Secrets or conversations left behind. | `secret` fields never reach the model; the audit keeps that a turn ran, not what was said; nothing is stored. | `secrets do not reach the model…`. |
+| T-AS-8 | Exfiltration through the reply (a link or an image the browser loads). | Replies are plain text, never HTML, links or images (react). | `what it says is text…`. |
+| T-AS-9 | The store's assistant acting with the panel's session, or the reverse. | The page says which session; the other is dropped before anything runs. | `a buyer, on the store`. |
+
 ## 3. ASVS L2 coverage map
 
 | ASVS chapter | Threats |

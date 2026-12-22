@@ -32,7 +32,9 @@ describe('codemod 0.2.5: door B switch', () => {
     expect(read('app/routes/solobrand.ts')).toBe(NOW);
     // The same two lines the template has.
     expect(TEMPLATE).toContain("import { appMcp, mcpSettingsOperations } from '@solobrand/mcp/runtime';");
-    expect(TEMPLATE).toContain('operations: mcpSettingsOperations()');
+    // Since then with the assistant's beside them; the codemod sees them there and leaves that shape alone.
+    expect(TEMPLATE).toMatch(/const doorA = solobrandActions\(\{[^\n]*operations: \{ \.\.\.mcpSettingsOperations\(\), /);
+    expect((await upgrade({ 'app/routes/solobrand.ts': TEMPLATE })).r.changed).toEqual([]);
     const again = await upgrade({ 'app/routes/solobrand.ts': NOW });
     expect(again.r.changed).toEqual([]);
   });

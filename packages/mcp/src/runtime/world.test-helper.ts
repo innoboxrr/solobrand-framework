@@ -11,6 +11,7 @@ import { authProvider, authTokens, authMigrations, memoryMailer } from '@solobra
 import { createApplication, fakeClock, type Application, type ServiceProvider } from '@solobrand/core';
 import { createMigrator, dbTokens, type Database, type Migration, type Primitive, type Row } from '@solobrand/db';
 import { createKernel, FormRequest, respond, type HttpContext, type Kernel } from '@solobrand/http';
+import { appAssistant, type AppAssistantOptions } from '../assistant/index.js';
 import { OAUTH_PATHS } from './oauth.js';
 import { appMcp, type AppMcp, type AppMcpOptions } from './server.js';
 import { setMcpAudience, type McpAudience } from './settings.js';
@@ -150,7 +151,7 @@ export interface World {
   fetch(request: Request): Promise<Response>;
 }
 
-export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; oauth?: AppMcpOptions['oauth']; tokens?: { enabled?: boolean; scopes?: string[] }; verify?: boolean; providers?: ServiceProvider[]; migrations?: readonly Migration[]; env?: Record<string, unknown> } = {}): Promise<World> {
+export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; oauth?: AppMcpOptions['oauth']; tokens?: { enabled?: boolean; scopes?: string[] }; verify?: boolean; assistant?: Partial<AppAssistantOptions>; providers?: ServiceProvider[]; migrations?: readonly Migration[]; env?: Record<string, unknown> } = {}): Promise<World> {
   const database = sqlite();
   await createMigrator(database, [...authMigrations, ...(options.migrations ?? [])]).migrate();
   await database.execute('CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, body TEXT NOT NULL)');
@@ -163,12 +164,15 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
   app.instance(dbTokens.database, database);
   app.instance(authTokens.mailer, memoryMailer());
   const mcp = appMcp({ actions: options.actions ?? notesActions(), name: 'notes', version: '0.1.0', ...(options.ratePerMinute !== undefined ? { ratePerMinute: options.ratePerMinute } : {}), ...(options.runnerOptions ? { runnerOptions: options.runnerOptions } : {}), ...(options.oauth !== undefined ? { oauth: options.oauth } : {}) });
+  const assistant = appAssistant({ actions: options.actions ?? notesActions(), name: 'notes', ...options.assistant });
   const kernel = createKernel({
     app,
     routes: (r) => {
       r.post('/mcp', (ctx) => mcp.handle(ctx));
       r.get('/mcp', (ctx) => mcp.handle(ctx));
       r.delete('/mcp', (ctx) => mcp.handle(ctx));
+      r.get('/api/assistant', (ctx) => assistant.handle(ctx));
+      r.post('/api/assistant', (ctx) => assistant.handle(ctx));
       const o = (ctx: HttpContext): Promise<Response> => mcp.oauth.handle(ctx);
       for (const path of [OAUTH_PATHS.server, OAUTH_PATHS.resource, `${OAUTH_PATHS.resource}/mcp`, OAUTH_PATHS.authorize, OAUTH_PATHS.connections]) r.get(path, o);
       for (const path of [OAUTH_PATHS.authorize, OAUTH_PATHS.token, OAUTH_PATHS.register, OAUTH_PATHS.revoke, OAUTH_PATHS.connections]) r.post(path, o);

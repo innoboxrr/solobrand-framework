@@ -78,6 +78,18 @@ describe('the doors to the app’s actions', () => {
     expect(await mcp()).toBe(401); // there, and asking for a credential
     expect((await settings('mcp.settings.set', { enabled: { team: false } })).ok).toBe(true);
     expect(await mcp()).toBe(404);
+    // The assistant has a switch of its own.
+    expect((await settings('assistant.settings.get')).data?.enabled).toEqual({ team: false, customers: false });
+    expect((await settings('assistant.settings.set', { enabled: { team: true } })).data?.enabled).toEqual({ team: true, customers: false });
+  });
+
+  it('the assistant is born off: not there for whoever signs in, and a turn is a 404', async () => {
+    const t = await makeApp();
+    await registerAndLogin(t, 'ana@example.com');
+    const res = await t.request('/api/assistant');
+    assertStatus(res, 200);
+    expect(await res.json()).toEqual({ data: { enabled: false } });
+    assertStatus(await t.request('/api/assistant', { method: 'POST', json: { messages: [{ role: 'user', content: 'hola' }] } }), 404);
   });
 
   it('door B is born off: 404 to everyone, whatever the method', async () => {

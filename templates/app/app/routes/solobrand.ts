@@ -1,6 +1,6 @@
 // @a-mano — written by `sb new`, the app's from here on (framework wiring of the two doors).
 /**
- * The two doors an app is born with (design «las apps nacen con MCP»):
+ * The two doors and the assistant an app is born with (design «las apps nacen con MCP»):
  *
  *  - Door A, `POST /api/solobrand/actions`: SoloBrand (its MCP, its orb, its flows) runs the app's
  *    actions, signed with SOLOBRAND_ACTIONS_KEY, on behalf of one of the app's managers. Without
@@ -10,12 +10,16 @@
  *    is born OFF (and off again in a clone: the switch lives in the app's D1), OAuth included; the
  *    app's owner switches it on from SoloBrand, first for the team, later for customers.
  *
- * Both run every action through the same runner, gates and audit as the screen. Framework wiring:
+ *  - The assistant, `/api/assistant`: the same actions, talked to from the app's own screens
+ *    (`<Assistant />`, web/src/layouts/AppLayout.tsx), with the session of whoever is there. Born off too.
+ *
+ * All run every action through the same runner, gates and audit as the screen. Framework wiring:
  * app.json lists these routes in `public` (their credential is their own) and `actions_exempt`.
  */
 import { solobrandActions, type SolobrandActorUser } from '@solobrand/actions';
 import { dbTokens } from '@solobrand/db';
 import type { HttpContext, Router } from '@solobrand/http';
+import { appAssistant, assistantSettingsOperations } from '@solobrand/mcp/assistant';
 import { appMcp, mcpSettingsOperations } from '@solobrand/mcp/runtime';
 import spec from '../../app.json';
 import { actions } from '../actions.generated.js';
@@ -39,9 +43,11 @@ async function manager(ctx: HttpContext, actor: { readonly email: string }): Pro
   return row === null ? null : { id: row.id, email: row.email, emailVerifiedAt: row.email_verified_at };
 }
 
-// `operations`: how SoloBrand's console reads and moves door B's switch and its credit caps.
-const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
+// `operations`: how SoloBrand's console reads and moves the switches (door B, the assistant) and the credit caps.
+const doorA = solobrandActions({ actions: catalog, actor: manager, operations: { ...mcpSettingsOperations(), ...assistantSettingsOperations() } });
 const doorB = appMcp({ actions: catalog, name: spec.app, oauth: true });
+// `instructions`: what it should know about this app (its business, its tone, what not to promise).
+const assistant = appAssistant({ actions: catalog, name: spec.app });
 
 export function solobrandRoutes(router: Router): void {
   // What SoloBrand reads after each deploy: public, no secret, no switch (an off door is not announced).
@@ -65,4 +71,7 @@ export function solobrandRoutes(router: Router): void {
   router.post('/auth/oauth/revoke', (ctx) => doorB.oauth.handle(ctx));
   router.get('/auth/oauth/connections', (ctx) => doorB.oauth.handle(ctx));
   router.post('/auth/oauth/connections', (ctx) => doorB.oauth.handle(ctx));
+  // The assistant: whether it is there for this person, and one turn of the conversation.
+  router.get('/api/assistant', (ctx) => assistant.handle(ctx));
+  router.post('/api/assistant', (ctx) => assistant.handle(ctx));
 }

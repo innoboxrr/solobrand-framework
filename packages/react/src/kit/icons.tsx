@@ -13,6 +13,7 @@ function Svg({ children, ...props }: IconProps): JSX.Element {
 export const CloseIcon = (p: IconProps): JSX.Element => <Svg {...p}><path d="M18 6 6 18M6 6l12 12" /></Svg>;
 export const ChevronLeftIcon = (p: IconProps): JSX.Element => <Svg {...p}><path d="m15 18-6-6 6-6" /></Svg>;
 export const ChevronRightIcon = (p: IconProps): JSX.Element => <Svg {...p}><path d="m9 18 6-6-6-6" /></Svg>;
+export const ChatIcon = (p: IconProps): JSX.Element => <Svg {...p}><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12z" /></Svg>;
 export const MenuIcon = (p: IconProps): JSX.Element => <Svg {...p}><path d="M4 6h16M4 12h16M4 18h16" /></Svg>;
 export const SortIcon = ({ direction, ...p }: IconProps & { direction: 'asc' | 'desc' | 'none' }): JSX.Element => (
   <Svg {...p}>
