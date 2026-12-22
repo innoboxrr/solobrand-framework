@@ -174,6 +174,22 @@ fragmento, o una clave corta, da `platform.env_invalid`. `createPlatformClient(e
 options?)` rechaza al momento una variable puesta pero mal (y lanza si no hay ninguna de las dos partes); `platformProvider({ strict:
 true })` exige las cuatro al arrancar.
 
+### Los eventos que no salieron a la primera
+
+Un evento que SoloBrand no tomó queda en el outbox de la app y el cron lo reintenta cada 5 minutos. Se envían los de los
+últimos **7 días**: uno más viejo podría disparar mensajes del CRM por algo que ya pasó. Ése no se manda, queda guardado con
+`last_error = 'expired'`, y los dueños de la app reciben un correo que dice cuántos fueron.
+
+```ts
+platformProvider({
+  outbox: (a) => databaseOutbox(a.make(dbTokens.database)),
+  outboxMaxAgeDays: 30,                       // por omisión 7; null, sin límite
+  owners: async (app) => ownerEmails(app),    // por omisión, los correos de APP_MANAGERS
+}),
+```
+
+Tu app también se entera por `app.events.on('platform.events_expired', ({ count, oldest, days }) => …)`.
+
 ### Emitir un evento
 
 El cliente se resuelve del contenedor con `platformToken`:

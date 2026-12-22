@@ -84,6 +84,22 @@ await platform.events.emit({
 
 `emit()` is **fire-and-keep**: the event is queued with `waitUntil` and retried; a failure is logged, never thrown at the user.
 
+### Events that did not go out at once
+
+An event SoloBrand did not take stays in the app's outbox, and the cron tries again every 5 minutes. The ones of the last
+**7 days** are sent: an older one could set off the CRM's messages for something long gone. That one is not sent, stays
+kept with `last_error = 'expired'`, and the app's owners get an e-mail that says how many there were.
+
+```ts
+platformProvider({
+  outbox: (a) => databaseOutbox(a.make(dbTokens.database)),
+  outboxMaxAgeDays: 30,                       // default 7; null, no limit
+  owners: async (app) => ownerEmails(app),    // default, the addresses in APP_MANAGERS
+}),
+```
+
+Your app hears of it too: `app.events.on('platform.events_expired', ({ count, oldest, days }) => …)`.
+
 ### Events from `app.json`
 
 Generated models declare CRM events per action:
