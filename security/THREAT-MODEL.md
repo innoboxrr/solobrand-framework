@@ -200,6 +200,7 @@ Proofs are in `packages/mcp/src/runtime/oauth.test.ts` (`attack: …`), and end 
 | T-OA-8 | It outlives the person: password reset, deactivation, deleted account, door switched off. | `auth_version` on the grant, `revokeAll`, the user read on every call, the switch read on every call. | `a new password, or a deactivated member…`. |
 | T-OA-9 | The sign-in on the consent page as a way around the login throttle. | The same `signIn` as `/auth/login`: same counters, rotation and device cookie. | `guessing the password on this page…`. |
 | T-OA-10 | Filling D1 with clients, or guessing tokens. | 60 registrations per address in 10 minutes, unused clients purged after 24 h; failures counted per address. Residual: many addresses can still insert rows until the daily purge. | `registering without end…`, `an expired connection…`. |
+| T-OA-11 | **The attacker starts the flow** from their own account at a trusted client (they hold the verifier) and sends the victim the consent link: if the victim allows it, the app ends up connected to the attacker's Claude. PKCE does not prevent it: the code goes where it should. | Every consent page says to allow only what you asked for yourself, from that host, and to cancel if someone sent the link (mcp). **Residual**: it depends on the client binding `state` to the browser session that started it (RFC 9700 §4.7), which is the client's to do. | `oauth.test.ts` — the warning is on the page. |
 
 ## 3. ASVS L2 coverage map
 

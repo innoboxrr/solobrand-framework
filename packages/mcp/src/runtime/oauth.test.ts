@@ -138,6 +138,8 @@ describe('the whole way', () => {
     const page = await browser.signIn(login, 'ana@example.test');
     expect(page.text).toContain('«Claude» wants to use notes on your behalf.');
     expect(page.text).toContain('<span class="to">claude.ai</span>');
+    // The attacker who starts the connection from their own Claude and sends her the link (T-OA-11).
+    expect(page.text).toContain('Allow it only if you just asked for this connection yourself, from claude.ai. If someone sent you this link, cancel');
     // The truth about each scope: the actions it opens to her, by their label.
     expect(page.text).toContain('<li>List notes</li>');
     expect(page.text).toContain('<li>Create note</li>');
@@ -516,15 +518,16 @@ describe('attack: the tokens', () => {
     }
   });
 
-  it('an expired connection is told to refresh, however many there are; guesses are stopped', async () => {
+  it('an expired connection is told to refresh whatever its address did, within a limit of its own; guesses are stopped', async () => {
     const w = await door({ ratePerMinute: 3 });
     await w.user('ana@example.test', []);
     const c = await connect(w, 'ana@example.test');
     w.clock.advance(3_600_000);
-    for (let i = 0; i < 6; i++) expect(await tools(w, c.access)).toBe(401);
     let last: string[] | number = 0;
     for (let i = 0; i < 6; i++) last = await tools(w, 'sboa_9_' + 'A'.repeat(43));
     expect(last).toBe(429);
+    for (let i = 0; i < 3; i++) expect(await tools(w, c.access)).toBe(401);
+    expect(await tools(w, c.access)).toBe(429);
     let failed = 0;
     for (let i = 0; i < 6; i++) failed = (await exchange(w, c.client, 'guess')).status;
     expect(failed).toBe(429);

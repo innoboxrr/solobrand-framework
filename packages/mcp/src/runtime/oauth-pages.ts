@@ -21,7 +21,8 @@ export const TEXT = {
     unverified: 'Ese nombre lo puso la aplicación; nadie lo ha comprobado.',
     goes_to: 'Si aceptas, el acceso se entrega a:',
     loopback: 'un programa de esta computadora ({host})',
-    loopback_warn: 'Acepta sólo si acabas de abrir tú ese programa y le pediste conectarse.',
+    loopback_warn: 'Acepta sólo si acabas de abrir tú ese programa y le pediste conectarse. Si alguien te mandó este enlace, cancela.',
+    started_warn: 'Acepta sólo si acabas de pedir esta conexión tú, desde {host}. Si alguien te mandó este enlace, cancela: el acceso sería para esa persona.',
     account: 'Tu cuenta: {email}',
     switch: 'Usar otra cuenta',
     may: 'Podrá hacer esto, con tus permisos y tus datos:',
@@ -62,7 +63,8 @@ export const TEXT = {
     unverified: 'The application chose that name; nobody has checked it.',
     goes_to: 'If you allow it, access is handed to:',
     loopback: 'a program on this computer ({host})',
-    loopback_warn: 'Allow it only if you just opened that program and asked it to connect.',
+    loopback_warn: 'Allow it only if you just opened that program and asked it to connect. If someone sent you this link, cancel.',
+    started_warn: 'Allow it only if you just asked for this connection yourself, from {host}. If someone sent you this link, cancel: the access would be theirs.',
     account: 'Your account: {email}',
     switch: 'Use another account',
     may: 'It will be able to do this, with your permissions and your data:',
@@ -204,7 +206,7 @@ export function consentPage(
     ctx,
     locale,
     title,
-    html`<h1>${title}</h1>${input.error === undefined ? NONE : html`<p class="warn" role="alert">${t(input.error)}</p>`}<p>${t('asks', { client, app })} <span class="soft">${t('unverified')}</span></p><p>${t('goes_to')}<br><span class="to">${to}</span></p>${input.loopback ? html`<p class="warn">${t('loopback_warn')}</p>` : NONE}<form method="post" action="${input.action}"><input type="hidden" name="_token" value="${input.csrf}"><p class="soft">${t('account', { email: input.email })} <button class="link" name="decision" value="switch">${t('switch')}</button></p><p>${t('may')}</p>${scopes}<p class="soft perm"><span>${t('until', { date: day(locale, input.until) })} <a href="${input.connectionsUrl}" target="_blank" rel="noopener">${t('connections')}</a></span></p><div class="row"><button class="go" name="decision" value="allow">${t('allow')}</button><button name="decision" value="deny">${t('deny')}</button></div></form>`,
+    html`<h1>${title}</h1>${input.error === undefined ? NONE : html`<p class="warn" role="alert">${t(input.error)}</p>`}<p>${t('asks', { client, app })} <span class="soft">${t('unverified')}</span></p><p>${t('goes_to')}<br><span class="to">${to}</span></p><p class="warn">${input.loopback ? t('loopback_warn') : t('started_warn', { host: input.redirect.host })}</p><form method="post" action="${input.action}"><input type="hidden" name="_token" value="${input.csrf}"><p class="soft">${t('account', { email: input.email })} <button class="link" name="decision" value="switch">${t('switch')}</button></p><p>${t('may')}</p>${scopes}<p class="soft perm"><span>${t('until', { date: day(locale, input.until) })} <a href="${input.connectionsUrl}" target="_blank" rel="noopener">${t('connections')}</a></span></p><div class="row"><button class="go" name="decision" value="allow">${t('allow')}</button><button name="decision" value="deny">${t('deny')}</button></div></form>`,
     { status: input.error === undefined ? 200 : 422 },
   );
 }
