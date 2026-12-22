@@ -247,3 +247,13 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
   official clients of both.
 - **Limits.** 60 requests a minute per token (and per address for failed credentials), 256 KiB per
   request, one JSON-RPC message per POST (no batches), `Origin` from another site refused.
+
+## The assistant inside the app (`@solobrand/mcp/assistant`)
+
+`appAssistant({ actions, name, instructions?, model? })` → `handle(ctx)` for `GET|POST /api/assistant`; the page is
+`<Assistant />` of `@solobrand/react`. It uses the app's actions (surface `assistant`) with the session of whoever is
+signed in; reads run by themselves, and every change waits for the person's click. Each turn of the model is one run
+of `assistant.send_message`, which spends the owner's credits (`ai.chat`, with tools) under the usual cap per person
+and day. Born off, with a switch of its own per audience: `assistantSettingsOperations()` for door A
+(`assistant.settings.get` / `.set`). The conversation is kept in the browser only. Threats and proofs:
+`security/THREAT-MODEL.md` §2.13.

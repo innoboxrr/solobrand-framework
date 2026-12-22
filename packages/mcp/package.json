@@ -15,6 +15,10 @@
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"
     },
+    "./assistant": {
+      "types": "./dist/assistant/index.d.ts",
+      "import": "./dist/assistant/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -41,6 +45,7 @@
     "@solobrand/db": "0.2.3",
     "@solobrand/generator": "0.2.3",
     "@solobrand/http": "0.2.3",
+    "@solobrand/platform": "0.2.3",
     "zod": "^4.6.7"
   },
   "repository": {

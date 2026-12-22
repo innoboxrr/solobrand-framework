@@ -682,6 +682,22 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   ahora con código `-32022` y la lista de versiones (antes `-32600`).
 - **Dependencia de desarrollo**: `@modelcontextprotocol/client` (el cliente oficial v2), sólo para probar contra él.
 
+### F2.3 · El asistente dentro de la app (P26-22-F2, pieza 3, sin publicar) — A1, A5, react
+
+- **Qué**: `@solobrand/mcp/assistant` (`appAssistant`, `assistantSettingsOperations`) y `<Assistant />` / `useAssistant` en
+  `@solobrand/react`. `GET|POST /api/assistant`: una petición es un turno del modelo (`{ messages, decisions }` →
+  `{ append, state: more|ask|done|error, asks, ran, next }`). Superficie `assistant`, con la sesión de la persona (usuario, o
+  comprador con `?as=buyer`); un token no cuenta.
+- **El sí es de la persona**: toda acción cuya `autonomy` no sea `auto`, y toda `confirm`, espera un clic. El modelo no recibe
+  `confirmation_id` ni puede mandar los argumentos de la puerta.
+- **Créditos**: cada turno del modelo es la acción `assistant.send_message` (`metered`, `ai.chat`) corrida por el ejecutor:
+  el mismo tope por persona y día. Su propio interruptor (`sb_assistant_settings`), apagado al nacer.
+- **SoloBrand (falta, en brandai)**: la consola tiene que ofrecer `assistant.settings.get|set`, y `ai.chat` con
+  herramientas (`apps_service_ai_chat_tools`) nace apagado allí. Sin eso el asistente queda montado y apagado.
+- **Compatibilidad**: aditivo. `mcp` suma `@solobrand/platform` como dependencia.
+- **A6, dos notas de SB·6**: en `/mcp`, `Mcp-Method` y `Mcp-Name` tienen que coincidir también en la época anterior si
+  llegan; el cuerpo se lee acotado en bytes.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

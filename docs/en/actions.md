@@ -24,7 +24,8 @@ Every way of calling an action goes through **the same runner** (`@solobrand/act
 | `ui` | The app's screen (a person pressing a button) | A session only, never a key |
 | `mcp` | An app user's Claude (or any MCP client) | Their `sb_` token with its scopes, or their OAuth connection |
 | `solobrand` | SoloBrand's MCP, orb and flows | A call signed with the app's key |
-| `assistant`, `flow` | The app's assistant and automations (phase 2) | — |
+| `assistant` | The app's assistant, with whoever is signed in | That person's session |
+| `flow` | The app's automations (phase 2) | — |
 
 Every result has the same shape on every surface:
 
@@ -200,6 +201,47 @@ store's screen works as it is. Their credit cap is the usual one, per buyer and 
 An action with `who.buyer` is **only** for buyers, also when it declares a `scope`. For the team to run it too,
 declare `user` or `permission` beside it and look at `call.principal.kind`: buyer 5 and user 5 are different
 people.
+
+## The assistant inside the app
+
+`<Assistant />` is a button on the corner of the app. The person talks to it and it uses the app's actions with
+**their session**: their permissions, their rows. `sb new` already mounts it, and it is not there until the owner
+turns it on.
+
+```ts
+// app/routes/solobrand.ts
+const assistant = appAssistant({ actions: catalog, name: spec.app, instructions: 'We sell coffee. Never promise delivery dates.' });
+router.get('/api/assistant', (ctx) => assistant.handle(ctx));
+router.post('/api/assistant', (ctx) => assistant.handle(ctx));
+```
+
+```tsx
+import { Assistant, useAuth } from '@solobrand/react';
+
+<Assistant client={useAuth().client} />   // on the panel, for the users
+<Assistant audience="buyer" />            // on the store, for the buyers (@solobrand/buyers)
+```
+
+**Nothing changes without a click.** Reads run by themselves. A change is shown to the person with its data and runs
+only if they press "Do it". The model cannot say yes for them, even if a text in the app asks it to. An action that
+declares `"autonomy": "auto"` runs without asking: declare it only if you would not mind it running by mistake. Those
+with `risk: confirm` always ask.
+
+**The owner pays, with the same cap.** Each answer of the model is one run of the action `assistant.send_message`,
+which spends credits (`ai.chat`). One question may take several. Without a cap per person and day it does not turn on,
+and at the cap it stops. The cap is the usual one: `'*'`, or that action's own.
+
+It needs four things to work:
+
+1. The owner turns it on, for their **team** and later for their **customers**. It is a switch apart from door B's
+   (`assistant.settings.get` and `assistant.settings.set`, through door A).
+2. The credit cap.
+3. The `ai.chat` service linked to the app, with tools turned on in SoloBrand.
+4. The actions you want it to have, with `assistant` in `surfaces` (by default, all).
+
+The conversation lives in the browser and is forgotten when the page closes; the audit keeps which actions ran, not
+what was said. What it reads in the app (names, notes, messages) does reach the model, except `secret` fields. If a
+person has more than 20 actions, the assistant searches the catalog instead of being given them all.
 
 ## The lock: every route that writes is an action
 

@@ -47,9 +47,9 @@ import {
 } from '@solobrand/actions';
 import { authGuards, authTokens, bearerToken, checkRedirectHosts, DEFAULT_REDIRECT_HOSTS, OAUTH_ACCESS_PREFIX, Throttle } from '@solobrand/auth';
 import { dbTokens, type Database } from '@solobrand/db';
-import type { HttpContext, Principal } from '@solobrand/http';
+import { readLimited, type HttpContext, type Principal } from '@solobrand/http';
 import { createMcpOAuth, type McpOAuth, type McpOAuthOptions } from './oauth.js';
-import { MCP_OFF, mcpSwitch, type McpAudience, type McpSwitch } from './settings.js';
+import { audienceSwitch, MCP_OFF, MCP_SETTINGS_TABLE, type McpAudience, type McpSwitch } from './settings.js';
 import { eraOf, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, isRecord, MCP_PROTOCOL_VERSIONS, MCP_SUPPORTED_VERSIONS, META_SERVER, METHOD_NOT_FOUND, PARSE_ERROR } from './protocol.js';
 import { MCP_RESERVED_ARGUMENTS, offerable, toolOf } from './tools.js';
 
@@ -195,10 +195,10 @@ export function mcpCapability(_ctx?: unknown, endpoint: string = MCP_ENDPOINT, o
   return { version: MCP_VERSION, endpoint, auth: oauth ? ['token', 'oauth'] : ['token'] };
 }
 
-/** The door's switch as stored in the app's D1; unreadable is off (the door never opens by accident). */
-async function readMcpSwitch(ctx: HttpContext): Promise<McpSwitch> {
+/** A switch as stored in the app's D1; unreadable is off (a door never opens by accident). */
+export async function readSwitch(ctx: HttpContext, table: string): Promise<McpSwitch> {
   try {
-    return await mcpSwitch(ctx.container.make(dbTokens.database));
+    return await audienceSwitch(ctx.container.make(dbTokens.database), table);
   } catch (error) {
     ctx.app.logger.error('mcp switch unreadable', { error: errorName(error) });
     return MCP_OFF;
@@ -216,9 +216,6 @@ export function appMcp(options: AppMcpOptions): AppMcp {
   }
   const offered = [...byId.values()];
   const runnerOptions = (ctx: HttpContext): ScreenRunnerOptions => (options.runnerOptions ?? requestRunnerOptions)(ctx);
-
-  // Unreadable is off: the door never opens by accident.
-  const readSwitch = readMcpSwitch;
 
   async function limited(ctx: HttpContext, key: readonly (string | null)[]): Promise<boolean> {
     const db: Database = ctx.container.make(dbTokens.database);
@@ -246,8 +243,8 @@ export function appMcp(options: AppMcpOptions): AppMcp {
           offered,
           redirectHosts: checkRedirectHosts([...DEFAULT_REDIRECT_HOSTS, ...(oauthOptions.redirectHosts ?? [])]),
           runnerOptions,
-          on: async (ctx) => Object.values(await readSwitch(ctx)).some((v) => v),
-          admits: async (ctx, user) => admits(ctx, await readSwitch(ctx), user),
+          on: async (ctx) => Object.values(await readSwitch(ctx, MCP_SETTINGS_TABLE)).some((v) => v),
+          admits: async (ctx, user) => admits(ctx, await readSwitch(ctx, MCP_SETTINGS_TABLE), user),
           failed: (ctx) => limited(ctx, ['oauth-failed', ctx.ip]),
         });
 
@@ -388,7 +385,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
 
     async handle(ctx) {
       // 1. Off for everyone: the door is not there.
-      const on = await readSwitch(ctx);
+      const on = await readSwitch(ctx, MCP_SETTINGS_TABLE);
       if (!on.team && !on.customers) return refuse(404, 'not_found');
 
       // 2. A page of another site, through the person's browser (DNS rebinding): refused.
@@ -419,11 +416,12 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       if (await limited(ctx, who.rate)) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
 
       if (!(ctx.request.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json')) return refuse(415, 'unsupported_media_type');
-      const raw = await ctx.request.text();
-      if (raw.length > MCP_MAX_BODY) return refuse(413, 'payload_too_large');
+      // Read up to the limit, in bytes, and no further.
+      const body = await readLimited(ctx.request.body, MCP_MAX_BODY).catch(() => null);
+      if (body === null) return refuse(413, 'payload_too_large');
       let message: unknown;
       try {
-        message = JSON.parse(raw);
+        message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
       } catch {
         return rpcError(null, PARSE_ERROR, 'Parse error', 400);
       }

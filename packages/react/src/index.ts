@@ -50,3 +50,5 @@ export type { Locale, Translate, TranslateParams, Catalog, I18nProviderProps, Me
 // ── the component kit (other F6 sub-front) ─────────────────────────────
 export * from './kit/index.js';
 export { ChargedIn, Converted, loadCurrencies, resetCurrencies, useCurrencies, type CurrenciesView } from './currency/index.js';
+export { Assistant, type AssistantProps } from './assistant/Assistant.js';
+export { useAssistant, type AssistantAsk, type AssistantLine, type AssistantState, type UseAssistantOptions } from './assistant/useAssistant.js';

@@ -62,16 +62,26 @@ export function eraOf(headers: Headers, message: Readonly<Record<string, unknown
   const unsupported = (requested: string): Era => ({ error: { code: UNSUPPORTED_VERSION, message: 'Unsupported protocol version', data: { supported: MCP_SUPPORTED_VERSIONS, requested: requested.slice(0, 64) } } });
   const mismatch = (what: string): Era => ({ error: { code: HEADER_MISMATCH, message: `Header mismatch: ${what} is missing or does not match the body` } });
 
-  if (inBody === undefined && inHeader !== MCP_MODERN_VERSION) return inHeader === null || MCP_PROTOCOL_VERSIONS.includes(inHeader) ? { modern: false } : unsupported(inHeader);
+  /** What the headers name must be what runs; `needed`: they must be there. An intermediary that reads them does not tell the eras apart. */
+  const misnamed = (needed: boolean): string | null => {
+    const method = headers.get('Mcp-Method');
+    if (method === null ? needed : method !== message['method']) return 'Mcp-Method';
+    const name = headers.get('Mcp-Name');
+    if (!NAMED.has(String(message['method']))) return null;
+    return (name === null ? needed : headerValue(name) !== params['name']) ? 'Mcp-Name' : null;
+  };
+  const legacy = (): Era => {
+    const wrong = misnamed(false);
+    return wrong === null ? { modern: false } : mismatch(wrong);
+  };
+
+  if (inBody === undefined && inHeader !== MCP_MODERN_VERSION) return inHeader === null || MCP_PROTOCOL_VERSIONS.includes(inHeader) ? legacy() : unsupported(inHeader);
   if (typeof inBody !== 'string') return { error: { code: INVALID_PARAMS, message: `params._meta["${META_VERSION}"] is required` } };
   if (inHeader !== inBody) return mismatch('MCP-Protocol-Version');
   if (!MCP_SUPPORTED_VERSIONS.includes(inBody)) return unsupported(inBody);
-  if (inBody !== MCP_MODERN_VERSION) return { modern: false };
+  if (inBody !== MCP_MODERN_VERSION) return legacy();
   if (!isRecord(meta[META_CAPABILITIES])) return { error: { code: INVALID_PARAMS, message: `params._meta["${META_CAPABILITIES}"] is required` } };
-  if (headers.get('Mcp-Method') !== message['method']) return mismatch('Mcp-Method');
-  if (NAMED.has(String(message['method']))) {
-    const name = headers.get('Mcp-Name');
-    if (name === null || headerValue(name) !== params['name']) return mismatch('Mcp-Name');
-  }
+  const wrong = misnamed(true);
+  if (wrong !== null) return mismatch(wrong);
   return { modern: true };
 }

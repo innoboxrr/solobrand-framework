@@ -24,7 +24,9 @@
       "POST /auth/oauth/token",
       "POST /auth/oauth/revoke",
       "GET /auth/oauth/connections",
-      "POST /auth/oauth/connections"
+      "POST /auth/oauth/connections",
+      "GET /api/assistant",
+      "POST /api/assistant"
     ]
   },
   "actions_exempt": {
@@ -35,7 +37,8 @@
     "POST /auth/oauth/authorize": "Door B's OAuth: the person signs in and consents on the app's own page",
     "POST /auth/oauth/token": "Door B's OAuth: a code or a refresh token becomes tokens",
     "POST /auth/oauth/revoke": "Door B's OAuth: the client ends its connection",
-    "POST /auth/oauth/connections": "Door B's OAuth: the person ends one of their connections"
+    "POST /auth/oauth/connections": "Door B's OAuth: the person ends one of their connections",
+    "POST /api/assistant": "The assistant: it runs declared actions through the runner, with the person's session and their click"
   },
   "models": {
     "Service": {

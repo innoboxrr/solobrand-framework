@@ -1,4 +1,4 @@
-import { Alert, ThemeIcon, useAuth } from '@solobrand/react';
+import { Alert, Assistant, ThemeIcon, useAuth } from '@solobrand/react';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { t } from '../i18n.js';
@@ -10,7 +10,7 @@ const link = ({ isActive }: { isActive: boolean }): string =>
   `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-brand/10 text-brand font-medium' : 'text-muted hover:text-ink'}`;
 
 export function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, client } = useAuth();
   // A sign-out the server did not confirm keeps the user signed in: say so instead of
   // pretending (the session may still be alive on this computer).
   const [logoutFailed, setLogoutFailed] = useState(false);
@@ -59,6 +59,8 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+      {/* Nothing until the app's owner turns it on (app/routes/solobrand.ts). */}
+      <Assistant client={client} />
     </div>
   );
 }

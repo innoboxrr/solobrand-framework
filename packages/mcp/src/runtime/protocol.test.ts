@@ -83,6 +83,10 @@ describe('older clients see no change', () => {
     expect((await ask('initialize', { protocolVersion: V }))['protocolVersion']).toBe('2025-11-25');
     expect(Object.keys(await ask('tools/list'))).toEqual(['tools']);
     expect(Object.keys(await ask('tools/call', { name: 'notes.list_notes', arguments: {} }, { 'MCP-Protocol-Version': '2025-06-18' })).sort()).toEqual(['content', 'isError', 'structuredContent']);
+    // A header they need not send, but that an intermediary would believe, must be true.
+    const lying = await w.rpc(token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'notes.create_note', arguments: { body: 'x' } } }, { headers: { 'Mcp-Name': 'notes.list_notes' } });
+    expect([lying.status, ((await lying.json()) as { error: { code: number } }).error.code]).toEqual([400, -32020]);
+    expect((await w.rpc(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { headers: { 'Mcp-Method': 'tools/call' } })).status).toBe(400);
     // Their own `_meta` (a progress token) is not the modern one.
     expect(Object.keys(await ask('tools/list', { _meta: { progressToken: 1 } }))).toEqual(['tools']);
     expect((await w.rpc(token, { jsonrpc: '2.0', id: 1, method: 'server/discover' })).status).toBe(200);

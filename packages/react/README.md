@@ -54,6 +54,9 @@ const api = createApiClient('/api'); // your own endpoints; AuthProvider makes o
 - **No enumeration** — register, forgot-password and the verification resend always end on the
   same client-side text, even if a server answered 404 or 409 about the address; only input
   problems, throttling and transport errors show as errors. A 500 never shows the server's words.
+- **Assistant** — `<Assistant client? audience? title? greeting? />` and `useAssistant()`: the app's
+  assistant (`@solobrand/mcp/assistant`). Nothing on screen until the owner turns it on; every change
+  waits for a click; replies are plain text; the conversation is only in memory.
 - **i18n** — `useT()`, `useI18n()`, `<I18nProvider locale? messages?>`; strings in
   `src/i18n/es.json` / `en.json` (mirrored in `messages.ts`, a test keeps them equal).
 
