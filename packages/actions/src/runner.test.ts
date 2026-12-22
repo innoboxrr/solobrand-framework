@@ -584,6 +584,29 @@ describe('available — what tools/list shows', () => {
     const off = await r.available({ principal: user(1, ['coupons:read']), surface: 'mcp', context: { plugins: new Set() } });
     expect(off.map((d) => d.id)).not.toContain('coupons.check_coupon');
   });
+
+  it('asks once per plugin, and only about what this credential could reach', async () => {
+    const make = (plugin: string, n: number, scope: string) =>
+      Array.from({ length: n }, (_, i) => {
+        const a = defineAction<Ctx>(`${plugin}.list_things_${i}`, { label: { es: 'Ver', en: 'List' }, kind: 'read', who: { user: true, scope }, risk: 'safe', undone_by: 'nothing', surfaces: ['mcp'] }, { handle: () => ({}) });
+        return { ...a, declaration: { ...a.declaration, plugin } } as RegisteredAction<Ctx>;
+      });
+    const asked: (string | null)[] = [];
+    const r = createActionRunner<Ctx>({
+      actions: [...make('orders', 20, 'orders:read'), ...make('stock', 20, 'stock:read'), ...make('gone', 5, 'orders:read')],
+      active: (d) => {
+        asked.push(d.plugin);
+        return d.plugin !== 'gone';
+      },
+    });
+    const listed = await r.available({ principal: user(1, ['orders:read']), surface: 'mcp', context: ctx });
+    expect(listed).toHaveLength(20);
+    expect(listed.every((d) => d.plugin === 'orders')).toBe(true);
+    expect(asked).toEqual(['orders', 'gone']);
+    // Nothing is remembered from one call to the next: a plugin turned off is off at once.
+    await r.available({ principal: user(1, ['orders:read']), surface: 'mcp', context: ctx });
+    expect(asked).toEqual(['orders', 'gone', 'orders', 'gone']);
+  });
 });
 
 describe('the registry', () => {
