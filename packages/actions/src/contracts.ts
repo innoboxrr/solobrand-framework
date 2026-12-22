@@ -22,6 +22,7 @@
  * Runs in Workers: no `fs`, `Buffer` or `process`; WebCrypto only.
  */
 import type { RuleSet, Validator } from '@solobrand/validation';
+import type { ActionCookieOptions, QueuedCookie } from './binary.js';
 
 export type ActionLocale = 'es' | 'en';
 
@@ -102,6 +103,23 @@ export interface ActionSpec {
   readonly middleware?: readonly string[];
   /** Its screen route's body cap in bytes, when it takes more than the kernel's (an imported template). Up to 64 MiB. */
   readonly body_limit?: number;
+  /**
+   * The cookies its code may set with `call.cookie()` (P26-22-P6): only on its screen route, always
+   * `HttpOnly; Secure; SameSite=Lax; Path=/`; ignored everywhere else. Never a framework cookie.
+   */
+  readonly cookies?: readonly string[];
+  /**
+   * Its body is a file (P26-22-P6): its one `binary` input field. Only `surfaces: ["ui"]`; the type is
+   * checked by the bytes against `types`, and the read stops past `max_bytes`. Its other fields come
+   * in the query string (so none may be `secret`).
+   */
+  readonly binary?: ActionBinary;
+}
+
+/** A binary action's file: the types it takes (BINARY_TYPES) and its cap in bytes (up to 16 MiB). */
+export interface ActionBinary {
+  readonly types: readonly string[];
+  readonly max_bytes: number;
 }
 
 /** What a screen route answers when the action succeeds. */
@@ -130,6 +148,8 @@ export interface ActionDeclaration {
   readonly status: ActionSuccessStatus;
   readonly middleware: readonly string[];
   readonly body_limit: number | null;
+  readonly cookies: readonly string[];
+  readonly binary: ActionBinary | null;
   /** The plugin that declares it, or null for the app's own. */
   readonly plugin: string | null;
 }
@@ -173,6 +193,12 @@ export interface ActionCall<C = unknown> {
   readonly surface: ActionSurface;
   readonly locale: ActionLocale;
   readonly context: C;
+  /**
+   * Sets a cookie the action declares (`cookies`), on its screen route only; elsewhere it does
+   * nothing. Throws for an undeclared name, a value that is not a cookie-octet string of up to 256
+   * characters, or a `maxAge` past 30 days. Never kept in the audit nor the idempotency store.
+   */
+  cookie(name: string, value: string, options?: ActionCookieOptions): void;
 }
 
 export type ActionInput = Readonly<Record<string, unknown>>;
@@ -256,6 +282,8 @@ export interface RunOptions<C = unknown> {
   readonly confirm?: boolean;
   readonly confirmation_id?: string;
   readonly idempotency_key?: string;
+  /** Only the screen adapter passes it (surface `ui`): where `call.cookie()` lands. */
+  readonly cookies?: (cookie: QueuedCookie) => void;
 }
 
 export interface ActionRunner<C = unknown> {

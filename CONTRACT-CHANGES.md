@@ -2,6 +2,56 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## actions: cookies declaradas y cuerpo binario en la superficie `ui` (P26-22-P6, 7.14; diseño con sí de SB·6 a 9796e54)
+
+- **Dónde está P6**: los plugins de ecommerce nacieron en sb-app-9 y sólo ella los usa; ya son acciones y su base
+  (`.solobrand/actions-baseline.json`) está vacía, igual que la de sb-app-1/7. Lo que queda son rutas exentas cuya
+  razón es «una acción aún no puede»: 25 entre las tres apps, de dos clases.
+  - **Responde con Set-Cookie**: el carrito (`POST|PUT|DELETE /api/public/cart/items…`, sb-app-9); la entrada y la
+    salida del comprador (`/api/buyer/access`, `/api/buyer/logout`, sb-app-1/7); aceptar una invitación
+    (`/api/public/invitations/:token`, las tres).
+  - **El cuerpo es un archivo**: el PDF legal (`PUT /api/legal/documents/:kind/pdf`, las tres); la biblioteca
+    (`POST /api/site/media`, `…/variants`, las tres); fotos y documentos de anuncios (sb-app-1/7).
+- **Qué (propuesta, sin código hasta el sí de SB·6)**:
+  1. `cookies: ["sb_cart"]` en la declaración. El código pide `call.cookie(name, value, { maxAge })` y sólo
+     `screenAction` (superficie `ui`, con navegador) lo pone en la respuesta, siempre `HttpOnly; Secure;
+     SameSite=Lax; Path=/`. Un nombre no declarado lanza. En las puertas A y B, el asistente y las automatizaciones
+     se ignora, así que la acción no puede depender de él. `problems()` rechaza los nombres de sesión del framework
+     (`sb_session`, `sb_buyer`, y el de `auth`): **abrir o cerrar una sesión no se vuelve acción**. La entrada y
+     salida del comprador y aceptar una invitación siguen exentas; sólo el carrito migra.
+  2. `input: { file: "binary" }` con `binary: { types: [...], max_bytes }` obligatorio. Sólo con `surfaces: ["ui"]`,
+     porque la puerta A tiene tope de 64 KiB y un archivo no cabe. `screenAction` lee el cuerpo como bytes cuando no
+     es JSON, revisa el tipo por contenido y el tope antes de llamar al código, y los campos que no son el archivo
+     van en la consulta. La auditoría guarda sólo `sha256` y tamaño, nunca los bytes. Migran el PDF legal, las
+     variantes y las fotos y documentos de anuncios. La subida por partes de un video (`POST /api/site/media`) sigue
+     exenta.
+- **Por qué**: cada exención es una escritura sin la auditoría, la idempotencia ni la vista previa del ejecutor.
+  De esas 25 migran 15 (5 por app); quedan 10: las que abren o cierran una sesión y la subida por partes de la
+  biblioteca. Las puertas, OAuth y los webhooks siguen exentas por su propia razón.
+- **Quién lo necesita**: P26-22-P6; SB·6, porque toca permisos y cookies.
+- **Condiciones de SB·6 (cada una con prueba)**:
+  1. Los nombres del framework salen de UNA constante, `FRAMEWORK_COOKIES` de @solobrand/auth (`cookies.ts`), que
+     buyers reexporta. `cookieNameProblem` rechaza esos nombres con o sin `__Host-` y en cualquier mayúscula, los
+     prefijos `__Host-`/`__Secure-` y lo que no sea token de RFC 6265 (hasta 64). Una prueba de auth falla si un
+     nombre de cookie del framework aparece como literal fuera de `cookies.ts`, y otra exige que
+     `DEFAULT_SESSION_COOKIE` de http coincida.
+  2. `call.cookie` lanza ante un nombre no declarado, un valor que no sea cookie-octet de hasta 256 caracteres
+     (`;`, `,`, espacio, CR, LF, comillas) o un `maxAge` fuera de 0 a 30 días.
+  3. (De la app, al migrar el carrito) el valor de `sb_cart` es un id opaco aleatorio de 128 bits o más. El precio
+     nunca sale de la cookie, y un id ajeno o inventado no abre otro carrito.
+  4. La cookie va a un sumidero del adaptador, nunca al resultado, así que nunca entra a la auditoría ni a la caché
+     de idempotencia. Una repetición idempotente no corre el código y no pone ninguna cookie. Sólo un éxito pone
+     las suyas.
+  5. Un `Content-Length` mayor que `max_bytes` da 413 sin leer. Si no, `readLimited` corta en cuanto pasa el tope.
+     El kernel ya pone `.bodyLimit(max_bytes)` en la ruta.
+  6. `binary.types` es lista cerrada (`BINARY_TYPES`: lo que `sniff` de @solobrand/storage prueba por los bytes).
+     Nada de SVG, HTML, XML ni ejecutables. El ejecutor rechaza un archivo cuyo tipo probado no esté declarado, y
+     el código recibe `ActionFile.type`, el detectado, para servirlo.
+  7. Una acción binaria no puede tener un campo `secret`, porque los demás van en la consulta.
+  8. (De la app, al migrar) cada ruta conserva who, módulo, rol y lo que hacía (EXIF/GPS incluidos), con una prueba
+     de 403 y otra de tipo o tamaño rechazado.
+- **Fuera de actions@1**: `cookies` y `binary` no entran al catálogo (`catalogEntry`), igual que `body_limit`.
+
 ## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
 
 - **Qué**: el puerto `Mailer` de @solobrand/auth y `client.mail.send` de @solobrand/platform aceptan

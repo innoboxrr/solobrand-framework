@@ -21,12 +21,13 @@ import type { HttpContext, Middleware, Principal } from '@solobrand/http';
 import type { AuthConfig, SessionManager, User } from '../contracts.js';
 import { base64UrlEncode, randomToken, sha256Hex, timingSafeEqual } from '../crypto/index.js';
 import { assertCookieName, readCookie, serializeSessionCookie } from './cookie.js';
+import { SESSION_COOKIE } from '../cookies.js';
 import { verifiedCredential } from '../credential.js';
 
 export type SessionConfig = AuthConfig['session'];
 
 export const DEFAULT_SESSION_CONFIG: SessionConfig = {
-  cookie: '__Host-sb_session',
+  cookie: SESSION_COOKIE,
   idleMinutes: 120,
   absoluteDays: 30,
   sameSite: 'Lax',

@@ -16,6 +16,7 @@
     { "path": "../db" },
     { "path": "../http" },
     { "path": "../auth" },
-    { "path": "../platform" }
+    { "path": "../platform" },
+    { "path": "../storage" }
   ]
 }

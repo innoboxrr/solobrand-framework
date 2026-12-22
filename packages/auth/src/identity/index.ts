@@ -17,8 +17,9 @@
 import type { AppErrorShape, Result } from '@solobrand/core';
 import { readCookie, serializeSessionCookie } from '../sessions/cookie.js';
 import { randomToken, timingSafeEqual } from '../crypto/index.js';
+import { IDENTITY_COOKIE } from '../cookies.js';
 
-export const IDENTITY_COOKIE = '__Host-sb_identity';
+export { IDENTITY_COOKIE };
 
 /** The state lives as long as SoloBrand's link or Google entry (15 min). */
 export const IDENTITY_COOKIE_SECONDS = 15 * 60;

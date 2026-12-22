@@ -15,6 +15,7 @@ import type {
   Localized,
 } from './contracts.js';
 import { parseActionField } from './fields.js';
+import { BINARY_TYPES, cookieNameProblem, MAX_ACTION_COOKIES, MAX_BINARY_BYTES } from './binary.js';
 
 /** `<module>.<verb>_<noun>`: snake_case, English, at least one `_` after the module. */
 export const ACTION_ID = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*\.[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
@@ -77,7 +78,10 @@ export function declare(id: string, spec: ActionSpec, plugin: string | null = nu
     money: spec.money === true,
     status: spec.status ?? 200,
     middleware: spec.middleware ?? [],
-    body_limit: spec.body_limit ?? null,
+    // A binary action's route takes exactly its file's cap.
+    body_limit: spec.body_limit ?? spec.binary?.max_bytes ?? null,
+    cookies: spec.cookies ?? [],
+    binary: spec.binary ?? null,
     plugin,
   });
 }
@@ -95,6 +99,58 @@ function fieldProblems(path: string, fields: unknown, issues: Issue[]): void {
     }
     const parsed = parseActionField(name, spec);
     if (!parsed.ok) for (const i of parsed.issues) issues.push(issue(`${path}.${name}`, i.key, i.params));
+  }
+}
+
+/** `cookies` (P26-22-P6, SB·6): RFC 6265 tokens, never `__Host-`/`__Secure-`, never a framework cookie, at most 4. */
+function cookieProblems(cookies: unknown, at: (k: string) => string, issues: Issue[]): void {
+  if (cookies === undefined) return;
+  if (!Array.isArray(cookies) || cookies.length === 0 || cookies.length > MAX_ACTION_COOKIES || new Set(cookies).size !== cookies.length) {
+    issues.push(issue(at('cookies'), 'actions.spec.cookies', { max: MAX_ACTION_COOKIES }));
+    return;
+  }
+  for (const name of cookies) {
+    const key = cookieNameProblem(name);
+    if (key !== null) issues.push(issue(at('cookies'), key, { name: String(name) }));
+  }
+}
+
+/** The input fields whose type is `binary`. */
+export function binaryFieldsOf(input: unknown): string[] {
+  if (!isRecord(input)) return [];
+  return Object.entries(input).filter(([, spec]) => typeof spec === 'string' && spec.split('|')[0]?.trim() === 'binary').map(([name]) => name);
+}
+
+/** `binary` (P26-22-P6, SB·6): one `binary` field, only `ui`, a body route, closed types, a cap, no secret field. */
+function binaryProblems(spec: Readonly<Record<string, unknown>>, at: (k: string) => string, issues: Issue[]): void {
+  const binary = spec['binary'];
+  const fields = binaryFieldsOf(spec['input']);
+  if (binary === undefined) {
+    if (fields.length > 0) issues.push(issue(at('binary'), 'actions.spec.binary_missing'));
+    return;
+  }
+  if (!isRecord(binary)) {
+    issues.push(issue(at('binary'), 'actions.spec.binary'));
+    return;
+  }
+  const types = binary['types'];
+  if (!Array.isArray(types) || types.length === 0 || new Set(types).size !== types.length) issues.push(issue(at('binary.types'), 'actions.spec.binary_types', { allowed: BINARY_TYPES.join(', ') }));
+  else for (const t of types) if (typeof t !== 'string' || !BINARY_TYPES.includes(t)) issues.push(issue(at('binary.types'), 'actions.spec.binary_type', { type: String(t), allowed: BINARY_TYPES.join(', ') }));
+  const max = binary['max_bytes'];
+  if (!(typeof max === 'number' && Number.isInteger(max) && max >= 1 && max <= MAX_BINARY_BYTES)) issues.push(issue(at('binary.max_bytes'), 'actions.spec.binary_max', { max: MAX_BINARY_BYTES }));
+  for (const k of Object.keys(binary)) if (k !== 'types' && k !== 'max_bytes') issues.push(issue(at(`binary.${k}`), 'actions.spec.unknown_key', { key: k }));
+  if (fields.length !== 1) issues.push(issue(at('input'), 'actions.spec.binary_field'));
+  const surfaces = spec['surfaces'];
+  if (!(Array.isArray(surfaces) && surfaces.length === 1 && surfaces[0] === 'ui')) issues.push(issue(at('surfaces'), 'actions.spec.binary_ui'));
+  const route = spec['route'];
+  if (!(typeof route === 'string' && /^(POST|PUT) /.test(route))) issues.push(issue(at('route'), 'actions.spec.binary_route'));
+  if (spec['body_limit'] !== undefined) issues.push(issue(at('body_limit'), 'actions.spec.binary_body_limit'));
+  // Its other fields travel in the query string, which logs keep: a secret never goes there.
+  const input = spec['input'];
+  if (isRecord(input)) {
+    for (const [name, field] of Object.entries(input)) {
+      if (typeof field === 'string' && field.split('|').some((m) => m.trim() === 'secret')) issues.push(issue(at(`input.${name}`), 'actions.spec.binary_secret', { field: name }));
+    }
   }
 }
 
@@ -178,8 +234,11 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
     issues.push(issue(at('middleware'), 'actions.spec.middleware'));
   }
 
+  cookieProblems(spec['cookies'], at, issues);
+  binaryProblems(spec, at, issues);
+
   for (const k of Object.keys(spec)) {
-    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware', 'body_limit'].includes(k)) {
+    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware', 'body_limit', 'cookies', 'binary'].includes(k)) {
       issues.push(issue(at(k), 'actions.spec.unknown_key', { key: k }));
     }
   }

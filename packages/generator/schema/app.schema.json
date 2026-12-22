@@ -163,7 +163,18 @@
           "money": { "type": "boolean" },
           "status": { "enum": [200, 201, 202, 204], "description": "The HTTP status of a success on its screen route (default 200; 201 when it creates something; 204, no body)." },
           "body_limit": { "type": "integer", "minimum": 1, "maximum": 67108864, "description": "Its screen route's body cap in bytes, when it takes more than the kernel's." },
-          "middleware": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9._:-]{0,63}$" }, "uniqueItems": true, "maxItems": 8, "description": "The app's named middleware its screen route also runs (a limit per IP)." }
+          "middleware": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9._:-]{0,63}$" }, "uniqueItems": true, "maxItems": 8, "description": "The app's named middleware its screen route also runs (a limit per IP)." },
+          "cookies": { "type": "array", "items": { "type": "string", "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,64}$" }, "uniqueItems": true, "minItems": 1, "maxItems": 4, "description": "Cookies its code may set with call.cookie(), on its screen route only (HttpOnly, Secure, SameSite=Lax). Never a framework cookie nor a __Host-/__Secure- name." },
+          "binary": {
+            "type": "object",
+            "description": "Its body is a file: its one input field of type binary. Only surfaces [\"ui\"]; the type is checked by the bytes and the read stops past max_bytes. Its other fields come in the query string.",
+            "properties": {
+              "types": { "type": "array", "items": { "enum": ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "video/mp4", "video/webm"] }, "uniqueItems": true, "minItems": 1 },
+              "max_bytes": { "type": "integer", "minimum": 1, "maximum": 16777216 }
+            },
+            "required": ["types", "max_bytes"],
+            "additionalProperties": false
+          }
         },
         "additionalProperties": false
       }
