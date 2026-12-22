@@ -118,6 +118,15 @@
         }
       }
     },
+    "storage": {
+      "type": "object",
+      "description": "The app's bucket (0.2.9). `public`: the key prefixes served to anyone (each ends in `/`: `site/`, `variants/media/`); `servePublic` answers 404 for any other key, and `sb verify --strict` refuses `servePublic` without this list. Keep them as narrow as possible.",
+      "required": ["public"],
+      "properties": {
+        "public": { "type": "array", "maxItems": 20, "items": { "type": "string", "pattern": "^[^/%\\\\][^%\\\\]*/$", "minLength": 2, "maxLength": 200 } }
+      },
+      "additionalProperties": false
+    },
     "actions_exempt": {
       "type": "object",
       "description": "Write routes that are not actions on purpose (M8), each with its reason: `\"POST /api/webhooks/stripe\": \"Stripe calls it, signed\"`. Under `sb verify --strict` every other route that writes must be a declared action.",

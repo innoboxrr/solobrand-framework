@@ -33,6 +33,7 @@ import { modelInfo, type ModelInfo } from '../pieces/backend/info.js';
 import { requestClass } from '../pieces/backend/requests.js';
 import { ACTIONS_BASELINE } from '../ownership/ownership.js';
 import { finding, type CheckFinding } from './support.js';
+import type { GeneratorMessageKey } from '../spec/messages.js';
 
 type Ts = typeof ts;
 
@@ -613,6 +614,142 @@ async function checkWorker(t: Ts, fs: FileSystem, root: string, report: (f: Chec
   if (!(await ok(page, 0))) refuse(lineOf(source, fetchFn));
 }
 
+// ── The app's bucket (0.2.9, SB·6) ─────────────────────────────────────────
+
+/** The R2 bindings wrangler declares (`r2_buckets[].binding`); `FILES` when none can be read. */
+async function bucketBindings(t: Ts, fs: FileSystem, root: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const config of ['wrangler.jsonc', 'wrangler.json']) {
+    const raw = await fs.read(joinPath(root, config));
+    if (raw === null) continue;
+    const parsed = t.parseConfigFileTextToJson(config, raw);
+    const buckets = parsed.error === undefined ? (parsed.config as { r2_buckets?: unknown })?.r2_buckets : undefined;
+    if (Array.isArray(buckets)) for (const b of buckets) if (typeof (b as { binding?: unknown })?.binding === 'string') out.add((b as { binding: string }).binding);
+  }
+  const toml = await fs.read(joinPath(root, 'wrangler.toml'));
+  if (toml !== null) for (const m of toml.matchAll(/^\s*binding\s*=\s*["']([A-Za-z0-9_]+)["']/gm)) out.add(m[1] as string);
+  if (out.size === 0) out.add('FILES');
+  return out;
+}
+
+/** `env`, or anything ending in `.env` (`ctx.app.env`, `this.env`). */
+function isEnv(t: Ts, e: ts.Expression): boolean {
+  const x = e;
+  return (t.isIdentifier(x) && x.text === 'env') || (t.isPropertyAccessExpression(x) && x.name.text === 'env');
+}
+
+/** Names destructured from the app's configuration (`const { binding } = app.config.section(databaseConfig)`): config/ is the app's reviewed code. */
+function configNames(t: Ts, source: ts.SourceFile): Set<string> {
+  const out = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (t.isVariableDeclaration(n) && t.isObjectBindingPattern(n.name) && n.initializer !== undefined) {
+      const init = unwrap(t, n.initializer);
+      if (t.isCallExpression(init) && t.isPropertyAccessExpression(init.expression) && init.expression.name.text === 'section' && t.isPropertyAccessExpression(init.expression.expression) && init.expression.expression.name.text === 'config') {
+        for (const el of n.name.elements) if (t.isIdentifier(el.name)) out.add(el.name.text);
+      }
+    }
+    t.forEachChild(n, visit);
+  };
+  visit(source);
+  return out;
+}
+
+/** The string a `const NAME = '…'` of this file holds, or undefined. */
+function constString(t: Ts, source: ts.SourceFile, name: string): string | undefined {
+  for (const st of source.statements) {
+    if (!t.isVariableStatement(st) || (st.declarationList.flags & t.NodeFlags.Const) === 0) continue;
+    for (const d of st.declarationList.declarations) {
+      if (t.isIdentifier(d.name) && d.name.text === name && d.initializer !== undefined && t.isStringLiteralLike(d.initializer)) return d.initializer.text;
+    }
+  }
+  return undefined;
+}
+
+interface StorageJudge {
+  readonly t: Ts;
+  readonly path: string;
+  readonly source: ts.SourceFile;
+  readonly bindings: ReadonlySet<string>;
+  readonly publicPrefixes: readonly string[] | undefined;
+  readonly report: (f: CheckFinding) => void;
+}
+
+/**
+ * The bucket, in the app's and its plugins' server code (0.2.9): `servePublic` needs app.json
+ * `storage.public`; the bucket binding is never read from the environment (only the storage
+ * provider does), and an environment read the check cannot name is refused like it; a file read
+ * with `.get(…)` is never streamed raw (`new Response(object.body)`: `servePrivate` instead); and
+ * `servePrivate` never serves a literal key under a public prefix.
+ */
+function checkStorage({ t, path, source, bindings, publicPrefixes, report }: StorageJudge): void {
+  const imports = importsOf(t, source);
+  const storageFn = (e: ts.Expression, name: string): boolean => {
+    if (t.isIdentifier(e)) {
+      const b = imports.get(e.text);
+      return b !== undefined && b.module === '@solobrand/storage' && b.imported === name;
+    }
+    if (t.isPropertyAccessExpression(e) && t.isIdentifier(e.expression) && e.name.text === name) {
+      const b = imports.get(e.expression.text);
+      return b !== undefined && b.module === '@solobrand/storage' && b.imported === '*';
+    }
+    return false;
+  };
+  const exposed = (node: ts.Node, key: GeneratorMessageKey, params: Record<string, string> = {}): void => report(finding('storage_exposed', path, key, params, lineOf(source, node)));
+  // Identifiers that hold `await <storage>.get(…)`.
+  const fromGet = new Set<string>();
+  const fromConfig = configNames(t, source);
+  const isStorageGet = (e: ts.Expression | undefined): boolean => {
+    if (e === undefined) return false;
+    let x = unwrap(t, e);
+    if (t.isAwaitExpression(x)) x = unwrap(t, x.expression);
+    if (!t.isCallExpression(x) || !t.isPropertyAccessExpression(x.expression) || x.expression.name.text !== 'get') return false;
+    const target = x.expression.expression.getText(source);
+    return /storage|bucket|files/i.test(target);
+  };
+  const visit = (node: ts.Node): void => {
+    if (t.isCallExpression(node)) {
+      if (storageFn(node.expression, 'servePublic') && publicPrefixes === undefined) exposed(node, 'generator.finding.storage_public_undeclared');
+      if (storageFn(node.expression, 'servePrivate') && publicPrefixes !== undefined) {
+        const key = node.arguments[2];
+        const head = key === undefined ? null : t.isStringLiteralLike(key) ? key.text : t.isTemplateExpression(key) ? key.head.text : null;
+        if (head !== null && publicPrefixes.some((p) => head.startsWith(p) || p.startsWith(head))) exposed(node, 'generator.finding.storage_private_under_public', { key: head });
+      }
+    }
+    if (t.isVariableDeclaration(node) && t.isIdentifier(node.name) && isStorageGet(node.initializer)) fromGet.add(node.name.text);
+    // The bucket binding read from the environment: only the storage provider does that.
+    if (t.isPropertyAccessExpression(node) && isEnv(t, node.expression) && bindings.has(node.name.text)) exposed(node, 'generator.finding.storage_bucket_direct', { binding: node.name.text });
+    if (t.isElementAccessExpression(node) && isEnv(t, node.expression)) {
+      const arg = node.argumentExpression;
+      let name: string | null | undefined;
+      if (t.isStringLiteralLike(arg)) name = arg.text;
+      else if (t.isIdentifier(arg)) {
+        const bound = imports.get(arg.text);
+        // A constant of a package (`OWNER_ACCESS_KEY_ENV`) is no bucket binding; a local const is read.
+        name = (bound !== undefined && !bound.module.startsWith('.')) || fromConfig.has(arg.text) ? null : constString(t, source, arg.text);
+      }
+      if (name === undefined) exposed(node, 'generator.finding.storage_env_unreadable');
+      else if (name !== null && bindings.has(name)) exposed(node, 'generator.finding.storage_bucket_direct', { binding: name });
+    }
+    if (t.isVariableDeclaration(node) && t.isObjectBindingPattern(node.name) && node.initializer !== undefined && isEnv(t, unwrap(t, node.initializer))) {
+      for (const el of node.name.elements) {
+        const prop = el.propertyName ?? el.name;
+        if ((t.isIdentifier(prop) || t.isStringLiteralLike(prop)) && bindings.has(prop.text)) exposed(el, 'generator.finding.storage_bucket_direct', { binding: prop.text });
+      }
+    }
+    // `new Response(object.body …)` of a `storage.get(…)`: raw, with whatever type it was stored as.
+    if (t.isNewExpression(node) && t.isIdentifier(node.expression) && node.expression.text === 'Response') {
+      const first = node.arguments?.[0];
+      const body = first === undefined ? undefined : unwrap(t, first);
+      if (body !== undefined && (t.isPropertyAccessExpression(body) || t.isPropertyAccessChain?.(body)) && (body as ts.PropertyAccessExpression).name.text === 'body') {
+        const owner = unwrap(t, (body as ts.PropertyAccessExpression).expression);
+        if ((t.isIdentifier(owner) && fromGet.has(owner.text)) || isStorageGet(owner)) exposed(node, 'generator.finding.storage_raw_response');
+      }
+    }
+    t.forEachChild(node, visit);
+  };
+  visit(source);
+}
+
 /** `return true;` as the whole body (or `=> true`). */
 function alwaysTrue(t: Ts, body: ts.Node | undefined): boolean {
   if (body === undefined) return false;
@@ -865,6 +1002,17 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
   }
   // The worker's fetch answers through the kernel (0.2.8), under --strict only.
   if (strictAll) await checkWorker(t, fs, root, (f) => out.push(f));
+  // The bucket (0.2.9), under --strict only: the app's code and its plugins'.
+  if (strictAll) {
+    const bindings = await bucketBindings(t, fs, root);
+    const files = [...(await listFiles(fs, root, 'app')), ...(await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\//.test(p))];
+    for (const path of files.filter((p) => CODE.test(p) && !TEST.test(p))) {
+      const text = await fs.read(joinPath(root, path));
+      if (text === null) continue;
+      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path));
+      checkStorage({ t, path, source, bindings, publicPrefixes: spec.storage?.public, report: (f) => out.push(f) });
+    }
+  }
   // Plugins' server code, under --strict only (the push check): the write lock alone.
   if (strictAll) {
     for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\//.test(p) && CODE.test(p) && !TEST.test(p))) {
