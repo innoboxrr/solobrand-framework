@@ -747,3 +747,19 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **upgrade-deps@1 · `lockstep`** (con 7.22, vía B de SoloBrand): un `@solobrand/*` sólo aparece en `requires`, con el valor
   exacto `"lockstep"`: el salto lo añade con la misma versión exacta que todos los demás `@solobrand/*` del push.
   `"0.2.0": { "requires": { "@solobrand/actions": "lockstep" } }`. Nunca en `allows`, nunca con un rango.
+
+### 0.2.4 · puerta A y P6 — A1, A5
+
+- **A5 · `X-SoloBrand-Call`** (P26-22-P4b, con 7.31 y SB·6): dentro de `actions.run` de la puerta A, todo
+  `services.call` de esa petición lleva `X-SoloBrand-Call: <id del cuerpo firmado>`, también lo que quede en
+  `waitUntil` y en una vista previa. La marca vive en el contenedor de la petición (`markSolobrandCall`, que sólo
+  llama la puerta A tras verificar la firma y reclamar el id) y la lee el cliente de plataforma de ese contenedor;
+  no es una opción del cliente. Una cola u otra invocación no la lleva. `capabilities.actions.call_header: true` en
+  `/.well-known/solobrand.json`. Si el gasto pasa el tope de la llave, SoloBrand responde 402 `reason: "no_credits"`.
+- **A1 · un 409 conserva sus `errors`**: un `AppError` `conflict` (o `rate_limited`, `unavailable`) con texto propio
+  devuelve también sus campos, traducidos con los textos de la app y con `attribute` = el campo, como el kernel.
+  `forbidden`, `not_found` y `unauthenticated` siguen genéricos y sin campos.
+- **A1 · arreglo de seguridad** (hallado por 7.32, sí de SB·6 en su rama): una acción `who: { buyer, scope }` dejaba
+  pasar a un usuario del equipo con ese alcance, y el runner leía su id como el de un comprador. El alcance es lo que
+  necesita una llave, no quién puede: en una acción de compradores nunca deja entrar a un usuario (`forbidden`, y no
+  aparece en `available`). Publicado en 0.2.3; en 0.2.4, arreglado.

@@ -258,6 +258,20 @@ describe('gate 3 — principal', () => {
   });
 });
 
+describe('gate 3 — a buyer action with a scope (0.2.4, found by 7.32)', () => {
+  it('a team user with that scope is not a buyer: forbidden on every surface, and not listed', async () => {
+    const orders = defineAction<Ctx>('orders.list_orders', { label: { es: 'Pedidos', en: 'Orders' }, kind: 'read', who: { buyer: true, scope: 'orders:read' }, risk: 'safe', undone_by: 'nothing' }, { handle: (call) => ({ of: call.principal.id }) });
+    const r = createActionRunner<Ctx>({ actions: [orders] });
+    const buyer = { kind: 'buyer', id: 1, scopes: '*', via: { kind: 'app' } } as const;
+    expect((await r.run('orders.list_orders', {}, { principal: buyer, surface: 'ui', context: ctx })).data).toEqual({ of: 1 });
+    for (const [scopes, surface] of [[['orders:read'], 'mcp'], ['*', 'ui']] as const) {
+      const member = user(1, scopes);
+      expect((await r.run('orders.list_orders', {}, { principal: member, surface, context: ctx })).error?.code).toBe('forbidden');
+      expect(await r.available({ principal: member, surface, context: ctx })).toEqual([]);
+    }
+  });
+});
+
 describe('gate 4 — the key scope (what the key can, not what the person can)', () => {
   it('a key without the action scope is refused; with it, it runs', async () => {
     const r = runner();
@@ -593,5 +607,31 @@ describe('the registry', () => {
     const r = runner({ translate: (locale, key) => `${locale}:${key}` });
     const res = await r.run('nope.nope_nope', {}, { principal: user(1), surface: 'ui', context: ctx, locale: 'en' });
     expect(res.error?.message).toBe('en:actions.error.unknown_action');
+  });
+});
+
+describe('0.2.4: a 409 keeps its per-field detail, translated like the kernel does', () => {
+  it('conflict with errors answers its fields in the app texts (attribute = the field); forbidden stays generic', async () => {
+    const texts: Record<string, string> = { 'inventory.errors.short': 'No hay suficientes existencias de {attribute} ({left}).', 'inventory.errors.state': 'No se puede.' };
+    const translate = (_l: string, key: string, params?: Readonly<Record<string, string | number>>) =>
+      texts[key] === undefined ? key : (texts[key] ?? '').replace(/\{(\w+)\}/g, (_m, n: string) => String(params?.[n] ?? ''));
+    const move = defineAction('inventory.record_movement', { label: { es: 'Mover', en: 'Move' }, who: { user: true }, risk: 'confirm', undone_by: 'irreversible' }, {
+      handle: () => {
+        throw new AppError('conflict', 'inventory.errors.state', { errors: { 'v:3': ['inventory.errors.short?left=2'] } });
+      },
+    });
+    const deny = defineAction('inventory.lock_unit', { label: { es: 'Bloquear', en: 'Lock' }, who: { user: true }, risk: 'confirm', undone_by: 'irreversible' }, {
+      handle: () => {
+        throw new AppError('forbidden', 'inventory.errors.state', { errors: { x: ['inventory.errors.short'] } });
+      },
+    });
+    const runner = createActionRunner({ actions: [move, deny], translate });
+    const session = { kind: 'user', id: 1, scopes: '*', via: { kind: 'app' } } as const;
+    const r = await runner.run('inventory.record_movement', {}, { principal: session, surface: 'ui', context: {} });
+    expect(r).toMatchObject({ ok: false, status: 409, error: { code: 'conflict', message: 'No se puede.', fields: { 'v:3': ['No hay suficientes existencias de v:3 (2).'] } } });
+    const f = await runner.run('inventory.lock_unit', {}, { principal: session, surface: 'ui', context: {} });
+    expect(f.error?.code).toBe('forbidden');
+    expect(f.error?.fields).toBeUndefined();
+    expect(f.error?.message).not.toBe('No se puede.');
   });
 });

@@ -2,7 +2,7 @@
 import { AppError, createApplication, type Logger } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import { FormRequest, type HttpContext } from '@solobrand/http';
-import { signEvent } from '@solobrand/platform';
+import { platformProvider, platformToken, signEvent } from '@solobrand/platform';
 import { ownerAccess, type OwnerAccessOwner, type OwnerAccessTeam } from '@solobrand/platform/owner-access';
 import BetterSqlite3 from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
@@ -181,7 +181,7 @@ describe('door A: the key', () => {
       const res = await s.request(JSON.stringify({ v: 1, id: s.nextId(), op: 'actions.list' }));
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: { code: 'actions.not_configured' } });
-      expect(s.door.capability({ app: s.app })).toEqual({ version: 1, endpoint: ACTIONS_DOOR_ENDPOINT, configured: false });
+      expect(s.door.capability({ app: s.app })).toEqual({ version: 1, endpoint: ACTIONS_DOOR_ENDPOINT, configured: false, call_header: true });
     }
     const s = setup();
     expect(s.door.configured({ app: s.app })).toBe(true);
@@ -206,7 +206,7 @@ describe('door A: the key', () => {
     const team = { listOwners: async () => OWNERS } as unknown as OwnerAccessTeam;
     const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: s.door.capability(ctx), 'owner-access': { hijacked: true } }) });
     const manifest = (await oa.manifest({ app: s.app, request: new Request('https://app.example.test/.well-known/solobrand.json'), container: s.app }).json()) as { capabilities: Record<string, unknown> };
-    expect(manifest.capabilities['actions']).toEqual({ version: 1, endpoint: '/api/solobrand/actions', configured: true });
+    expect(manifest.capabilities['actions']).toEqual({ version: 1, endpoint: '/api/solobrand/actions', configured: true, call_header: true });
     expect(manifest.capabilities['owner-access']).toMatchObject({ version: 1, configured: true });
     expect(JSON.stringify(manifest)).not.toContain(KEY);
   });
@@ -607,3 +607,35 @@ describe('actorAmongOwners', () => {
     expect(await find(null, { email: 'x@example.test', role: 'owner' })).toBeNull();
   });
 });
+
+describe('door A: what an action spends is its signed call\'s (X-SoloBrand-Call, P26-22-P4b)', () => {
+  it('every services.call inside actions.run carries the call id (preview too); outside a call, never', async () => {
+    const sent: (string | null)[] = [];
+    const ask = defineAction<HttpContext>('notes.ask_notes', { ...base, who: { user: true }, risk: 'review', undone_by: 'nothing', kind: 'read' }, {
+      preview: async (call) => {
+        await call.context.container.make(platformToken).services.call('ai.text', { q: 'preview' });
+        return { would: 'ask' };
+      },
+      handle: async (call) => {
+        await call.context.container.make(platformToken).services.call('ai.text', { q: 'run' });
+        return { asked: true };
+      },
+    });
+    const s = setup({ env: { SOLOBRAND_SERVICES_URL: 'https://api.solobrand.test/v1/services/', SOLOBRAND_APP_TOKEN: 'app-token-for-tests' }, actions: () => [ask] });
+    s.app.register(platformProvider({ fetch: (async (_u: RequestInfo | URL, init: RequestInit = {}) => (sent.push(new Headers(init.headers).get('X-SoloBrand-Call')), Response.json({ data: { text: 'ok' } }))) as typeof fetch }));
+    await s.app.boot();
+    // Before any call, the app's own services.call carries nothing.
+    await s.app.make(platformToken).services.call('ai.text', {});
+    expect(sent).toEqual([null]);
+    const id = s.nextId();
+    const res = await s.request(JSON.stringify({ v: 1, id, op: 'actions.run', action: 'notes.ask_notes', input: {}, actor: s.ana }));
+    expect(((await res.json()) as { result: ActionResult }).result).toMatchObject({ ok: true });
+    expect(sent.at(-1)).toBe(id);
+    const previewId = s.nextId();
+    await s.request(JSON.stringify({ v: 1, id: previewId, op: 'actions.run', action: 'notes.ask_notes', input: {}, actor: s.ana, preview: true }));
+    expect(sent.at(-1)).toBe(previewId);
+    // The capability tells SoloBrand it can count on the header.
+    expect(s.door.capability({ app: s.app })).toMatchObject({ call_header: true });
+  });
+});
+

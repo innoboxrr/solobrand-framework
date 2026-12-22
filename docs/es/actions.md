@@ -137,7 +137,10 @@ invitados nunca gastan. El dueño fija el tope desde la consola de SoloBrand.
   registrar primero el correo de un manager), con llamadas firmadas con `SOLOBRAND_ACTIONS_KEY`. SoloBrand genera esa
   llave por app al desplegarla. Sin llave, la puerta responde 503, y también si la llave es igual a
   cualquier otra `SOLOBRAND_*KEY` de la app: una llave filtrada nunca abre dos puertas. **Nunca copies
-  la llave de otra app**: un clon recibe la suya.
+  la llave de otra app**: un clon recibe la suya. Todo `services.call` que haga la acción dentro de esa llamada
+  (también lo que deje en `waitUntil`, y en la vista previa) lleva `X-SoloBrand-Call` con el id que SoloBrand
+  firmó: SoloBrand cobra ese gasto a la llamada y al tope de su llave. Fuera de la puerta A nunca se manda, y el
+  manifiesto lo anuncia con `capabilities.actions.call_header: true`.
 - **Puerta B**, `/mcp`: el MCP propio de la app, para la IA de sus usuarios, con sus tokens `sb_`.
   **Nace apagada** y un clon también nace apagado. El dueño la enciende desde SoloBrand, primero para
   su **equipo** y después para sus **clientes**:
@@ -231,7 +234,9 @@ Un plugin escrito para 0.1 (`"framework": "^0.1.13"`) sigue cabiendo en una app 
 no cambió. Un plugin que declara `actions` pide `^0.2`.
 
 Una acción que borra sin devolver nada declara `"status": 204`. Los campos pueden ir en camelCase (`priceCents`). Si
-su ruta necesita un límite por IP, lo declara en `"middleware": ["public-form"]`: corre sólo en la pantalla. Los
+su ruta necesita un límite por IP, lo declara en `"middleware": ["public-form"]`: corre sólo en la pantalla, después de
+la sesión y de la puerta del plugin. Un middleware que contesta antes de la acción es código de la app, no del plugin:
+revísalo como tal. Los
 errores llevan los textos de la app (los de sus plugins incluidos), no la clave. Una acción de comprador responde al
 comprador aunque el navegador tenga además una sesión del equipo.
 

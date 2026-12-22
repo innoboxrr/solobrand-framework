@@ -163,6 +163,7 @@ export {
   verifyEventSignature,
 } from './signature.js';
 export { claimSignedCall, OWNER_ACCESS_KEY_ENV } from './signed-call.js';
+export { markSolobrandCall, SOLOBRAND_CALL_HEADER } from './solobrand-call.js';
 export { ULID_PATTERN, ulid } from './ulid.js';
 export {
   RATES_MAX_AGE_MS,
