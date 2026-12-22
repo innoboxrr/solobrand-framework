@@ -8,17 +8,20 @@
  * with its reason, wherever writing one would do more than that or a person should decide:
  *
  *   access    the team, its roles, passwords, keys
- *   money     payments, refunds, prices, subscriptions
- *   personal  people's data (a model with an e-mail or a phone, buyers, contacts, addresses)
+ *   money     payments, refunds, prices, subscriptions, or an action declared `money`
+ *   personal  people's data (a model with an e-mail or a phone, buyers, contacts, addresses), or any
+ *             input or output field declared `secret`
+ *   outbound  it reaches people outside the app: a service that sends mail, messages or posts
  *   buyer     an action for the app's buyers (`who.buyer`)
  *   grants    a CRUD action nobody is granted yet: on a model with no owner a scope would open it to
  *             every signed-in user, not just to keys
  *   undo      an action undone by a plugin's, which must keep the same `who`
  */
+import type { ActionSpec } from '@solobrand/actions';
 import type { ActionName, AppSpec } from '../contracts.js';
 import { crudActionIds } from '../pieces/backend/action-ids.js';
 
-export type ScopeAsideReason = 'access' | 'money' | 'personal' | 'buyer' | 'grants' | 'undo';
+export type ScopeAsideReason = 'access' | 'money' | 'personal' | 'outbound' | 'buyer' | 'grants' | 'undo';
 
 export interface ScopePlan {
   /** app.json with the scopes written, every other byte kept. The same text when there is nothing to add. */
@@ -41,11 +44,20 @@ function byName(name: string): ScopeAsideReason | null {
   return all.some((w) => PERSONAL.has(w)) ? 'personal' : null;
 }
 
+const isSecret = (field: unknown): boolean => typeof field === 'string' && field.split('|').includes('secret');
+
 /** A model that holds people's data, whatever its name. */
 function isPersonal(spec: AppSpec, model: string): boolean {
   const m = spec.models[model];
   if (m === undefined) return false;
-  return m.contact !== undefined || Object.entries(m.fields).some(([name, field]) => /^(?:email|phone)\b/.test(field) || tokens(name).some((w) => w === 'email' || w === 'phone' || w === 'whatsapp'));
+  return m.contact !== undefined || Object.values(m.fields).some(isSecret) || Object.entries(m.fields).some(([name, field]) => /^(?:email|phone)\b/.test(field) || tokens(name).some((w) => w === 'email' || w === 'phone' || w === 'whatsapp'));
+}
+
+/** What the declaration itself says, whatever the action is called (SB·6). */
+function byDeclaration(a: ActionSpec): ScopeAsideReason | null {
+  if (a.money === true) return 'money';
+  if ([...Object.values(a.input ?? {}), ...Object.values(a.output ?? {})].some(isSecret)) return 'personal';
+  return a.services?.some((s) => /^(?:mail|identity|social|sms|whatsapp|messages?)(?:\.|$)/.test(s)) === true ? 'outbound' : null;
 }
 
 /** What `declareScopes` would add and what it leaves to a person, for a VALID spec. */
@@ -67,7 +79,7 @@ function plan(spec: AppSpec): { added: { id: string; scope: string; path: readon
     // Already decided: a scope, kept from assistants, or open to anyone.
     if (a.who.scope !== undefined || a.who.public === true || (a.surfaces !== undefined && !a.surfaces.includes('mcp'))) continue;
     const own = a.undone_by === 'nothing' || a.undone_by === 'irreversible' || crud.has(a.undone_by) || spec.actions?.[a.undone_by] !== undefined;
-    const reason = a.who.buyer === true ? 'buyer' : byName(id) ?? (a.record === undefined ? null : byName(a.record) ?? (isPersonal(spec, a.record) ? 'personal' : null)) ?? (own ? null : 'undo');
+    const reason = a.who.buyer === true ? 'buyer' : byDeclaration(a) ?? byName(id) ?? (a.record === undefined ? null : byName(a.record) ?? (isPersonal(spec, a.record) ? 'personal' : null)) ?? (own ? null : 'undo');
     if (reason !== null) aside.push({ id, reason });
     else added.push({ id, scope: scopeOf(id, (a.kind ?? (a.route?.startsWith('GET ') === true ? 'read' : 'change')) === 'read'), path: ['actions', id, 'who', 'scope'] });
   }

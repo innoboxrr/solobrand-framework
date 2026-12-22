@@ -169,7 +169,8 @@ It needs three things to exist:
 
 **The default scopes.** `sb scopes --write` writes `<module>:read` for reads and `<module>:write` for the rest in
 app.json. They stay in plain sight: change or remove them. It leaves alone, and lists, what a person must decide:
-the team and its keys, money, people's data (a model with an e-mail or a phone), what is for buyers, and models
+the team and its keys, money, people's data (a model with an e-mail or a phone, or any `secret` field),
+what reaches people outside (mail, messages, posts), what is for buyers, and models
 with no owner, where a scope would open the action **to every signed-in user too**. `sb verify` says so while any
 action is waiting for one. To keep an action away from every assistant, take `mcp` out of its `surfaces`.
 

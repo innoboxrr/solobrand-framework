@@ -169,8 +169,9 @@ Para que exista hacen falta tres cosas:
 
 **Los alcances por omisión.** `sb scopes --write` escribe en app.json `<módulo>:read` para las lecturas y
 `<módulo>:write` para lo demás. Quedan a la vista: cámbialos o quítalos. No toca, y te lista, lo que tiene que
-decidir una persona: el equipo y las llaves, el dinero, los datos de personas (un modelo con correo o teléfono), lo
-de los compradores y los modelos sin dueño, donde un alcance abriría la acción **también a cualquier usuario con
+decidir una persona: el equipo y las llaves, el dinero, los datos de personas (un modelo con correo o
+teléfono, o cualquier campo `secret`), lo que llega a personas de fuera (correo, mensajes, publicaciones), lo de los
+compradores y los modelos sin dueño, donde un alcance abriría la acción **también a cualquier usuario con
 sesión**. `sb verify` avisa mientras haya acciones esperando el suyo. Para que una acción no llegue a ningún
 asistente, quita `mcp` de sus `surfaces`.
 

@@ -89,6 +89,24 @@ describe('declareScopes', () => {
     });
   });
 
+  it('ATTACK: a neutral name does not hide it: `money`, a `secret` field in or out, and services that reach people', () => {
+    const got = reasons(
+      app({
+        actions: {
+          'store.settle': act({ money: true }),
+          'store.export_all': act({ kind: 'read', output: { rows: 'json|secret' } }),
+          'store.look': act({ input: { who: 'string|secret' }, output: { who: 'string' } }),
+          'store.announce': act({ services: ['mail.send'] }),
+          'store.log_in_link': act({ services: ['identity.login'] }),
+          'store.post': act({ services: ['social.publish'] }),
+          'store.write_copy': act({ services: ['ai.text'], output: { secretary: 'string' } }),
+        },
+      }),
+    );
+    expect(got).toEqual({ 'store.settle': 'money', 'store.export_all': 'personal', 'store.look': 'personal', 'store.announce': 'outbound', 'store.log_in_link': 'outbound', 'store.post': 'outbound' });
+    expect(new Set(Object.values(reasons(app({ models: { Entry: { fields: { body: 'text|secret' }, policy: { owner: 'user_id' } } } }))))).toEqual(new Set(['personal']));
+  });
+
   it("an action a plugin's action undoes keeps its `who` (both must be the same)", () => {
     expect(reasons(app({ actions: { 'store.load_items': act({ undone_by: 'catalog.remove_item' }) } }))).toEqual({ 'store.load_items': 'undo' });
   });

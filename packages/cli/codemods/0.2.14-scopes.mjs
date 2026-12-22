@@ -4,8 +4,8 @@
  * the default scopes (`<module>:read` / `<module>:write`) in app.json, the same as `sb scopes --write`.
  *
  * Only in an app that mounts its MCP (`appMcp`) and has declared no scope yet: one that already has
- * them was decided by a person. What a person should decide (the team, money, people's data, buyers,
- * a model with no owner) is not touched and is listed. The door stays as it was: born off.
+ * them was decided by a person. What a person should decide (the team, money, people's data, what
+ * reaches people outside, buyers, a model with no owner) is not touched and is listed. The door stays as it was: born off.
  *
  * It also brings the app's copy of the template's door test (tests/solobrand.test.ts) up to date: the
  * door no longer turns on while no action declares a scope. A test the app changed is left alone.
@@ -126,5 +126,5 @@ export default async function (api) {
     return;
   }
   await api.write('app.json', plan.text);
-  api.log(`app.json: ${plan.added.length} action(s) declare their default scope`);
+  api.log(`app.json: API tokens are now ON (auth.api_tokens), and ${plan.added.length} action(s) got a default scope; the app's MCP stays as it was`);
 }

@@ -31,6 +31,7 @@ describe('codemod 0.2.14: default scopes', () => {
         '"title": "string" }, "policy": { "owner": "user_id", "scopes": { "index": "notes:read", "show": "notes:read", "store": "notes:write", "update": "notes:write", "destroy": "notes:write" } }',
       ),
     );
+    expect(r.logs).toContain('API tokens are now ON (auth.api_tokens), and 5 action(s) got a default scope');
     expect(r.logs).toContain('payments.list_payments: no scope written (money)');
     expect((await upgrade({ 'app.json': r.text, 'app/routes/solobrand.ts': DOORS })).changed).toEqual([]);
   });
