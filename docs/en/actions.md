@@ -213,7 +213,7 @@ turns it on.
 
 ```ts
 // app/routes/solobrand.ts
-const assistant = appAssistant({ actions: catalog, name: spec.app, instructions: 'We sell coffee. Never promise delivery dates.' });
+const assistant = appAssistant({ ...doorB.wiring, instructions: 'We sell coffee. Never promise delivery dates.' });
 router.get('/api/assistant', (ctx) => assistant.handle(ctx));
 router.post('/api/assistant', (ctx) => assistant.handle(ctx));
 ```
@@ -366,11 +366,17 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 `mcpSettingsOperations` is imported from `@solobrand/mcp/runtime`.
 :::
 
-Automations are not mounted automatically either. From a new app, copy the `automationsProvider` line of `bootstrap/app.ts`
-(with your `pluginsProvider`'s `authorize`), `web/src/pages/AutomationsPage.tsx` with its route in `App.tsx`, and
-`web/src/layouts/AutomationsLink.tsx` with its line in the menu. The cron does not change: they use the one of
-`runPluginTasks`, already in `src/worker.ts`. If your app has an `Automation` model, its routes clash with
-`/api/automations`: pass another `prefix`, and the same to `<Automations endpoint>`.
+**`sb upgrade` to 0.2.6 wires the rest** in an app that already has the doors: door B's OAuth, the assistant (routes,
+switch and button on the panel) and the automations (provider, page and menu link), managed by whoever your
+`pluginsProvider` says. Nothing is left on: OAuth goes with door B's switch and the assistant with its own. What does not
+have the shape `sb new` writes is left as it is, and the output says what to add by hand. Afterwards:
+
+- Check the assistant's team: it uses the same `member` as door B (`appAssistant(doorB.wiring)`).
+- The assistant for buyers is not mounted: put `<Assistant audience="buyer" />` in your store.
+- If a test of yours pins what `/.well-known/solobrand.json` announces, or which routes answer without a session,
+  update it: `mcp.auth` now has `oauth`, and `/api/assistant` answers whether it is on.
+- If your app already uses `/api/automations`, mount `automationsProvider` with another `prefix` and pass the same to
+  `<Automations endpoint>`.
 
 ## Pitfalls
 

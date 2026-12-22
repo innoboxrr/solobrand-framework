@@ -212,7 +212,7 @@ sesión de ella**: sus permisos, sus filas. `sb new` ya lo trae montado, y no se
 
 ```ts
 // app/routes/solobrand.ts
-const assistant = appAssistant({ actions: catalog, name: spec.app, instructions: 'Vendemos café. No prometas fechas de entrega.' });
+const assistant = appAssistant({ ...doorB.wiring, instructions: 'Vendemos café. No prometas fechas de entrega.' });
 router.get('/api/assistant', (ctx) => assistant.handle(ctx));
 router.post('/api/assistant', (ctx) => assistant.handle(ctx));
 ```
@@ -363,11 +363,17 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 `mcpSettingsOperations` se importa de `@solobrand/mcp/runtime`.
 :::
 
-Las automatizaciones tampoco se montan solas. De una app nueva copia la línea de `automationsProvider` en `bootstrap/app.ts`
-(con el `authorize` de tu `pluginsProvider`), `web/src/pages/AutomationsPage.tsx` con su ruta en `App.tsx`, y
-`web/src/layouts/AutomationsLink.tsx` con su línea en el menú. El cron no cambia: usan el de `runPluginTasks`, que ya está
-en `src/worker.ts`. Si tu app tiene un modelo `Automation`, sus rutas chocan con `/api/automations`: pasa otro `prefix`, y el
-mismo a `<Automations endpoint>`.
+**`sb upgrade` a 0.2.6 cablea lo demás** en una app que ya tiene las puertas: el OAuth de la puerta B, el asistente
+(rutas, interruptor y botón en el panel) y las automatizaciones (proveedor, página y enlace del menú), administradas por
+quien tu `pluginsProvider` diga. Nada queda encendido: OAuth va con el interruptor de la puerta B y el asistente con el
+suyo. Lo que no tenga la forma que escribe `sb new` se deja como está, y la salida dice qué agregar a mano. Después:
+
+- Revisa el equipo del asistente: usa el mismo `member` que la puerta B (`appAssistant(doorB.wiring)`).
+- El asistente para compradores no se monta solo: pon `<Assistant audience="buyer" />` en tu tienda.
+- Si una prueba tuya fija lo que anuncia `/.well-known/solobrand.json` o qué rutas responden sin sesión, actualízala:
+  ahora está `oauth` en `mcp.auth`, y `/api/assistant` responde si está encendido.
+- Si tu app ya usa `/api/automations`, monta `automationsProvider` con otro `prefix` y pasa el mismo a
+  `<Automations endpoint>`.
 
 ## Trampas
 

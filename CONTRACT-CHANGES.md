@@ -714,6 +714,14 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   `@solobrand/actions`), aunque ningún plugin tenga tarea. Así `src/worker.ts`, que es de la app, no cambia.
 - **Compatibilidad**: aditivo. Una app existente no cambia hasta que suma `automationsProvider`.
 
+### F2.5 · `sb upgrade` cablea la fase 2 (P26-22-F2, sin publicar) — cli, mcp
+
+- **Codemod `0.2.6-assistant-automations`** de `@solobrand/cli`: en una app con las puertas suma el OAuth de la puerta B, el
+  asistente y las automatizaciones, con sus rutas en `app.json` y sus pantallas. Cada parte entra completa o no entra, y lo
+  que no encaja se avisa. No enciende nada.
+- **`mcp`**: `appMcp(...).wiring` (`actions`, `name`, `member`, `runnerOptions`) para `appAssistant(doorB.wiring)`: el mismo
+  equipo en los dos sitios. Aditivo.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

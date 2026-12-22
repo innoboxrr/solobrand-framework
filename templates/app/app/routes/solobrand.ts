@@ -46,8 +46,9 @@ async function manager(ctx: HttpContext, actor: { readonly email: string }): Pro
 // `operations`: how SoloBrand's console reads and moves the switches (door B, the assistant) and the credit caps.
 const doorA = solobrandActions({ actions: catalog, actor: manager, operations: { ...mcpSettingsOperations(), ...assistantSettingsOperations() } });
 const doorB = appMcp({ actions: catalog, name: spec.app, oauth: true });
-// `instructions`: what it should know about this app (its business, its tone, what not to promise).
-const assistant = appAssistant({ actions: catalog, name: spec.app });
+// The same actions and the same team as door B. `appAssistant({ ...doorB.wiring, instructions: '…' })` tells
+// it what it should know about this app: its business, its tone, what not to promise.
+const assistant = appAssistant(doorB.wiring);
 
 export function solobrandRoutes(router: Router): void {
   // What SoloBrand reads after each deploy: public, no secret, no switch (an off door is not announced).

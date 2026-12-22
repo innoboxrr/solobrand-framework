@@ -98,6 +98,11 @@ export interface AppMcp {
   capability(ctx: HttpContext): McpCapability;
   /** The OAuth routes (`OAUTH_PATHS`); 404 without the `oauth` option or while the door is off. */
   readonly oauth: McpOAuth;
+  /**
+   * What the app said once for this door and its assistant needs just the same — above all, who is on
+   * the team: `appAssistant(doorB.wiring)`.
+   */
+  readonly wiring: Pick<AppMcpOptions, 'actions' | 'name' | 'member' | 'runnerOptions'>;
 }
 
 // ── JSON-RPC ─────────────────────────────────────────────────────────────
@@ -381,6 +386,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
 
   return {
     capability: (ctx) => mcpCapability(ctx, endpoint, oauth !== null),
+    wiring: { actions: options.actions, name: options.name, ...(options.member ? { member: options.member } : {}), ...(options.runnerOptions ? { runnerOptions: options.runnerOptions } : {}) },
     oauth: { handle: async (ctx) => (oauth === null ? refuse(404, 'not_found') : oauth.handle(ctx)) },
 
     async handle(ctx) {
