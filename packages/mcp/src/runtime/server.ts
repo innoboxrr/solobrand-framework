@@ -392,8 +392,9 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       const who = await credential(ctx);
       if (who.principal === null) {
         ctx.user = null;
-        // An expired connection is not a guess: it is told to refresh, whatever its address did before.
-        if (!who.stale && (await limited(ctx, ['unauthenticated', ctx.ip]))) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
+        // An expired connection is not a guess: it is told to refresh whatever its address did before,
+        // within a limit of its own (an old token must not hammer the database).
+        if (await limited(ctx, who.stale ? ['stale', bearerId(ctx.request)] : ['unauthenticated', ctx.ip])) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
         const challenge = oauth?.challenge(ctx) ?? null;
         const invalid = challenge !== null && ctx.request.headers.has('Authorization') ? ', error="invalid_token"' : '';
         return refuse(401, 'unauthenticated', { 'WWW-Authenticate': `Bearer realm="${options.name}"${challenge === null ? '' : `, ${challenge}`}${invalid}` });
