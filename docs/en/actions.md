@@ -387,6 +387,19 @@ have the shape `sb new` writes is left as it is, and the output says what to add
 - If your app already uses `/api/automations`, mount `automationsProvider` with another `prefix` and pass the same to
   `<Automations endpoint>`.
 
+**`sb upgrade` to 0.2.7 puts every route under the lock.** Up to 0.2.6 the contract test mounted only
+`app/routes/index.ts` and `--strict` read only `app/routes/`: a module's routes (`registerAppModule({ routes })`), a
+provider's (`registry.routes(…)`) and the doors were never locked. Now `app/kernel.ts` exports `appRoutes(router)` and
+mounts it (`createKernel({ routes: appRoutes })`), and the contract test mounts that same function. `--strict` fails
+when the kernel mounts its routes any other way, and reads the routes of modules, of any function that takes
+`router: Router`, and of `registry.routes`. The codemod:
+
+- moves the body of your kernel's `routes: (router) => { … }` into `appRoutes`, same routes in the same order;
+- adds to the baseline the write routes of modules and providers that are not actions yet (they existed unlocked; from
+  now on they are listed and the list only shrinks). Those of `app/routes/` and of plugins were already locked: never added;
+- tells which it cannot name (a path not written literally, like `router.post(ENDPOINT, …)`): write them literally. If
+  a signed third party calls it (a webhook), exempt it in `actions_exempt` with its reason.
+
 ## Pitfalls
 
 - **A key on the screen**: an action route called with a token answers `surface_off`; keys use

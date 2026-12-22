@@ -2,6 +2,18 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## generator + template: el candado de acciones monta la API entera (0.2.7, 7.19 y SB·6)
+
+- **Qué**: `app/kernel.ts` exporta `appRoutes(router)` y la monta (`createKernel({ routes: appRoutes })`); la prueba de
+  contrato generada monta `appRoutes` en vez de `registerRoutes`. `verify --strict` informa
+  `generator.finding.routes_not_mounted` si el kernel no la exporta y monta, y aplica el candado a las rutas de módulos
+  (`routes`/`publicRoutes`), de funciones con `router: Router` y de `registry.routes(fn)` en todo `app/**`.
+  `actionsBaselineFor` no cuenta `routes_not_mounted` como ruta. El codemod `0.2.7-app-routes` mueve el kernel y suma
+  a la base sólo las rutas de escritura recién vistas fuera de `app/routes/` y de plugins.
+- **Por qué**: en sb-app-1, 66 rutas de escritura de módulos (`appModules()`) no pasaban ni por `--strict` ni por la
+  prueba de contrato; en sb-app-9, `POST /api/solobrand/catalog-import`. Las puertas A y B tampoco se montaban en la prueba.
+- **Quién lo necesita**: toda app (llega con `sb upgrade`); SB·6; las consolas de sb-app-1 (7.19) y sb-app-9.
+
 ## generator: `sb verify` ve las llaves repetidas y el código huérfano; hueco `<id>.preview` (0.2.6)
 
 - **Qué**: `parseSpec`/`readSpec` fallan con `generator.spec.duplicate_key` si `app.json` repite una

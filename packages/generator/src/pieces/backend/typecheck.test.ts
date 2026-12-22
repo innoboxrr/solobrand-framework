@@ -27,8 +27,11 @@ import { registerRoutes } from './routes/index.js';
 export function kernel(env: Record<string, unknown>): Kernel {
   const app = createApplication({ env });
   registerPolicies(app.make(authTokens.gate));
-  return createKernel({ app, routes: registerRoutes });
+  return createKernel({ app, routes: appRoutes });
 }
+
+// The template's kernel exports the routes it mounts: the contract test mounts them too.
+export const appRoutes = registerRoutes;
 `;
 
 // Proves the contracts really resolved: against \`any\` these expectations would be unused and fail.

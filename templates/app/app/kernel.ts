@@ -10,7 +10,7 @@
  * secure headers wrap everything (errors included), CORS answers preflights
  * before anything else runs, then the session cookie and its CSRF check.
  */
-import { cors, createKernel, secureHeaders, type Kernel, type Middleware } from '@solobrand/http';
+import { cors, createKernel, secureHeaders, type Kernel, type Middleware, type Router } from '@solobrand/http';
 import { platformExecutionToken } from '@solobrand/platform';
 import { createApp } from '../bootstrap/app.js';
 import { corsConfig } from '../config/index.js';
@@ -18,6 +18,21 @@ import { appMiddleware } from './http/middleware/index.js';
 import { apiRoutes } from './routes/api.js';
 import { registerRoutes } from './routes/index.js';
 import { solobrandRoutes } from './routes/solobrand.js';
+
+/**
+ * Every route the app mounts itself: the kernel mounts exactly this, and so does the generated
+ * contract test (tests/actions.contract.test.ts), which checks that each route that writes is an
+ * action, exempt in app.json, or in the baseline. A route registered anywhere else is not checked:
+ * `sb verify --strict` fails unless the kernel's `routes` is this function.
+ */
+export function appRoutes(router: Router): void {
+  // Your own routes (written by hand).
+  apiRoutes(router);
+  // The routes app.json generates (`sb generate`).
+  registerRoutes(router);
+  // The doors SoloBrand and your users' AI reach the app's actions by (door B is born off).
+  solobrandRoutes(router);
+}
 
 export function kernel(env: Record<string, unknown>): Kernel {
   const app = createApp(env);
@@ -41,14 +56,7 @@ export function kernel(env: Record<string, unknown>): Kernel {
 
   return createKernel({
     app,
-    routes: (router) => {
-      // Your own routes (written by hand).
-      apiRoutes(router);
-      // The routes app.json generates (`sb generate`).
-      registerRoutes(router);
-      // The doors SoloBrand and your users' AI reach the app's actions by (door B is born off).
-      solobrandRoutes(router);
-    },
+    routes: appRoutes,
     middleware,
     global,
   });

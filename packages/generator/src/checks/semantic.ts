@@ -109,15 +109,15 @@ const WRITE_VERBS = new Set(['post', 'put', 'patch', 'delete', 'any']);
 const RESOURCE_WRITES = new Set(['store', 'update', 'destroy']);
 
 /** Local names bound by `import { … } from <module>` in a file: imported name → local names (and namespaces as `*`). */
-function importsOf(t: Ts, source: ts.SourceFile): Map<string, { module: string; imported: string }> {
+function importsOf(t: Ts, source: ts.SourceFile, types = false): Map<string, { module: string; imported: string }> {
   const out = new Map<string, { module: string; imported: string }>();
   for (const st of source.statements) {
-    if (!t.isImportDeclaration(st) || !t.isStringLiteralLike(st.moduleSpecifier) || st.importClause === undefined || st.importClause.isTypeOnly) continue;
+    if (!t.isImportDeclaration(st) || !t.isStringLiteralLike(st.moduleSpecifier) || st.importClause === undefined || (st.importClause.isTypeOnly && !types)) continue;
     const module = st.moduleSpecifier.text;
     const bindings = st.importClause.namedBindings;
     if (bindings === undefined) continue;
     if (t.isNamespaceImport(bindings)) out.set(bindings.name.text, { module, imported: '*' });
-    else for (const el of bindings.elements) if (!el.isTypeOnly) out.set(el.name.text, { module, imported: (el.propertyName ?? el.name).text });
+    else for (const el of bindings.elements) if (!el.isTypeOnly || types) out.set(el.name.text, { module, imported: (el.propertyName ?? el.name).text });
   }
   return out;
 }
@@ -268,6 +268,120 @@ function checkPluginRoutes({ t, path, source, report, writesAllowed, writesSeen 
     t.forEachChild(node, visit);
   };
   visit(source);
+}
+
+/** A parameter written `router: Router`, with `Router` from @solobrand/http: the function registers routes. */
+function takesRouter(t: Ts, fn: ts.SignatureDeclarationBase, imports: Map<string, { module: string; imported: string }>): boolean {
+  return fn.parameters.some((p) => {
+    const type = p.type;
+    if (type === undefined || !t.isTypeReferenceNode(type)) return false;
+    const name = type.typeName;
+    if (t.isIdentifier(name)) {
+      const bound = imports.get(name.text);
+      return bound !== undefined && bound.module === '@solobrand/http' && bound.imported === 'Router';
+    }
+    if (t.isQualifiedName(name) && t.isIdentifier(name.left) && name.right.text === 'Router') {
+      const bound = imports.get(name.left.text);
+      return bound !== undefined && bound.module === '@solobrand/http' && bound.imported === '*';
+    }
+    return false;
+  });
+}
+
+/**
+ * The write lock over the rest of the app's server code (0.2.7, found by 7.19 in sb-app-1): routes
+ * a business module registers (`registerAppModule({ routes(router) { … } })`, looped over by
+ * app/routes/api.ts), a function that takes `router: Router`, and `registry.routes(fn)` of a
+ * provider. The kernel's `appRoutes` reaches them at run time, and the generated contract test
+ * mounts it; this is the same lock read from the source, so `sb verify --strict` sees them before
+ * a deploy. A `routes` that names a function defined elsewhere cannot be read here and is refused.
+ */
+function checkModuleRoutes(judge: Judge, kernel = false): void {
+  const { t, path, source, report, writesAllowed, writesSeen } = judge;
+  const imports = importsOf(t, source);
+  const lock: WriteLock = { t, path, source, report, writesAllowed, writesSeen, imports };
+  // `import type { Router }` is how a routes function names its parameter.
+  const typeImports = importsOf(t, source, true);
+  const unreadable = (node: ts.Node, method: string): void =>
+    report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method }, lineOf(source, node)));
+  const inRoutes = (node: ts.Node): void => {
+    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) lockWrite(lock, node, node.expression.name.text);
+    else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
+      const key = node.expression.argumentExpression;
+      const verb = t.isStringLiteralLike(key) ? key.text : '?';
+      if (verb === '?' || WRITE_VERBS.has(verb)) unreadable(node, verb.toUpperCase());
+    }
+    t.forEachChild(node, inRoutes);
+  };
+  const isFn = (n: ts.Node | undefined): n is ts.ArrowFunction | ts.FunctionExpression => n !== undefined && (t.isArrowFunction(n) || t.isFunctionExpression(n));
+  const visit = (node: ts.Node): void => {
+    // A module's entry: `routes: (router) => …`, `routes(router) { … }`.
+    if (t.isPropertyAssignment(node) && (t.isIdentifier(node.name) || t.isStringLiteralLike(node.name)) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
+      if (isFn(node.initializer)) inRoutes(node.initializer);
+      // The kernel's `routes: appRoutes`: checkKernel holds it to that one name, and its body is read below.
+      else if (kernel && t.isIdentifier(node.initializer) && node.initializer.text === 'appRoutes') return;
+      else if (t.isIdentifier(node.initializer) || t.isPropertyAccessExpression(node.initializer) || t.isCallExpression(node.initializer)) unreadable(node, node.name.text);
+      return;
+    }
+    if (t.isMethodDeclaration(node) && t.isIdentifier(node.name) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
+      inRoutes(node);
+      return;
+    }
+    if (t.isShorthandPropertyAssignment(node) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
+      unreadable(node, node.name.text);
+      return;
+    }
+    // A provider's `registry.routes(fn)` (KernelRegistry): mounted after appRoutes, never by the contract test.
+    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'routes' && node.arguments.length === 1) {
+      const fn = node.arguments[0];
+      if (isFn(fn)) inRoutes(fn);
+      else unreadable(node, 'routes');
+      return;
+    }
+    // Any function that takes `router: Router`.
+    if ((t.isFunctionDeclaration(node) || t.isArrowFunction(node) || t.isFunctionExpression(node) || t.isMethodDeclaration(node)) && takesRouter(t, node, typeImports)) {
+      inRoutes(node);
+      return;
+    }
+    t.forEachChild(node, visit);
+  };
+  visit(source);
+}
+
+/**
+ * app/kernel.ts mounts `appRoutes` and exports it (0.2.7): the generated contract test mounts that
+ * same function, so every route the kernel mounts is locked at run time too. Any other shape (an
+ * inline `routes: (router) => …`, a second list) could mount routes the test never sees: refused.
+ */
+function checkKernel(judge: Judge): void {
+  const { t, path, source, report } = judge;
+  const imports = importsOf(t, source);
+  let exported = false;
+  let mounted = false;
+  const isExported = (n: ts.Node): boolean => (t.canHaveModifiers(n) ? (t.getModifiers(n) ?? []).some((m) => m.kind === t.SyntaxKind.ExportKeyword) : false);
+  for (const st of source.statements) {
+    if (t.isFunctionDeclaration(st) && st.name?.text === 'appRoutes' && isExported(st)) exported = true;
+    if (t.isVariableStatement(st) && isExported(st) && st.declarationList.declarations.some((d) => t.isIdentifier(d.name) && d.name.text === 'appRoutes')) exported = true;
+  }
+  const visit = (node: ts.Node): void => {
+    if (t.isCallExpression(node) && t.isIdentifier(node.expression)) {
+      const bound = imports.get(node.expression.text);
+      if (bound !== undefined && bound.module === '@solobrand/http' && bound.imported === 'createKernel') {
+        const opts = node.arguments[0];
+        if (opts !== undefined && t.isObjectLiteralExpression(opts)) {
+          for (const p of opts.properties) {
+            if (p.name === undefined || !(t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) || p.name.text !== 'routes') continue;
+            if (t.isPropertyAssignment(p) && t.isIdentifier(p.initializer) && p.initializer.text === 'appRoutes') mounted = true;
+          }
+        }
+      }
+    }
+    t.forEachChild(node, visit);
+  };
+  visit(source);
+  if (!exported || !mounted) report(finding('write_route_not_action', path, 'generator.finding.routes_not_mounted'));
+  // Routes written in the kernel itself (inside appRoutes) are locked like any other.
+  checkModuleRoutes(judge, true);
 }
 
 /** `return true;` as the whole body (or `=> true`). */
@@ -438,6 +552,9 @@ function securityTitles(text: string): string[] {
   return [...text.matchAll(/\bit\(\s*(['"`])((?:(?!\1).)+)\1/g)].map((m) => m[2] ?? '').filter((title) => SECURITY_TEST.test(title));
 }
 
+/** The app's kernel: it mounts `appRoutes`, the function the contract test mounts too (0.2.7). */
+const KERNEL_PATH = 'app/kernel.ts';
+
 /** Where an app that predates actions lists its write routes that are not actions yet (M8). It only shrinks. */
 export const ACTIONS_BASELINE_PATH = ACTIONS_BASELINE;
 
@@ -485,6 +602,20 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests, writesAllowed, writesSeen });
     }
   }
+  // The rest of the app's server code and its kernel, under --strict only (0.2.7): the write lock alone.
+  if (strictAll) {
+    const kernelText = await fs.read(joinPath(root, KERNEL_PATH));
+    const judge = (path: string, text: string): Judge => ({
+      t, path, source: t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS),
+      models, report: (f) => out.push(f), all: true, publicRoutes, publicRequests, writesAllowed, writesSeen,
+    });
+    if (kernelText === null) out.push(finding('write_route_not_action', KERNEL_PATH, 'generator.finding.routes_not_mounted'));
+    else checkKernel(judge(KERNEL_PATH, kernelText));
+    for (const path of (await listFiles(fs, root, 'app')).filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p) && !/\.generated\.tsx?$/.test(p) && !p.startsWith('app/routes/') && p !== KERNEL_PATH)) {
+      const text = await fs.read(joinPath(root, path));
+      if (text !== null) checkModuleRoutes(judge(path, text));
+    }
+  }
   // Plugins' server code, under --strict only (the push check): the write lock alone.
   if (strictAll) {
     for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\/.+\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
@@ -522,7 +653,8 @@ export async function actionsBaselineFor(fs: FileSystem, root: string, spec: App
   for (const f of found) {
     if (f.kind !== 'write_route_not_action') continue;
     if (f.messageKey === 'generator.finding.write_route_not_action' && typeof f.params?.['route'] === 'string' && / \//.test(f.params['route'])) routes.add(f.params['route']);
-    else if (f.messageKey !== 'generator.finding.baseline_stale') dynamic.push(f);
+    // The kernel's shape is no route: `sb upgrade` 0.2.7 moves it, and verify --strict holds it.
+    else if (f.messageKey !== 'generator.finding.baseline_stale' && f.messageKey !== 'generator.finding.routes_not_mounted') dynamic.push(f);
   }
   return { routes: [...routes].sort(), dynamic };
 }
