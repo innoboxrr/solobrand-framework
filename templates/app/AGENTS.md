@@ -29,6 +29,8 @@ throws your work away.
 5. **Security comes closed.** `authorize()` defaults to false; policies deny what they do not
    grant; someone else's record answers 404. Do not open any of that to make something "work":
    grant it in `app.json` (`policy.owner`, `policy.public`, `policy.scopes`).
+   An assistant (the app's own MCP) sees only actions with a declared scope: `npx sb scopes` lists
+   the ones without it, `npx sb scopes --write` declares the defaults and names what a person decides.
 6. Every text a person reads is a translation key in **both** `lang/es.json` and `lang/en.json`.
 7. Runtime code runs on Cloudflare Workers: no `fs`, `path`, `Buffer`, `process`, no native
    packages. Use `fetch`, WebCrypto, `Request`/`Response`.

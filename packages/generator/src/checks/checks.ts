@@ -13,6 +13,7 @@ import { checkOutbox } from './outbox.js';
 import { checkPageSecurity } from './page-security.js';
 import { checkSchemaIdentifiers } from './schema-english.js';
 import { checkSemantics } from './semantic.js';
+import { unscopedActions } from '../spec/scopes.js';
 import { baseHash, basePath, mergePath } from '../ownership/ownership.js';
 import { finding, firstDifference, readManifest, readSpec, sortFindings, SPEC_PATH, type CheckFinding } from './support.js';
 
@@ -46,6 +47,11 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
 
   if ((await specHash(spec.spec)) !== manifest.spec) out.push(finding('stale', SPEC_PATH, 'generator.finding.stale'));
   out.push(...(await checkSemantics(fs, root, spec.spec, manifest, { ...options, generated: collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest)) })));
+  // The app's MCP is mounted and these could be on it, but no assistant can see them (P26-22-F2). Advisory.
+  if (/\bappMcp\s*\(/.test((await fs.read(joinPath(root, 'app/routes/solobrand.ts'))) ?? '')) {
+    const hidden = unscopedActions(spec.spec);
+    if (hidden.length > 0) out.push({ ...finding('action_without_scope', SPEC_PATH, 'generator.finding.action_without_scope', { count: hidden.length, example: hidden[0] ?? '' }), advisory: true });
+  }
   const files = collectFiles(spec.spec, await withAppPlugins(fs, root, pieces, manifest));
   const produced = new Set<string>();
   for (const f of files) {

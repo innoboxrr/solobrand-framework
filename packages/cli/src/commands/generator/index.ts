@@ -11,6 +11,7 @@ import { nodeFileSystem, OutsideRootError, posixRoot } from '../support/fs.js';
 import { countAppPlugins, pluginFindingText, verifyAppPlugins } from '../verify/plugins.js';
 import { cliVersion } from '../new/index.js';
 import { makeEditCommand, makeHuecosCommand } from './huecos.js';
+import { makeScopesCommand } from './scopes.js';
 import { pruneObsolete, readPending, terminalConfirm, writePending } from './prune.js';
 
 function isGeneratorKey(key: string): key is GeneratorMessageKey {
@@ -258,6 +259,7 @@ export function makeResolveCommand(fs?: FileSystem): Command {
 export const generatorCommands: readonly Command[] = [
   makeGenerateCommand('generate'),
   makeGenerateCommand('import'),
+  makeScopesCommand(),
   makeCheckCommand('verify', verify),
   makeCheckCommand('guard', guard),
   makeCheckCommand('audit', audit),

@@ -65,6 +65,10 @@ Routes, requests and policies written by hand carry `// @a-mano`, so `sb audit` 
 
 Turns `app.json` into code: migration, model, FormRequests, policy, routes, factory and tests per model, keeping the code inside your huecos. Alias: `sb import`. The engine is implemented; see [The generator and app.json](./generator).
 
+### `sb scopes` <Badge type="warning" text="under construction" />
+
+The actions no assistant connected to the app can see, because they declare no scope, with the default each would get. `sb scopes --write` declares them in `app.json`; then run `sb generate`. See [Actions](./actions).
+
 ### `sb verify` <Badge type="warning" text="under construction" />
 
 Reports missing generated files, an invalid `app.json` (with its JSON path and line) and a stale tree (`app.json` changed but was not regenerated). Exit code 1 when it finds anything.

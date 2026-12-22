@@ -25,6 +25,10 @@ export {
   type FieldIssue,
   type DefaultValue,
   type GeneratorMessageKey,
+  declareScopes,
+  unscopedActions,
+  type ScopeAsideReason,
+  type ScopePlan,
 } from './spec/index.js';
 
 export {

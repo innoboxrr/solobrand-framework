@@ -164,7 +164,14 @@ It needs three things to exist:
 
 1. `oauth: true` in `appMcp`, and its routes mounted (`sb new` already brings them in `app/routes/solobrand.ts`).
 2. Scopes declared in `app.json` → `auth.api_tokens.scopes`. With `api_tokens: false` there is no OAuth.
+   `npx sb scopes` shows the missing ones and `npx sb scopes --write` declares them (see below).
 3. Door B on for that person (team or customers). While it is off, all these routes answer 404.
+
+**The default scopes.** `sb scopes --write` writes `<module>:read` for reads and `<module>:write` for the rest in
+app.json. They stay in plain sight: change or remove them. It leaves alone, and lists, what a person must decide:
+the team and its keys, money, people's data (a model with an e-mail or a phone), what is for buyers, and models
+with no owner, where a scope would open the action **to every signed-in user too**. `sb verify` says so while any
+action is waiting for one. To keep an action away from every assistant, take `mcp` out of its `surfaces`.
 
 If no action of the app carries a declared scope, door B refuses to turn on (`conflict`,
 `no_scoped_actions`): nobody could connect. `mcp.settings.get` says in `serves` how many actions an

@@ -37,6 +37,27 @@ describe('sb generate / verify / guard / audit / fix', { timeout: 120_000 }, () 
     expect(again.out.collected['written']).toEqual([]);
   });
 
+  it('scopes: shows the default scopes and what it leaves alone; --write declares them and the app still generates (P26-22-F2)', async () => {
+    const note = JSON.stringify({ app: 'demo', framework: `^${GENERATOR_VERSION}`, locales: ['es', 'en'], naming: 'en', auth: { sessions: true, api_tokens: false }, models: { Note: { fields: { title: 'string' }, policy: { owner: 'user_id' } }, Payment: { fields: { total: 'integer' }, policy: { owner: 'user_id' } } } }, null, 2);
+    const cwd = app({ 'app.json': note });
+    const look = makeCtx(cwd);
+    expect(await cmd('scopes').run(look)).toBe(0);
+    expect(look.out.collected).toMatchObject({ written: false });
+    expect(look.out.collected['added']).toHaveLength(5);
+    expect(look.out.collected['aside']).toHaveLength(5);
+    expect(readFileSync(join(cwd, 'app.json'), 'utf8')).toBe(note);
+    const write = makeCtx(cwd, [], { write: true });
+    expect(await cmd('scopes').run(write)).toBe(0);
+    expect((JSON.parse(readFileSync(join(cwd, 'app.json'), 'utf8')) as { auth: unknown }).auth).toEqual({ sessions: true, api_tokens: { scopes: ['notes:read', 'notes:write'] } });
+    expect(await cmd('generate').run(makeCtx(cwd))).toBe(0);
+    expect(readFileSync(join(cwd, 'app/actions.generated.ts'), 'utf8')).toContain("scope: 'notes:read'");
+    const again = makeCtx(cwd, [], { write: true });
+    expect(await cmd('scopes').run(again)).toBe(0);
+    expect(again.out.collected).toMatchObject({ added: [], written: false });
+    writeFileSync(join(cwd, 'app.json'), '{ nope');
+    expect(await cmd('scopes').run(makeCtx(cwd))).toBe(1);
+  });
+
   it('a model taken out of app.json: its files stay without a yes; --prune deletes them with a copy in .solobrand/orphans/ (P24-67)', async () => {
     const cwd = app();
     expect(await cmd('generate').run(makeCtx(cwd))).toBe(0);

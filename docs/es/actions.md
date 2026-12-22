@@ -164,7 +164,15 @@ Para que exista hacen falta tres cosas:
 
 1. `oauth: true` en `appMcp` y sus rutas montadas (`sb new` ya las trae en `app/routes/solobrand.ts`).
 2. Alcances declarados en `app.json` → `auth.api_tokens.scopes`. Con `api_tokens: false` no hay OAuth.
+   `npx sb scopes` enseña los que faltan y `npx sb scopes --write` los declara (ver abajo).
 3. La puerta B encendida para esa persona (equipo o clientes). Apagada, todas estas rutas dan 404.
+
+**Los alcances por omisión.** `sb scopes --write` escribe en app.json `<módulo>:read` para las lecturas y
+`<módulo>:write` para lo demás. Quedan a la vista: cámbialos o quítalos. No toca, y te lista, lo que tiene que
+decidir una persona: el equipo y las llaves, el dinero, los datos de personas (un modelo con correo o teléfono), lo
+de los compradores y los modelos sin dueño, donde un alcance abriría la acción **también a cualquier usuario con
+sesión**. `sb verify` avisa mientras haya acciones esperando el suyo. Para que una acción no llegue a ningún
+asistente, quita `mcp` de sus `surfaces`.
 
 Si ninguna acción de la app lleva un alcance declarado, la puerta B no se deja encender (`conflict`,
 `no_scoped_actions`): nadie podría conectarse. `mcp.settings.get` dice en `serves` a cuántas acciones llegaría

@@ -94,6 +94,17 @@ npx sb import      # alias
 conservando tus huecos. Ver [El generador y app.json](./generator). El motor
 (`generate()` de `@solobrand/generator`) ya está hecho y probado.
 
+### `sb scopes` <Badge type="warning" text="en construcción" /> {#sb-scopes}
+
+```bash
+npx sb scopes
+npx sb scopes --write
+```
+
+Las acciones que ningún asistente conectado a la app puede ver, porque no declaran un alcance, con el que les
+tocaría. `--write` los declara en `app.json`; después corre `sb generate`. Ver
+[Acciones](./actions#conectar-un-asistente-iniciando-sesion-oauth-2-1).
+
 ### `sb verify` <Badge type="warning" text="en construcción" /> {#sb-verify}
 
 ```bash
