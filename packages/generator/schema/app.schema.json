@@ -153,6 +153,7 @@
           "events": { "type": "string" },
           "money": { "type": "boolean" },
           "status": { "enum": [200, 201, 202, 204], "description": "The HTTP status of a success on its screen route (default 200; 201 when it creates something; 204, no body)." },
+          "body_limit": { "type": "integer", "minimum": 1, "maximum": 67108864, "description": "Its screen route's body cap in bytes, when it takes more than the kernel's." },
           "middleware": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9._:-]{0,63}$" }, "uniqueItems": true, "maxItems": 8, "description": "The app's named middleware its screen route also runs (a limit per IP)." }
         },
         "additionalProperties": false

@@ -72,7 +72,8 @@
       "0.1.61": "./codemods/0.1.61-zod-jitless.mjs",
       "0.1.62": "./codemods/0.1.62-api-tokens-off.mjs",
       "0.2.0": "./codemods/0.2.0-actions.mjs",
-      "0.2.1": "./codemods/0.2.0-actions.mjs"
+      "0.2.1": "./codemods/0.2.0-actions.mjs",
+      "0.2.5": "./codemods/0.2.5-door-b-switch.mjs"
     }
   }
 }

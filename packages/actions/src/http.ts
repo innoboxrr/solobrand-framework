@@ -216,6 +216,17 @@ export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
   };
 }
 
+/**
+ * Who calls a buyer action's screen route: the request's buyer (their own session, `currentBuyer` of
+ * @solobrand/buyers) first — even with a team session open in the same browser — else the session.
+ */
+export function buyerOrSession(find: (ctx: HttpContext) => Promise<{ readonly id: number } | null>): (ctx: HttpContext) => Promise<ActionPrincipal> {
+  return async (ctx) => {
+    const buyer = await find(ctx);
+    return buyer !== null ? { kind: 'buyer', id: buyer.id, scopes: '*', via: { kind: 'app' } } : principalOf(ctx);
+  };
+}
+
 /** A route handler marked with the action it adapts (CONTRACT-CHANGES A3: `Router.routes()` reads it). */
 export type ActionRouteHandler = ((ctx: HttpContext) => Promise<Response>) & { readonly action: string };
 

@@ -233,6 +233,12 @@ crea algo declara `"status": 201` y su ruta responde 201, como antes.
 Un plugin escrito para 0.1 (`"framework": "^0.1.13"`) sigue cabiendo en una app en 0.2: el contrato de plugins
 no cambió. Un plugin que declara `actions` pide `^0.2`.
 
+En `app.json`, una acción sobre una tabla propia (no un modelo de `app.json`) declara su `record` y trae su fila en el
+hueco `<id>.load` (sin llenarlo responde 404). Toda acción tiene el hueco `<id>.authorize`: corre antes de validar la
+entrada, y `false` es un 403. Una acción para compradores (`who.buyer`) lleva su ruta bajo `/api/buyer`, con la sesión
+del comprador. `body_limit` sube el tope del cuerpo de su ruta (hasta 64 MiB). Si la acción llama a los servicios de
+SoloBrand, pide el cliente con `call.context.container`, no con la app raíz: sólo así lleva `X-SoloBrand-Call`.
+
 Una acción que borra sin devolver nada declara `"status": 204`. Los campos pueden ir en camelCase (`priceCents`). Si
 su ruta necesita un límite por IP, lo declara en `"middleware": ["public-form"]`: corre sólo en la pantalla, después de
 la sesión y de la puerta del plugin. Un middleware que contesta antes de la acción es código de la app, no del plugin:
