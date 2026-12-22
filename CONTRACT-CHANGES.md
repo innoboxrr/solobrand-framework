@@ -2,6 +2,16 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## cli: el codemod de storage reconoce la plantilla de sitio (0.2.11, 7.22)
+
+- **Qué**: el paso `0.2.9-storage` (registrado también bajo 0.2.11) declara `storage.public` cuando todo archivo que
+  llama `servePublic` es uno de la plantilla de sitio tal como ella lo escribió: `legal.ts` → `legal/`;
+  `public.ts` + `mediaKey` (`site/…`) + `variantKey` (`variants/${owner}/…`) → `site/`, `variants/media/`. Si hay
+  otro, o uno cambió, no escribe nada (como en 0.2.9).
+- **Por qué**: con el banco en 0.2.9, ninguna app de esa plantilla subía limpia (storage_public_undeclared en sus dos
+  archivos), así que 0.2.9/0.2.10 no podían ser versión de seguridad.
+- **Quién lo necesita**: la frontera y el banco (7.22); SB·6.
+
 ## generator: ownership@1 `except` — `.dev.vars.example` no es protegido (0.2.10, 7.22)
 
 - **Qué**: `conformance/ownership.json` gana `except` (nombres de archivo que nunca son protegidos aunque un patrón

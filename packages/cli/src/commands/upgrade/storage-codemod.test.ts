@@ -49,4 +49,47 @@ describe('codemod 0.2.9: storage.public', () => {
     expect(r.changed).toEqual(['app.json']);
     expect(logs.some((l) => l.includes('StorageServiceProvider.ts') && l.includes('by hand'))).toBe(true);
   });
+
+  it("an app of the site template (0.2.11, 7.22): its two files are recognized and their prefixes declared, nothing more", async () => {
+    const site = {
+      'app.json': OLD_APP,
+      'app/providers/StorageServiceProvider.ts': OLD_PROVIDER,
+      'plugins/solobrand.site.legal/app/legal.ts': fixture('site-legal.ts.txt'),
+      'app/http/handlers/site/public.ts': fixture('site-public.ts.txt'),
+      'app/services/site/media.ts': fixture('site-media.ts.txt'),
+      'app/services/media/variants.ts': fixture('site-variants.ts.txt'),
+    };
+    const { read, logs } = await upgrade(site);
+    expect(JSON.parse(read('app.json') ?? '{}').storage).toEqual({ public: ['legal/', 'site/', 'variants/media/'] });
+    expect(logs.some((l) => l.includes('site template'))).toBe(true);
+    // sb-app-1's public.ts (another cache argument) is the same shape.
+    const one = await upgrade({ ...site, 'app/http/handlers/site/public.ts': fixture('site-public-app1.ts.txt') });
+    expect(JSON.parse(one.read('app.json') ?? '{}').storage).toEqual({ public: ['legal/', 'site/', 'variants/media/'] });
+  });
+
+  it('one file it does not recognize, or the template file changed, and nothing is written', async () => {
+    const site = {
+      'app.json': OLD_APP,
+      'plugins/solobrand.site.legal/app/legal.ts': fixture('site-legal.ts.txt'),
+      'app/http/handlers/site/public.ts': fixture('site-public.ts.txt'),
+      'app/services/site/media.ts': fixture('site-media.ts.txt'),
+      'app/services/media/variants.ts': fixture('site-variants.ts.txt'),
+    };
+    const portal = "import { servePublic } from '@solobrand/storage';\nexport const p = (ctx: any, key: string) => servePublic(ctx.request, storageOf(ctx), key);\n";
+    const extra = await upgrade({ ...site, 'app/realestate/http/portal.ts': portal });
+    expect(extra.read('app.json')).toBe(OLD_APP);
+    expect(extra.logs.some((l) => l.includes('app/realestate/http/portal.ts') && l.includes('by hand'))).toBe(true);
+    // The legal prefix moved, a second servePublic, or the media key elsewhere: not the template's shape.
+    for (const changed of [
+      { 'plugins/solobrand.site.legal/app/legal.ts': fixture('site-legal.ts.txt').replace("const PDF_PREFIX = 'legal/';", "const PDF_PREFIX = '';") },
+      { 'app/http/handlers/site/public.ts': `${fixture('site-public.ts.txt')}\nexport const x = (ctx: any, k: string) => servePublic(ctx.request, storageOf(ctx), k);\n` },
+      { 'app/services/site/media.ts': fixture('site-media.ts.txt').replace('return `site/${', 'return `${') },
+      // A line between the key and servePublic that changes the key.
+      { 'app/http/handlers/site/public.ts': fixture('site-public.ts.txt').replace('  return servePublic(ctx.request, storageOf(ctx), key, {', "  const other = key.replace('site/', 'dossiers/');\n  return servePublic(ctx.request, storageOf(ctx), key, {") },
+    ]) {
+      const r = await upgrade({ ...site, ...changed });
+      expect(r.read('app.json'), Object.keys(changed)[0]).toBe(OLD_APP);
+    }
+  });
 });
+

@@ -1,0 +1,99 @@
+// @a-mano — the public site (no session): only the PUBLISHED pages of the ACTIVE template, and
+// the site's media files. With no template at all, the built-in site (one home page) answers,
+// so the portal never breaks.
+import { AppError } from '@solobrand/core';
+import { respond, type HttpContext } from '@solobrand/http';
+import { servePublic } from '@solobrand/storage';
+import type { PageContent } from '../../../../shared/site/types.js';
+import { slugError } from '../../../../shared/site/validate.js';
+import { blogPage } from '../../../../shared/site/presets.js';
+import { storageOf } from '../../../services/media/storage.js';
+import { BUILT_IN_SLUG, DEFAULT_TOKENS, defaultChrome, defaultHome } from '../../../services/site/defaults.js';
+import { emptySourcedSlots, importDemoMedia } from '../../../services/site/demoImport.js';
+import { PUBLIC_MEDIA_CACHE, PUBLIC_MEDIA_IMMUTABLE, mediaRow, mediaVersion, mediaVersions } from '../../../services/site/media.js';
+import { ensureSiteSeeded } from '../../../services/site/seed.js';
+import { variantKeyFor } from '../../../services/media/variants.js';
+import { activeTemplateId, chromeOf, dbOf, demoIds, demoMediaOf, findTemplate, idParam, nowIso, parseJson, tokensOf } from '../../../services/site/store.js';
+
+/** The site changes when the owner publishes: a short shared cache is enough. */
+const SITE_CACHE = 'public, max-age=60';
+
+/** Background demo imports: at most one per template every 15 s per isolate (a failing source is not hammered; a first visit sees its photos arrive while the page polls). */
+const lastImport = new WeakMap<object, Map<number, number>>();
+const IMPORT_EVERY_MS = 15_000;
+
+function shouldImport(db: object, templateId: number, now: number): boolean {
+  const seen = lastImport.get(db) ?? new Map<number, number>();
+  lastImport.set(db, seen);
+  const last = seen.get(templateId);
+  if (last !== undefined && now - last < IMPORT_EVERY_MS) return false;
+  seen.set(templateId, now);
+  return true;
+}
+
+/**
+ * `importing`: the active template still has demo slots waiting for their import. Then the
+ * answer is never cached, so the next visit (seconds later) already sees the imported photos
+ * instead of a minute of empty slots (the first deploy of the app showed no photo at all).
+ */
+function cached(response: Response, importing = false): Response {
+  response.headers.set('Cache-Control', importing ? 'no-store' : SITE_CACHE);
+  return response;
+}
+
+/** GET /api/public/site — the active template's tokens, chrome, demo media and published pages. */
+export async function publicSite(ctx: HttpContext): Promise<Response> {
+  await ensureSiteSeeded(ctx);
+  const db = dbOf(ctx);
+  const id = await activeTemplateId(db);
+  const template = id === null ? null : await findTemplate(db, id);
+  if (template === null) {
+    const home = defaultHome();
+    return cached(respond({ template: { slug: BUILT_IN_SLUG, tokens: DEFAULT_TOKENS, chrome: defaultChrome(), demoMedia: {} }, pages: [{ slug: 'home', title: home.title, seo: null }], mediaVersions: await mediaVersions(db) }));
+  }
+  const demo = demoMediaOf(template);
+  const importing = emptySourcedSlots(demo) > 0;
+  // A fresh install fills its demo slots by itself, after the response.
+  if (importing && shouldImport(db, Number(template.id), ctx.app.clock.now().getTime())) {
+    const storage = storageOf(ctx);
+    ctx.execution.waitUntil(importDemoMedia(db, storage, Number(template.id), nowIso(ctx), ctx.app.logger).catch(() => undefined));
+  }
+  const rows = await db.select<{ slug: string; published: string }>('select slug, published from site_pages where template_id = ? and published is not null order by position asc, id asc', [template.id]);
+  const pages = rows.flatMap((r) => {
+    const content = parseJson<PageContent | null>(r.published, null);
+    return content === null ? [] : [{ slug: r.slug, title: content.title, seo: content.seo ?? null, category: content.category ?? null }];
+  });
+  return cached(respond({ template: { slug: template.slug, tokens: tokensOf(template) ?? DEFAULT_TOKENS, chrome: chromeOf(template) ?? defaultChrome(), demoMedia: demoIds(demo) }, pages, mediaVersions: await mediaVersions(db) }), importing);
+}
+
+/** GET /api/public/site/pages/:slug — one published page of the active template; 404 otherwise. */
+export async function publicPage(ctx: HttpContext): Promise<Response> {
+  const slug = ctx.params['slug'] ?? '';
+  if (slugError(slug) !== null) throw new AppError('not_found');
+  await ensureSiteSeeded(ctx);
+  const db = dbOf(ctx);
+  const id = await activeTemplateId(db);
+  if (id === null) {
+    if (slug === 'blog') return cached(respond({ slug, content: blogPage() }));
+    if (slug !== 'home') throw new AppError('not_found');
+    return cached(respond({ slug, content: defaultHome() }));
+  }
+  const row = await db.first<{ published: string | null }>('select published from site_pages where template_id = ? and slug = ? limit 1', [id, slug]);
+  const content = parseJson<PageContent | null>(row?.published, null);
+  // /blog always answers: the template's own page, else the built-in one (shared/site/presets.ts).
+  if (content === null && slug === 'blog') return cached(respond({ slug, content: blogPage() }));
+  if (content === null) throw new AppError('not_found');
+  return cached(respond({ slug, content }));
+}
+
+/** GET /api/public/media/:id — a file of the site's media library (servePublic: safe headers, cacheable); `?w=` its nearest size. */
+export async function publicMedia(ctx: HttpContext): Promise<Response> {
+  const db = dbOf(ctx);
+  const row = await mediaRow(db, idParam(ctx));
+  if (row === null) throw new AppError('not_found');
+  // `?w=`: the nearest size variant of an image (app/services/variants.ts); videos have none.
+  const key = row.content_type.startsWith('image/') ? await variantKeyFor(db, 'media', Number(row.id), row.r2_key, ctx.query, row.width === null ? null : Number(row.width)) : row.r2_key;
+  // `?v=` the file's current version: cached for good (a stale version gets the short cache).
+  const immutable = ctx.query.get('v') === mediaVersion(String(row.r2_key));
+  return servePublic(ctx.request, storageOf(ctx), key, { cache: immutable ? PUBLIC_MEDIA_IMMUTABLE : PUBLIC_MEDIA_CACHE });
+}

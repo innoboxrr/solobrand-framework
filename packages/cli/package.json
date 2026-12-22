@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/cli",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "The sb command line.",
   "license": "MIT",
   "type": "module",
@@ -33,13 +33,13 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/core": "0.2.10",
-    "@solobrand/db": "0.2.10",
-    "@solobrand/generator": "0.2.10",
+    "@solobrand/core": "0.2.11",
+    "@solobrand/db": "0.2.11",
+    "@solobrand/generator": "0.2.11",
     "cross-spawn": "^7.0.6",
     "esbuild": "^0.28.2",
     "vite": "^7.3.8",
-    "@solobrand/plugins": "0.2.10"
+    "@solobrand/plugins": "0.2.11"
   },
   "repository": {
     "type": "git",
@@ -76,7 +76,8 @@
       "0.2.5": "./codemods/0.2.5-door-b-switch.mjs",
       "0.2.6": "./codemods/0.2.6-assistant-automations.mjs",
       "0.2.7": "./codemods/0.2.7-app-routes.mjs",
-      "0.2.9": "./codemods/0.2.9-storage.mjs"
+      "0.2.9": "./codemods/0.2.9-storage.mjs",
+      "0.2.11": "./codemods/0.2.9-storage.mjs"
     }
   }
 }

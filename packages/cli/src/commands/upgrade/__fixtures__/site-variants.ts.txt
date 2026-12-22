@@ -1,0 +1,67 @@
+/**
+ * Size variants of public images: the app's photos (`owner = 'foto'`) and the site media (table `image_variants`, R2 `FILES`).
+ *
+ *   - The panel uploads them after the original: `POST /api/fotos/:id/variantes?w=960` and
+ *     `POST /api/site/media/:id/variants?w=960`, the raw image as the body (same types and checks
+ *     as the original; the key is ours).
+ *   - The demo import downloads them from the source with its `w=` parameter.
+ *   - Public URLs take `?w=` and serve the nearest variant (shared/media/images.ts pickVariant).
+ */
+import { AppError } from '@solobrand/core';
+import type { Database } from '@solobrand/db';
+import type { Storage } from '@solobrand/storage';
+import { isImageWidth, parseWidth, pickVariant, type Variant } from '../../../shared/media/images.js';
+
+export type VariantOwner = 'foto' | 'media';
+
+export interface VariantRow {
+  readonly [k: string]: unknown;
+  readonly width: number;
+  readonly r2_key: string;
+}
+
+export async function variantsOf(db: Database, owner: VariantOwner, ownerId: number): Promise<VariantRow[]> {
+  return db.select<VariantRow>('select width, r2_key from image_variants where owner = ? and owner_id = ? order by width asc', [owner, ownerId]);
+}
+
+/** The R2 key to serve for `?w=` (null: the original). */
+export async function variantKeyFor(db: Database, owner: VariantOwner, ownerId: number, original: string, query: URLSearchParams, originalWidth: number | null = null): Promise<string> {
+  const requested = parseWidth(query.get('w'));
+  if (requested === null) return original;
+  const rows = await variantsOf(db, owner, ownerId);
+  const list: Variant<string>[] = rows.map((r) => ({ width: Number(r.width), key: r.r2_key }));
+  return pickVariant(list, original, requested, originalWidth);
+}
+
+/** `?w=` of an upload: one of IMAGE_WIDTHS, else a 422. */
+export function variantWidth(query: URLSearchParams): number {
+  const w = parseWidth(query.get('w'));
+  if (w === null || !isImageWidth(w)) throw new AppError('validation_failed', 'app.photos.bad_width', { errors: { w: ['app.photos.bad_width'] } });
+  return w;
+}
+
+export function variantKey(owner: VariantOwner, ownerId: number, width: number, contentType: string): string {
+  const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : contentType === 'image/avif' ? 'avif' : 'jpg';
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const rand = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `variants/${owner}/${ownerId}/${width}-${rand}.${ext}`;
+}
+
+/** Records a stored variant; a previous one of the same width is replaced (its object deleted). */
+export async function saveVariant(db: Database, storage: Storage, owner: VariantOwner, ownerId: number, width: number, stored: { key: string; contentType: string; size: number }, at: string): Promise<void> {
+  const old = await db.first<{ r2_key: string }>('select r2_key from image_variants where owner = ? and owner_id = ? and width = ? limit 1', [owner, ownerId, width]);
+  await db.execute(
+    'insert into image_variants (owner, owner_id, width, r2_key, content_type, size, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict(owner, owner_id, width) do update set r2_key = excluded.r2_key, content_type = excluded.content_type, size = excluded.size, updated_at = excluded.updated_at',
+    [owner, ownerId, width, stored.key, stored.contentType, stored.size, at, at],
+  );
+  if (old !== null && old.r2_key !== stored.key) await storage.delete(old.r2_key).catch(() => undefined);
+}
+
+/** Deletes every variant of these owners (rows and R2 objects, best effort on R2). */
+export async function deleteVariants(db: Database, storage: Storage, owner: VariantOwner, ownerIds: readonly number[]): Promise<void> {
+  if (ownerIds.length === 0) return;
+  const marks = ownerIds.map(() => '?').join(', ');
+  const rows = await db.select<{ r2_key: string }>(`select r2_key from image_variants where owner = ? and owner_id in (${marks})`, [owner, ...ownerIds]);
+  await db.execute(`delete from image_variants where owner = ? and owner_id in (${marks})`, [owner, ...ownerIds]);
+  await Promise.all(rows.map((r) => storage.delete(r.r2_key).catch(() => undefined)));
+}
