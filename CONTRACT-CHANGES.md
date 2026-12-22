@@ -670,6 +670,18 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **Compatibilidad**: aditivo salvo el cambio de A1. Con la puerta B ya encendida para clientes, los compradores pueden
   conectarse en cuanto una acción suya declare un `scope`.
 
+### F2.1b · La puerta B habla MCP 2026-07-28 y las versiones anteriores (P26-22-F2, sin publicar) — A6
+
+- **Qué**: `/mcp` atiende las dos épocas del protocolo, petición por petición. Con `_meta` moderno (o la cabecera
+  `MCP-Protocol-Version: 2026-07-28`): `server/discover`, `tools/list` y `tools/call`, con `resultType`, `serverInfo` y
+  `ttlMs`/`cacheScope: private` en la lista; las cabeceras que no coinciden con el cuerpo dan 400 (`-32020`) y no corren
+  nada; una versión desconocida, 400 (`-32022`) con las que habla. Sin él, todo como antes (`initialize`, `ping`…).
+- `MCP_PROTOCOL_VERSIONS` sigue siendo la lista de las que abren con `initialize`; se suman `MCP_MODERN_VERSION`,
+  `MCP_SUPPORTED_VERSIONS` y `MCP_TOOLS_TTL_MS`.
+- **Compatibilidad**: aditivo. Único cambio para un cliente viejo: una `MCP-Protocol-Version` desconocida sigue siendo 400,
+  ahora con código `-32022` y la lista de versiones (antes `-32600`).
+- **Dependencia de desarrollo**: `@modelcontextprotocol/client` (el cliente oficial v2), sólo para probar contra él.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

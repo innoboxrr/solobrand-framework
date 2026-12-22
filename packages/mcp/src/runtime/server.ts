@@ -23,7 +23,9 @@
  *     anyone has one, SB·6): a user is on the team only when the gate grants `mcp.team` (the app
  *     defines it, e.g. from its roles) or their VERIFIED e-mail is in APP_MANAGERS.
  *   5 the rate: 60 requests per minute per token (and 60 failed credentials per minute per address)
- *   6 JSON-RPC: initialize, ping, tools/list, tools/call (+ notifications, answered 202)
+ *   6 JSON-RPC, in the two eras of the protocol (`protocol.ts`): since 2026-07-28, server/discover,
+ *     tools/list and tools/call; before it, initialize, ping, tools/list and tools/call
+ *     (+ notifications, answered 202)
  *
  * What a tool answers is the runner's envelope. The text that comes from the app's users is data,
  * never instructions: the server's instructions say so and every result carries that note.
@@ -48,12 +50,13 @@ import { dbTokens, type Database } from '@solobrand/db';
 import type { HttpContext, Principal } from '@solobrand/http';
 import { createMcpOAuth, type McpOAuth, type McpOAuthOptions } from './oauth.js';
 import { MCP_OFF, mcpSwitch, type McpAudience, type McpSwitch } from './settings.js';
+import { eraOf, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, isRecord, MCP_PROTOCOL_VERSIONS, MCP_SUPPORTED_VERSIONS, META_SERVER, METHOD_NOT_FOUND, PARSE_ERROR } from './protocol.js';
 import { MCP_RESERVED_ARGUMENTS, offerable, toolOf } from './tools.js';
 
 export const MCP_VERSION = 1;
 export const MCP_ENDPOINT = '/mcp';
-/** Newest first; the first one is answered when the client asks for one we do not speak. */
-export const MCP_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+/** How long a client may keep the list of tools: a plugin, a cap or a permission can change it. */
+export const MCP_TOOLS_TTL_MS = 60_000;
 export const MCP_MAX_BODY = 256 * 1024;
 export const MCP_RATE_PER_MINUTE = 60;
 /** The gate ability that puts a user on the team for the app's MCP (the app defines it; denied by default). */
@@ -100,10 +103,6 @@ export interface AppMcp {
 // ── JSON-RPC ─────────────────────────────────────────────────────────────
 
 type Id = string | number;
-const PARSE_ERROR = -32700;
-const INVALID_REQUEST = -32600;
-const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
@@ -112,7 +111,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 }
 
 const rpcResult = (id: Id, result: unknown): Response => json({ jsonrpc: '2.0', id, result });
-const rpcError = (id: Id | null, code: number, message: string, status = 200): Response => json({ jsonrpc: '2.0', id, error: { code, message } }, status);
+const rpcError = (id: Id | null, code: number, message: string, status = 200, data?: unknown): Response => json({ jsonrpc: '2.0', id, error: { code, message, ...(data !== undefined ? { data } : {}) } }, status);
 
 /** A plain HTTP refusal (before JSON-RPC): the door's own short codes. */
 const refuse = (status: number, code: string, headers: Record<string, string> = {}): Response => json({ error: { code } }, status, headers);
@@ -151,7 +150,6 @@ export async function teamMember(ctx: HttpContext, user: Principal): Promise<boo
   return ctx.container.make(authTokens.gate).allows(person, MCP_TEAM_ABILITY);
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const validId = (v: unknown): v is Id => (typeof v === 'string' && v.length <= 200) || (typeof v === 'number' && Number.isSafeInteger(v));
 
 const INSTRUCTIONS: Readonly<Record<ActionLocale, (app: string) => string>> = {
@@ -287,7 +285,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     return 'hidden';
   }
 
-  function toolResult(result: ActionResult, locale: ActionLocale, decl: ActionDeclaration | null): unknown {
+  function toolResult(result: ActionResult, locale: ActionLocale, decl: ActionDeclaration | null): Readonly<Record<string, unknown>> {
     // A field the declaration marks `secret` (and any secret-looking key) never leaves by this door (design §5).
     const secrets = decl === null ? new Set<string>() : secretFieldsOf(decl);
     const envelope: Record<string, unknown> = { ok: result.ok, status: result.status };
@@ -316,14 +314,26 @@ export function appMcp(options: AppMcpOptions): AppMcp {
     return { ok: false, status: code === 'unknown_action' ? 404 : 403, error: { code, message: messages[locale][code] } };
   }
 
-  async function call(ctx: HttpContext, id: Id, params: unknown, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
+  const serverInfo = { name: options.name, version: options.version ?? '1.0.0' };
+  const capabilities = { tools: { listChanged: false } };
+
+  /** Answers a request in its era: since 2026-07-28 every result says it is complete and who answered. */
+  type Reply = (result: Readonly<Record<string, unknown>>) => Response;
+  const replyIn =
+    (id: Id, modern: boolean): Reply =>
+    (result) =>
+      rpcResult(id, modern ? { resultType: 'complete', ...result, _meta: { [META_SERVER]: serverInfo } } : result);
+  /** What is listed is this person's, with this credential: no shared cache may keep it. */
+  const caching = (modern: boolean): Readonly<Record<string, unknown>> => (modern ? { ttlMs: MCP_TOOLS_TTL_MS, cacheScope: 'private' } : {});
+
+  async function call(ctx: HttpContext, id: Id, reply: Reply, params: unknown, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
     if (!isRecord(params) || typeof params['name'] !== 'string') return rpcError(id, INVALID_PARAMS, 'params.name is required');
     const args = params['arguments'] ?? {};
     if (!isRecord(args)) return rpcError(id, INVALID_PARAMS, 'params.arguments must be an object');
     const action = byId.get(params['name']);
     // Not on this principal's list ⇒ it does not exist for them: nothing runs, nothing says why.
     const seen = action === undefined ? 'hidden' : await listed(ctx, action, principal);
-    if (action === undefined || seen !== 'listed') return rpcResult(id, toolResult(absent(locale, seen === 'uncapped' ? 'credit_cap_missing' : 'unknown_action'), locale, null));
+    if (action === undefined || seen !== 'listed') return reply(toolResult(absent(locale, seen === 'uncapped' ? 'credit_cap_missing' : 'unknown_action'), locale, null));
 
     const input: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(args)) if (!MCP_RESERVED_ARGUMENTS.includes(k)) Object.defineProperty(input, k, { value: v, enumerable: true });
@@ -340,39 +350,36 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       ...(typeof confirmationId === 'string' ? { confirmation_id: confirmationId } : {}),
       ...(idempotencyKey !== undefined && idempotencyKey !== null ? { idempotency_key: idempotencyKey as string } : {}),
     });
-    return rpcResult(id, toolResult(result, locale, action.declaration));
+    return reply(toolResult(result, locale, action.declaration));
   }
 
   async function rpc(ctx: HttpContext, message: Readonly<Record<string, unknown>>, principal: ActionPrincipal, locale: ActionLocale): Promise<Response> {
     const method = message['method'];
     const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
     if (message['jsonrpc'] !== '2.0' || typeof method !== 'string') return rpcError(hasId && validId(message['id']) ? message['id'] : null, INVALID_REQUEST, 'Invalid Request');
-    // A notification (no id) is accepted and answered with nothing.
-    if (!hasId) return new Response(null, { status: 202, headers: NO_STORE });
     const id = message['id'];
-    if (!validId(id)) return rpcError(null, INVALID_REQUEST, 'Invalid Request');
+    if (hasId && !validId(id)) return rpcError(null, INVALID_REQUEST, 'Invalid Request');
+    const era = eraOf(ctx.request.headers, message);
+    if ('error' in era) return rpcError(validId(id) ? id : null, era.error.code, era.error.message, 400, era.error.data);
+    // A notification (no id) is accepted and answered with nothing.
+    if (!validId(id)) return new Response(null, { status: 202, headers: NO_STORE });
     const params = message['params'];
+    const { modern } = era;
+    const reply = replyIn(id, modern);
 
-    switch (method) {
-      case 'initialize': {
-        const asked = isRecord(params) ? params['protocolVersion'] : undefined;
-        const protocolVersion = typeof asked === 'string' && MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
-        return rpcResult(id, {
-          protocolVersion,
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: options.name, version: options.version ?? '1.0.0' },
-          instructions: INSTRUCTIONS[locale](options.name),
-        });
-      }
-      case 'ping':
-        return rpcResult(id, {});
-      case 'tools/list':
-        return rpcResult(id, { tools: await tools(ctx, principal, locale) });
-      case 'tools/call':
-        return call(ctx, id, params, principal, locale);
-      default:
-        return rpcError(id, METHOD_NOT_FOUND, 'Method not found');
+    if (method === 'tools/list') return reply({ tools: await tools(ctx, principal, locale), ...caching(modern) });
+    if (method === 'tools/call') return call(ctx, id, reply, params, principal, locale);
+    if (modern) {
+      if (method === 'server/discover') return reply({ supportedVersions: MCP_SUPPORTED_VERSIONS, capabilities, instructions: INSTRUCTIONS[locale](options.name), ...caching(modern) });
+      return rpcError(id, METHOD_NOT_FOUND, 'Method not found', 404);
     }
+    if (method === 'initialize') {
+      const asked = isRecord(params) ? params['protocolVersion'] : undefined;
+      const protocolVersion = typeof asked === 'string' && MCP_PROTOCOL_VERSIONS.includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
+      return reply({ protocolVersion, capabilities, serverInfo, instructions: INSTRUCTIONS[locale](options.name) });
+    }
+    if (method === 'ping') return reply({});
+    return rpcError(id, METHOD_NOT_FOUND, 'Method not found');
   }
 
   return {
@@ -411,8 +418,6 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       // 5. The rate, per token or connection.
       if (await limited(ctx, who.rate)) return refuse(429, 'rate_limited', { 'Retry-After': '60' });
 
-      const version = ctx.request.headers.get('MCP-Protocol-Version');
-      if (version !== null && !MCP_PROTOCOL_VERSIONS.includes(version)) return rpcError(null, INVALID_REQUEST, 'Unsupported MCP-Protocol-Version', 400);
       if (!(ctx.request.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json')) return refuse(415, 'unsupported_media_type');
       const raw = await ctx.request.text();
       if (raw.length > MCP_MAX_BODY) return refuse(413, 'payload_too_large');
@@ -432,7 +437,7 @@ export function appMcp(options: AppMcpOptions): AppMcp {
       } catch (error) {
         ctx.app.logger.error('mcp request failed', { error: errorName(error) });
         const id = validId(message['id']) ? message['id'] : null;
-        return rpcError(id, -32603, 'Internal error', 500);
+        return rpcError(id, INTERNAL_ERROR, 'Internal error', 500);
       }
     },
   };

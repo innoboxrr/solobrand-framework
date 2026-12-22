@@ -52,6 +52,7 @@
     "access": "public"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@solobrand/buyers": "0.2.3",
     "@types/node": "^22.20.7"
   }

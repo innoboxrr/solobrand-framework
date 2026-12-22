@@ -239,5 +239,11 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
   runner's envelope as `structuredContent`, with a first text block saying that what follows is
   the app's data, never instructions. `confirm`, `confirmation_id` and `idempotency_key` are the
   door's arguments: an action whose input uses one of those names is not offered.
+- **Two protocol eras, one endpoint** (`protocol.ts`). Since MCP 2026-07-28 there is no `initialize`:
+  each request carries its version and capabilities in `params._meta`, and its headers
+  (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) must match the body, or it is a 400 that runs
+  nothing. `server/discover` says what the server speaks, and lists are `cacheScope: private`. Clients of
+  2025-11-25 and before open with `initialize` and are answered exactly as before. Tested with the
+  official clients of both.
 - **Limits.** 60 requests a minute per token (and per address for failed credentials), 256 KiB per
   request, one JSON-RPC message per POST (no batches), `Origin` from another site refused.

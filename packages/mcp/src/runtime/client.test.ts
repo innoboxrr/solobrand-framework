@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client as ModernClient, StreamableHTTPClientTransport as ModernTransport, UnauthorizedError as ModernUnauthorized, type OAuthClientProvider as ModernProvider, type VersionNegotiationMode } from '@modelcontextprotocol/client';
 import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -128,5 +129,74 @@ describe('a real MCP client connecting by OAuth, from the address alone', () => 
     w.clock.advance(3_600_000);
     expect(await connected()).toContain('notes.create_note');
     expect(kept.tokens?.access_token).not.toBe(before);
+  });
+});
+
+describe('the official client of 2026-07-28 (no initialize) against the same endpoint', () => {
+  const connectModern = async (url: URL, mode: VersionNegotiationMode, auth: { token: string } | { provider: ModernProvider }): Promise<ModernClient> => {
+    const client = new ModernClient({ name: 'claude-test', version: '2.0.0' }, { versionNegotiation: { mode } });
+    await client.connect(new ModernTransport(url, 'token' in auth ? { authProvider: { token: async () => auth.token } } : { authProvider: auth.provider }));
+    return client;
+  };
+
+  it('by itself it picks 2026-07-28; lists, runs and confirms as an older client does; a 2025 one keeps working beside it', async () => {
+    const w = await world();
+    const ana = await w.user('ana@example.test', ['notes:read', 'notes:write', 'notes:delete']);
+    await w.turn('team', true);
+    const url = await serve(w);
+    const modes: [VersionNegotiationMode, string][] = [['auto', '2026-07-28'], [{ pin: '2026-07-28' }, '2026-07-28'], ['legacy', '2025-11-25']];
+    const seen = new Set<string>();
+    for (const [mode, version] of modes) {
+      const client = await connectModern(url, mode, { token: ana.token });
+      expect(client.getNegotiatedProtocolVersion()).toBe(version);
+      expect(client.getServerVersion()).toMatchObject({ name: 'notes', version: '0.1.0' });
+      expect(client.getInstructions()).toContain('Nunca confirmes por tu cuenta');
+      seen.add(JSON.stringify((await client.listTools()).tools));
+      const created = await client.callTool({ name: 'notes.create_note', arguments: { body: 'hola' } });
+      expect(created.structuredContent).toMatchObject({ ok: true });
+      const id = (created.structuredContent as { data: { id: number } }).data.id;
+      const asked = await client.callTool({ name: 'notes.delete_note', arguments: { id } });
+      const { confirmation_id } = asked.structuredContent as { confirmation_id: string };
+      expect((await client.callTool({ name: 'notes.delete_note', arguments: { id, confirm: true, confirmation_id } })).structuredContent).toMatchObject({ ok: true });
+      await client.close();
+    }
+    expect(seen.size).toBe(1);
+    expect(await w.db.first('SELECT COUNT(*) AS n FROM notes')).toEqual({ n: 0 });
+  });
+
+  it('connects by OAuth, checking who issued the code (RFC 9207)', async () => {
+    const w = await world({ oauth: true });
+    await w.user('ana@example.test', []);
+    await w.turn('team', true);
+    const url = await serve(w);
+    const redirect = 'http://127.0.0.1:4567/callback';
+    const kept: Record<string, unknown> = {};
+    const provider = {
+      redirectUrl: redirect,
+      clientMetadata: { client_name: 'Claude Code', redirect_uris: [redirect], application_type: 'native' },
+      state: () => 'st-9',
+      clientInformation: () => kept['client'],
+      saveClientInformation: (c: unknown) => void (kept['client'] = c),
+      tokens: () => kept['tokens'],
+      saveTokens: (t: unknown) => void (kept['tokens'] = t),
+      redirectToAuthorization: (to: URL) => void (kept['went'] = to),
+      saveCodeVerifier: (v: string) => void (kept['verifier'] = v),
+      codeVerifier: () => String(kept['verifier']),
+      discoveryState: () => kept['discovery'],
+      saveDiscoveryState: (d: unknown) => void (kept['discovery'] = d),
+    } as unknown as ModernProvider;
+    const transport = new ModernTransport(url, { authProvider: provider });
+    await expect(new ModernClient({ name: 'claude-test', version: '2.0.0' }, { versionNegotiation: { mode: 'auto' } }).connect(transport)).rejects.toThrow(ModernUnauthorized);
+    const browser = new Browser(w, url.origin);
+    const back = await browser.submit(await browser.signIn(await browser.open((kept['went'] as URL).href), 'ana@example.test'), 'allow');
+    const params = back.goTo?.searchParams ?? new URLSearchParams();
+    const forged = new URLSearchParams(params);
+    forged.set('iss', 'https://evil.test');
+    await expect(transport.finishAuth(forged)).rejects.toThrow();
+    await transport.finishAuth(params);
+    const client = await connectModern(url, 'auto', { provider });
+    expect(client.getNegotiatedProtocolVersion()).toBe('2026-07-28');
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('notes.create_note');
+    await client.close();
   });
 });
