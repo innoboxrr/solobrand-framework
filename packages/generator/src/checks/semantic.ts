@@ -180,16 +180,7 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
       }
       // M8: every route that writes is the adapter of a declared action (the CRUD's generated
       // requests through `resource` are), exempt on purpose in app.json, or in the baseline.
-      if (all && WRITE_VERBS.has(method) && node.arguments.length >= 2) {
-        const first = node.arguments[0] as ts.Expression;
-        // A path the check cannot read is never exempt (SB·6b): it could be anything.
-        if (!t.isStringLiteral(first) && !t.isNoSubstitutionTemplateLiteral(first)) dynamic(node, method);
-        else {
-          const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
-          writesSeen.add(route);
-          if (!isActionAdapter(t, node.arguments[1], imports) && !writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
-        }
-      }
+      if (all) lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports }, node, method);
       if (all && method === 'resource') {
         const name = node.arguments[0];
         const model = name !== undefined && t.isStringLiteralLike(name) ? models.find((m) => m.resource === name.text) : undefined;
@@ -213,6 +204,66 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
       const key = node.expression.argumentExpression;
       const verb = t.isStringLiteralLike(key) ? key.text : '?';
       if (verb === '?' || VERBS.has(verb) || verb === 'resource') dynamic(node, verb);
+    }
+    t.forEachChild(node, visit);
+  };
+  visit(source);
+}
+
+type WriteLock = Pick<Judge, 't' | 'path' | 'source' | 'report' | 'writesAllowed' | 'writesSeen'> & { readonly imports: ReturnType<typeof importsOf> };
+
+/** M8, one route: `r.post('/x', h)` is an action adapter, exempt, or baselined; a path it cannot read never is. */
+function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports }: WriteLock, node: ts.CallExpression, method: string): void {
+  if (!WRITE_VERBS.has(method) || node.arguments.length < 2) return;
+  const first = node.arguments[0] as ts.Expression;
+  // A path the check cannot read is never exempt (SB·6b): it could be anything.
+  if (!t.isStringLiteral(first) && !t.isNoSubstitutionTemplateLiteral(first)) {
+    report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method: method.toUpperCase() }, lineOf(source, node)));
+    return;
+  }
+  const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
+  writesSeen.add(route);
+  if (!isActionAdapter(t, node.arguments[1], imports) && !writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
+}
+
+/**
+ * The write lock over a plugin's server code (`plugins/<id>/app/**`): the routes its entry registers
+ * in `routes` / `publicRoutes`, the same ones the contract test mounts with `registerPluginRoutes`,
+ * so the baseline `sb upgrade` writes holds them too. Only inside those two functions (the rest of a
+ * plugin's code has `storage.put(key, …)` and the like, which are no routes) and only the lock: the
+ * app/routes checks of app.json models do not apply to a plugin. `routes: someFunction` cannot be
+ * read here and is refused like a computed path. A plugin action with a `route` in plugin.json is
+ * mounted by the framework and never appears here.
+ */
+function checkPluginRoutes({ t, path, source, report, writesAllowed, writesSeen }: Judge): void {
+  const imports = importsOf(t, source);
+  const lock: WriteLock = { t, path, source, report, writesAllowed, writesSeen, imports };
+  const unreadable = (node: ts.Node, method: string): void =>
+    report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method }, lineOf(source, node)));
+  const inRoutes = (node: ts.Node): void => {
+    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) lockWrite(lock, node, node.expression.name.text);
+    else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
+      // `r['post'](…)` or `r[verb](…)`: a route the check cannot name is refused.
+      const key = node.expression.argumentExpression;
+      const verb = t.isStringLiteralLike(key) ? key.text : '?';
+      if (verb === '?' || WRITE_VERBS.has(verb)) unreadable(node, verb.toUpperCase());
+    }
+    t.forEachChild(node, inRoutes);
+  };
+  const visit = (node: ts.Node): void => {
+    if (t.isPropertyAssignment(node) && (t.isIdentifier(node.name) || t.isStringLiteralLike(node.name)) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
+      if (t.isArrowFunction(node.initializer) || t.isFunctionExpression(node.initializer)) inRoutes(node.initializer);
+      // A function named elsewhere cannot be read here; a list or an object under that name is no entry.
+      else if (t.isIdentifier(node.initializer) || t.isPropertyAccessExpression(node.initializer) || t.isCallExpression(node.initializer)) unreadable(node, node.name.text);
+      return;
+    }
+    if (t.isMethodDeclaration(node) && t.isIdentifier(node.name) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
+      inRoutes(node);
+      return;
+    }
+    if (t.isShorthandPropertyAssignment(node) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
+      unreadable(node, node.name.text);
+      return;
     }
     t.forEachChild(node, visit);
   };
@@ -432,6 +483,15 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       const strict = strictAll || manifest.files[path]?.kind === 'adopted';
       const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
       check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests, writesAllowed, writesSeen });
+    }
+  }
+  // Plugins' server code, under --strict only (the push check): the write lock alone.
+  if (strictAll) {
+    for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\/.+\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
+      const text = await fs.read(joinPath(root, path));
+      if (text === null) continue;
+      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
+      checkPluginRoutes({ t, path, source, models, report: (f) => out.push(f), all: true, publicRoutes, publicRequests, writesAllowed, writesSeen });
     }
   }
   // A baseline entry whose route is gone would reopen that route for a new handler: say so.

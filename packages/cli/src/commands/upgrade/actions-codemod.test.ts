@@ -47,6 +47,30 @@ describe('codemod 0.2.0: actions', () => {
     expect(logs.some((l) => l.includes('app/routes/api.ts') && l.includes('not baselined'))).toBe(true);
   });
 
+  it('the baseline also holds the write routes a plugin registers (what the contract test mounts), and nothing else of its code', async () => {
+    const plugin = `export default {
+  routes: (router: any) => {
+    router.group({ prefix: '/api/buyer/orders' }, (r: any) => {
+      r.get('/', list);
+      r.post('/', placeOrder);
+      r.post('/:id/pay', payOrder);
+    });
+  },
+};
+export async function upload(ctx: any, name: string): Promise<void> {
+  await storageOf(ctx).put('pdf/' + name, bytes, {});
+}
+`;
+    const { read, logs } = await upgrade({ 'package.json': PKG, 'src/worker.ts': OLD_WORKER, 'app.json': APP_JSON, 'plugins/acme.orders/app/index.ts': plugin });
+    expect(JSON.parse(read('.solobrand/actions-baseline.json') ?? '{}')).toEqual({ version: 1, routes: ['POST /api/buyer/orders', 'POST /api/buyer/orders/:id/pay'] });
+    expect(logs.some((l) => l.includes('not baselined'))).toBe(false);
+  });
+
+  it('is registered again under 0.2.1, so an app the 0.2.0 run failed on gets it (same module, idempotent)', () => {
+    const codemods = (JSON.parse(readFileSync(join(CLI, 'package.json'), 'utf8')) as { solobrand: { codemods: Record<string, string> } }).solobrand.codemods;
+    expect(codemods['0.2.1']).toBe(codemods['0.2.0']);
+  });
+
   it('never touches an existing baseline (it only shrinks), and twice changes nothing', async () => {
     const first = await upgrade({ 'package.json': PKG, 'src/worker.ts': OLD_WORKER, 'app.json': APP_JSON, 'app/routes/api.ts': HAND_ROUTES, '.solobrand/actions-baseline.json': '{ "version": 1, "routes": [] }\n' });
     expect(first.read('.solobrand/actions-baseline.json')).toBe('{ "version": 1, "routes": [] }\n');

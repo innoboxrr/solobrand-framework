@@ -11,7 +11,14 @@
  *   4. app/providers/AuthServiceProvider.ts: `team.manage` asks for a VERIFIED e-mail (SB·6b): with
  *      open registration, someone could register a manager's e-mail first and manage the app.
  * The app's own MCP (door B) is not switched on: that stays its owner's decision.
+ *
+ * Registered again under 0.2.1 (same module, idempotent): `sb upgrade` 0.1.x → 0.2.0 failed here
+ * (the old sb's cached generator), leaving apps on 0.2.0 without it; 0.2.0 → 0.2.1 runs it then.
  */
+import { spawnSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 export const description = 'actions: @solobrand/actions, the daily purge of its tables, and the baseline of write routes that are not actions yet';
 
 const BASELINE = '.solobrand/actions-baseline.json';
@@ -20,6 +27,47 @@ const PRUNE_AUTH = '      jobs.push(pruneAuth(app));\n';
 const PRUNE_ACTIONS = '      jobs.push(pruneActions(app));\n';
 const TEAM_MANAGE = "gate.define('team.manage', (user) => user.via === 'session' && managers.has(user.email.toLowerCase()));";
 const TEAM_MANAGE_VERIFIED = "gate.define('team.manage', (user) => user.via === 'session' && user.emailVerifiedAt !== null && managers.has(user.email.toLowerCase()));";
+
+/**
+ * The baseline, computed by the generator this upgrade just installed, in a fresh Node process.
+ * `sb upgrade` runs its codemods inside the sb that started it (the OLD one), whose
+ * `@solobrand/generator` is already loaded and cached: an `import()` here would get the old module
+ * (0.1.x has no `actionsBaselineFor`). The child resolves the same package from this file's
+ * folder, from disk, and only reads what it is given on stdin (the app's files never leave memory).
+ * @param {{ spec: string | null, manifest: string | null, files: Record<string, string> }} input
+ * @returns {{ ok: false } | { ok: true, routes: string[], dynamic: { path: string, line?: number, message: string }[] }}
+ */
+export function baselineInFreshProcess(input) {
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD], {
+    cwd: dirname(fileURLToPath(import.meta.url)),
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0) throw new Error(`the baseline could not be computed: ${(r.stderr || r.error?.message || '').trim().split('\n').slice(-3).join(' ')}`);
+  return JSON.parse(r.stdout);
+}
+
+const CHILD = `
+const { actionsBaselineFor, parseManifest, parseSpec } = await import('@solobrand/generator');
+let text = '';
+for await (const chunk of process.stdin) text += chunk;
+const input = JSON.parse(text);
+const parsed = input.spec === null ? null : parseSpec(input.spec);
+if (parsed === null || !parsed.ok) {
+  process.stdout.write(JSON.stringify({ ok: false }));
+} else {
+  const manifest = parseManifest(input.manifest) ?? { version: 1, framework: '0', spec: '', files: {} };
+  const paths = Object.keys(input.files);
+  const fs = {
+    read: async (path) => (Object.prototype.hasOwnProperty.call(input.files, path) ? input.files[path] : null),
+    write: async () => undefined,
+    list: async (dir) => paths.filter((p) => p.startsWith(dir + '/')),
+  };
+  const { routes, dynamic } = await actionsBaselineFor(fs, '', parsed.value, manifest);
+  process.stdout.write(JSON.stringify({ ok: true, routes, dynamic: dynamic.map((f) => ({ path: f.path, line: f.line, message: f.message })) }));
+}
+`;
 
 /** AuthServiceProvider.ts with team.manage for verified e-mails only, or null (done, or not the shape sb new wrote). */
 export function requireVerifiedManagers(source) {
@@ -85,21 +133,15 @@ export default async function (api) {
     api.log(`${BASELINE}: already there (it only shrinks), left alone`);
     return;
   }
-  const { actionsBaselineFor, parseManifest, parseSpec } = await import('@solobrand/generator');
   const specText = await readOrNull(api, 'app.json');
-  const parsed = specText === null ? null : parseSpec(specText);
-  if (parsed === null || !parsed.ok) {
+  const files = {};
+  for (const path of await api.files((p) => /^app\/.+\.tsx?$/.test(p) || /^plugins\/[^/]+\/app\/.+\.tsx?$/.test(p))) files[path] = await api.read(path);
+  const result = baselineInFreshProcess({ spec: specText, manifest: await readOrNull(api, '.solobrand/manifest.json'), files });
+  if (!result.ok) {
     api.log('app.json: missing or invalid; the baseline is written by the next `sb upgrade` once app.json is valid');
     return;
   }
-  const manifest = parseManifest(await readOrNull(api, '.solobrand/manifest.json')) ?? { version: 1, framework: '0', spec: '', files: {} };
-  const files = await api.files((p) => /^app\/.+\.tsx?$/.test(p));
-  const fs = {
-    read: (path) => readOrNull(api, path),
-    write: async () => undefined,
-    list: async (dir) => files.filter((p) => p.startsWith(`${dir}/`)),
-  };
-  const { routes, dynamic } = await actionsBaselineFor(fs, '', parsed.value, manifest);
+  const { routes, dynamic } = result;
   await api.write(BASELINE, `${JSON.stringify({ version: 1, routes }, null, 2)}\n`);
   api.log(`${BASELINE}: ${routes.length} write route(s) that are not actions yet`);
   for (const f of dynamic) api.log(`${f.path}:${f.line ?? '?'}: ${f.message} (not baselined: fix it by hand)`);
