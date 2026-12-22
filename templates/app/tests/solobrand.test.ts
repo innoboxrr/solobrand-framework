@@ -15,7 +15,7 @@ describe('the doors to the app’s actions', () => {
     assertStatus(res, 200);
     expect(await res.json()).toEqual({
       capabilities: {
-        actions: { version: 1, endpoint: '/api/solobrand/actions', configured: false },
+        actions: { version: 1, endpoint: '/api/solobrand/actions', configured: false, call_header: true },
         mcp: { version: 1, endpoint: '/mcp', auth: ['token'] },
       },
     });

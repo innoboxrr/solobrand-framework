@@ -28,7 +28,7 @@ function app(db: Database, clock: { at: Date }, behaviour: { fail?: boolean } = 
   let runs = 0;
   const summarize = defineAction(
     'notes.summarize_notes',
-    { label: { es: 'Resumir', en: 'Summarize' }, kind: 'read', who: { scope: 'notes:read', buyer: true }, risk: 'safe', undone_by: 'nothing', credits: 'metered', services: ['ai.summarize'] },
+    { label: { es: 'Resumir', en: 'Summarize' }, kind: 'read', who: { user: true, scope: 'notes:read', buyer: true }, risk: 'safe', undone_by: 'nothing', credits: 'metered', services: ['ai.summarize'] },
     {
       handle: async () => {
         runs++;
