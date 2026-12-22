@@ -1,5 +1,35 @@
 # @solobrand/generator
 
+## 0.2.0
+
+### Minor Changes
+
+- c724985: `app.json` → `actions` (M6): declare what the app does that is not CRUD — `"bookings.confirm_booking": { label, record, input, output, who, risk, undone_by, route?, events? }` — and `sb generate` writes its class (`app/actions/bookings/ConfirmBookingAction.ts`: the contract and the owner-filtered `load` are generated, the code goes in the `bookings.confirm_booking.handle` hueco), registers it in `app/actions.generated.ts` and, with a `route`, its screen route (`screenAction`, session only). The spec refuses declarations that name a missing model, owner column, token scope or action. `@solobrand/actions` adds `screenAction`, `actionResponse`, `gateCan`, `requestRunnerOptions` and emits the declared CRM event after a successful run.
+- 9b6c309: The contract test of every action (M7): `sb generate` writes `tests/actions.contract.test.ts`, which checks the catalog is whole, that every registered route that writes adapts a registered action (by identity: `adaptedAction` from `@solobrand/actions`) unless app.json exempts it or the baseline lists it — the lock at run time, which catches what the static one cannot see — and, for each action, that guests, keys without its scope, sessions on the MCP and unsigned SoloBrand calls are refused before its code runs. `@solobrand/http`'s router adds `routes()` (CONTRACT-CHANGES A3).
+- a32c178: The generated CRUD becomes declared actions (M5 of «las apps nacen con MCP»). `sb generate` now also writes `app/actions.generated.ts`: every `index`/`show`/`store`/`update`/`destroy` of app.json as an action (`bookings.list_bookings`, `bookings.create_booking`…, with its risk, undo and who), run by its own FormRequest through `formRequestAction` — the same `runFormRequest`, policy, rules, owner filter and huecos as the screen route. Nothing changes on screen: same routes, same answers. Apps need `@solobrand/actions` in their dependencies (`sb upgrade` adds it). `@solobrand/http` exports `runFormRequest`; `@solobrand/actions` adds `who.user` and handlers that validate their own input.
+- 119822d: `sb new` is born with the two doors to the app's actions (M12): `app/routes/solobrand.ts` mounts the manifest `/.well-known/solobrand.json`, SoloBrand's signed door `POST /api/solobrand/actions` (it answers 503 until SoloBrand sets the app's own `SOLOBRAND_ACTIONS_KEY`) and the app's own MCP at `/mcp`, born off (its switch lives in the app's D1, so a clone is off too). app.json declares them public and exempt from the action lock. `capabilities.mcp` no longer publishes `enabled`: an off door is not announced, SoloBrand reads the switch through the signed channel. The generated `app/actions.generated.ts` imports `formRequestAction` only when the app has CRUD.
+- 7a7ee43: The action contract test now covers plugins (the lock at run time, SB·6b): `tests/actions.contract.test.ts` joins the app's actions with every plugin's (`plugins.actions`) and registers every plugin route exactly as `pluginsProvider` mounts it (`registerPluginRoutes`, new in `@solobrand/plugins`, which the provider itself now uses), so a plugin's hand route that writes without an action fails the app's tests.
+- c533cb4: The «every route that writes is an action» lock (M8): under `sb verify --strict` (SoloBrand's push check) a `post`/`put`/`patch`/`delete` route in `app/routes` that is not an action's `screenAction(…)` (the CRUD's `resource` already is one) fails with `write_route_not_action`, unless app.json lists it in the new `actions_exempt` with its reason (a provider's webhook) or `.solobrand/actions-baseline.json` lists it (apps that predate actions; `sb upgrade` writes it, and it only shrinks). New `FindingKind` `write_route_not_action`.
+- 9d1f9ba: `sb upgrade` to 0.2.0 joins an existing app to the actions without changing what it does (codemod `0.2.0-actions`): it adds `@solobrand/actions` to package.json, makes the daily cron prune the action tables (`pruneActions`, as `sb new` now does) and writes `.solobrand/actions-baseline.json` with every route that writes and is not an action yet, so `sb verify --strict` fails only if that list grows. An existing baseline is never touched; a route whose path is computed cannot be baselined and is reported. `sb new` starts with an empty baseline. The app's own MCP is not switched on.
+
+### Patch Changes
+
+- 06b0655: `plugin.json` → `actions` (M9, CONTRACT-CHANGES A4): a plugin declares what it does as actions — who (a permission it declares), risk, undo (one of its own actions), credits (services it declares), surfaces, an optional `route` and the event it emits — and gives their code in its app entry (`defineAppPlugin({ actions: { 'orders.refund_order': pluginAction({ load, handle }) } })`); the declaration is never repeated. `definePlugins` joins both into `PluginSet.actions` and refuses missing or undeclared code. `pluginsProvider` mounts the route of each action behind `plugin:<id>`, signed-in by default, and runs it through the action runner with `screenAction` (surface `ui`; buyers through `actions.buyer`), so M7's runtime lock recognizes it. `pluginActionActive` is gate 1 for the app's runner: while a plugin is off, its actions are `unknown_action` on every surface. `sb generate` refuses a plugin action that takes the id of one of the app's. `@solobrand/actions` accepts a plugin module with `-` in `who.permission`, and `screenAction` takes who calls (`principal`, for a buyer route).
+- Updated dependencies [c724985]
+- Updated dependencies [9b6c309]
+- Updated dependencies [f7b71a6]
+- Updated dependencies [a32c178]
+- Updated dependencies [9544571]
+- Updated dependencies [145af01]
+- Updated dependencies [94c5b70]
+- Updated dependencies [7a7ee43]
+- Updated dependencies [68b3ed8]
+- Updated dependencies [06b0655]
+- Updated dependencies [9d1f9ba]
+  - @solobrand/actions@0.2.0
+  - @solobrand/plugins@0.2.0
+  - @solobrand/core@0.2.0
+
 ## 0.1.71
 
 ### Patch Changes
