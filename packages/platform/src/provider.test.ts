@@ -244,8 +244,9 @@ describe('platformProvider with SOLOBRAND_*', () => {
     expect(await run(() => Promise.reject(new Error('no such table: sb_platform_outbox')))).toEqual([0, false]);
     // It cannot tell: it looks.
     expect(await run(() => Promise.reject(new Error('internal error')))).toEqual([1, true]);
-    // Not linked to SoloBrand: nowhere to send it.
-    expect(await run(async () => ({ due: 1 }), {})).toEqual([0, false]);
+    // Not linked to SoloBrand: nowhere to send it, however due; D1 is asked only for what is old.
+    expect(await run(async () => null, {})).toEqual([0, false]);
+    expect(await run(async () => ({ due: 1 }), {})).toEqual([0, true]);
   });
 
   it('the owners are told how many events got too old: once, by mail, without failing the cron', async () => {
@@ -274,6 +275,9 @@ describe('platformProvider with SOLOBRAND_*', () => {
     // An app with its own roles says who; mail that fails, or a rule that throws, is only logged.
     expect((await run({ owners: async () => ['duena@example.test'], outboxMaxAgeDays: 30 }, {}, 402)).mails.map((m) => m.to)).toEqual(['duena@example.test']);
     expect((await run({ owners: () => Promise.reject(new Error('D1')) })).result).toMatchObject({ expired: 3 });
+    // Not linked to the CRM: the data goes too, and nobody is written to on every tick.
+    const loose = await run({}, { APP_MANAGERS: 'a@example.test', SOLOBRAND_EVENTS_URL: undefined, SOLOBRAND_EVENTS_KEY: undefined });
+    expect([loose.result.expired, loose.mails, loose.told]).toEqual([3, [], []]);
     // No limit: nothing expires.
     expect((await run({ outboxMaxAgeDays: null }, { APP_MANAGERS: 'a@example.test' })).mails).toEqual([]);
   });

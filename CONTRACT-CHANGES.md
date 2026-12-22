@@ -731,6 +731,13 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **`mcp`**: `appMcp(...).wiring` (`actions`, `name`, `member`, `runnerOptions`) para `appAssistant(doorB.wiring)`: el mismo
   equipo en los dos sitios. Aditivo.
 
+### F2.6 · El outbox no guarda datos de personas pasado el plazo (SB·6, sin publicar) — platform, generator
+
+- Al mismo plazo (`outboxMaxAgeDays`), los eventos rechazados o agotados también pierden el cuerpo; conservan tipo, id, fechas
+  y motivo. Una app sin ligar al CRM vence los suyos igual: sólo queda en el log, sin correo.
+- **Cambio de comportamiento**: lo que una app sin ligar acumuló ya no espera sin fin. Al ligarla sale lo de las últimas 72 h.
+- `sb verify` avisa (`outbox_unlimited`, no falla) cuando el plazo es `null`. `maxAgeDays` rechaza un número no finito.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los
