@@ -439,6 +439,39 @@ describe('attack: the tokens', () => {
     expect(res.status).toBe(401);
   });
 
+  it('what a branch preview issued opens nothing in production, though every id is the same in both', async () => {
+    const [preview, production] = [await door(), await door()];
+    for (const w of [preview, production]) await w.user('ana@example.test', []);
+    const theirs = await connect(preview, 'ana@example.test');
+    const hers = await connect(production, 'ana@example.test');
+    // Same person, same row numbers, even the same address: only the secret tells them apart.
+    expect(theirs.access.split('_')[1]).toBe(hers.access.split('_')[1]);
+    expect(await tools(production, theirs.access)).toBe(401);
+    expect((await refresh(production, theirs.client, theirs.refresh)).status).toBeGreaterThanOrEqual(400);
+    expect((await refresh(production, hers.client, theirs.refresh)).body['error']).toBe('invalid_grant');
+    const spare = await code(preview, 'ana@example.test', theirs.client);
+    for (const client of [theirs.client, hers.client]) expect((await exchange(production, client, spare)).status).toBeGreaterThanOrEqual(400);
+    // Nor does trying harm her: her connection lives, and so does the preview's own.
+    expect(await tools(production, hers.access)).toContain('notes.list_notes');
+    expect(await tools(preview, theirs.access)).toContain('notes.list_notes');
+  });
+
+  it('even over a copy of the database: what a connection renews is still for the address that issued it', async () => {
+    const w = await door();
+    await w.user('ana@example.test', []);
+    const c = await connect(w, 'ana@example.test');
+    const other = 'https://sbapp-9-pvbranch.example.test';
+    const at = (path: string, headers: Record<string, string>, body: string): Promise<Response> => w.fetch(new Request(`${other}${path}`, { method: 'POST', headers, body }));
+    const form = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    const renew = (over: Record<string, string>): Promise<Response> => at('/auth/oauth/token', form, new URLSearchParams({ grant_type: 'refresh_token', client_id: c.client, refresh_token: c.refresh, ...over }).toString());
+    expect(((await (await renew({ resource: `${other}/mcp` })).json()) as Json)['error']).toBe('invalid_target');
+    const renewed = (await (await renew({})).json()) as Json;
+    const access = String(renewed['access_token']);
+    expect(access).toMatch(/^sboa_/);
+    expect((await at('/mcp', { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` }, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')).status).toBe(401);
+    expect(await tools(w, access)).toContain('notes.list_notes');
+  });
+
   it('the access token lives an hour; the refresh token rotates and keeps the connection going, up to 90 days', async () => {
     const w = await door();
     await w.user('ana@example.test', []);
