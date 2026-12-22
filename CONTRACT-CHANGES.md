@@ -2,6 +2,19 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## auth + http: una llave sólo entra en rutas que piden un alcance (siguiente versión, P26-22-F2, SB·6 alto)
+
+- **Qué**: `RouteInfo` (`ctx.locals[routeKey]`) gana `middleware`, los nombres que corre la ruta (sus grupos
+  incluidos). `auth` y `verified` rechazan con 403 (`auth.tokens.route_needs_scope`) un principal `via: 'token'`
+  cuando la ruta no pide `auth:token` ni ningún `scope:<x>`. La sesión no cambia; `/mcp` y la puerta A no
+  usan `auth` con llave. El generador pone `scope:<x>` en las rutas CRUD de una acción con alcance (`scopes`), en
+  grupos aparte, y la policy lo sigue comprobando.
+- **Por qué**: con `api_tokens` encendido, una llave `business:read` leía `GET /api/team` (sb-app-9, prueba de 7.32):
+  sólo el ejecutor miraba alcances, las rutas a mano no.
+- **Compatibilidad**: rompe a quien use llaves sobre rutas `auth` a secas (nota en upgrading). Hoy ninguna app de
+  SoloBrand tiene `api_tokens` encendido. `/auth/me` deja de aceptar llaves.
+- **Quién lo necesita**: 7.32 (alcances por omisión en la plantilla y su codemod, encima de esto); SB·6.
+
 ## actions: cookies declaradas y cuerpo binario en la superficie `ui` (P26-22-P6, 7.14; diseño con sí de SB·6 a 9796e54)
 
 - **Dónde está P6**: los plugins de ecommerce nacieron en sb-app-9 y sólo ella los usa; ya son acciones y su base

@@ -1,5 +1,5 @@
 import { AppError } from '@solobrand/core';
-import { TEST_PRINCIPAL_HEADER, csrf, hasBearerToken, type HttpContext, type Middleware, type Principal } from '@solobrand/http';
+import { TEST_PRINCIPAL_HEADER, csrf, hasBearerToken, routeKey, type HttpContext, type Middleware, type Principal, type RouteInfo } from '@solobrand/http';
 import type { AuthConfig, AuthMiddleware } from '../contracts.js';
 import { applySessionCookies, clearPendingSessionCookies } from '../sessions/index.js';
 import { principalHasScope } from '../tokens/index.js';
@@ -23,9 +23,25 @@ export async function resolvePrincipal(ctx: HttpContext): Promise<Principal | nu
 
 const unauthenticated = (): AppError => new AppError('unauthenticated', 'auth.unauthenticated');
 
+/**
+ * A key (`via: 'token'`) on a route that only asks for `auth`/`verified` (P26-22-F2, SB·6): refused.
+ * A key carries scopes, and a route that names none would let ANY key in, whatever it was given for
+ * (a `business:read` key reading the team). A route that takes keys says so: `auth:token` or
+ * `scope:<x>` (a group's included). The session is untouched. Outside a routed request (no route
+ * info: a test calling the middleware alone) nothing changes.
+ */
+function refuseUnscopedKey(ctx: HttpContext, user: Principal): void {
+  if (user.via !== 'token') return;
+  const route = ctx.locals.get(routeKey) as RouteInfo | undefined;
+  if (route === undefined || !Array.isArray(route.middleware)) return;
+  if (route.middleware.some((m) => m === 'auth:token' || m.startsWith('scope:'))) return;
+  throw new AppError('forbidden', 'auth.tokens.route_needs_scope');
+}
+
 const auth: Middleware = async (ctx, next) => {
   const user = await resolvePrincipal(ctx);
   if (!user) throw unauthenticated();
+  refuseUnscopedKey(ctx, user);
   ctx.user = user;
   return next();
 };
@@ -48,6 +64,7 @@ const tokenOnly: Middleware = async (ctx, next) => {
 const verified: Middleware = async (ctx, next) => {
   const user = await resolvePrincipal(ctx);
   if (!user) throw unauthenticated();
+  refuseUnscopedKey(ctx, user);
   ctx.user = user;
   if (user.emailVerifiedAt === null) throw new AppError('forbidden', 'auth.email_not_verified');
   return next();

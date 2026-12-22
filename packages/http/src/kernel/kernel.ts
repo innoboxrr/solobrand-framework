@@ -181,7 +181,12 @@ export function createKernel(options: KernelOptions): Kernel {
     }
     ctx.params = Object.freeze({ ...match.params });
     if (match.route.maxBody !== null) ctx.useRouteBodyLimit(match.route.maxBody);
-    const info: RouteInfo = { name: match.route.name, pattern: match.route.path.pattern, method: match.route.method };
+    const info: RouteInfo = {
+      name: match.route.name,
+      pattern: match.route.path.pattern,
+      method: match.route.method,
+      middleware: match.route.steps.flatMap((step: RouteStep) => (step.kind === 'middleware' ? [step.name] : [])),
+    };
     ctx.locals.set(routeKey, info);
     const render = (error: unknown): Response => renderError(error, app, ctx.request);
     return runPipeline(kernel.chains.get(match.route) ?? [], ctx, () => runAction(match.route.action, ctx), render);

@@ -322,16 +322,23 @@ describe('authProvider through the kernel', () => {
     const { id, token } = (await w.json(created)).data as { id: number; token: string };
     expect(token.startsWith('sb_')).toBe(true);
 
-    const me = await w.send('GET', '/auth/me', { bearer: token });
-    expect(((await w.json(me)).data as { via: string }).via).toBe('token');
+    // P26-22-F2 (SB·6): a key only enters a route that asks for a scope (or `auth:token`); a plain
+    // `auth` route — the panel, /auth/me — refuses it, whatever scopes it carries.
+    expect((await w.send('GET', '/auth/me', { bearer: token })).status).toBe(403);
+    expect((await w.send('GET', '/secret', { bearer: token })).status).toBe(403);
+    expect((await w.send('POST', '/publish', { bearer: token })).status).toBe(403);
+    expect((await w.send('GET', '/auth/me', { as: 'ana' })).status).toBe(200);
     expect((await w.send('POST', '/auth/tokens', { bearer: token, body: { name: 'x', scopes: ['posts:write'] } })).status).toBe(401);
     expect((await w.send('GET', '/posts', { bearer: token })).status).toBe(403);
+    const reader = (await w.json(await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'reader', scopes: ['posts:read'] } }))).data as { token: string };
+    expect((await w.send('GET', '/posts', { bearer: reader.token })).status).toBe(200);
     expect((await w.send('POST', '/auth/tokens', { as: 'ana', body: { name: 'bad', scopes: ['admin'] } })).status).toBe(422);
 
     const list = await w.send('GET', '/auth/tokens', { as: 'ana' });
-    expect(((await w.json(list)).data as unknown[]).length).toBe(1);
+    expect(((await w.json(list)).data as unknown[]).length).toBe(2); // cli and reader
     expect((await w.send('DELETE', `/auth/tokens/${id}`, { as: 'ana' })).status).toBe(200);
     expect((await w.send('GET', '/auth/me', { bearer: token })).status).toBe(401);
+    expect((await w.send('GET', '/posts', { bearer: token })).status).toBe(401);
     expect((await w.send('DELETE', `/auth/tokens/${id}`, { as: 'ana' })).status).toBe(404);
   });
 
@@ -762,11 +769,14 @@ describe('actingAs() hook in the guards (SEC-013)', () => {
   it('with SOLOBRAND_TESTING=1 and a random key, both guards honour it (what createTestApp sets)', async () => {
     const key = generateTestKey();
     const w = await app({ SOLOBRAND_TESTING: '1', SOLOBRAND_TEST_KEY: key });
-    for (const via of ['session', 'token'] as const) {
-      const res = await w.me(ana(via), key);
-      expect(res.status).toBe(200);
-      expect(((await res.json()) as { data: { via: string } }).data.via).toBe(via);
-    }
+    const res = await w.me(ana('session'), key);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { via: string } }).data.via).toBe('session');
+    // The token guard honours it too: the key is recognised (not 401), and /auth/me, a plain `auth`
+    // route, refuses a key (P26-22-F2): 403, not 401.
+    const asKey = await w.me(ana('token'), key);
+    expect(asKey.status).toBe(403);
+    expect(((await asKey.json()) as { message: string }).message).toMatch(/scope|alcance/);
     const wrong = `${key.slice(0, -1)}${key.endsWith('0') ? '1' : '0'}`; // one character off, never the same key
     expect((await w.me(ana('session'), wrong)).status).toBe(401);
   });

@@ -9,6 +9,7 @@ export const tokenMessages = {
     'auth.tokens.user_not_found': 'El usuario no existe.',
     'auth.tokens.unauthenticated': 'Falta un token de acceso válido.',
     'auth.tokens.missing_scope': 'El token no tiene el permiso «{scope}».',
+    'auth.tokens.route_needs_scope': 'Una llave sólo entra en rutas que piden un alcance; ésta es del panel y pide iniciar sesión.',
   },
   en: {
     'auth.tokens.name_required': 'The token needs a name.',
@@ -19,6 +20,7 @@ export const tokenMessages = {
     'auth.tokens.user_not_found': 'The user does not exist.',
     'auth.tokens.unauthenticated': 'A valid access token is required.',
     'auth.tokens.missing_scope': 'The token lacks the "{scope}" scope.',
+    'auth.tokens.route_needs_scope': 'A key only enters routes that ask for a scope; this one is the panel\'s and needs a session.',
   },
 } as const satisfies Record<'es' | 'en', Record<string, string>>;
 

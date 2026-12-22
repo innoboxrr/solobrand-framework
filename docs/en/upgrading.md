@@ -135,3 +135,7 @@ zod 4 probes `new Function('')` on its first parse. The page's CSP (`createPageS
 - **owner-access: each call `id` runs once.** A repeated `id` within 600 s answers `409 owner_access.replayed` and runs nothing. The table (`sb_owner_access_calls`) is created on first use.
 - **API tokens only when app.json declares them.** With `auth.api_tokens: false` (or absent) there are no `/auth/tokens` routes and no bearer token signs in. `sb upgrade` (codemod 0.1.62) adds `tokens.enabled` to `config/auth.ts`. When a team member is deactivated, also call `ctx.container.make(authTokens.tokens).revokeAll(userId)`.
 - **A signed-in response is private.** Without its own `Cache-Control`, every response to a request with `ctx.user` gets `private, no-store`.
+
+## 0.2.14: a key only enters routes that ask for a scope (P26-22-F2)
+
+With `auth.api_tokens` on, an `sb_` key (`Authorization: Bearer`) used to enter any route behind `auth` or `verified`, even one that asked for no scope: a `business:read` key could read `GET /api/team`. Now `auth` and `verified` answer 403 (`auth.tokens.route_needs_scope`) to a key on a route that does not ask for `auth:token` or `scope:<x>` (on the route or its group). Sessions are unchanged, and so are `/mcp` and door A, which take keys on their own. The routes `sb generate` writes for an action with a scope (`scopes` in app.json) already carry `scope:<x>`. A hand-written route that must take keys adds `.middleware('scope:<x>')` or `.middleware('auth:token')`. `/auth/me` belongs to the panel and no longer takes keys.

@@ -8,7 +8,9 @@ export const API_PREFIX = '/api';
 
 /**
  * `app/routes/<name>.ts`: the resource behind `auth` middleware; actions the
- * spec declares public go in a group without it.
+ * spec declares public go in a group without it. An action with a token scope
+ * (`scopes` in app.json) also runs `scope:<scope>` on its route: a key only
+ * enters a route that names its scope (P26-22-F2, SB·6), and the policy checks it again.
  */
 export function routesFile(_app: AppSpec, m: ModelInfo): GeneratedFile {
   const pub = m.actions.filter((a) => isPublic(m, a));
@@ -29,7 +31,16 @@ export function routesFile(_app: AppSpec, m: ModelInfo): GeneratedFile {
     '',
     `export function ${m.camel}Routes(router: Router): void {`,
     ...group(pub, ''),
-    ...group(priv, ", middleware: ['auth']"),
+    ...group(
+      priv.filter((a) => m.scopes[a] === undefined),
+      ", middleware: ['auth']",
+    ),
+    ...[...new Set(priv.flatMap((a) => (m.scopes[a] === undefined ? [] : [m.scopes[a] as string])))].flatMap((scope) =>
+      group(
+        priv.filter((a) => m.scopes[a] === scope),
+        `, middleware: ['auth', ${q(`scope:${scope}`)}]`,
+      ),
+    ),
     '}',
   ];
   return { path: `app/routes/${m.kebab}.ts`, contents: render(lines), kind: 'generated', generator: 'routes' };

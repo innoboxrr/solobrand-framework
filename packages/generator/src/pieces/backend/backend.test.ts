@@ -162,7 +162,8 @@ describe('security rules in the generated code', () => {
   it('routes put every non-public action behind auth', () => {
     const routes = file(fixture(), 'app/routes/dining-table.ts');
     expect(routes).toContain("router.group({ prefix: '/api' }, (r) => {\n    r.resource('dining-tables', { index: IndexDiningTableRequest, show: ShowDiningTableRequest });");
-    expect(routes).toContain("middleware: ['auth'] }, (r) => {\n    r.resource('dining-tables', { store: StoreDiningTableRequest, update: UpdateDiningTableRequest });");
+    // A scoped action also names its scope on the route (P26-22-F2): a key only enters such a route.
+    expect(routes).toContain("middleware: ['auth', 'scope:dining_tables:write'] }, (r) => {\n    r.resource('dining-tables', { store: StoreDiningTableRequest, update: UpdateDiningTableRequest });");
     expect(file(fixture(), 'app/routes/booking.ts')).not.toContain("prefix: '/api' }");
   });
 

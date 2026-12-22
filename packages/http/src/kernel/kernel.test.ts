@@ -104,7 +104,7 @@ describe('kernel: routing', () => {
           .name('r'),
       ),
     );
-    expect(await json(await call('/api/r/1'))).toEqual({ info: { name: 'api.r', pattern: '/api/r/:id', method: 'GET' }, url: '/api/r/9', same: true });
+    expect(await json(await call('/api/r/1'))).toEqual({ info: { name: 'api.r', pattern: '/api/r/:id', method: 'GET', middleware: [] }, url: '/api/r/9', same: true });
   });
 });
 
