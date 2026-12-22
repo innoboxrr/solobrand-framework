@@ -1,5 +1,15 @@
 # @solobrand/generator
 
+## 0.2.14
+
+### Patch Changes
+
+- 275ff6d: Default scopes, so an app's own MCP is never on with nothing behind it (P26-22-F2). `sb scopes [--write]` and the 0.2.14 codemod declare `<module>:read` / `<module>:write` in app.json for the actions an assistant could use, and list what a person must decide (the team, money, people's data, buyers, models with no owner). `mcp.settings.get` answers `serves`, and `mcp.settings.set` refuses to turn the door on with no scoped action (`conflict`, `no_scoped_actions`). `sb verify` says when actions are waiting for a scope, and `--strict` refuses a hand route with `auth:token` and no `scope:<x>`.
+- 2f4ff7c: A key only enters routes that ask for a scope (P26-22-F2). With API tokens on, `auth` and `verified` now answer 403 (`auth.tokens.route_needs_scope`) to a key (`via: 'token'`) on a route that does not ask for `auth:token` or any `scope:<x>` (on the route or its group); before, any key entered any `auth` route whatever its scopes. Sessions, `/mcp` and door A are unchanged. `RouteInfo` gains `middleware` (the route's named middleware). Generated CRUD routes of an action with a scope now carry `scope:<x>`. `/auth/me` no longer takes keys.
+  - @solobrand/actions@0.2.14
+  - @solobrand/plugins@0.2.14
+  - @solobrand/core@0.2.14
+
 ## 0.2.13
 
 ### Patch Changes

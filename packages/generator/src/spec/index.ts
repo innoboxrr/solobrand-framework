@@ -2,3 +2,4 @@ export { parseSpec, validateSpec, specError, specFields, modelFields, formatPath
 export { parseFieldSpec, FIELD_TYPES, MODIFIERS, PASS_THROUGH_RULES, type FieldType, type ParsedField, type FieldParse, type FieldIssue, type DefaultValue } from './fields.js';
 export { generatorMessages, renderMessage, type GeneratorMessageKey } from './messages.js';
 export { canonicalJson } from './canonical.js';
+export { declareScopes, unscopedActions, type ScopeAsideReason, type ScopePlan } from './scopes.js';

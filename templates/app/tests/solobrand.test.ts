@@ -66,7 +66,7 @@ describe('the doors to the app’s actions', () => {
       const now = Math.floor(t.app.clock.now().getTime() / 1000);
       const res = await t.request('/api/solobrand/actions', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-SoloBrand-Signature': await signEvent(key, now, body) } });
       assertStatus(res, 200);
-      return (await res.json<{ result: { ok: boolean; data?: { enabled: unknown }; error?: { code: string } } }>()).result;
+      return (await res.json<{ result: { ok: boolean; data?: { enabled: unknown; serves?: { team: number; buyers: number } }; error?: { code: string } } }>()).result;
     };
     const mcp = async () => (await t.anotherClient().request('/mcp', { method: 'POST', json: { jsonrpc: '2.0', id: 1, method: 'ping' } })).status;
     const caps = { '*': { daily: 100, per_call: 10 } };
@@ -74,9 +74,17 @@ describe('the doors to the app’s actions', () => {
     expect(await mcp()).toBe(404);
     await t.db.execute("update users set email_verified_at = '2026-01-01T00:00:00.000Z' where email = 'boss@example.com'");
     expect((await settings('mcp.settings.get')).data?.enabled).toEqual({ team: false, customers: false });
-    expect((await settings('mcp.settings.set', { caps, enabled: { team: true } })).ok).toBe(true);
-    expect(await mcp()).toBe(401); // there, and asking for a credential
-    expect((await settings('mcp.settings.set', { enabled: { team: false } })).ok).toBe(true);
+    const on = await settings('mcp.settings.set', { caps, enabled: { team: true } });
+    const serves = (await settings('mcp.settings.get')).data?.serves ?? { team: 0, buyers: 0 };
+    if (serves.team + serves.buyers === 0) {
+      // No action declares a scope yet (`npx sb scopes`): nobody could connect, so the door stays shut.
+      expect(on.error?.code).toBe('conflict');
+      expect((await settings('mcp.settings.set', { caps })).ok).toBe(true);
+    } else {
+      expect(on.ok).toBe(true);
+      expect(await mcp()).toBe(401); // there, and asking for a credential
+      expect((await settings('mcp.settings.set', { enabled: { team: false } })).ok).toBe(true);
+    }
     expect(await mcp()).toBe(404);
     // The assistant has a switch of its own.
     expect((await settings('assistant.settings.get')).data?.enabled).toEqual({ team: false, customers: false });

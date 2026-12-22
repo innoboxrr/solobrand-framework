@@ -5,6 +5,7 @@
  *   sb new <name>          a working app from the template (auth included), passes its tests
  *   sb make:model|request|policy|migration|provider|middleware|test <Name>
  *   sb generate            app.json → code (alias: sb import)
+ *   sb scopes [--write]    the default scope of each action an assistant could use
  *   sb verify | guard | audit | fix
  *   sb dev                 local Worker + local D1 (wrangler dev)
  *   sb migrate [--rollback] [--pretend]

@@ -1,5 +1,5 @@
 /** mcp.settings.get / set through door A (P4): signed, one-use, an active owner, audited; nothing half-written. */
-import { ACTION_INVOCATIONS_TABLE, creditCaps, solobrandActions, type SolobrandActionsDoor } from '@solobrand/actions';
+import { ACTION_INVOCATIONS_TABLE, creditCaps, defineAction, solobrandActions, type SolobrandActionsDoor } from '@solobrand/actions';
 import type { HttpContext } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import { MCP_SETTINGS_GET, MCP_SETTINGS_SET, mcpSettingsOperations } from './operations.js';
@@ -23,11 +23,11 @@ interface Setup {
   op(fields: Record<string, unknown>, options?: { id?: string; signature?: string }): Promise<{ status: number; body: { v?: number; id?: string; result?: { ok: boolean; status: number; data?: Record<string, unknown>; error?: { code: string; fields?: Record<string, string[]> } }; error?: { code: string } } }>;
 }
 
-async function setup(): Promise<Setup> {
-  const w = await world({ env: { SOLOBRAND_ACTIONS_KEY: KEY } });
+async function setup(options: Pick<NonNullable<Parameters<typeof world>[0]>, 'tokens' | 'actions'> = {}): Promise<Setup> {
+  const w = await world({ env: { SOLOBRAND_ACTIONS_KEY: KEY }, ...options });
   const owner = await w.user(OWNER.email, []);
   const door = solobrandActions({
-    actions: notesActions(),
+    actions: options.actions ?? notesActions(),
     // The app's owners: here, only owner@example.test.
     actor: async (_ctx, actor) => (actor.email === OWNER.email ? { id: owner.id, email: OWNER.email } : null),
     operations: mcpSettingsOperations(),
@@ -76,6 +76,36 @@ describe('mcp.settings.get', () => {
   });
 });
 
+describe('serves: a door that nobody could use is not turned on', () => {
+  const CAP = { '*': { daily: 5, per_call: 1 } };
+
+  it.each([
+    ['no API tokens', { enabled: false }],
+    ['no scope declared', { scopes: [] }],
+    ['only a scope no action asks for', { scopes: ['notes:unused'] }],
+  ])('%s: get says zero, set refuses and writes nothing, not even the cap', async (_name, tokens) => {
+    const { w, op } = await setup({ tokens });
+    expect((await op({ op: MCP_SETTINGS_GET, actor: OWNER })).body.result?.data).toMatchObject({ serves: { team: 0, buyers: 0 } });
+    const { body } = await op({ op: MCP_SETTINGS_SET, actor: OWNER, caps: CAP, enabled: { team: true } });
+    expect(body.result).toMatchObject({ ok: false, status: 409, error: { code: 'conflict', fields: { enabled: ['no_scoped_actions'] } }, data: { enabled: { team: false, customers: false }, serves: { team: 0, buyers: 0 } } });
+    expect(await mcpSwitch(w.db)).toEqual({ team: false, customers: false });
+    expect(await creditCaps(w.db)).toEqual({});
+    // Turning off is always allowed.
+    expect((await op({ op: MCP_SETTINGS_SET, actor: OWNER, enabled: { team: false } })).body.result?.ok).toBe(true);
+  });
+
+  it("counts a buyers' action apart, and it alone is enough to open the door", async () => {
+    const buyers = defineAction<HttpContext>(
+      'orders.list_mine',
+      { label: { es: 'Mis pedidos', en: 'My orders' }, kind: 'read', who: { buyer: true, scope: 'notes:read' }, risk: 'safe', undone_by: 'nothing' },
+      { handle: async () => ({}) },
+    );
+    const { op } = await setup({ actions: [buyers] });
+    expect((await op({ op: MCP_SETTINGS_GET, actor: OWNER })).body.result?.data).toMatchObject({ serves: { team: 0, buyers: 1 } });
+    expect((await op({ op: MCP_SETTINGS_SET, actor: OWNER, caps: CAP, enabled: { team: true, customers: true } })).body.result?.ok).toBe(true);
+  });
+});
+
 describe('mcp.settings.set', () => {
   it('never turns an audience on while an MCP action that spends credits has no cap — nothing is written', async () => {
     const { w, op } = await setup();
@@ -98,7 +128,7 @@ describe('mcp.settings.set', () => {
     expect(before.status).toBe(404);
 
     const { body } = await op({ op: MCP_SETTINGS_SET, actor: OWNER, caps: { 'notes.summarize_notes': { daily: 20, per_call: 5 } }, enabled: { team: true } });
-    expect(body.result).toEqual({ ok: true, status: 200, data: { enabled: { team: true, customers: false }, caps: { 'notes.summarize_notes': { daily: 20, per_call: 5 } }, missing_caps: [] } });
+    expect(body.result).toEqual({ ok: true, status: 200, data: { enabled: { team: true, customers: false }, caps: { 'notes.summarize_notes': { daily: 20, per_call: 5 } }, missing_caps: [], serves: { team: 6, buyers: 0 } } });
     expect((await w.rpc(ana.token, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).status).toBe(200);
 
     // A '*' cap covers every action; turning off is always allowed, caps or not.
@@ -106,6 +136,7 @@ describe('mcp.settings.set', () => {
       enabled: { team: true, customers: true },
       caps: { '*': { daily: 5, per_call: 1 } },
       missing_caps: [],
+      serves: { team: 6, buyers: 0 },
     });
     expect((await op({ op: MCP_SETTINGS_SET, actor: OWNER, caps: { '*': null }, enabled: { team: false, customers: false } })).body.result?.data).toMatchObject({ enabled: { team: false, customers: false }, missing_caps: ['notes.summarize_notes'] });
     expect((await w.rpc(ana.token, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).status).toBe(404);

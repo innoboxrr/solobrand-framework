@@ -6,6 +6,7 @@
  *                         `buyer`) middleware, for actions app.json does not declare public; and,
  *                         in an adopted routes file or under --strict, any hand route outside
  *                         `auth`/`buyer` that app.json `public.routes` does not list.
+ *  key_route_unscoped     (--strict) a hand route behind `auth:token` with no `scope:<x>`: any key enters.
  *  request_unauthorized   a FormRequest whose `authorize` returns `true` outright: an app.json
  *                         model's non-public action always; under --strict, any request that
  *                         app.json `public.requests` does not list.
@@ -32,6 +33,7 @@ import { joinPath, listFiles } from '../engine/fs.js';
 import { modelInfo, type ModelInfo } from '../pieces/backend/info.js';
 import { requestClass } from '../pieces/backend/requests.js';
 import { ACTIONS_BASELINE } from '../ownership/ownership.js';
+import { takesAnyKey } from './key-routes.js';
 import { finding, type CheckFinding } from './support.js';
 import type { GeneratorMessageKey } from '../spec/messages.js';
 
@@ -182,6 +184,7 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
       // M8: every route that writes is the adapter of a declared action (the CRUD's generated
       // requests through `resource` are), exempt on purpose in app.json, or in the baseline.
       if (all) lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports }, node, method);
+      if (all) lockKeys(t, path, source, report, node, method);
       if (all && method === 'resource') {
         const name = node.arguments[0];
         const model = name !== undefined && t.isStringLiteralLike(name) ? models.find((m) => m.resource === name.text) : undefined;
@@ -209,6 +212,14 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
     t.forEachChild(node, visit);
   };
   visit(source);
+}
+
+/** `auth:token` alone takes every key: a route or a resource behind it names its scope. */
+function lockKeys(t: Ts, path: string, source: ts.SourceFile, report: Judge['report'], node: ts.CallExpression, method: string): void {
+  if ((!VERBS.has(method) && method !== 'resource') || node.arguments.length < 2 || !takesAnyKey(t, node)) return;
+  const first = node.arguments[0] as ts.Expression;
+  const route = t.isStringLiteralLike(first) ? fullPath(t, node, first.text) : '?';
+  report(finding('key_route_unscoped', path, 'generator.finding.key_route_unscoped', { route: method === 'resource' ? route : `${method.toUpperCase()} ${route}` }, lineOf(source, node)));
 }
 
 type WriteLock = Pick<Judge, 't' | 'path' | 'source' | 'report' | 'writesAllowed' | 'writesSeen'> & { readonly imports: ReturnType<typeof importsOf> };
@@ -250,8 +261,10 @@ function checkPluginRoutes({ t, path, source, report, writesAllowed, writesSeen 
   const unreadable = (node: ts.Node, method: string): void =>
     report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method }, lineOf(source, node)));
   const inRoutes = (node: ts.Node): void => {
-    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) lockWrite(lock, node, node.expression.name.text);
-    else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
+    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) {
+      lockWrite(lock, node, node.expression.name.text);
+      lockKeys(t, path, source, report, node, node.expression.name.text);
+    } else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
       // `r['post'](…)` or `r[verb](…)`: a route the check cannot name is refused.
       const key = node.expression.argumentExpression;
       const verb = t.isStringLiteralLike(key) ? key.text : '?';
@@ -345,8 +358,10 @@ function checkModuleRoutes(judge: Judge, kernel = false, locked: ReadonlyMap<str
   const unreadable = (node: ts.Node, method: string): void =>
     report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method }, lineOf(source, node)));
   const inRoutes = (node: ts.Node): void => {
-    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) lockWrite(lock, node, node.expression.name.text);
-    else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
+    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) {
+      lockWrite(lock, node, node.expression.name.text);
+      lockKeys(t, path, source, report, node, node.expression.name.text);
+    } else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
       const key = node.expression.argumentExpression;
       const verb = t.isStringLiteralLike(key) ? key.text : '?';
       if (verb === '?' || WRITE_VERBS.has(verb)) unreadable(node, verb.toUpperCase());
