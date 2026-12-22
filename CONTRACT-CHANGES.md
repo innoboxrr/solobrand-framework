@@ -698,6 +698,21 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
 - **A6, dos notas de SB·6**: en `/mcp`, `Mcp-Method` y `Mcp-Name` tienen que coincidir también en la época anterior si
   llegan; el cuerpo se lee acotado en bytes.
 
+### F2.4 · Automatizaciones propias (P26-22-F2, pieza 4, sin publicar) — A1, core, platform, plugins, react
+
+- **Qué**: `@solobrand/actions/automations` (`automationsProvider`, `automationEvents`) y `<Automations />`, `useAutomations`,
+  `useAutomationsAccess` en `@solobrand/react`. Un disparador (evento de la app u horario) corre una acción del catálogo por
+  el ejecutor, superficie `flow`, como la persona que la hizo. Tablas `sb_automations` y `sb_automation_runs`, creadas al
+  primer uso.
+- **Quién**: `authorize` del proveedor (la regla que la app le da a `pluginsProvider`), o `automations.manage` o `team.manage`
+  del gate; comprobado otra vez en cada corrida. El proveedor monta `/api/automations` con `auth`. `autonomy` decide: `auto` corre sola,
+  `assisted` espera el clic de su persona, `manual` no se automatiza. `flow` ya tenía tope de créditos.
+- **`platform`**: `app.events` recibe `platform.event_emitted` (`PLATFORM_EVENT_EMITTED`) por cada evento que la app emite
+  con `platformProvider`, esté o no ligada a SoloBrand; lo que se lee es lo mismo que sale, sin secretos. No cambia lo que se envía.
+- **`plugins`**: `runPluginTasks` arranca la app en cada tic y emite `schedule.tick` (`SCHEDULE_TICK` de
+  `@solobrand/actions`), aunque ningún plugin tenga tarea. Así `src/worker.ts`, que es de la app, no cambia.
+- **Compatibilidad**: aditivo. Una app existente no cambia hasta que suma `automationsProvider`.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

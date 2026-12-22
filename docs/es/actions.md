@@ -244,6 +244,58 @@ La conversación vive en el navegador y se olvida al cerrar la página; la audit
 que se dijo. Lo que lee en la app (nombres, notas, mensajes) sí llega al modelo, menos los campos `secret`. Si una
 persona tiene más de 20 acciones, el asistente las busca en el catálogo en vez de recibirlas todas.
 
+## Automatizaciones: cuando pase esto, haz aquello
+
+Quien administra la app hace automatizaciones en `/app/automations`, sin código: un disparador, condiciones opcionales y
+una acción del catálogo con sus valores. `sb new` ya trae la página y su línea en `bootstrap/app.ts`; el enlace del menú
+aparece cuando la app tiene algo que automatizar.
+
+```ts
+// bootstrap/app.ts → providers()
+automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
+```
+
+`authorize` dice quién administra: la misma regla que le das a `pluginsProvider`. Si no la pones, vale el permiso
+`automations.manage` o `team.manage` de tu gate. Un evento que tu app emite a mano (`crm.sale.paid`) se suma en `events`.
+
+::: v-pre
+- **Disparador**: un evento de la app (los `events` de sus modelos y acciones, y los que emiten sus plugins) o un
+  horario, cada hora o cada día a una hora (UTC).
+- **Condiciones**: hasta 5, todas a la vez, sobre los datos del evento (`data.status` es `paid`).
+- **Valores**: fijos o con datos del evento: `Hola {{data.name}}`, `{{contact.email}}`, `{{data.id}}`. Un dato solo
+  conserva su tipo. No hay expresiones: lo que trae el evento son datos, y la acción los valida como a cualquiera.
+:::
+
+**Corre como la persona que la hizo**, por el mismo ejecutor (superficie `flow`): sus permisos de hoy, sus filas, su
+nombre en la auditoría. Si esa persona ya no está o ya no administra la app, la automatización se apaga sola. Otra
+persona que administra la app puede apagarla o borrarla, pero no cambiarla, encenderla ni responder por ella.
+
+**Qué corre solo lo decides tú**, en la declaración de cada acción:
+
+| `autonomy` | En una automatización |
+|---|---|
+| `auto` | corre sola |
+| `assisted` (un cambio, por omisión) | se prepara y espera el clic de su persona, hasta 7 días |
+| `manual` (`confirm`, por omisión) | no se puede automatizar |
+
+Una acción `confirm` con `autonomy: "assisted"` se puede automatizar, y cada vez pide la confirmación de lo que se
+revisó. No se ofrecen las lecturas, ni las acciones sin `flow` en `surfaces`, ni las que necesitan un campo `secret`. Las
+del CRUD generado son `assisted`: para que algo corra solo, declara una acción propia con `"autonomy": "auto"`.
+
+**Créditos**: los paga el dueño, con el tope por persona y día de siempre, contado a quien hizo la automatización. Sin
+tope, la acción no se ofrece ni corre.
+
+**Los límites**: una corrida por evento, 60 por hora para cada automatización, 100 automatizaciones por app, y cadenas de
+hasta tres sin repetir ninguna, para que nunca den vueltas. Lo que encontró algo no disponible se intenta tres veces. Lo
+que se cortó a la mitad no se repite: sale en el historial para que alguien lo revise.
+
+::::: v-pre
+::: warning Un evento que cualquiera provoca
+Un formulario público también emite eventos. Una acción `auto` que escribe a `{{contact.email}}` manda correos a quien
+el formulario diga. Déjala `assisted`, o pon el límite en el formulario.
+:::
+:::::
+
 ## El candado: toda ruta que escribe es una acción
 
 Bajo `sb verify --strict` (la revisión que SoloBrand corre antes de desplegar), cada
@@ -306,6 +358,12 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 
 `mcpSettingsOperations` se importa de `@solobrand/mcp/runtime`.
 :::
+
+Las automatizaciones tampoco se montan solas. De una app nueva copia la línea de `automationsProvider` en `bootstrap/app.ts`
+(con el `authorize` de tu `pluginsProvider`), `web/src/pages/AutomationsPage.tsx` con su ruta en `App.tsx`, y
+`web/src/layouts/AutomationsLink.tsx` con su línea en el menú. El cron no cambia: usan el de `runPluginTasks`, que ya está
+en `src/worker.ts`. Si tu app tiene un modelo `Automation`, sus rutas chocan con `/api/automations`: pasa otro `prefix`, y el
+mismo a `<Automations endpoint>`.
 
 ## Trampas
 
