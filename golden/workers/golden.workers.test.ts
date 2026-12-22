@@ -9,7 +9,8 @@
  *   3. OAuth        a person connects an AI client to the app's own MCP by signing in: discovery,
  *                   registration, consent, tokens, a tool over /mcp, rotation (P26-22-F2)
  *   4. automations  an event and the real cron leave runs in D1, and a manager's yes runs them once
- *   5. R2           the bucket the app gets on deploy answers put / get / delete
+ *   5. the cron    what a tick costs with nothing to do, and that it does resend a kept event
+ *   6. R2           the bucket the app gets on deploy answers put / get / delete
  */
 import { SELF, createExecutionContext, createScheduledController, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
@@ -145,6 +146,39 @@ describe('golden on workerd', () => {
     await post(`/api/automations/runs/${hourly[0]?.id}/approve`, {});
     const made = await bindings.DB.prepare("select count(*) as n from services where name like 'De 20%'").first<{ n: number }>();
     expect(made?.n).toBe(1);
+  });
+
+  it('a cron tick with nothing to do is two questions to D1 and no app; one with a kept CRM event sends it', async () => {
+    await migrated();
+    const tick = async (more: Record<string, unknown> = {}): Promise<{ statements: number; ms: number }> => {
+      let statements = 0;
+      const DB = new Proxy(bindings.DB, { get: (db, key) => (key === 'prepare' ? (sql: string) => (statements++, db.prepare(sql)) : typeof db[key as keyof D1Database] === 'function' ? (db[key as keyof D1Database] as () => unknown).bind(db) : db[key as keyof D1Database]) });
+      const ctx = createExecutionContext();
+      const from = performance.now();
+      // 10:10, not the first tick of the hour: no plugin's hourly task either.
+      worker.scheduled(createScheduledController({ scheduledTime: new Date('2026-12-22T10:10:00.000Z'), cron: '*/5 * * * *' }), { ...env, DB, ...more }, ctx);
+      await waitOnExecutionContext(ctx);
+      return { statements, ms: performance.now() - from };
+    };
+    const linked = { SOLOBRAND_EVENTS_URL: 'https://events.solobrand.test/v1/events', SOLOBRAND_EVENTS_KEY: 'test-only-'.padEnd(40, 'x') };
+    const idle = await tick(linked);
+    const samples = [];
+    for (let i = 0; i < 20; i++) samples.push((await tick(linked)).ms);
+    console.log(`cron tick, nothing to do: ${idle.statements} D1 statements, ${samples.sort((a, b) => a - b)[10]?.toFixed(1)} ms (median of 20)`);
+    expect(idle.statements).toBe(2);
+
+    const sent: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (sent.push(`${String(input)} ${String(init?.body)}`), new Response('', { status: 202 }))) as typeof fetch;
+    try {
+      await bindings.DB.prepare(`insert into platform_event_outbox (event_id, type, body, attempts, next_attempt_at, created_at) values ('kept-1', 'booking.created', '{"id":"kept-1"}', 1, 0, '2026-12-22T00:00:00.000Z')`).run();
+      const busy = await tick(linked);
+      console.log(`cron tick, one kept event: ${busy.statements} D1 statements, ${busy.ms.toFixed(1)} ms`);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(sent).toEqual(['https://events.solobrand.test/v1/events {"id":"kept-1"}']);
+    expect((await bindings.DB.prepare('select count(*) as n from platform_event_outbox').first<{ n: number }>())?.n).toBe(0);
   });
 
   it('reads and writes the R2 bucket the app is bound to', async () => {

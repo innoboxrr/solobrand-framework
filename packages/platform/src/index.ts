@@ -150,6 +150,7 @@ export {
   type PlatformEnvKey,
   type ServicesEnv,
 } from './env.js';
+export { cronPeek } from './cron-peek.js';
 export { platformMailer } from './mailer.js';
 export { platformMessages } from './messages.js';
 export { PLATFORM_EVENT_EMITTED, appCurrencyOf, currenciesView, currencySourceToken, flushPlatformOutboxOf, refreshExchangeRatesOf, platformExecutionToken, platformOutboxToken, platformProvider, type CurrenciesView, type CurrencySource, type ExchangeRatesJobResult, type PlatformEventEmitted, type PlatformProviderOptions } from './provider.js';

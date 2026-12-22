@@ -1,5 +1,5 @@
 /** The runner of plugins' scheduled tasks (types and checks in ./scheduled.ts), P24-127. */
-import { SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
+import { automationsDue, SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
 import type { Application } from '@solobrand/core';
 import type { PluginSet } from './compose.js';
 import { pluginsToken } from './provider.js';
@@ -8,24 +8,27 @@ import { DEFAULT_DAILY_CRON, isDue, type PluginTask, type PluginTasksResult, typ
 /**
  * Runs, one after another in dependency order, every task that is due on this tick and whose plugin
  * is active. Never throws: the cron's other jobs must not depend on a plugin's task. It also tells the
- * app of the tick (`SCHEDULE_TICK` on `app.events`): its automations listen to it.
+ * app of the tick (`SCHEDULE_TICK` on `app.events`): its automations listen to it. With no task due and
+ * nothing for the automations, it does not even boot the app: one question to D1 is the whole tick.
  */
 export async function runPluginTasks(app: Application, set: PluginSet, tick: SchedulerTick, options: RunPluginTasksOptions = {}): Promise<PluginTasksResult> {
   const at = new Date(tick.scheduledTime);
-  const result = await runDue(app, set, tick, at, options);
-  // An app that did not boot has nobody listening; a listener that throws is logged by the bus.
-  if (app.booted) await app.events.emit<ScheduleTick>(SCHEDULE_TICK, { at, daily: tick.cron === (options.dailyCron ?? DEFAULT_DAILY_CRON) });
-  return result;
-}
-
-async function runDue(app: Application, set: PluginSet, tick: SchedulerTick, at: Date, options: RunPluginTasksOptions): Promise<PluginTasksResult> {
-  const ran: string[] = [];
-  const inactive: string[] = [];
-  const failed: string[] = [];
+  const daily = tick.cron === (options.dailyCron ?? DEFAULT_DAILY_CRON);
   const due: { id: string; task: PluginTask }[] = [];
   for (const [id, entry] of set.entries) {
     for (const task of entry.scheduled ?? []) if (isDue(task.every, tick, options.dailyCron)) due.push({ id, task });
   }
+  if (due.length === 0 && !daily && !app.booted && (await automationsDue(app.env, at, app.clock.now())) === false) return { ran: [], inactive: [], failed: [] };
+  const result = await runDue(app, due, at);
+  // An app that did not boot has nobody listening; a listener that throws is logged by the bus.
+  if (app.booted) await app.events.emit<ScheduleTick>(SCHEDULE_TICK, { at, daily });
+  return result;
+}
+
+async function runDue(app: Application, due: readonly { id: string; task: PluginTask }[], at: Date): Promise<PluginTasksResult> {
+  const ran: string[] = [];
+  const inactive: string[] = [];
+  const failed: string[] = [];
   let active: Set<string>;
   try {
     await app.boot();

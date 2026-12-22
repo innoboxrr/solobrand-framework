@@ -710,8 +710,13 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   `assisted` espera el clic de su persona, `manual` no se automatiza. `flow` ya tenía tope de créditos.
 - **`platform`**: `app.events` recibe `platform.event_emitted` (`PLATFORM_EVENT_EMITTED`) por cada evento que la app emite
   con `platformProvider`, esté o no ligada a SoloBrand; lo que se lee es lo mismo que sale, sin secretos. No cambia lo que se envía.
-- **`plugins`**: `runPluginTasks` arranca la app en cada tic y emite `schedule.tick` (`SCHEDULE_TICK` de
-  `@solobrand/actions`), aunque ningún plugin tenga tarea. Así `src/worker.ts`, que es de la app, no cambia.
+- **`plugins`**: `runPluginTasks` emite `schedule.tick` (`SCHEDULE_TICK` de `@solobrand/actions`) cuando hay algo que hacer:
+  una tarea de un plugin, un horario que llegó, una corrida en cola, o el cron diario. Si no, no arranca la app: una pregunta
+  a D1 (`automationsDue`) es todo el tic. `src/worker.ts`, que es de la app, no cambia. Medido en workerd (golden): 2 consultas
+  y unos 5 ms sin trabajo; 4 consultas y unos 12 ms con un evento pendiente.
+- **`platform`, arreglo**: `flushPlatformOutboxOf` no hacía nada en el cron. Buscaba el outbox antes de arrancar la app, así
+  que un evento que SoloBrand no tomó a la primera nunca se reenviaba. Ahora pregunta a D1 si hay algo pendiente
+  (`cronPeek`) y sólo entonces arranca y envía. Al subir, las apps enviarán los eventos que tenían guardados.
 - **Compatibilidad**: aditivo. Una app existente no cambia hasta que suma `automationsProvider`.
 
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)

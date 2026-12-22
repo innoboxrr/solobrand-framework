@@ -183,6 +183,8 @@ describe('platformProvider with SOLOBRAND_*', () => {
     expect(second.pending).toHaveLength(1);
     await Promise.all([...first.pending, ...second.pending]);
 
+    // Two requests, two deliveries at once: whichever signs first arrives first.
+    calls.sort((a, b) => a.body.length - b.body.length).reverse();
     expect(calls.map((c) => c.url)).toEqual([ENV.SOLOBRAND_EVENTS_URL, ENV.SOLOBRAND_EVENTS_URL]);
     const header = calls[0]?.headers.get(SIGNATURE_HEADER) ?? '';
     expect(await verifyEventSignature(KEY, header, calls[0]?.body ?? '', { now: NOW.getTime() / 1000 })).toBe(true);
@@ -225,6 +227,23 @@ describe('platformProvider with SOLOBRAND_*', () => {
     expect(result).toEqual({ delivered: 1, retried: 0, failed: 0 });
     expect(sent).toEqual([ENV.SOLOBRAND_EVENTS_URL]);
     expect(outbox.rows.size).toBe(0);
+  });
+
+  it('flushPlatformOutboxOf on the app the cron just made: it boots it when an event is due, and only then', async () => {
+    const run = async (first: () => Promise<unknown>, env: Record<string, unknown> = ENV) => {
+      const outbox = memoryOutbox();
+      await outbox.save({ id: 'e1', type: 'lead.created', body: '{}' }, NOW);
+      const app = createApplication({ env: { ...env, DB: { prepare: () => ({ bind: () => ({ first }) }) } }, logger: recorder().logger, clock: fakeClock(NOW), providers: [platformProvider({ outbox })] });
+      const { delivered } = await flushPlatformOutboxOf(app, { fetch: async () => new Response('', { status: 202 }) });
+      return [delivered, app.booted];
+    };
+    expect(await run(async () => ({ due: 1 }))).toEqual([1, true]);
+    expect(await run(async () => null)).toEqual([0, false]);
+    expect(await run(() => Promise.reject(new Error('no such table: sb_platform_outbox')))).toEqual([0, false]);
+    // It cannot tell: it looks.
+    expect(await run(() => Promise.reject(new Error('internal error')))).toEqual([1, true]);
+    // Not linked to SoloBrand: nowhere to send it.
+    expect(await run(async () => ({ due: 1 }), {})).toEqual([0, false]);
   });
 
   it('flushPlatformOutboxOf without an outbox bound does nothing', async () => {

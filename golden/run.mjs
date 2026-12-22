@@ -276,6 +276,8 @@ const steps = [
       const r = run(node, [bin('vitest', 'vitest.mjs'), 'run', '--root', dir, '--config', join(dir, 'vitest.workers.config.ts'), '--reporter', 'verbose'], dir);
       const summary = r.out.match(/Tests\s+[^\n]+/)?.[0] ?? '';
       if (r.code !== 0) throw new StepFailure(`the app fails on workerd ${summary}`, blameFrom(r.out, generated, 'golden/workers or the framework on workerd'), r.out);
+      // What a tick of the cron costs, measured there (golden.workers.test.ts).
+      for (const m of r.out.matchAll(/^cron tick, .*$/gm)) console.log(`  INFO ${m[0]}`);
       return `workerd + D1 + R2: ${summary || 'passed'}`;
     },
   },
