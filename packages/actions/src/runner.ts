@@ -117,7 +117,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
       Object.defineProperty(out, field, {
         value: list.map((entry) => {
           const { key, params } = parseMessageKey(entry);
-          return t(locale, key, params);
+          // Like the kernel's renderer: the field is the message's `attribute` unless the entry names one.
+          return t(locale, key, { attribute: field, ...params });
         }),
         enumerable: true,
       });
@@ -134,7 +135,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
       // next to the gate's would tell someone else's row from a missing one. Only a state the
       // caller can act on (conflict, rate limit, unavailable) keeps the app's own message.
       const ownText = (code === 'conflict' || code === 'rate_limited' || code === 'unavailable') && !error.messageKey.startsWith('errors.');
-      if (code !== undefined) return fail(locale, code, ownText ? { messageKey: error.messageKey, ...(error.params ? { params: error.params } : {}) } : {});
+      // A state the caller can act on keeps its per-field detail too (a 409 «not enough stock» on `v:3`), translated.
+      if (code !== undefined) return fail(locale, code, ownText ? { messageKey: error.messageKey, ...(error.params ? { params: error.params } : {}), ...(error.errors ? { fields: translateFields(locale, error.errors) } : {}) } : {});
     }
     options.onError?.(error, action);
     return fail(locale, 'failed');

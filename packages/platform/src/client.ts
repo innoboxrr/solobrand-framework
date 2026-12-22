@@ -4,6 +4,7 @@ import { readEnabledEventTypes, readEventsEnv, readPlatformEnv, readServicesEnv,
 import { outboxDelayMs, type EventOutbox } from './outbox.js';
 import { SIGNATURE_HEADER, signEvent } from './signature.js';
 import { ulid } from './ulid.js';
+import { SOLOBRAND_CALL_HEADER } from './solobrand-call.js';
 
 // ── Options ────────────────────────────────────────────────────────────
 
@@ -360,7 +361,7 @@ export function buildPlatformClient(
   env: Readonly<Record<string, unknown>>,
   ctx: ExecutionContext,
   options: PlatformClientOptions = {},
-  build: { readonly refuseInvalid?: boolean } = {},
+  build: { readonly refuseInvalid?: boolean; readonly solobrandCall?: () => string | undefined } = {},
 ): PlatformClient {
   const eventsEnv: EnvPart<EventsEnv> = envPart(() => readEventsEnv(env));
   const servicesEnv: EnvPart<ServicesEnv> = envPart(() => readServicesEnv(env));
@@ -479,6 +480,11 @@ export function buildPlatformClient(
             Accept: 'application/json',
             Authorization: `Bearer ${appToken}`,
             ...(options.caller !== undefined ? { 'X-SoloBrand-Caller': options.caller } : {}),
+            // Door A's signed call, read at call time (also inside waitUntil): never an option of the caller.
+            ...((): Record<string, string> => {
+              const signed = build.solobrandCall?.();
+              return signed !== undefined ? { [SOLOBRAND_CALL_HEADER]: signed } : {};
+            })(),
           },
           // The key travels in the INPUT (a reserved field SoloBrand reads before validating).
           body: JSON.stringify(options.idempotencyKey !== undefined ? { ...(input ?? {}), idempotency_key: options.idempotencyKey } : (input ?? {})),

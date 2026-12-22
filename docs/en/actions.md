@@ -138,7 +138,10 @@ SoloBrand's console.
   manager's e-mail first), with calls signed with `SOLOBRAND_ACTIONS_KEY`. SoloBrand generates that key
   per app when it deploys it. Without the key the door answers 503, and also when the key equals any
   other `SOLOBRAND_*KEY` of the app: one leaked key never opens two doors. **Never copy another app's
-  key**: a clone gets its own.
+  key**: a clone gets its own. Every `services.call` the action makes inside that call (also what it leaves for
+  `waitUntil`, and on a preview) carries `X-SoloBrand-Call` with the id SoloBrand signed: SoloBrand charges that
+  spend to the call and its key's cap. Outside door A it is never sent, and the manifest announces it with
+  `capabilities.actions.call_header: true`.
 - **Door B**, `/mcp`: the app's own MCP, for its users' AI, with their `sb_` tokens. It is **born
   off**, and a clone is born off too. The owner switches it on from SoloBrand, first for the **team**
   and later for **customers**:
@@ -273,7 +276,9 @@ A plugin written for 0.1 (`"framework": "^0.1.13"`) still fits an app on 0.2: th
 change. A plugin that declares `actions` asks for `^0.2`.
 
 An action that deletes and returns nothing declares `"status": 204`. Fields may be camelCase (`priceCents`). If its
-route needs a limit per IP, it declares it in `"middleware": ["public-form"]`: it runs on the screen only. Errors
+route needs a limit per IP, it declares it in `"middleware": ["public-form"]`: it runs on the screen only, after the
+session and the plugin's gate. A middleware that answers before the action is the app's code, not the plugin's:
+review it as such. Errors
 carry the app's texts (its plugins' included), not the key. A buyer action answers the buyer even when the browser
 also holds a team session.
 

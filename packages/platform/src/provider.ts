@@ -6,6 +6,7 @@ import { platformToken } from './index.js';
 import type { EventOutbox } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
+import { solobrandCallOf } from './solobrand-call.js';
 import { RATES_MAX_AGE_MS, isStaleRate, readExchangeRates, refreshExchangeRates, type AppCurrency, type RefreshRatesResult } from './rates.js';
 import { isCurrencyCode, type Rate } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
@@ -134,7 +135,7 @@ export function platformProvider(options: PlatformProviderOptions = {}): Service
         const box = resolveOutbox();
         // A part that cannot be used degrades alone (inside the client); with neither, nothing reaches SoloBrand.
         const client = s.events.ok || s.services.ok
-          ? buildPlatformClient(app.env, executionOf(c), { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) })
+          ? buildPlatformClient(app.env, executionOf(c), { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) }, { solobrandCall: () => solobrandCallOf(c) })
           : unconfiguredClient(s.services as Problem, app, resolveOutbox);
         clients.set(c, client);
         return client;
