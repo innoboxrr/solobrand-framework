@@ -1,5 +1,17 @@
 # @solobrand/mcp
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [9388fcc]
+  - @solobrand/generator@0.2.1
+  - @solobrand/actions@0.2.1
+  - @solobrand/auth@0.2.1
+  - @solobrand/core@0.2.1
+  - @solobrand/db@0.2.1
+  - @solobrand/http@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes
