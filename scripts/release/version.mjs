@@ -2,7 +2,7 @@
 // The "version" step of the release: consumes .changeset/*.md, bumps every @solobrand/*
 // package to the same version (the "fixed" group in .changeset/config.json), writes each
 // CHANGELOG.md, then refreshes package-lock.json so `npm ci` keeps working on the
-// "Version Packages" PR. changesets/action runs this to build that PR. It also rewrites the
+// version commit. Run it by hand on a branch (`npm run version-packages`, RELEASING.md). It also rewrites the
 // generator's GENERATOR_VERSION constant to the new version (P24-66).
 import { spawnSync } from 'node:child_process';
 import { setInternalPeerRanges, syncGeneratorVersion } from './lib.mjs';
