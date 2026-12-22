@@ -231,3 +231,28 @@ describe('app.schema.json', () => {
     expect(re.test('strng')).toBe(false);
   });
 });
+
+describe('app.json with a repeated key (P6, 7.28: a merge that left two `actions` blocks)', () => {
+  it('is refused with the path of each repeated key; strings that look like keys or braces do not confuse it', async () => {
+    const { duplicateJsonKeys, parseSpec } = await import('./parse.js');
+    const twice = '{ "app": "shop", "models": {}, "actions": { "a.do_one": {} }, "actions": { "b.do_two": {} } }';
+    expect(duplicateJsonKeys(twice)).toEqual(['actions']);
+    const r = parseSpec(twice);
+    expect(r.ok).toBe(false);
+    expect(r.ok ? {} : r.error.errors).toEqual({ actions: ['generator.spec.duplicate_key'] });
+    expect(duplicateJsonKeys('{ "models": { "Booking": { "fields": { "name": "string", "name": "text" } } } }')).toEqual(['models.Booking.fields.name']);
+    expect(duplicateJsonKeys('{ "a": [ { "x": 1 }, { "x": 2 } ], "b": "\\"a\\": {", "c": "}", "a2": { "a": 1 } }')).toEqual([]);
+    expect(duplicateJsonKeys('{ "list": [ { "k": 1, "k": 2 } ] }')).toEqual(['list[0].k']);
+  });
+});
+
+describe('sb verify / sb generate read app.json through readSpec: a repeated key stops them', () => {
+  it('readSpec answers spec_invalid with the repeated key, not a spec with a block missing', async () => {
+    const { readSpec } = await import('../checks/support.js');
+    const { memoryFileSystem } = await import('../engine/fs.js');
+    const fs = memoryFileSystem({ 'app.json': '{ "app": "shop", "models": { "Note": { "fields": { "body": "text" } } }, "actions": {}, "actions": {} }' });
+    const r = await readSpec(fs, '');
+    expect(r.ok).toBe(false);
+    expect(r.ok ? [] : r.findings.map((f) => [f.kind, f.messageKey, f.params?.['key']])).toEqual([['spec_invalid', 'generator.spec.duplicate_key', 'actions']]);
+  });
+});

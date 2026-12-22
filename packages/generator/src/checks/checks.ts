@@ -65,6 +65,11 @@ export async function verifyWith(fs: FileSystem, root: string, pieces: readonly 
     } else if (f.kind === 'generated' && entry.hash !== (await skeletonHash(f.contents))) out.push(finding('stale', f.path, 'generator.finding.stale'));
   }
   for (const path of Object.keys(manifest.files)) if (!produced.has(path)) out.push(finding('stale', path, 'generator.finding.obsolete'));
+  // An action's code set aside because app.json no longer declares it (P6, 7.28: a merge that dropped a block
+  // of actions leaves the app green and the routes gone). Restore the declaration, or delete the orphan.
+  for (const path of await listFiles(fs, root, '.solobrand/orphans/app/actions')) {
+    if (path.endsWith('.txt')) out.push(finding('stale', path, 'generator.finding.orphaned_action'));
+  }
   return sortFindings(out);
 }
 

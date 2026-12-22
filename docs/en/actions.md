@@ -288,6 +288,14 @@ review it as such. Errors
 carry the app's texts (its plugins' included), not the key. A buyer action answers the buyer even when the browser
 also holds a team session.
 
+A `review` or `confirm` action also has the `<id>.preview` hueco: what whoever confirms it outside the screen (the MCP,
+the assistant) sees before saying yes. Left empty it shows `{ action, input }`; fill it with what a person recognizes
+(the page's name, not its id). It runs after `authorize` and after the record is loaded, and changes nothing.
+
+`sb verify` fails when `app.json` repeats a key (a merge that leaves two `"actions"` blocks keeps only the last one)
+and when `.solobrand/orphans/app/actions/` holds the code of an action that is no longer in `app.json`: declare it
+again, or delete that orphan if you removed it on purpose.
+
 ## Existing apps
 
 `sb upgrade` to 0.2.0 adds `@solobrand/actions`, the daily purge and the baseline with the routes

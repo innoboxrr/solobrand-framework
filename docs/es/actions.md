@@ -286,6 +286,14 @@ revísalo como tal. Los
 errores llevan los textos de la app (los de sus plugins incluidos), no la clave. Una acción de comprador responde al
 comprador aunque el navegador tenga además una sesión del equipo.
 
+Una acción `review` o `confirm` tiene además el hueco `<id>.preview`: lo que ve quien la confirma fuera de la pantalla
+(el MCP, el asistente) antes de decir que sí. Sin llenarlo muestra `{ action, input }`; llénalo con lo que una persona
+reconoce (el nombre de la página, no su id). Corre después de `authorize` y de cargar el registro, y no cambia nada.
+
+`sb verify` falla si `app.json` repite una llave (una fusión que deja dos bloques `"actions"` se queda sólo con el
+último) y si `.solobrand/orphans/app/actions/` guarda el código de una acción que ya no está en `app.json`: vuelve a
+declararla, o borra ese huérfano si la quitaste a propósito.
+
 ## Apps existentes
 
 `sb upgrade` a 0.2.0 suma `@solobrand/actions`, la purga diaria y la lista base con las rutas que hoy

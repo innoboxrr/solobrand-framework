@@ -2,6 +2,17 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## generator: `sb verify` ve las llaves repetidas y el código huérfano; hueco `<id>.preview` (0.2.6)
+
+- **Qué**: `parseSpec`/`readSpec` fallan con `generator.spec.duplicate_key` si `app.json` repite una
+  llave en el mismo objeto; `verify` informa `generator.finding.orphaned_action` por cada archivo en
+  `.solobrand/orphans/app/actions/`. Las acciones `review`/`confirm` de `app.json` generan el hueco
+  `<id>.preview` (por omisión `{ action, input }`, lo mismo que el runner mostraba).
+- **Por qué**: en P6 (sb-app-9) una fusión dejó dos bloques `"actions"`; `JSON.parse` se quedó con el
+  último, el generador apartó el código de las acciones perdidas y todo quedó en verde. SB·6 pidió
+  que quien confirma desde el MCP o el asistente vea algo reconocible, no ids.
+- **Quién lo necesita**: toda app (llega con `sb upgrade`); SB·6; las consolas que fusionan ramas de apps.
+
 ## auth: verificar el correo exige la sesión de esa cuenta (SB·7.22, seguridad)
 
 - **Qué**: `POST /auth/email/verify` lleva `auth:session` y sólo verifica un enlace de la cuenta

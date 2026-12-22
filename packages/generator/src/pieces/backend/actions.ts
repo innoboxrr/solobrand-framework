@@ -186,6 +186,16 @@ export function customActionFile(app: AppSpec, id: string, spec: ActionSpec): Ge
     '    // @fin-hueco',
     '  },',
   ];
+  // What a person confirming it outside the screen sees (risk review/confirm, 0.2.6): the page's name, not its id.
+  const preview: string[] = spec.risk === 'safe' ? [] : [
+    '  async preview(call, input, record) {',
+    `    // @hueco ${id}.preview`,
+    '    void call;',
+    '    void record;',
+    `    return { action: '${id}', input };`,
+    '    // @fin-hueco',
+    '  },',
+  ];
   const lines: Lines = [
     GENERATED_HEADER,
     "import { defineAction } from '@solobrand/actions';",
@@ -200,6 +210,7 @@ export function customActionFile(app: AppSpec, id: string, spec: ActionSpec): Ge
     '}, {',
     ...load,
     ...authorize,
+    ...preview,
     '  async handle(call, input, record) {',
     `    // @hueco ${id}.handle`,
     "    throw new AppError('internal', 'errors.not_implemented', { params: { front: " + q(id) + ' } });',

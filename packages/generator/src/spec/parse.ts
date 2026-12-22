@@ -415,6 +415,53 @@ export function specError(issues: readonly SpecIssue[]): AppError {
 }
 
 /** Validates app.json (a parsed value, or its text) and says every problem with its path. */
+/**
+ * The paths of the keys an object of this JSON repeats (`actions`, `models.Booking.fields.name`). JSON.parse
+ * keeps the last one in silence, so a merge that leaves two `actions` blocks would drop a whole block of
+ * actions with app.json still «valid» (P6, 7.28). The text must already parse.
+ */
+export function duplicateJsonKeys(text: string): string[] {
+  const out: string[] = [];
+  type Frame = { readonly obj: boolean; readonly path: string; readonly keys: Set<string>; expectKey: boolean; last: string | null; index: number };
+  const stack: Frame[] = [];
+  const childPath = (): string => {
+    const top = stack[stack.length - 1];
+    if (top === undefined) return '';
+    const seg = top.obj ? (top.last ?? '?') : `[${top.index}]`;
+    return top.path === '' ? seg : top.obj ? `${top.path}.${seg}` : `${top.path}${seg}`;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const top = stack[stack.length - 1];
+    if (c === '"') {
+      let j = i + 1;
+      let s = '';
+      while (j < text.length && text[j] !== '"') {
+        if (text[j] === '\\') {
+          s += text.slice(j, j + 2);
+          j += 2;
+        } else s += text[j++];
+      }
+      if (top !== undefined && top.obj && top.expectKey) {
+        const key = JSON.parse(`"${s}"`) as string;
+        if (top.keys.has(key)) out.push(top.path === '' ? key : `${top.path}.${key}`);
+        top.keys.add(key);
+        top.last = key;
+        top.expectKey = false;
+      }
+      i = j;
+    } else if (c === '{' || c === '[') {
+      const path = childPath();
+      stack.push({ obj: c === '{', path, keys: new Set(), expectKey: c === '{', last: null, index: 0 });
+    } else if (c === '}' || c === ']') stack.pop();
+    else if (c === ',' && top !== undefined) {
+      if (top.obj) top.expectKey = true;
+      else top.index++;
+    }
+  }
+  return out;
+}
+
 export function parseSpec(json: unknown): Result<AppSpec> {
   let value = json;
   if (typeof json === 'string') {
@@ -423,6 +470,8 @@ export function parseSpec(json: unknown): Result<AppSpec> {
     } catch {
       return err(specError([issue([], 'generator.spec.not_json')]));
     }
+    const repeated = duplicateJsonKeys(json);
+    if (repeated.length > 0) return err(specError(repeated.map((key) => issue(key.split('.'), 'generator.spec.duplicate_key', { key }))));
   }
   const issues = validateSpec(value);
   if (issues.length > 0) return err(specError(issues));
