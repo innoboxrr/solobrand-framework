@@ -246,6 +246,16 @@ llama `solobrandRoutes(router)` en el kernel. Suma a tu `app.json` las rutas que
 (`public.routes` y `actions_exempt`), tal como vienen en el de una app nueva. Si ya montaste las puertas antes de
 que existiera OAuth, todo sigue igual hasta que sumes `oauth: true` y sus rutas.
 
+::: warning Apps creadas con 0.2.0 a 0.2.3
+Su `app/routes/solobrand.ts` no deja que la consola de SoloBrand encienda la puerta B. Es una línea:
+
+```ts
+const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
+```
+
+`mcpSettingsOperations` se importa de `@solobrand/mcp/runtime`.
+:::
+
 ## Trampas
 
 - **Una llave en la pantalla**: una ruta de acción con un token responde `surface_off`; las llaves

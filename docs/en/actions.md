@@ -247,6 +247,16 @@ automatically in an existing app, because its `app/kernel.ts` is its own: copy
 `app.json` the routes that file mounts (`public.routes` and `actions_exempt`), as a new app's has them. If you
 mounted the doors before OAuth existed, everything stays the same until you add `oauth: true` and its routes.
 
+::: warning Apps created with 0.2.0 to 0.2.3
+Their `app/routes/solobrand.ts` does not let SoloBrand's console turn door B on. It is one line:
+
+```ts
+const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
+```
+
+`mcpSettingsOperations` is imported from `@solobrand/mcp/runtime`.
+:::
+
 ## Pitfalls
 
 - **A key on the screen**: an action route called with a token answers `surface_off`; keys use
