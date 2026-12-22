@@ -145,6 +145,9 @@ function binaryProblems(spec: Readonly<Record<string, unknown>>, at: (k: string)
   const route = spec['route'];
   if (!(typeof route === 'string' && /^(POST|PUT) /.test(route))) issues.push(issue(at('route'), 'actions.spec.binary_route'));
   if (spec['body_limit'] !== undefined) issues.push(issue(at('body_limit'), 'actions.spec.binary_body_limit'));
+  // Nobody opens an anonymous upload of up to 16 MiB (SB·6).
+  const who = spec['who'];
+  if (isRecord(who) && who['public'] === true) issues.push(issue(at('who.public'), 'actions.spec.binary_public'));
   // Its other fields travel in the query string, which logs keep: a secret never goes there.
   const input = spec['input'];
   if (isRecord(input)) {

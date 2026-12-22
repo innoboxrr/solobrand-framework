@@ -104,6 +104,10 @@ describe('binary declarations (SB·6 6, 7)', () => {
     expect(keys(declarationProblems('legal.upload_pdf', { ...binarySpec(), binary: undefined }))).toContain('actions.spec.binary_missing');
   });
 
+  it('never public: nobody opens an anonymous upload (SB·6)', () => {
+    expect(keys(declarationProblems('legal.upload_pdf', binarySpec({ who: { public: true } })))).toContain('actions.spec.binary_public');
+  });
+
   it('its other fields go in the query string, which logs keep: none may be secret', () => {
     expect(keys(declarationProblems('legal.upload_pdf', binarySpec({ input: { file: 'binary', token: 'string|secret' } })))).toContain('actions.spec.binary_secret');
   });
@@ -278,6 +282,22 @@ describe('screenAction with a file (SB·6 5)', () => {
     expect(res.status).toBe(422);
     const png = await route(screenContext(PNG, { 'Content-Type': 'application/pdf' }));
     expect(png.status).toBe(422);
+  });
+
+  it('nobody signed in: 401 before a byte of the body is read (SB·6)', async () => {
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(new Uint8Array(256).fill(0x25));
+      },
+    });
+    const ctx = { ...screenContext(stream), user: null };
+    const before = seen.length;
+    const res = await route(ctx);
+    expect(res.status).toBe(401);
+    expect(pulled).toBeLessThanOrEqual(1);
+    expect(seen.length).toBe(before);
   });
 
   it('a query key named like the file never stands in for it', async () => {

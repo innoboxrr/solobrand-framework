@@ -51,6 +51,8 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   8. (De la app, al migrar) cada ruta conserva who, módulo, rol y lo que hacía (EXIF/GPS incluidos), con una prueba
      de 403 y otra de tipo o tamaño rechazado.
 - **Fuera de actions@1**: `cookies` y `binary` no entran al catálogo (`catalogEntry`), igual que `body_limit`.
+- **Después del sí a bd0e904 (SB·6)**: una acción binaria nunca es `who.public` (`actions.spec.binary_public`), y en
+  su ruta un invitado recibe 401 del ejecutor antes de leer un byte del cuerpo.
 
 ## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
 
