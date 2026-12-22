@@ -171,14 +171,17 @@ describe('golden on workerd', () => {
     const real = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (sent.push(`${String(input)} ${String(init?.body)}`), new Response('', { status: 202 }))) as typeof fetch;
     try {
-      await bindings.DB.prepare(`insert into platform_event_outbox (event_id, type, body, attempts, next_attempt_at, created_at) values ('kept-1', 'booking.created', '{"id":"kept-1"}', 1, 0, '2026-12-22T00:00:00.000Z')`).run();
+      await bindings.DB.prepare(`insert into platform_event_outbox (event_id, type, body, attempts, next_attempt_at, created_at) values ('kept-1', 'booking.created', '{"id":"kept-1"}', 1, 0, ?), ('old-1', 'booking.created', '{"id":"old-1"}', 1, 0, ?)`)
+        .bind(new Date().toISOString(), new Date(Date.now() - 8 * 86_400_000).toISOString())
+        .run();
       const busy = await tick(linked);
       console.log(`cron tick, one kept event: ${busy.statements} D1 statements, ${busy.ms.toFixed(1)} ms`);
     } finally {
       globalThis.fetch = real;
     }
     expect(sent).toEqual(['https://events.solobrand.test/v1/events {"id":"kept-1"}']);
-    expect((await bindings.DB.prepare('select count(*) as n from platform_event_outbox').first<{ n: number }>())?.n).toBe(0);
+    // Eight days old: kept, never sent.
+    expect((await bindings.DB.prepare('select event_id, last_error from platform_event_outbox').all()).results).toEqual([{ event_id: 'old-1', last_error: 'expired' }]);
   });
 
   it('reads and writes the R2 bucket the app is bound to', async () => {

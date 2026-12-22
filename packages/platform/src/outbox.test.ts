@@ -156,18 +156,18 @@ describe('durable outbox (AUD-05)', () => {
 
     // Not due yet: the cron sends nothing.
     const early = await flushPlatformOutbox(ENV, { ...t.options, outbox });
-    expect(early).toEqual({ delivered: 0, retried: 0, failed: 0 });
+    expect(early).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
     expect(t.calls).toHaveLength(4);
 
     // Due, SoloBrand still down: rescheduled with a longer wait.
     t.clock.advance(outboxDelayMs(1));
     t.queue.push(new TypeError('network'));
-    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 0, retried: 1, failed: 0 });
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 0, retried: 1, failed: 0, expired: 0 });
     expect(rows(db)[0]).toMatchObject({ attempts: 5, last_error: 'error_TypeError', next_attempt_at: t.clock.now().getTime() + outboxDelayMs(5) });
 
     // Due again, SoloBrand is back.
     t.clock.advance(outboxDelayMs(5));
-    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 1, retried: 0, failed: 0 });
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 1, retried: 0, failed: 0, expired: 0 });
     expect(rows(db)).toEqual([]);
     const sent = t.calls.at(-1)!;
     expect(sent.headers.get('Idempotency-Key')).toBe('sale-2');
@@ -193,7 +193,7 @@ describe('durable outbox (AUD-05)', () => {
     expect(rows(db)[0]).toMatchObject({ event_id: 'bad-1', attempts: 1, last_error: 'status_400', failed_at: NOW.toISOString() });
     expect(t.lines.some((l) => l.message === 'platform.event_failed')).toBe(true);
     t.clock.advance(24 * 3600 * 1000);
-    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 0, retried: 0, failed: 0 });
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
   });
 
   it(`after ${MAX_OUTBOX_ATTEMPTS} attempts the event is marked failed, not retried forever`, async () => {
@@ -202,7 +202,7 @@ describe('durable outbox (AUD-05)', () => {
     await outbox.save({ id: 'old-1', type: 'a.b', body: '{}' }, NOW);
     await outbox.retryLater('old-1', MAX_OUTBOX_ATTEMPTS - 1, NOW, 'status_503');
     const t = setup([new Response('', { status: 503 })], outbox);
-    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 0, retried: 0, failed: 1 });
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 0, retried: 0, failed: 1, expired: 0 });
     expect(rows(db)[0]).toMatchObject({ attempts: MAX_OUTBOX_ATTEMPTS, failed_at: NOW.toISOString() });
   });
 
@@ -237,6 +237,24 @@ describe('durable outbox (AUD-05)', () => {
     await t.client.events.emit({ type: 'a.b', data: {} });
     await t.settle();
     expect(t.lines.find((l) => l.message === 'platform.outbox_failed')?.context).toMatchObject({ step: 'update' });
+  });
+
+  it('what was kept too long is not sent: it stays, marked, and is counted once; the limit is the app’s', async () => {
+    const clock = fakeClock(NOW);
+    const outbox = databaseOutbox(sqlite());
+    const kept = (id: string, days: number): Promise<void> => outbox.save({ id, type: 'a.b', body: `{"id":"${id}"}` }, new Date(NOW.getTime() - days * 86_400_000));
+    await kept('old-2', 30);
+    await kept('old-1', 8);
+    await kept('new-1', 6);
+    const t = setup([], outbox, clock);
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox })).toEqual({ delivered: 1, retried: 0, failed: 0, expired: 2 });
+    expect(t.calls).toHaveLength(1);
+    expect(t.lines.find((l) => l.message === 'platform.events_expired')?.context).toEqual({ count: 2, oldest: new Date(NOW.getTime() - 30 * 86_400_000).toISOString(), days: 7 });
+    // They are not sent later either, nor told again.
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: null })).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
+    await kept('old-3', 30);
+    expect(await flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: null })).toMatchObject({ delivered: 1, expired: 0 });
+    await expect(flushPlatformOutbox(ENV, { ...t.options, outbox, maxAgeDays: 0 })).rejects.toThrow('maxAgeDays');
   });
 
   it('outboxDelayMs grows and is capped at an hour', () => {

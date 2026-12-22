@@ -716,7 +716,10 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   y unos 5 ms sin trabajo; 4 consultas y unos 12 ms con un evento pendiente.
 - **`platform`, arreglo**: `flushPlatformOutboxOf` no hacía nada en el cron. Buscaba el outbox antes de arrancar la app, así
   que un evento que SoloBrand no tomó a la primera nunca se reenviaba. Ahora pregunta a D1 si hay algo pendiente
-  (`cronPeek`) y sólo entonces arranca y envía. Al subir, las apps enviarán los eventos que tenían guardados.
+  (`cronPeek`) y sólo entonces arranca y envía. Sólo los de los últimos 7 días (`outboxMaxAgeDays` en `platformProvider`;
+  null, sin límite): los más viejos quedan guardados con `last_error = 'expired'`, y sus dueños reciben un correo con cuántos
+  (`owners`; por omisión, `APP_MANAGERS`). También se avisa en `app.events` (`platform.events_expired`).
+  `FlushOutboxResult` suma `expired`; `EventOutbox.expire` es opcional: sin él, nada vence.
 - **Compatibilidad**: aditivo. Una app existente no cambia hasta que suma `automationsProvider`.
 
 ### F2.5 · `sb upgrade` cablea la fase 2 (P26-22-F2, sin publicar) — cli, mcp

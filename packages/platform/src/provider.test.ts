@@ -3,6 +3,7 @@ import { createApplication, fakeClock, type Logger } from '@solobrand/core';
 import { describe, expect, it } from 'vitest';
 import {
   PLATFORM_EVENT_EMITTED,
+  PLATFORM_EVENTS_EXPIRED,
   SIGNATURE_HEADER,
   flushPlatformOutboxOf,
   platformExecutionToken,
@@ -12,6 +13,7 @@ import {
   type EventOutbox,
   type OutboxEvent,
   type PlatformEventEmitted,
+  type PlatformProviderOptions,
 } from './index.js';
 
 const KEY = 'whsec_0123456789abcdef0123456789abcdef';
@@ -114,7 +116,7 @@ describe('platformProvider without SOLOBRAND_*', () => {
     await app.boot();
     await app.make(platformToken).events.emit({ type: 'lead.created', data: {} });
     expect(outbox.rows.size).toBe(1);
-    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0 });
+    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
     expect(outbox.rows.size).toBe(1);
   });
 
@@ -224,7 +226,7 @@ describe('platformProvider with SOLOBRAND_*', () => {
         return new Response('', { status: 202 });
       }) as typeof fetch,
     });
-    expect(result).toEqual({ delivered: 1, retried: 0, failed: 0 });
+    expect(result).toEqual({ delivered: 1, retried: 0, failed: 0, expired: 0 });
     expect(sent).toEqual([ENV.SOLOBRAND_EVENTS_URL]);
     expect(outbox.rows.size).toBe(0);
   });
@@ -246,11 +248,41 @@ describe('platformProvider with SOLOBRAND_*', () => {
     expect(await run(async () => ({ due: 1 }), {})).toEqual([0, false]);
   });
 
+  it('the owners are told how many events got too old: once, by mail, without failing the cron', async () => {
+    const run = async (options: Partial<PlatformProviderOptions>, env: Record<string, unknown> = {}, mail = 200) => {
+      let expired = 3;
+      const outbox: EventOutbox = { ...memoryOutbox(), expire: async (before) => ({ count: before.getTime() < NOW.getTime() ? expired : 0, oldest: '2026-11-01T00:00:00.000Z' }), due: async () => [] };
+      const mails: { to: string; subject: string; text: string }[] = [];
+      const fetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+        mails.push(JSON.parse(String(init?.body)) as (typeof mails)[number]);
+        return Response.json(mail === 200 ? { ok: true, value: {} } : { ok: false, reason: 'no_credits' }, { status: mail });
+      }) as typeof globalThis.fetch;
+      const app = createApplication({ env: { ...ENV, APP_URL: 'https://shop.example.test', ...env }, locale: 'es', logger: recorder().logger, clock: fakeClock(NOW), providers: [platformProvider({ outbox, fetch, ...options })] });
+      await app.boot();
+      const told: unknown[] = [];
+      app.events.on(PLATFORM_EVENTS_EXPIRED, (e) => void told.push(e));
+      const result = await flushPlatformOutboxOf(app);
+      expired = 0;
+      await flushPlatformOutboxOf(app);
+      return { result, mails, told };
+    };
+    const template = await run({}, { APP_MANAGERS: 'Ana@example.test, beto@example.test,' });
+    expect(template.result).toMatchObject({ expired: 3 });
+    expect(template.told).toEqual([{ count: 3, oldest: '2026-11-01', days: 7 }]);
+    expect(template.mails.map((m) => m.to)).toEqual(['ana@example.test', 'beto@example.test']);
+    expect(template.mails[0]).toMatchObject({ subject: 'Eventos de shop.example.test que no llegaron a tu CRM: 3', text: expect.stringContaining('El más antiguo es del: 2026-11-01') });
+    // An app with its own roles says who; mail that fails, or a rule that throws, is only logged.
+    expect((await run({ owners: async () => ['duena@example.test'], outboxMaxAgeDays: 30 }, {}, 402)).mails.map((m) => m.to)).toEqual(['duena@example.test']);
+    expect((await run({ owners: () => Promise.reject(new Error('D1')) })).result).toMatchObject({ expired: 3 });
+    // No limit: nothing expires.
+    expect((await run({ outboxMaxAgeDays: null }, { APP_MANAGERS: 'a@example.test' })).mails).toEqual([]);
+  });
+
   it('flushPlatformOutboxOf without an outbox bound does nothing', async () => {
     const app = createApplication({ env: ENV });
     app.register(platformProvider());
     await app.boot();
-    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0 });
+    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
   });
 });
 
@@ -308,7 +340,7 @@ describe('the two parts of the env are independent', () => {
         return new Response('', { status: 202 });
       }) as typeof fetch,
     });
-    expect(result).toEqual({ delivered: 1, retried: 0, failed: 0 });
+    expect(result).toEqual({ delivered: 1, retried: 0, failed: 0, expired: 0 });
     expect(sent).toEqual([ENV.SOLOBRAND_EVENTS_URL]);
   });
 
@@ -327,7 +359,7 @@ describe('the two parts of the env are independent', () => {
     await Promise.all(pending);
     expect(sent.map((c) => c.url)).toEqual([`${ENV.SOLOBRAND_SERVICES_URL.replace(/\/+$/, '')}/ai.text`]);
     expect(outbox.rows.size).toBe(1);
-    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0 });
+    expect(await flushPlatformOutboxOf(app)).toEqual({ delivered: 0, retried: 0, failed: 0, expired: 0 });
   });
 
   it('a wrong events var degrades only the events', async () => {
