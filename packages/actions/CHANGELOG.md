@@ -1,5 +1,19 @@
 # @solobrand/actions
 
+## 0.2.16
+
+### Patch Changes
+
+- a7c6808: Conectar un asistente («Allow») y `tools/list` ya no preguntan a la base por cada acción y cada alcance: en una tienda con 20 módulos la página de permisos hacía unas 1 390 lecturas seguidas y tardaba muchos segundos. Ahora se pregunta una vez por módulo. No hay nada que cambiar en la app. / Connecting an assistant (“Allow”) and `tools/list` no longer ask the database once per action and scope: in a store with 20 modules the consent page made about 1,390 reads one after another and took many seconds. Each module is now asked about once. Nothing to change in the app.
+- Updated dependencies [9ecda6c]
+  - @solobrand/auth@0.2.16
+  - @solobrand/platform@0.2.16
+  - @solobrand/core@0.2.16
+  - @solobrand/db@0.2.16
+  - @solobrand/http@0.2.16
+  - @solobrand/storage@0.2.16
+  - @solobrand/validation@0.2.16
+
 ## 0.2.15
 
 ### Patch Changes
