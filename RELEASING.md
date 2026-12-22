@@ -133,7 +133,6 @@ reference runner (`codemods/runner.mjs`) was removed with that change.
 
 | Job | Runs on | Can | Cannot |
 |---|---|---|---|
-| `version-pr` | push to `main` | push `changeset-release/main`, open the PR | mint OIDC, publish |
 | `pack` | dispatch `publish` from `main` / `v*` tag on `main` | read the repo; install (no scripts), build, gate, `npm pack` | write anything, see any secret |
 | `publish` | after `pack`, only if something is new | OIDC (npm Trusted Publishing and provenance), create releases | install or build anything (it only publishes the packed tarballs); there is no npm token at all |
 
@@ -162,7 +161,7 @@ reference runner (`codemods/runner.mjs`) was removed with that change.
 - `@solobrand/generator`'s built `GENERATOR_VERSION` is not its `package.json` version (P24-66:
   0.1.26 went out saying 0.1.25 because its version commit ran `changeset version` directly).
 
-**Versioning by hand** (when the bot cannot open the version PR): run `npm run version-packages`
+**Versioning by hand** (the only way; see *Versioning*): run `npm run version-packages`
 (= `scripts/release/version.mjs`), never a bare `npx changeset version`. `npm run build` also
 rewrites `GENERATOR_VERSION` from `package.json` before compiling, so a stale constant shows up
 as a diff to commit, and the gate refuses it if it reaches a tarball.
@@ -184,20 +183,22 @@ changesets bump every peer dependent to a major, and the fixed group with it, to
    *Publishing access* to require 2FA and disallow tokens.
 2. **GitHub → Settings → Secrets and variables → Actions → Variables**: `NPM_TRUSTED_PUBLISHING`
    = `true`. Delete the old `NPM_TOKEN` secret (the workflow no longer reads it) and revoke
-   that token on npm. Until the variable is `true`, the release workflow stays green, keeps the
-   Version Packages PR up to date and, on a publish run, prints “npm publish skipped”.
-3. **GitHub → Settings → Actions → General → Workflow permissions**: enable *“Allow GitHub
-   Actions to create and approve pull requests”* (the workflow opens the Version Packages
-   PR with `GITHUB_TOKEN`).
+   that token on npm. Until the variable is `true`, a publish run of the release workflow
+   stays green and prints “npm publish skipped”.
+3. **GitHub → Settings → Actions → General → Workflow permissions**: leave *“Allow GitHub
+   Actions to create and approve pull requests”* **off**. No workflow here opens a pull
+   request: versions are made by hand (below) and the yes to the versioned tip is the control.
 4. Provenance needs the repository to be **public** (npm only accepts provenance from public
    source) — it already links each package to the exact commit and workflow run.
 5. Optional: repository variable `GOLDEN_REQUIRED=true` makes the golden-app job blocking in
    CI. Flip it when `golden/` passes (that is also the gate for 1.0).
 
-Note: PRs opened with `GITHUB_TOKEN` do not trigger other workflows, so CI does not start by
-itself on the Version Packages PR. Run **ci** on its branch (`changeset-release/main`) from
-the Actions tab (*Run workflow*) before merging; it only changes versions, changelogs and the
-lockfile.
+## Versioning
+
+There is no Version Packages bot: a push to `main` runs nothing in `release.yml`. To release,
+on a branch from `main`, run `npm run version-packages` (it consumes `.changeset/*.md`),
+commit the versions, changelogs and lockfile, run **ci** on that branch, get the yes to that
+exact tip, merge it to `main`, then dispatch **release** from `main` typing `publish`.
 
 ## Manual / emergency publish
 
@@ -221,7 +222,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
 | Path | What |
 |---|---|
 | `.changeset/config.json` | fixed group `@solobrand/*`, public access, base `main` |
-| `.github/workflows/release.yml` | `version-pr` / `pack` / `publish` (see the lock-down table) |
+| `.github/workflows/release.yml` | `pack` / `publish` (see the lock-down table) |
 | `.github/workflows/ci.yml` | actionlint, LF check, build + test on Node 22 (+ Windows), a job per package, golden (allowed to fail), release readiness |
 | `scripts/release/version.mjs` | `changeset version` + lockfile refresh + the generator's `GENERATOR_VERSION` rewritten to the new version (`syncGeneratorVersion`, P24-66) |
 | `scripts/release/pack.mjs` | gate → `npm pack` of every version not on npm → `plan.json` |
@@ -232,7 +233,7 @@ release is never unpublished; it is fixed forward with a new patch and, if harmf
 ## Status
 
 - **Implemented**: fixed-version Changesets config; release workflow split by privilege
-  (`version-pr` without npm credentials; `pack` read-only with no secrets; `publish` that
+  (`pack` read-only with no secrets; `publish` that
   installs nothing and only runs on a manual dispatch typing `publish` from `main` or a `v*`
   tag on `main`); every action pinned by SHA, `npm ci --ignore-scripts`,
   `persist-credentials: false`, released commit must be on `main`, clean green skip without

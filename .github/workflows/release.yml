@@ -1,9 +1,7 @@
 name: release
 
-# Three jobs, each with only the credentials it needs (SEC-010):
+# Two jobs, each with only the credentials it needs (SEC-010):
 #
-#   version-pr  push to main     contents+PR write, NO npm token, NO OIDC.
-#               Opens / updates the "Version Packages" PR from .changeset/*.md. Never publishes.
 #   pack        dispatch / tag   read-only, no secrets. Install (no install scripts), build,
 #               pre-publish gate, `npm pack` of every version not yet on npm -> artifact.
 #   publish     dispatch / tag   OIDC only (npm Trusted Publishing, P24-70) + contents write
@@ -15,6 +13,9 @@ name: release
 # only while the repository variable NPM_TRUSTED_PUBLISHING is "true" (set it once this
 # workflow is the Trusted Publisher of every @solobrand/* on npm; otherwise it is skipped
 # with a notice, never red).
+# Versioning is by hand (`npm run version-packages` on a branch, reviewed and merged like any
+# change): no job here pushes a branch or opens a pull request, and GitHub Actions is NOT
+# allowed to create or approve pull requests in this repository. A push to main runs nothing.
 # Every action is pinned to a full commit SHA (the tag is in the comment). See RELEASING.md.
 # No job here restores or saves an Actions cache (P24-254, zizmor cache-poisoning): the cache is
 # shared by every workflow and ref of the repository, so a release that restored one could build
@@ -22,7 +23,6 @@ name: release
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -43,35 +43,6 @@ permissions:
   contents: read
 
 jobs:
-  version-pr:
-    name: version packages PR
-    if: github.repository == 'innoboxrr/solobrand-framework' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write       # push the changeset-release/main branch
-      pull-requests: write  # open / update the PR
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          # No cache (P24-254): a cache any other job or ref can write is never restored here.
-      - run: npm ci --ignore-scripts
-      - name: Version Packages PR
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
-        with:
-          version: node scripts/release/version.mjs
-          # No publish input: this job can only manage the PR.
-          title: 'chore(release): version packages'
-          commit: 'chore(release): version packages'
-          createGithubReleases: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   pack:
     name: pack (gate + tarballs)
     if: >-

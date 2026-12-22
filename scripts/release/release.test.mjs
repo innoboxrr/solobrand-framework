@@ -245,11 +245,8 @@ describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes t
   });
 
   it('only the publish job mints an OIDC token; no job uses an npm token (P24-70)', () => {
-    for (const j of ['version-pr', 'pack']) {
-      assert.doesNotMatch(job(j), /NPM_TOKEN|id-token|NODE_AUTH_TOKEN/, j);
-    }
+    assert.doesNotMatch(job('pack'), /NPM_TOKEN|id-token|NODE_AUTH_TOKEN/);
     assert.doesNotMatch(job('pack'), /contents: write|pull-requests: write/);
-    assert.doesNotMatch(job('version-pr'), /publish:/);
   });
 
   it('publishing needs a manual dispatch from main typing "publish", or a v* tag on main', () => {
@@ -258,8 +255,15 @@ describe('release.yml (SEC-010: least privilege, nothing mutable, explicit yes t
     assert.match(p, /startsWith\(github\.ref, 'refs\/tags\/v'\)/);
     assert.match(p, /merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
     assert.match(job('publish'), /needs: pack/);
-    // a plain push to main never reaches pack/publish
-    assert.match(job('version-pr'), /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  });
+
+  it('no job opens a pull request or pushes a branch; a push to main runs nothing', () => {
+    const jobs = [...yml.slice(yml.indexOf('\njobs:\n')).matchAll(/^  ([a-z-]+):\n/gm)].map((m) => m[1]);
+    assert.deepEqual(jobs, ['pack', 'publish']);
+    assert.doesNotMatch(yml, /pull-requests:|changesets\/action|version-pr/);
+    const on = yml.slice(yml.indexOf('\non:\n'), yml.indexOf('\nconcurrency:'));
+    assert.doesNotMatch(on, /branches:/);
+    assert.match(on, /tags: \['v\*'\]/);
   });
 
   it('without NPM_TRUSTED_PUBLISHING the publish job skips with a notice instead of failing; no token anywhere', () => {

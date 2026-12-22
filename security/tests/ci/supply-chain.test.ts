@@ -26,7 +26,7 @@ describe('workflow hygiene (T-SC-1)', () => {
   });
 
   it('the release job only runs in the canonical repository', () => {
-    expect(release).toMatch(/if: github\.repository == 'innoboxrr\/solobrand-framework'/);
+    expect(release).toMatch(/if: >-\s*\n\s*github\.repository == 'innoboxrr\/solobrand-framework' &&/);
   });
 });
 
