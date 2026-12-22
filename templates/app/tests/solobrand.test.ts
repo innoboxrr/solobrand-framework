@@ -56,6 +56,30 @@ describe('the doors to the app’s actions', () => {
     expect(Array.isArray(verified.actions)).toBe(true);
   });
 
+  it("the owner's console turns door B on through door A, only as a verified manager, and off again", async () => {
+    const key = 'test-only-not-a-real-key-0123456789abcdef';
+    const t = await makeApp({ SOLOBRAND_ACTIONS_KEY: key, APP_MANAGERS: 'boss@example.com' });
+    await registerAndLogin(t.anotherClient(), 'boss@example.com');
+    let n = 0;
+    const settings = async (op: string, fields: Record<string, unknown> = {}) => {
+      const body = JSON.stringify({ v: 1, id: `call-00000000${++n}`, op, ...fields, actor: { email: 'boss@example.com', role: 'owner' } });
+      const now = Math.floor(t.app.clock.now().getTime() / 1000);
+      const res = await t.request('/api/solobrand/actions', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-SoloBrand-Signature': await signEvent(key, now, body) } });
+      assertStatus(res, 200);
+      return (await res.json<{ result: { ok: boolean; data?: { enabled: unknown }; error?: { code: string } } }>()).result;
+    };
+    const mcp = async () => (await t.anotherClient().request('/mcp', { method: 'POST', json: { jsonrpc: '2.0', id: 1, method: 'ping' } })).status;
+    const caps = { '*': { daily: 100, per_call: 10 } };
+    expect((await settings('mcp.settings.set', { caps, enabled: { team: true } })).error?.code).toBe('forbidden');
+    expect(await mcp()).toBe(404);
+    await t.db.execute("update users set email_verified_at = '2026-01-01T00:00:00.000Z' where email = 'boss@example.com'");
+    expect((await settings('mcp.settings.get')).data?.enabled).toEqual({ team: false, customers: false });
+    expect((await settings('mcp.settings.set', { caps, enabled: { team: true } })).ok).toBe(true);
+    expect(await mcp()).toBe(401); // there, and asking for a credential
+    expect((await settings('mcp.settings.set', { enabled: { team: false } })).ok).toBe(true);
+    expect(await mcp()).toBe(404);
+  });
+
   it('door B is born off: 404 to everyone, whatever the method', async () => {
     const t = await makeApp();
     for (const method of ['POST', 'GET', 'DELETE'] as const) {

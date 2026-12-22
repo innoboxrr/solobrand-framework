@@ -196,6 +196,16 @@ ruta nueva fuera de ella hace fallar `--strict`. Las puertas A y B no se montan 
 existente, porque su `app/kernel.ts` es suyo: copia `app/routes/solobrand.ts` de una app nueva y
 llama `solobrandRoutes(router)` en el kernel.
 
+::: warning Apps creadas con 0.2.0 a 0.2.3
+Su `app/routes/solobrand.ts` no deja que la consola de SoloBrand encienda la puerta B. Es una línea:
+
+```ts
+const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
+```
+
+`mcpSettingsOperations` se importa de `@solobrand/mcp/runtime`.
+:::
+
 ## Trampas
 
 - **Una llave en la pantalla**: una ruta de acción con un token responde `surface_off`; las llaves
