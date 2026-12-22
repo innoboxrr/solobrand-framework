@@ -256,3 +256,30 @@ describe('sb verify / sb generate read app.json through readSpec: a repeated key
     expect(r.ok ? [] : r.findings.map((f) => [f.kind, f.messageKey, f.params?.['key']])).toEqual([['spec_invalid', 'generator.spec.duplicate_key', 'actions']]);
   });
 });
+
+describe("undone_by may name a plugin's action (0.2.8, store.import_products in sb-app-9)", () => {
+  const spec = (undone: string) => ({
+    app: 'shop',
+    models: { Note: { fields: { title: 'string' } } },
+    actions: {
+      'store.import_products': { label: { es: 'Cargar', en: 'Load' }, description: { es: 'Cargar', en: 'Load' }, who: { user: true }, risk: 'review', undone_by: undone, route: 'POST /api/store/products/import' },
+    },
+  });
+
+  it('is refused without that plugin, accepted when a plugin of the app declares it', async () => {
+    const keys = (issues: readonly { key: string }[]) => issues.map((i) => i.key);
+    expect(keys(validateSpec(spec('catalog.delete_product')))).toContain('generator.spec.action_unknown');
+    expect(validateSpec(spec('catalog.delete_product'), { pluginActions: new Map([['catalog.delete_product', { user: true }]]) })).toEqual([]);
+    // Another who (SB·6): whoever may do it must be able to undo it.
+    expect(keys(validateSpec(spec('catalog.delete_product'), { pluginActions: new Map([['catalog.delete_product', { owner: true }]]) }))).toEqual(['generator.spec.action_undo_who']);
+    const { memoryFileSystem } = await import('../engine/fs.js');
+    const { readSpec } = await import('../checks/support.js');
+    const fs = memoryFileSystem({
+      'app.json': JSON.stringify(spec('catalog.delete_product')),
+      'plugins/shop.catalog/plugin.json': JSON.stringify({ id: 'shop.catalog', actions: { 'catalog.delete_product': { who: { user: true } } } }),
+    });
+    expect((await readSpec(fs, '')).ok).toBe(true);
+    fs.files.delete('plugins/shop.catalog/plugin.json');
+    expect((await readSpec(fs, '')).ok).toBe(false);
+  });
+});

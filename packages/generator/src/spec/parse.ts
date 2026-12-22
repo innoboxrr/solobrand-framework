@@ -329,11 +329,19 @@ function actionIssue(path: readonly (string | number)[], key: string, params: Re
 }
 
 /** `app.json` → `actions` (M6): each declaration, and what it names in the app (models, scopes, actions, routes). */
-function actionIssues(spec: AppSpec): SpecIssue[] {
+/** Two `who` alike: the same keys with the same values (order aside). */
+function sameWho(a: unknown, b: unknown): boolean {
+  const norm = (w: unknown): string => (typeof w === 'object' && w !== null ? JSON.stringify(Object.entries(w).sort(([x], [y]) => (x < y ? -1 : 1))) : String(w));
+  return norm(a) === norm(b);
+}
+
+function actionIssues(spec: AppSpec, pluginActions: ReadonlyMap<string, unknown>): SpecIssue[] {
   const out: SpecIssue[] = [];
   const declared = spec.actions ?? {};
   const crud = crudActionIds(spec);
   const ids = new Set([...crud.keys(), ...Object.keys(declared)]);
+  // undone_by may name an action a plugin of the app declares (`catalog.delete_product`), for the
+  // same `who` (SB·6): whoever may do it may undo it. The contract test checks the whole catalog.
   const tokens = spec.auth?.api_tokens;
   const scopes = tokens === undefined || tokens === false ? [] : tokens.scopes;
   const routes = new Map<string, string>();
@@ -351,7 +359,10 @@ function actionIssues(spec: AppSpec): SpecIssue[] {
     if (a.who.owner === true && model !== undefined && model.policy?.owner === undefined) out.push(issue([...at, 'who', 'owner'], 'generator.spec.action_owner', { model: a.record ?? '' }));
     if (a.who.owner === true && a.who.buyer === true) out.push(issue([...at, 'who'], 'generator.spec.action_owner_buyer'));
     if (a.who.scope !== undefined && !scopes.includes(a.who.scope)) out.push(issue([...at, 'who', 'scope'], 'generator.spec.scope_unknown', { scope: a.who.scope }));
-    if (a.undone_by !== UNDONE_NOTHING && a.undone_by !== UNDONE_IRREVERSIBLE && !ids.has(a.undone_by)) out.push(issue([...at, 'undone_by'], 'generator.spec.action_unknown', { id: a.undone_by }));
+    if (a.undone_by !== UNDONE_NOTHING && a.undone_by !== UNDONE_IRREVERSIBLE && !ids.has(a.undone_by)) {
+      if (!pluginActions.has(a.undone_by)) out.push(issue([...at, 'undone_by'], 'generator.spec.action_unknown', { id: a.undone_by }));
+      else if (!sameWho(pluginActions.get(a.undone_by), a.who)) out.push(issue([...at, 'undone_by'], 'generator.spec.action_undo_who', { id: a.undone_by }));
+    }
     if (a.route !== undefined) {
       const [method = '', path = ''] = a.route.split(' ');
       if (!path.startsWith('/api/')) out.push(issue([...at, 'route'], 'generator.spec.action_route_api'));
@@ -386,8 +397,12 @@ function protoKeys(value: unknown, path: (string | number)[], out: SpecIssue[]):
   }
 }
 
-/** Every problem in an app.json value, with its path. Empty means valid. */
-export function validateSpec(json: unknown): SpecIssue[] {
+/**
+ * Every problem in an app.json value, with its path. Empty means valid. `pluginActions`: the actions
+ * the app's plugins declare (plugins/<id>/plugin.json `actions`, id → its `who`), which an action's
+ * `undone_by` may name when the `who` is the same; without them only the app's own actions count.
+ */
+export function validateSpec(json: unknown, options: { readonly pluginActions?: ReadonlyMap<string, unknown> } = {}): SpecIssue[] {
   const proto: SpecIssue[] = [];
   protoKeys(json, [], proto);
   if (proto.length > 0) return proto;
@@ -395,7 +410,7 @@ export function validateSpec(json: unknown): SpecIssue[] {
   if (!shape.success) return zodIssues(shape.error);
   const semantic = semanticIssues(shape.data as AppSpec);
   // The actions name models, scopes and other actions: judged on an app whose models are sound.
-  return semantic.length > 0 ? semantic : actionIssues(shape.data as AppSpec);
+  return semantic.length > 0 ? semantic : actionIssues(shape.data as AppSpec, options.pluginActions ?? new Map());
 }
 
 /** The `validation_failed` error parseSpec returns: `errors` maps each JSON path to message keys. */
@@ -462,7 +477,7 @@ export function duplicateJsonKeys(text: string): string[] {
   return out;
 }
 
-export function parseSpec(json: unknown): Result<AppSpec> {
+export function parseSpec(json: unknown, options: { readonly pluginActions?: ReadonlyMap<string, unknown> } = {}): Result<AppSpec> {
   let value = json;
   if (typeof json === 'string') {
     try {
@@ -473,7 +488,7 @@ export function parseSpec(json: unknown): Result<AppSpec> {
     const repeated = duplicateJsonKeys(json);
     if (repeated.length > 0) return err(specError(repeated.map((key) => issue(key.split('.'), 'generator.spec.duplicate_key', { key }))));
   }
-  const issues = validateSpec(value);
+  const issues = validateSpec(value, options);
   if (issues.length > 0) return err(specError(issues));
   return ok(appSpecSchema.parse(value) as AppSpec);
 }

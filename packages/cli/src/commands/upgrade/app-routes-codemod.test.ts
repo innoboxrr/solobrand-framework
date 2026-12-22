@@ -121,4 +121,17 @@ describe('codemod 0.2.7: appRoutes', () => {
     const again = await upgrade({ 'app.json': app, 'app/kernel.ts': TEMPLATE, 'app/store/index.ts': store, '.solobrand/actions-baseline.json': read('.solobrand/actions-baseline.json') ?? '' });
     expect(again.r.changed).toEqual([]);
   });
+
+  it("an app.json whose undone_by names a plugin's action is valid here too (0.2.8); a .js module is read", async () => {
+    const spec = JSON.parse(readFileSync(join(CLI, '../../templates/app/app.json'), 'utf8').replace('{{app_name}}', 'shop').replace('{{framework_version}}', '0.2.8')) as { actions?: Record<string, unknown> };
+    spec.actions = { ...(spec.actions ?? {}), 'store.import_products': { label: { es: 'Cargar', en: 'Load' }, description: { es: 'Cargar', en: 'Load' }, who: { user: true }, risk: 'review', undone_by: 'catalog.delete_product', route: 'POST /api/store/products/import' } };
+    const { read, logs } = await upgrade({
+      'app.json': JSON.stringify(spec),
+      'plugins/shop.catalog/plugin.json': JSON.stringify({ id: 'shop.catalog', actions: { 'catalog.delete_product': { who: { user: true } } } }),
+      'app/kernel.ts': TEMPLATE,
+      'app/store/index.js': "registerAppModule({ id: 'store', routes(router) { router.post('/api/store/checkout', checkout); } });\n",
+    });
+    expect(logs.some((l) => l.includes('invalid'))).toBe(false);
+    expect(JSON.parse(read('.solobrand/actions-baseline.json') ?? '{}')).toEqual({ version: 1, routes: ['POST /api/store/checkout'] });
+  });
 });

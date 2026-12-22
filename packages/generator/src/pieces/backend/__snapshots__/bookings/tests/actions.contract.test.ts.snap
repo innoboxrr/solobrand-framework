@@ -49,6 +49,13 @@ describe('actions contract (generated from app.json)', () => {
     const routes = router.routes();
     const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`));
     expect(loose.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+    // Every exemption names a route the app mounts that writes and is no action: a stale one would exempt a new route of that name.
+    const mounted = new Map<string, (typeof routes)[number]>(routes.map((r) => [`${r.method} ${r.path}`, r]));
+    for (const route of EXEMPT) {
+      const r = mounted.get(route);
+      expect(r, `${route} is exempt in app.json but no route of the app has it`).toBeDefined();
+      if (r !== undefined) expect(adaptedAction(r.handler, actions), `${route} is exempt in app.json but it is an action`).toBeNull();
+    }
     // A route marked with an action adapts exactly that one.
     for (const r of routes) if (r.action !== null) expect(adaptedAction(r.handler, actions), `${r.method} ${r.path}`).toBe(r.action);
   });

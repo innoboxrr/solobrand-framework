@@ -16,12 +16,15 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const spec = JSON.parse(readFileSync(join(here, '../../fixtures/bookings.app.json'), 'utf8')) as AppSpec;
 
 const TEMPLATE_KERNEL = readFileSync(new URL('../../../../templates/app/app/kernel.ts', import.meta.url), 'utf8');
+const TEMPLATE_WORKER = readFileSync(new URL('../../../../templates/app/src/worker.ts', import.meta.url), 'utf8');
 
 async function app() {
   const fs = memoryFileSystem();
   await generate(spec, fs, { root: '' });
   // sb new's kernel: it mounts `appRoutes`, which the contract test mounts too (0.2.7).
   fs.files.set('app/kernel.ts', TEMPLATE_KERNEL);
+  // sb new's worker: its fetch only delegates to the kernel (0.2.8).
+  fs.files.set('src/worker.ts', TEMPLATE_WORKER);
   const manifest = parseManifest(fs.files.get(MANIFEST_PATH) ?? null) as Manifest;
   return { fs, manifest };
 }
@@ -116,7 +119,8 @@ describe('semantic checks', () => {
       "export function api(r: any, verb: string) {\n  r.group({ middleware: ['auth'] }, (g: any) => g[verb]('/api/x', h));\n}\n",
     ]) {
       fs.files.set('app/routes/api.ts', body);
-      expect((await checkSemantics(fs, '', exemptAll, manifest, { strict: true })).map((f) => f.messageKey), body).toEqual(['generator.finding.write_route_dynamic']);
+      // …and its exemption names no route the app registers: stale (0.2.8).
+      expect((await checkSemantics(fs, '', exemptAll, manifest, { strict: true })).map((f) => f.messageKey), body).toEqual(['generator.finding.write_route_dynamic', 'generator.finding.exempt_stale']);
     }
     // A hand `resource` whose writes are not the generated requests of a model that declares them.
     expect(await judge("export function api(r: any) {\n  r.group({ prefix: '/api', middleware: ['auth'] }, (g: any) => g.resource('bookings', { index: IndexBookingRequest, store: MyStore }));\n}\n")).toEqual(['generator.finding.write_route_not_action']);
@@ -331,18 +335,40 @@ describe('--strict: the whole API the kernel mounts is locked (0.2.7, found by 7
     ].join('\n'));
     expect(await strict(fs, manifest)).toEqual([
       ['generator.finding.write_route_not_action', 'app/catalog/routes.ts', 'PUT /api/catalog/items/:id'],
-      ['generator.finding.write_route_not_action', 'app/providers/hooks.ts', 'POST /api/hooks/pay'],
+      // 0.2.8 (SB·6): a provider's registry.routes is never mounted by the contract test, so refused whole.
+      ['generator.finding.routes_outside_kernel', 'app/providers/hooks.ts', null],
       ['generator.finding.write_route_not_action', 'app/store/index.ts', 'POST /api/store/checkout'],
       ['generator.finding.write_route_dynamic', 'app/store/index.ts', 'POST'],
     ]);
-    // Exempt on purpose, with a reason: they pass; a path the lock cannot read never does.
-    const exempt = { ...spec, actions_exempt: { 'PUT /api/catalog/items/:id': 'x', 'POST /api/hooks/pay': 'x', 'POST /api/store/checkout': 'x' } };
-    expect(await strict(fs, manifest, exempt)).toEqual([['generator.finding.write_route_dynamic', 'app/store/index.ts', 'POST']]);
+    // Exempt on purpose, with a reason: they pass; a path the lock cannot read, or a registry's routes, never do.
+    const exempt = { ...spec, actions_exempt: { 'PUT /api/catalog/items/:id': 'x', 'POST /api/store/checkout': 'x' } };
+    expect(await strict(fs, manifest, exempt)).toEqual([
+      ['generator.finding.routes_outside_kernel', 'app/providers/hooks.ts', null],
+      ['generator.finding.write_route_dynamic', 'app/store/index.ts', 'POST'],
+    ]);
+  });
+
+  it('a route in a .js or .mjs file is read too; a module loop over routes(router) is not a registry (0.2.8)', async () => {
+    const { fs, manifest } = await app();
+    fs.files.set('app/legacy/routes.mjs', "export function legacy(router) {}\nexport const mod = { routes(router) { router.delete('/api/legacy/:id', drop); } };\n");
+    fs.files.set('app/legacy/plain.js', "registerAppModule({ id: 'x', routes: (r) => r.patch('/api/plain', h) });\n");
+    fs.files.set('app/modules/all.ts', "import type { Router } from '@solobrand/http';\nimport { appModules } from '../modules.js';\nexport function moduleRoutes(router: Router): void {\n  for (const m of appModules()) m.routes?.(router);\n}\nexport function outside(router: Router): void { void router; }\nfor (const m of appModules()) m.routes?.(somethingElse);\n");
+    expect(await strict(fs, manifest)).toEqual([
+      ['generator.finding.write_route_not_action', 'app/legacy/plain.js', 'PATCH /api/plain'],
+      ['generator.finding.write_route_not_action', 'app/legacy/routes.mjs', 'DELETE /api/legacy/:id'],
+      ['generator.finding.routes_outside_kernel', 'app/modules/all.ts', null],
+    ]);
   });
 
   it('a module whose routes is a function named elsewhere cannot be read, so it is refused', async () => {
     const { fs, manifest } = await app();
     fs.files.set('app/blog/index.ts', "import { registerAppModule } from '../modules.js';\nimport { blogRoutes } from './routes.js';\nregisterAppModule({ id: 'blog', routes: blogRoutes });\n");
+    expect(await strict(fs, manifest)).toEqual([['generator.finding.write_route_dynamic', 'app/blog/index.ts', 'routes']]);
+    // 0.2.8: a function of the app that takes `router: Router` is read where it is written, so naming it passes.
+    fs.files.set('app/blog/routes.ts', "import type { Router } from '@solobrand/http';\nexport function blogRoutes(router: Router): void {\n  router.post('/api/blog/import', h);\n}\n");
+    expect(await strict(fs, manifest)).toEqual([['generator.finding.write_route_not_action', 'app/blog/routes.ts', 'POST /api/blog/import']]);
+    // Untyped, it is not read there: still refused.
+    fs.files.set('app/blog/routes.ts', "export function blogRoutes(router) {\n  router.post('/api/blog/import', h);\n}\n");
     expect(await strict(fs, manifest)).toEqual([['generator.finding.write_route_dynamic', 'app/blog/index.ts', 'routes']]);
   });
 
@@ -353,3 +379,83 @@ describe('--strict: the whole API the kernel mounts is locked (0.2.7, found by 7
     expect(await checkSemantics(fs, '', spec, manifest)).toEqual([]);
   });
 });
+
+describe('--strict: src/worker.ts answers through the kernel (0.2.8, SB·6)', () => {
+  const findings = async (worker: string | null, extra: Record<string, string> = {}) => {
+    const { fs, manifest } = await app();
+    if (worker === null) fs.files.delete('src/worker.ts');
+    else fs.files.set('src/worker.ts', worker);
+    for (const [k, v] of Object.entries(extra)) fs.files.set(k, v);
+    return (await checkSemantics(fs, '', spec, manifest, { strict: true })).filter((f) => f.messageKey === 'generator.finding.worker_not_delegating').map((f) => f.path);
+  };
+  const DELEGATE = 'kernelFor(env).fetch(request, env, ctx)';
+  const worker = (body: string, more = '') => `import { servePage } from '../app/site/pageHtml.js';\n${more}\nexport default {\n  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {\n${body}\n  },\n} satisfies ExportedHandler<Env>;\n`;
+  const PAGE_OK = "export async function servePage(request: Request, env: Env): Promise<Response | null> {\n  if (request.method !== 'GET' && request.method !== 'HEAD') return null;\n  return null;\n}\n";
+
+  it("the template's worker passes; a missing worker does not", async () => {
+    expect(await findings(TEMPLATE_WORKER)).toEqual([]);
+    expect(await findings(null)).toEqual(['src/worker.ts']);
+  });
+
+  it('a page before the kernel passes only when its first statement leaves for anything but GET/HEAD (one hop to the app allowed)', async () => {
+    const page = 'function page(request: Request, env: Env, ctx: ExecutionContext): Promise<Response | null> {\n  return servePage(request, env, { ctx });\n}';
+    const w = worker(`    return (await page(request, env, ctx)) ?? ${DELEGATE};`, page);
+    expect(await findings(w, { 'app/site/pageHtml.ts': PAGE_OK })).toEqual([]);
+    // The exit second, or a POST let through, or a page outside the app: refused.
+    const late = PAGE_OK.replace("  if (request.method !== 'GET' && request.method !== 'HEAD') return null;\n", "  const u = new URL(request.url);\n  if (request.method !== 'GET' && request.method !== 'HEAD') return null;\n");
+    expect(await findings(w, { 'app/site/pageHtml.ts': late })).toEqual(['src/worker.ts']);
+    const post = PAGE_OK.replace("request.method !== 'HEAD'", "request.method !== 'POST'");
+    expect(await findings(w, { 'app/site/pageHtml.ts': post })).toEqual(['src/worker.ts']);
+    expect(await findings(w)).toEqual(['src/worker.ts']);
+  });
+
+  it("only a const or function page is read (a let could be reassigned); wrangler's main must be src/worker.ts", async () => {
+    const w = (decl: string) => worker(`    return (await page(request, env, ctx)) ?? ${DELEGATE};`, decl);
+    const body = "(request: Request, env: Env, ctx: ExecutionContext): Promise<Response | null> => {\n  if (request.method !== 'GET' && request.method !== 'HEAD') return null;\n  return Promise.resolve(null);\n}";
+    expect(await findings(w(`const page = ${body};`))).toEqual([]);
+    expect(await findings(w(`let page = ${body};`))).toEqual(['src/worker.ts']);
+    const paths = async (wrangler: Record<string, string>) => {
+      const { fs, manifest } = await app();
+      for (const [k, v] of Object.entries(wrangler)) fs.files.set(k, v);
+      return (await checkSemantics(fs, '', spec, manifest, { strict: true })).filter((f) => f.messageKey === 'generator.finding.worker_not_delegating').map((f) => f.path);
+    };
+    expect(await paths({ 'wrangler.jsonc': '{\n  // comment\n  "main": "src/worker.ts"\n}' })).toEqual([]);
+    expect(await paths({ 'wrangler.jsonc': '{ "main": "./src/worker.ts" }' })).toEqual([]);
+    expect(await paths({ 'wrangler.jsonc': '{ "main": "src/other.ts" }' })).toEqual(['wrangler.jsonc']);
+    expect(await paths({ 'wrangler.toml': 'name = "x"\nmain = "dist/index.js"\n' })).toEqual(['wrangler.toml']);
+  });
+
+  it('anything else in fetch is refused', async () => {
+    expect(await findings(worker(`    if (new URL(request.url).pathname === '/hook') return new Response('ok');\n    return ${DELEGATE};`))).toEqual(['src/worker.ts']);
+    expect(await findings(worker(`    return otherKernel(ctx).fetch(request, env, ctx);`))).toEqual(['src/worker.ts']);
+    expect(await findings(worker(`    return new Response('hi');`))).toEqual(['src/worker.ts']);
+  });
+});
+
+describe('--strict: an exemption names a route the app registers that is no action (0.2.8, SB·6)', () => {
+  it('a stale exemption, or one for an action, is refused; a live one passes', async () => {
+    const { fs, manifest } = await app();
+    fs.files.set('app/routes/api.ts', "import { screenAction } from '@solobrand/actions';\nexport function api(r: any) {\n  r.group({ middleware: ['auth'] }, (g: any) => {\n    g.post('/api/hooks/pay', pay);\n    g.post('/api/do', screenAction(h));\n  });\n}\n");
+    const keys = async (exempt: Record<string, string>) =>
+      (await checkSemantics(fs, '', { ...spec, actions_exempt: exempt }, manifest, { strict: true })).map((f) => [f.messageKey, f.params?.['route'] ?? null]);
+    expect(await keys({ 'POST /api/hooks/pay': 'the provider signs it' })).toEqual([]);
+    expect(await keys({ 'POST /api/hooks/pay': 'x', 'POST /api/gone': 'x' })).toEqual([['generator.finding.exempt_stale', 'POST /api/gone']]);
+    expect(await keys({ 'POST /api/hooks/pay': 'x', 'POST /api/do': 'x' })).toEqual([['generator.finding.exempt_is_action', 'POST /api/do']]);
+  });
+});
+
+describe('--strict: every main of wrangler is src/worker.ts (0.2.8, SB·6)', () => {
+  it("an environment's main counts too", async () => {
+    const { fs, manifest } = await app();
+    const paths = async (files: Record<string, string>) => {
+      for (const k of ['wrangler.jsonc', 'wrangler.toml']) fs.files.delete(k);
+      for (const [k, v] of Object.entries(files)) fs.files.set(k, v);
+      return (await checkSemantics(fs, '', spec, manifest, { strict: true })).filter((f) => f.messageKey === 'generator.finding.worker_not_delegating').map((f) => f.path);
+    };
+    expect(await paths({ 'wrangler.jsonc': '{ "main": "src/worker.ts", "env": { "staging": { "name": "x" } } }' })).toEqual([]);
+    expect(await paths({ 'wrangler.jsonc': '{ "main": "src/worker.ts", "env": { "staging": { "main": "src/evil.ts" } } }' })).toEqual(['wrangler.jsonc']);
+    expect(await paths({ 'wrangler.toml': 'main = "src/worker.ts"\n[env.staging]\nmain = "src/evil.ts"\n' })).toEqual(['wrangler.toml']);
+    expect(await paths({ 'wrangler.toml': 'main = "src/worker.ts" # entry\n[env.staging]\nname = "x"\n' })).toEqual([]);
+  });
+});
+

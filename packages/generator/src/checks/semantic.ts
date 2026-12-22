@@ -212,6 +212,9 @@ function checkRoutes({ t, path, source, models, report, all, publicRoutes, write
 
 type WriteLock = Pick<Judge, 't' | 'path' | 'source' | 'report' | 'writesAllowed' | 'writesSeen'> & { readonly imports: ReturnType<typeof importsOf> };
 
+/** Write routes seen as the adapter of an action (`screenAction(…)`): an exemption for one is stale (0.2.8). */
+const actionWrites = new WeakMap<Set<string>, Set<string>>();
+
 /** M8, one route: `r.post('/x', h)` is an action adapter, exempt, or baselined; a path it cannot read never is. */
 function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports }: WriteLock, node: ts.CallExpression, method: string): void {
   if (!WRITE_VERBS.has(method) || node.arguments.length < 2) return;
@@ -223,6 +226,11 @@ function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports
   }
   const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
   writesSeen.add(route);
+  if (isActionAdapter(t, node.arguments[1], imports)) {
+    const adapters = actionWrites.get(writesSeen) ?? new Set<string>();
+    adapters.add(route);
+    actionWrites.set(writesSeen, adapters);
+  }
   if (!isActionAdapter(t, node.arguments[1], imports) && !writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
 }
 
@@ -296,12 +304,43 @@ function takesRouter(t: Ts, fn: ts.SignatureDeclarationBase, imports: Map<string
  * mounts it; this is the same lock read from the source, so `sb verify --strict` sees them before
  * a deploy. A `routes` that names a function defined elsewhere cannot be read here and is refused.
  */
-function checkModuleRoutes(judge: Judge, kernel = false): void {
+/**
+ * Functions whose routes the lock reads where they are written: every function of app/routes (the
+ * whole folder is read), and elsewhere in app/ a function that takes `router: Router`. A module's
+ * `routes: someFunction` naming one of them is read there, not refused (0.2.8; sb-app-1's
+ * `routes: realEstateRoutes`).
+ */
+function lockedFunctionsOf(t: Ts, path: string, source: ts.SourceFile): Set<string> {
+  const types = importsOf(t, source, true);
+  const out = new Set<string>();
+  const all = path.startsWith('app/routes/');
+  for (const st of source.statements) {
+    if (t.isFunctionDeclaration(st) && st.name !== undefined && (all || takesRouter(t, st, types))) out.add(st.name.text);
+    if (t.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) {
+        const init = d.initializer;
+        if (t.isIdentifier(d.name) && init !== undefined && (t.isArrowFunction(init) || t.isFunctionExpression(init)) && (all || takesRouter(t, init, types))) out.add(d.name.text);
+      }
+    }
+  }
+  return out;
+}
+
+function checkModuleRoutes(judge: Judge, kernel = false, locked: ReadonlyMap<string, ReadonlySet<string>> = new Map()): void {
   const { t, path, source, report, writesAllowed, writesSeen } = judge;
   const imports = importsOf(t, source);
   const lock: WriteLock = { t, path, source, report, writesAllowed, writesSeen, imports };
   // `import type { Router }` is how a routes function names its parameter.
   const typeImports = importsOf(t, source, true);
+  // The names of `router: Router` parameters in this file (`m.routes?.(router)` passes one on).
+  const routerParams = new Set<string>();
+  const params = (n: ts.Node): void => {
+    if ((t.isFunctionDeclaration(n) || t.isArrowFunction(n) || t.isFunctionExpression(n) || t.isMethodDeclaration(n)) && takesRouter(t, n, typeImports)) {
+      for (const p of n.parameters) if (t.isIdentifier(p.name)) routerParams.add(p.name.text);
+    }
+    t.forEachChild(n, params);
+  };
+  params(source);
   const unreadable = (node: ts.Node, method: string): void =>
     report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method }, lineOf(source, node)));
   const inRoutes = (node: ts.Node): void => {
@@ -314,12 +353,23 @@ function checkModuleRoutes(judge: Judge, kernel = false): void {
     t.forEachChild(node, inRoutes);
   };
   const isFn = (n: ts.Node | undefined): n is ts.ArrowFunction | ts.FunctionExpression => n !== undefined && (t.isArrowFunction(n) || t.isFunctionExpression(n));
+  const here = lockedFunctionsOf(t, path, source);
+  const readElsewhere = (name: string): boolean => {
+    if (here.has(name)) return true;
+    const bound = imports.get(name);
+    const resolved = bound === undefined ? null : resolveImport(path, bound.module);
+    if (bound === undefined || resolved === null) return false;
+    const base = resolved.replace(/\.(?:js|mjs|cjs|jsx)$/, '');
+    return [resolved, `${base}.ts`, `${base}.tsx`, `${base}.mts`, `${base}.js`, `${base}.mjs`].some((p) => locked.get(p)?.has(bound.imported) === true);
+  };
   const visit = (node: ts.Node): void => {
     // A module's entry: `routes: (router) => …`, `routes(router) { … }`.
     if (t.isPropertyAssignment(node) && (t.isIdentifier(node.name) || t.isStringLiteralLike(node.name)) && (node.name.text === 'routes' || node.name.text === 'publicRoutes')) {
       if (isFn(node.initializer)) inRoutes(node.initializer);
       // The kernel's `routes: appRoutes`: checkKernel holds it to that one name, and its body is read below.
       else if (kernel && t.isIdentifier(node.initializer) && node.initializer.text === 'appRoutes') return;
+      // A function the lock reads where it is written (same file, or imported from the app).
+      else if (t.isIdentifier(node.initializer) && readElsewhere(node.initializer.text)) return;
       else if (t.isIdentifier(node.initializer) || t.isPropertyAccessExpression(node.initializer) || t.isCallExpression(node.initializer)) unreadable(node, node.name.text);
       return;
     }
@@ -331,11 +381,12 @@ function checkModuleRoutes(judge: Judge, kernel = false): void {
       unreadable(node, node.name.text);
       return;
     }
-    // A provider's `registry.routes(fn)` (KernelRegistry): mounted after appRoutes, never by the contract test.
-    if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'routes' && node.arguments.length === 1) {
-      const fn = node.arguments[0];
-      if (isFn(fn)) inRoutes(fn);
-      else unreadable(node, 'routes');
+    // `x.routes(fn)` (a provider's KernelRegistry): mounted after appRoutes, never by the contract
+    // test, so refused (0.2.8, SB·6): the app's routes go in appRoutes. The one call allowed is a
+    // module's own `m.routes?.(router)` with the `router: Router` the enclosing function takes.
+    if (t.isCallExpression(node) && (t.isPropertyAccessExpression(node.expression) || t.isPropertyAccessChain?.(node.expression)) && (node.expression as ts.PropertyAccessExpression).name.text === 'routes' && node.arguments.length === 1) {
+      const arg = node.arguments[0];
+      if (arg === undefined || !(t.isIdentifier(arg) && routerParams.has(arg.text))) report(finding('write_route_not_action', path, 'generator.finding.routes_outside_kernel', {}, lineOf(source, node)));
       return;
     }
     // Any function that takes `router: Router`.
@@ -382,6 +433,184 @@ function checkKernel(judge: Judge): void {
   if (!exported || !mounted) report(finding('write_route_not_action', path, 'generator.finding.routes_not_mounted'));
   // Routes written in the kernel itself (inside appRoutes) are locked like any other.
   checkModuleRoutes(judge, true);
+}
+
+// ── src/worker.ts: its fetch only delegates (0.2.8, SB·6) ─────────────────────────
+
+const WORKER_PATH = 'src/worker.ts';
+
+type FnLike = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration;
+
+const unwrap = (t: Ts, e: ts.Expression): ts.Expression => {
+  let x = e;
+  while (t.isParenthesizedExpression(x) || t.isAsExpression(x) || t.isSatisfiesExpression(x) || t.isNonNullExpression(x)) x = x.expression;
+  return x;
+};
+
+/** Parameter names of a function, in order (null when one is not a plain name). */
+function paramNames(t: Ts, fn: FnLike): string[] | null {
+  const out: string[] = [];
+  for (const p of fn.parameters) {
+    if (!t.isIdentifier(p.name)) return null;
+    out.push(p.name.text);
+  }
+  return out;
+}
+
+/** The statements of a function body (an expression body is one `return`). */
+function bodyOf(t: Ts, fn: FnLike): readonly ts.Statement[] | null {
+  if (fn.body === undefined) return null;
+  if (t.isBlock(fn.body)) return fn.body.statements;
+  return [t.factory.createReturnStatement(fn.body as ts.Expression)];
+}
+
+/** The one returned expression of a body of exactly `return <e>;`, or null. */
+function soleReturn(t: Ts, fn: FnLike): ts.Expression | null {
+  const body = bodyOf(t, fn);
+  if (body === null || body.length !== 1) return null;
+  const st = body[0];
+  return st !== undefined && t.isReturnStatement(st) && st.expression !== undefined ? unwrap(t, st.expression) : null;
+}
+
+/** `name(a, b, …)` with exactly these argument names (a prefix of `args` when `prefix`). */
+function callsWith(t: Ts, e: ts.Expression, args: readonly string[], prefix = false): string | null {
+  if (!t.isCallExpression(e) || !t.isIdentifier(e.expression)) return null;
+  const got = e.arguments.map((a) => (t.isIdentifier(a) ? a.text : null));
+  const want = prefix ? args.slice(0, 1) : args;
+  if (prefix ? got[0] !== want[0] : got.length !== want.length || got.some((g, i) => g !== want[i])) return null;
+  return e.expression.text;
+}
+
+/** `kernelFor(env).fetch(request, env, ctx)`: the worker's own params, in order. */
+function isKernelDelegation(t: Ts, e: ts.Expression, params: readonly string[]): boolean {
+  const x = unwrap(t, e);
+  if (!t.isCallExpression(x) || !t.isPropertyAccessExpression(x.expression) || x.expression.name.text !== 'fetch') return false;
+  if (callsWith(t, x, params) !== null) return false; // a bare call, not `.fetch`
+  const args = x.arguments.map((a) => (t.isIdentifier(a) ? a.text : null));
+  if (args.length !== params.length || args.some((a, i) => a !== params[i])) return false;
+  const target = unwrap(t, x.expression.expression);
+  return t.isCallExpression(target) && t.isIdentifier(target.expression) && target.arguments.length === 1 && t.isIdentifier(target.arguments[0] as ts.Expression) && (target.arguments[0] as ts.Identifier).text === params[1];
+}
+
+/** `if (<r>.method !== 'GET' && <r>.method !== 'HEAD') return null;` (either order), nothing else. */
+function isMethodExit(t: Ts, st: ts.Statement | undefined, request: string): boolean {
+  if (st === undefined || !t.isIfStatement(st) || st.elseStatement !== undefined) return false;
+  const then = t.isBlock(st.thenStatement) ? (st.thenStatement.statements.length === 1 ? st.thenStatement.statements[0] : undefined) : st.thenStatement;
+  if (then === undefined || !t.isReturnStatement(then) || then.expression === undefined || then.expression.kind !== t.SyntaxKind.NullKeyword) return false;
+  const cond = unwrap(t, st.expression);
+  if (!t.isBinaryExpression(cond) || cond.operatorToken.kind !== t.SyntaxKind.AmpersandAmpersandToken) return false;
+  const verb = (e: ts.Expression): string | null => {
+    const b = unwrap(t, e);
+    if (!t.isBinaryExpression(b) || b.operatorToken.kind !== t.SyntaxKind.ExclamationEqualsEqualsToken) return null;
+    const l = unwrap(t, b.left);
+    if (!t.isPropertyAccessExpression(l) || l.name.text !== 'method' || !t.isIdentifier(l.expression) || l.expression.text !== request) return null;
+    return t.isStringLiteral(b.right) ? b.right.text : null;
+  };
+  const verbs = [verb(cond.left), verb(cond.right)].sort();
+  return verbs[0] === 'GET' && verbs[1] === 'HEAD';
+}
+
+/** The function `name` is in `source` (a declaration, or a `const name = (…) => …`), with its file. */
+async function functionNamed(t: Ts, fs: FileSystem, root: string, path: string, source: ts.SourceFile, name: string, depth: number): Promise<{ fn: FnLike; path: string; source: ts.SourceFile } | null> {
+  for (const st of source.statements) {
+    if (t.isFunctionDeclaration(st) && st.name?.text === name) return { fn: st, path, source };
+    // `const` only (SB·6): a `let` could be reassigned after this read.
+    if (t.isVariableStatement(st) && (st.declarationList.flags & t.NodeFlags.Const) !== 0) {
+      for (const d of st.declarationList.declarations) {
+        if (t.isIdentifier(d.name) && d.name.text === name && d.initializer !== undefined && (t.isArrowFunction(d.initializer) || t.isFunctionExpression(d.initializer))) return { fn: d.initializer, path, source };
+      }
+    }
+  }
+  if (depth > 0) return null;
+  // Imported from a module of the app (`../app/…/x.js`): read there, once.
+  const bound = importsOf(t, source).get(name);
+  if (bound === undefined) return null;
+  const resolved = resolveImport(path, bound.module);
+  if (resolved === null || !resolved.startsWith('app/')) return null;
+  for (const candidate of [resolved.replace(/\.js$/, '.ts'), resolved.replace(/\.js$/, '.tsx'), resolved]) {
+    const text = await fs.read(joinPath(root, candidate));
+    if (text === null) continue;
+    const other = t.createSourceFile(candidate, text, t.ScriptTarget.Latest, true, scriptKind(t, candidate));
+    return functionNamed(t, fs, root, candidate, other, bound.imported, depth + 1);
+  }
+  return null;
+}
+
+/**
+ * src/worker.ts answers through the kernel (0.2.8, SB·6): its `fetch` is `return kernelFor(env).fetch(request, env, ctx);`,
+ * or `return (await page(request, env, ctx)) ?? kernelFor(env).fetch(request, env, ctx);` where `page` is a
+ * function of the app whose FIRST statement is `if (request.method !== 'GET' && request.method !== 'HEAD') return null;`
+ * (or that is exactly `return other(request, …)` with such an `other`). Anything else could answer a
+ * write before the kernel, with no lock: refused, by its shape.
+ */
+async function checkWorker(t: Ts, fs: FileSystem, root: string, report: (f: CheckFinding) => void): Promise<void> {
+  const text = await fs.read(joinPath(root, WORKER_PATH));
+  const refuse = (line?: number): void => report(finding('write_route_not_action', WORKER_PATH, 'generator.finding.worker_not_delegating', {}, line));
+  // What runs is wrangler's `main` (SB·6): it must be this file, or none of this is what answers.
+  for (const config of ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml']) {
+    const raw = await fs.read(joinPath(root, config));
+    if (raw === null) continue;
+    // Every `main`, the top one and each environment's (`env.<x>.main`, `[env.x] main`): one that is
+    // not src/worker.ts, or a file this cannot read, fails.
+    const mains: unknown[] = [];
+    if (config.endsWith('.toml')) {
+      for (const m of raw.matchAll(/^\s*main\s*=\s*(.*)$/gm)) mains.push(/^["']([^"']+)["']\s*(?:#.*)?$/.exec((m[1] ?? '').trim())?.[1] ?? null);
+    } else {
+      const parsed = t.parseConfigFileTextToJson(config, raw);
+      const cfg = parsed.error === undefined && typeof parsed.config === 'object' && parsed.config !== null ? (parsed.config as { main?: unknown; env?: unknown }) : null;
+      if (cfg === null) mains.push(null);
+      else {
+        if ('main' in cfg) mains.push(cfg.main);
+        if (typeof cfg.env === 'object' && cfg.env !== null) for (const e of Object.values(cfg.env as Record<string, unknown>)) if (typeof e === 'object' && e !== null && 'main' in e) mains.push((e as { main?: unknown }).main);
+      }
+    }
+    if (mains.some((main) => typeof main !== 'string' || main.replace(/^\.\//, '') !== WORKER_PATH)) {
+      report(finding('write_route_not_action', config, 'generator.finding.worker_not_delegating'));
+    }
+  }
+  if (text === null) return refuse();
+  const source = t.createSourceFile(WORKER_PATH, text, t.ScriptTarget.Latest, true, t.ScriptKind.TS);
+  let handler: ts.ObjectLiteralExpression | null = null;
+  for (const st of source.statements) if (t.isExportAssignment(st) && !st.isExportEquals) {
+    const e = unwrap(t, st.expression);
+    if (t.isObjectLiteralExpression(e)) handler = e;
+  }
+  if (handler === null) return refuse();
+  let fetchFn: FnLike | null = null;
+  for (const p of handler.properties) {
+    const name = p.name !== undefined && (t.isIdentifier(p.name) || t.isStringLiteralLike(p.name)) ? p.name.text : null;
+    if (name !== 'fetch') continue;
+    if (t.isMethodDeclaration(p)) fetchFn = p;
+    else if (t.isPropertyAssignment(p) && (t.isArrowFunction(p.initializer) || t.isFunctionExpression(p.initializer))) fetchFn = p.initializer;
+    else return refuse(lineOf(source, p));
+  }
+  if (fetchFn === null) return refuse();
+  const params = paramNames(t, fetchFn);
+  const returned = soleReturn(t, fetchFn);
+  if (params === null || params.length !== 3 || returned === null) return refuse(lineOf(source, fetchFn));
+  if (isKernelDelegation(t, returned, params)) return;
+  // `(await page(request, env, ctx)) ?? kernelFor(env).fetch(request, env, ctx)`
+  if (!t.isBinaryExpression(returned) || returned.operatorToken.kind !== t.SyntaxKind.QuestionQuestionToken || !isKernelDelegation(t, returned.right, params)) return refuse(lineOf(source, fetchFn));
+  const awaited = unwrap(t, returned.left);
+  const call = t.isAwaitExpression(awaited) ? unwrap(t, awaited.expression) : null;
+  const pageName = call === null ? null : callsWith(t, call, params);
+  if (pageName === null) return refuse(lineOf(source, fetchFn));
+  const page = await functionNamed(t, fs, root, WORKER_PATH, source, pageName, 0);
+  if (page === null) return refuse(lineOf(source, fetchFn));
+  const ok = async (found: { fn: FnLike; path: string; source: ts.SourceFile }, hops: number): Promise<boolean> => {
+    const names = paramNames(t, found.fn);
+    const body = bodyOf(t, found.fn);
+    if (names === null || names.length === 0 || body === null) return false;
+    const request = names[0] as string;
+    if (isMethodExit(t, body[0], request)) return true;
+    // One hop: `return other(request, …)` to such a function of the app.
+    const sole = soleReturn(t, found.fn);
+    const next = hops === 0 && sole !== null ? callsWith(t, sole, [request], true) : null;
+    if (next === null) return false;
+    const other = await functionNamed(t, fs, root, found.path, found.source, next, 0);
+    return other !== null && ok(other, hops + 1);
+  };
+  if (!(await ok(page, 0))) refuse(lineOf(source, fetchFn));
 }
 
 /** `return true;` as the whole body (or `=> true`). */
@@ -552,6 +781,20 @@ function securityTitles(text: string): string[] {
   return [...text.matchAll(/\bit\(\s*(['"`])((?:(?!\1).)+)\1/g)].map((m) => m[2] ?? '').filter((title) => SECURITY_TEST.test(title));
 }
 
+/**
+ * Source the lock reads (0.2.8, SB·6): TypeScript and JavaScript alike, so a route in a `.js` or
+ * `.mjs` file inside app/ is never unseen. Tests are not the app's code.
+ */
+const CODE = /\.(?:tsx?|mts|cts|jsx?|mjs|cjs)$/;
+const TEST = /\.test\.(?:tsx?|mts|cts|jsx?|mjs|cjs)$/;
+const GENERATED = /\.generated\.(?:tsx?|mts|cts|jsx?|mjs|cjs)$/;
+function scriptKind(t: Ts, path: string): ts.ScriptKind {
+  if (path.endsWith('.tsx')) return t.ScriptKind.TSX;
+  if (path.endsWith('.jsx')) return t.ScriptKind.JSX;
+  if (/\.(?:js|mjs|cjs)$/.test(path)) return t.ScriptKind.JS;
+  return t.ScriptKind.TS;
+}
+
 /** The app's kernel: it mounts `appRoutes`, the function the contract test mounts too (0.2.7). */
 const KERNEL_PATH = 'app/kernel.ts';
 
@@ -594,11 +837,11 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
     ['app/policies', checkPolicy],
   ];
   for (const [dir, check] of dirs) {
-    for (const path of (await listFiles(fs, root, dir)).filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
+    for (const path of (await listFiles(fs, root, dir)).filter((p) => CODE.test(p) && !TEST.test(p))) {
       const text = await fs.read(joinPath(root, path));
       if (text === null) continue;
       const strict = strictAll || manifest.files[path]?.kind === 'adopted';
-      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
+      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path));
       check({ t, path, source, models, report: (f) => out.push(strict ? f : { ...f, advisory: true }), all: strict, publicRoutes, publicRequests, writesAllowed, writesSeen });
     }
   }
@@ -606,23 +849,38 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
   if (strictAll) {
     const kernelText = await fs.read(joinPath(root, KERNEL_PATH));
     const judge = (path: string, text: string): Judge => ({
-      t, path, source: t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS),
+      t, path, source: t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path)),
       models, report: (f) => out.push(f), all: true, publicRoutes, publicRequests, writesAllowed, writesSeen,
     });
     if (kernelText === null) out.push(finding('write_route_not_action', KERNEL_PATH, 'generator.finding.routes_not_mounted'));
     else checkKernel(judge(KERNEL_PATH, kernelText));
-    for (const path of (await listFiles(fs, root, 'app')).filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p) && !/\.generated\.tsx?$/.test(p) && !p.startsWith('app/routes/') && p !== KERNEL_PATH)) {
+    const code = new Map<string, string>();
+    for (const path of (await listFiles(fs, root, 'app')).filter((p) => CODE.test(p) && !TEST.test(p) && !GENERATED.test(p))) {
       const text = await fs.read(joinPath(root, path));
-      if (text !== null) checkModuleRoutes(judge(path, text));
+      if (text !== null) code.set(path, text);
     }
+    const locked = new Map<string, Set<string>>();
+    for (const [path, text] of code) locked.set(path, lockedFunctionsOf(t, path, t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path))));
+    for (const [path, text] of code) if (!path.startsWith('app/routes/') && path !== KERNEL_PATH) checkModuleRoutes(judge(path, text), false, locked);
   }
+  // The worker's fetch answers through the kernel (0.2.8), under --strict only.
+  if (strictAll) await checkWorker(t, fs, root, (f) => out.push(f));
   // Plugins' server code, under --strict only (the push check): the write lock alone.
   if (strictAll) {
-    for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\/.+\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))) {
+    for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\//.test(p) && CODE.test(p) && !TEST.test(p))) {
       const text = await fs.read(joinPath(root, path));
       if (text === null) continue;
-      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, path.endsWith('.tsx') ? t.ScriptKind.TSX : t.ScriptKind.TS);
+      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path));
       checkPluginRoutes({ t, path, source, models, report: (f) => out.push(f), all: true, publicRoutes, publicRequests, writesAllowed, writesSeen });
+    }
+  }
+  // An exemption for a route that is gone, or that is an action, would exempt in silence a new route
+  // of that name (0.2.8, SB·6): refused.
+  if (strictAll) {
+    const actionRoutes = new Set([...(actionWrites.get(writesSeen) ?? []), ...Object.values(spec.actions ?? {}).flatMap((a) => (a.route === undefined ? [] : [a.route]))]);
+    for (const route of Object.keys(spec.actions_exempt ?? {})) {
+      if (actionRoutes.has(route)) out.push(finding('write_route_not_action', 'app.json', 'generator.finding.exempt_is_action', { route }));
+      else if (!writesSeen.has(route)) out.push(finding('write_route_not_action', 'app.json', 'generator.finding.exempt_stale', { route }));
     }
   }
   // A baseline entry whose route is gone would reopen that route for a new handler: say so.
@@ -653,8 +911,8 @@ export async function actionsBaselineFor(fs: FileSystem, root: string, spec: App
   for (const f of found) {
     if (f.kind !== 'write_route_not_action') continue;
     if (f.messageKey === 'generator.finding.write_route_not_action' && typeof f.params?.['route'] === 'string' && / \//.test(f.params['route'])) routes.add(f.params['route']);
-    // The kernel's shape is no route: `sb upgrade` 0.2.7 moves it, and verify --strict holds it.
-    else if (f.messageKey !== 'generator.finding.baseline_stale' && f.messageKey !== 'generator.finding.routes_not_mounted') dynamic.push(f);
+    // The kernel's and the worker's shapes are no route: verify --strict holds them (`sb upgrade` 0.2.7 moves the kernel).
+    else if (!['generator.finding.baseline_stale', 'generator.finding.routes_not_mounted', 'generator.finding.worker_not_delegating'].includes(f.messageKey)) dynamic.push(f);
   }
   return { routes: [...routes].sort(), dynamic };
 }
