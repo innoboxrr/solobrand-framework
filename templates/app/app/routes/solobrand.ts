@@ -15,7 +15,7 @@
 import { solobrandActions, type SolobrandActorUser } from '@solobrand/actions';
 import { dbTokens } from '@solobrand/db';
 import type { HttpContext, Router } from '@solobrand/http';
-import { appMcp } from '@solobrand/mcp/runtime';
+import { appMcp, mcpSettingsOperations } from '@solobrand/mcp/runtime';
 import spec from '../../app.json';
 import { actions } from '../actions.generated.js';
 import { plugins } from '../plugins.generated.js';
@@ -38,7 +38,8 @@ async function manager(ctx: HttpContext, actor: { readonly email: string }): Pro
   return row === null ? null : { id: row.id, email: row.email, emailVerifiedAt: row.email_verified_at };
 }
 
-const doorA = solobrandActions({ actions: catalog, actor: manager });
+// `operations`: how SoloBrand's console reads and moves door B's switch and its credit caps.
+const doorA = solobrandActions({ actions: catalog, actor: manager, operations: mcpSettingsOperations() });
 const doorB = appMcp({ actions: catalog, name: spec.app });
 
 export function solobrandRoutes(router: Router): void {
