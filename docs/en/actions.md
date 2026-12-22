@@ -213,7 +213,7 @@ turns it on.
 
 ```ts
 // app/routes/solobrand.ts
-const assistant = appAssistant({ actions: catalog, name: spec.app, instructions: 'We sell coffee. Never promise delivery dates.' });
+const assistant = appAssistant({ ...doorB.wiring, instructions: 'We sell coffee. Never promise delivery dates.' });
 router.get('/api/assistant', (ctx) => assistant.handle(ctx));
 router.post('/api/assistant', (ctx) => assistant.handle(ctx));
 ```
@@ -244,6 +244,62 @@ It needs four things to work:
 The conversation lives in the browser and is forgotten when the page closes; the audit keeps which actions ran, not
 what was said. What it reads in the app (names, notes, messages) does reach the model, except `secret` fields. If a
 person has more than 20 actions, the assistant searches the catalog instead of being given them all.
+
+## Automations: when this happens, do that
+
+Who manages the app makes automations at `/app/automations`, with no code: a trigger, optional conditions and an action
+of the catalog with its values. `sb new` already brings the page and its line in `bootstrap/app.ts`; the link in the menu
+shows up once the app has something to automate.
+
+```ts
+// bootstrap/app.ts → providers()
+automationsProvider({ actions: [...actions, ...plugins.actions], models: spec.models, plugins: plugins.plugins, authorize: isManager }),
+```
+
+`authorize` says who manages: the same rule you give `pluginsProvider`. Without it, your gate's `automations.manage` or
+`team.manage` counts. An event your app emits by hand (`crm.sale.paid`) is added in `events`.
+
+An event of a model or an action runs right away. One a plugin emits inside the app (`app.events.emit`, those in
+`events.emits`) waits for the next tick of the cron, up to 5 minutes. As a plugin does not declare its events' data, the
+screen shows the names of their fields from the first one that happens.
+
+::: v-pre
+- **Trigger**: an event of the app (the `events` of its models and actions, and the ones its plugins emit) or a
+  schedule, every hour or every day at an hour (UTC).
+- **Conditions**: up to 5, all at once, on the event's data (`data.status` is `paid`).
+- **Values**: fixed or with the event's data: `Hi {{data.name}}`, `{{contact.email}}`, `{{data.id}}`. A place alone
+  keeps its type. There are no expressions: what the event brings is data, and the action validates it like anyone's.
+:::
+
+**It runs as the person who made it**, through the same runner (surface `flow`): their permissions of today, their rows,
+their name in the audit. If that person is gone or no longer manages the app, the automation turns itself off. Someone
+else who manages the app can turn it off or delete it, but not change it, turn it on or answer for them.
+
+**You decide what runs alone**, in each action's declaration:
+
+| `autonomy` | In an automation |
+|---|---|
+| `auto` | runs by itself |
+| `assisted` (a change, by default) | is prepared and waits for its person's click, for up to 7 days |
+| `manual` (`confirm`, by default) | cannot be automated |
+
+A `confirm` action with `autonomy: "assisted"` can be automated, and each time asks for the confirmation of what was
+reviewed. Reads are not offered, nor actions without `flow` in `surfaces`, nor the ones that need a `secret` field. The
+generated CRUD's are `assisted`: for something to run alone, declare an action of your own with `"autonomy": "auto"`.
+
+**Credits**: the owner pays, with the usual cap per person and day, counted to who made the automation. Without a cap
+the action is not offered and does not run.
+
+**The limits**: one run per event, 60 an hour for each automation, 100 automations per app, and chains of up to three
+without repeating any, so they never go in circles. What found something unavailable is tried three times. What was cut
+halfway is not repeated: it shows in the history for someone to check.
+
+::::: v-pre
+::: warning An event anyone can cause
+A public form emits events too. An `auto` action that writes to `{{contact.email}}` sends mail to whoever the form says.
+Leave it `assisted`, or put the limit on the form.
+:::
+:::::
 
 ## The lock: every route that writes is an action
 
@@ -288,6 +344,14 @@ review it as such. Errors
 carry the app's texts (its plugins' included), not the key. A buyer action answers the buyer even when the browser
 also holds a team session.
 
+A `review` or `confirm` action also has the `<id>.preview` hueco: what whoever confirms it outside the screen (the MCP,
+the assistant) sees before saying yes. Left empty it shows `{ action, input }`; fill it with what a person recognizes
+(the page's name, not its id). It runs after `authorize` and after the record is loaded, and changes nothing.
+
+`sb verify` fails when `app.json` repeats a key (a merge that leaves two `"actions"` blocks keeps only the last one)
+and when `.solobrand/orphans/app/actions/` holds the code of an action that is no longer in `app.json`: declare it
+again, or delete that orphan if you removed it on purpose.
+
 ## Existing apps
 
 `sb upgrade` to 0.2.0 adds `@solobrand/actions`, the daily purge and the baseline with the routes
@@ -309,6 +373,19 @@ const doorA = solobrandActions({ actions: catalog, actor: manager, operations: m
 
 `mcpSettingsOperations` is imported from `@solobrand/mcp/runtime`.
 :::
+
+**`sb upgrade` to 0.2.6 wires the rest** in an app that already has the doors: door B's OAuth, the assistant (routes,
+switch and button on the panel) and the automations (provider, page and menu link), managed by whoever your
+`pluginsProvider` says. Nothing turns on by itself, but OAuth goes with door B's switch: **if it is already on, after
+upgrading people can also connect by signing in, not only with a key**. The assistant has a switch of its own. What does not
+have the shape `sb new` writes is left as it is, and the output says what to add by hand. Afterwards:
+
+- Check the assistant's team: it uses the same `member` as door B (`appAssistant(doorB.wiring)`).
+- The assistant for buyers is not mounted: put `<Assistant audience="buyer" />` in your store.
+- If a test of yours pins what `/.well-known/solobrand.json` announces, or which routes answer without a session,
+  update it: `mcp.auth` now has `oauth`, and `/api/assistant` answers whether it is on.
+- If your app already uses `/api/automations`, mount `automationsProvider` with another `prefix` and pass the same to
+  `<Automations endpoint>`.
 
 ## Pitfalls
 

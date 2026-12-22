@@ -29,6 +29,13 @@ export const BookingsConfirmBookingAction = defineAction<HttpContext, BookingAtt
     return true;
     // @fin-hueco
   },
+  async preview(call, input, record) {
+    // @hueco bookings.confirm_booking.preview
+    void call;
+    void record;
+    return { action: 'bookings.confirm_booking', input };
+    // @fin-hueco
+  },
   async handle(call, input, record) {
     // @hueco bookings.confirm_booking.handle
     throw new AppError('internal', 'errors.not_implemented', { params: { front: 'bookings.confirm_booking' } });

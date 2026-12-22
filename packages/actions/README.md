@@ -71,6 +71,10 @@ its declaration → audit (redacted).
   to end on the generated app (real tokens, sessions, D1).
 - **Door A (M10)**: `solobrandActions({ actions, actor })` — the signed endpoint through which
   SoloBrand's MCP, orb and flows list and run the app's actions (below). Same runner, same gates.
+- **Automations (P26-22-F2)**: `@solobrand/actions/automations` — `automationsProvider({ actions, models, plugins, authorize })`
+  listens to `platform.event_emitted` and `schedule.tick` and mounts `/api/automations`; the events offered are the ones
+  the app already declares (`automationEvents`). A run is the runner on
+  surface `flow`, as the person who made the automation. Threats and proofs: `security/THREAT-MODEL.md` §2.14.
 - **Left**: charging the actual spend SoloBrand reports (today the hold is the per-call estimate the
   owner sets), wiring the purge, the door and the manifest into the template (M12) and the app's MCP (M11).
 

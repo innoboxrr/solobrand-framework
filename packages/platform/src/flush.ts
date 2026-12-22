@@ -1,12 +1,14 @@
 import { createLogger, systemClock } from '@solobrand/core';
 import { createDeliverer, planDelivery, reasonFields, type PlatformClientOptions } from './client.js';
 import { readEventsEnv } from './env.js';
-import { MAX_OUTBOX_ATTEMPTS, outboxDelayMs, type EventOutbox } from './outbox.js';
+import { MAX_OUTBOX_ATTEMPTS, OUTBOX_MAX_AGE_DAYS, outboxDelayMs, type EventOutbox, type ExpiredEvents } from './outbox.js';
 
 export interface FlushOutboxOptions extends Omit<PlatformClientOptions, 'outbox' | 'retries' | 'backoffMs' | 'deliveryBudgetMs'> {
   readonly outbox: EventOutbox;
   /** Events tried per run (oldest due first). Default 50. */
   readonly limit?: number;
+  /** Events kept longer than this are not sent any more (their body is erased; type, id and dates stay). Default 3; null: no limit. */
+  readonly maxAgeDays?: number | null;
 }
 
 export interface FlushOutboxResult {
@@ -16,6 +18,8 @@ export interface FlushOutboxResult {
   readonly retried: number;
   /** Never will be (a 4xx, or MAX_OUTBOX_ATTEMPTS): kept with `failed_at`, logged. */
   readonly failed: number;
+  /** Too old to send now: without their body, with `failed_at` and `expired`, logged. */
+  readonly expired: number;
 }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,12 +39,23 @@ const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => set
  * shows as failed.
  */
 export async function flushPlatformOutbox(env: Readonly<Record<string, unknown>>, options: FlushOutboxOptions): Promise<FlushOutboxResult> {
+  return (await flushOutbox(env, options)).result;
+}
+
+/** The same, with what the notice to the app's owner says of the ones that expired. */
+export async function flushOutbox(env: Readonly<Record<string, unknown>>, options: FlushOutboxOptions): Promise<{ readonly result: FlushOutboxResult; readonly expired: ExpiredEvents }> {
   const config = readEventsEnv(env);
   const logger = options.logger ?? createLogger();
   const clock = options.clock ?? systemClock;
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const deliverer = createDeliverer(config, { doFetch, logger, clock, sleep: options.sleep ?? defaultSleep });
   const plan = planDelivery({ retries: 0, timeoutMs: options.timeoutMs });
+  const days = options.maxAgeDays === undefined ? OUTBOX_MAX_AGE_DAYS : options.maxAgeDays;
+  if (days !== null && !(days > 0)) throw new Error('@solobrand/platform: maxAgeDays is a number of days above 0, or null');
+  // First what is too old, so that it does not go out with the rest.
+  const now = clock.now();
+  const expired = days === null ? { count: 0, oldest: null } : ((await options.outbox.expire?.(new Date(now.getTime() - days * 86_400_000), now)) ?? { count: 0, oldest: null });
+  if (expired.count > 0) logger.warn('platform.events_expired', { count: expired.count, oldest: expired.oldest, days });
   const due = await options.outbox.due(clock.now(), options.limit ?? 50);
   let delivered = 0;
   let retried = 0;
@@ -65,5 +80,5 @@ export async function flushPlatformOutbox(env: Readonly<Record<string, unknown>>
       failed++;
     }
   }
-  return { delivered, retried, failed };
+  return { result: { delivered, retried, failed, expired: expired.count }, expired };
 }

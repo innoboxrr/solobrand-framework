@@ -262,3 +262,22 @@ describe('the gate in authorize (record actions)', () => {
     ]);
   });
 });
+
+describe('verify: an action whose code was set aside (P6, 7.28)', () => {
+  it('after app.json loses an action that had code, the regenerated app does not look green', async () => {
+    const fs = memoryFileSystem();
+    fs.files.set('app.json', JSON.stringify(spec));
+    await generate(spec, fs, { root: '' });
+    const file = 'app/actions/bookings/ConfirmBookingAction.ts';
+    const text = fs.files.get(file) ?? '';
+    fs.files.set(file, text.replace(/(\/\/ @hueco bookings\.confirm_booking\.handle\n)[\s\S]*?(\n\s*\/\/ @fin-hueco)/, "$1    return { status: 'confirmed' };$2"));
+    const { 'bookings.confirm_booking': _gone, ...rest } = spec.actions ?? {};
+    const without = { ...spec, actions: rest } as AppSpec;
+    fs.files.set('app.json', JSON.stringify(without));
+    await generate(without, fs, { root: '' });
+    const orphaned = [...fs.files.keys()].filter((p) => p.startsWith('.solobrand/orphans/app/actions/'));
+    expect(orphaned.length).toBeGreaterThan(0);
+    const found = (await verify(fs, '')).filter((f) => f.messageKey === 'generator.finding.orphaned_action');
+    expect(found.map((f) => f.path).sort()).toEqual(orphaned.filter((p) => p.endsWith('.txt')).sort());
+  });
+});

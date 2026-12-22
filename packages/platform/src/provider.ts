@@ -1,9 +1,10 @@
 import { err, token, type Application, type Container, type Logger, type ServiceProvider, type Token } from '@solobrand/core';
 import { appError, buildEventBody, buildPlatformClient, envPart, keepOrDrop, type EmitInput, type EnvPart, type PlatformClientOptions } from './client.js';
-import { flushPlatformOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
-import type { PlatformClient, SaleInput } from './index.js';
+import { flushOutbox, type FlushOutboxOptions, type FlushOutboxResult } from './flush.js';
+import type { PlatformClient, PlatformEvent, SaleInput } from './index.js';
 import { platformToken } from './index.js';
-import type { EventOutbox } from './outbox.js';
+import { cronPeek } from './cron-peek.js';
+import { OUTBOX_MAX_AGE_DAYS, OUTBOX_TABLE, type EventOutbox, type ExpiredEvents } from './outbox.js';
 import { readEventsEnv, readPlatformEnv, readServicesEnv } from './env.js';
 import { platformMessages } from './messages.js';
 import { solobrandCallOf } from './solobrand-call.js';
@@ -17,6 +18,13 @@ export interface PlatformProviderOptions extends Omit<PlatformClientOptions, 'lo
    * Needs `platformMigrations` in the app's migrations and a cron calling `flushPlatformOutboxOf(app)`.
    */
   outbox?: EventOutbox | ((app: Application) => EventOutbox);
+  /**
+   * Days a kept event is still worth sending (default 3; null: always). An older one is not sent: its body is
+   * erased, its type, id and dates stay marked `expired`, and the app's owners are told how many.
+   */
+  outboxMaxAgeDays?: number | null;
+  /** Who is told, by e-mail (`mail.send`). Default: the addresses in `APP_MANAGERS`. */
+  owners?: (app: Application) => readonly string[] | Promise<readonly string[]>;
   /**
    * Where event delivery is kept alive (`waitUntil`). The client is built per container (per
    * request scope), so a getter receives the container the client was made from, e.g.
@@ -43,6 +51,50 @@ export const platformExecutionToken: Token<ExecutionContext> = token<ExecutionCo
 /** The outbox the provider was given (resolved from the app), for the cron. */
 export const platformOutboxToken: Token<EventOutbox> = token<EventOutbox>('platform.outbox');
 
+/**
+ * `app.events`: every event the app emits, inside the app too (its automations listen to it), linked
+ * to SoloBrand or not. What a listener reads is what leaves for the CRM: checked, with its id, without
+ * secrets.
+ */
+export const PLATFORM_EVENT_EMITTED = 'platform.event_emitted';
+
+export interface PlatformEventEmitted {
+  readonly event: PlatformEvent;
+  /** Where it was emitted: the request's scope, or the app itself. */
+  readonly container: Container;
+  /** The request's, when there is one: what a listener leaves for later goes in its `waitUntil`. */
+  readonly execution: ExecutionContext | null;
+}
+
+/** `app.events`: kept events got too old to send (`count`, `oldest`, `days`). */
+export const PLATFORM_EVENTS_EXPIRED = 'platform.events_expired';
+
+interface OutboxPolicy {
+  readonly maxAgeDays: number | null;
+  owners(app: Application): readonly string[] | Promise<readonly string[]>;
+}
+const outboxPolicyToken: Token<OutboxPolicy> = token<OutboxPolicy>('platform.outbox_policy');
+
+const managersOf = (app: Application): readonly string[] => {
+  const raw = app.env['APP_MANAGERS'];
+  return typeof raw === 'string' ? [...new Set(raw.split(',').map((e) => e.trim().toLowerCase()).filter((e) => e !== ''))] : [];
+};
+
+/** Tells the owners, once per batch; it never fails the cron (the log has it either way). */
+async function tellExpired(app: Application, expired: ExpiredEvents, policy: OutboxPolicy): Promise<void> {
+  const about = { count: expired.count, oldest: (expired.oldest ?? '').slice(0, 10), days: policy.maxAgeDays ?? 0 };
+  await app.events.emit(PLATFORM_EVENTS_EXPIRED, about);
+  try {
+    const params = { ...about, app: typeof app.env['APP_URL'] === 'string' ? app.env['APP_URL'].replace(/^https?:\/\/|\/+$/g, '') : 'app' };
+    for (const to of await policy.owners(app)) {
+      const sent = await app.make(platformToken).mail.send({ to, subject: app.i18n.t('platform.expired.subject', params), text: app.i18n.t('platform.expired.text', params) });
+      if (!sent.ok) app.logger.warn('platform.expired_mail_failed', { code: sent.error.code, messageKey: sent.error.messageKey });
+    }
+  } catch (error) {
+    app.logger.warn('platform.expired_mail_failed', { error: error instanceof Error ? error.name : 'unknown' });
+  }
+}
+
 const detached: ExecutionContext = {
   waitUntil(promise: Promise<unknown>) {
     void promise.catch(() => undefined);
@@ -68,13 +120,14 @@ function checkEnv(env: Readonly<Record<string, unknown>>): EnvState {
  * (the cron sends it once the app is linked) or dropped with a warning; services and mail
  * answer `err(platform.env_missing | platform.env_invalid)`.
  */
-function unconfiguredClient(state: Problem, app: Application, outbox: () => EventOutbox | undefined): PlatformClient {
+function unconfiguredClient(state: Problem, app: Application, outbox: () => EventOutbox | undefined, emitted: (body: string) => Promise<void>): PlatformClient {
   const logger: Logger = app.logger;
   const problem = (): ReturnType<typeof appError> => appError('unavailable', state.messageKey, { params: state.params });
   async function emit(event: EmitInput): Promise<void> {
     const built = buildEventBody(event, app.clock, logger);
     if (built === null) return;
     await keepOrDrop(built, outbox(), app.clock, logger);
+    await emitted(built.body);
   }
   const sale =
     (type: string) =>
@@ -98,7 +151,7 @@ function unconfiguredClient(state: Problem, app: Application, outbox: () => Even
  * services/mail answer an error) instead of failing the boot — unless `strict: true`.
  */
 export function platformProvider(options: PlatformProviderOptions = {}): ServiceProvider {
-  const { ctx, outbox, strict, ...clientOptions } = options;
+  const { ctx, outbox, strict, outboxMaxAgeDays = OUTBOX_MAX_AGE_DAYS, owners = managersOf, ...clientOptions } = options;
   const clients = new WeakMap<Container, PlatformClient>();
   return {
     name: 'platform',
@@ -122,6 +175,7 @@ export function platformProvider(options: PlatformProviderOptions = {}): Service
         return box;
       };
       if (outbox !== undefined) app.singleton(platformOutboxToken, () => resolveOutbox() as EventOutbox);
+      app.instance(outboxPolicyToken, { maxAgeDays: outboxMaxAgeDays, owners });
       const executionOf = (c: Container): ExecutionContext => {
         const given = typeof ctx === 'function' ? ctx(c) : ctx;
         if (given) return given;
@@ -133,10 +187,13 @@ export function platformProvider(options: PlatformProviderOptions = {}): Service
         if (cached) return cached;
         const s = envState();
         const box = resolveOutbox();
+        const execution = executionOf(c);
+        const emitted = (body: string): Promise<void> =>
+          app.events.emit<PlatformEventEmitted>(PLATFORM_EVENT_EMITTED, { event: JSON.parse(body) as PlatformEvent, container: c, execution: execution === detached ? null : execution });
         // A part that cannot be used degrades alone (inside the client); with neither, nothing reaches SoloBrand.
         const client = s.events.ok || s.services.ok
-          ? buildPlatformClient(app.env, executionOf(c), { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) }, { solobrandCall: () => solobrandCallOf(c) })
-          : unconfiguredClient(s.services as Problem, app, resolveOutbox);
+          ? buildPlatformClient(app.env, execution, { ...clientOptions, logger: app.logger, clock: app.clock, ...(box ? { outbox: box } : {}) }, { solobrandCall: () => solobrandCallOf(c), emitted })
+          : unconfiguredClient(s.services as Problem, app, resolveOutbox, emitted);
         clients.set(c, client);
         return client;
       });
@@ -161,7 +218,13 @@ export async function flushPlatformOutboxOf(
   app: Application,
   options: Omit<FlushOutboxOptions, 'outbox'> = {},
 ): Promise<FlushOutboxResult> {
-  const none: FlushOutboxResult = { delivered: 0, retried: 0, failed: 0 };
+  const none: FlushOutboxResult = { delivered: 0, retried: 0, failed: 0, expired: 0 };
+  if (!app.booted) {
+    // The cron's app is new: until it boots nothing is bound, the outbox neither. It boots only for what is due.
+    if (!envPart(() => readEventsEnv(app.env)).ok) return none;
+    if ((await cronPeek(app.env, `SELECT 1 AS "due" FROM "${OUTBOX_TABLE}" WHERE "failed_at" IS NULL AND "next_attempt_at" <= ? LIMIT 1`, [app.clock.now().getTime()])) === false) return none;
+    await app.boot();
+  }
   if (!app.has(platformOutboxToken)) return none;
   // Only the events part: the outbox holds events, services are not needed to deliver them.
   const state = envPart(() => readEventsEnv(app.env));
@@ -169,7 +232,11 @@ export async function flushPlatformOutboxOf(
     app.logger.warn('platform.not_configured', { part: 'events', messageKey: state.messageKey, ...state.params });
     return none;
   }
-  return flushPlatformOutbox(app.env, { logger: app.logger, clock: app.clock, ...options, outbox: app.make(platformOutboxToken) });
+  const policy: OutboxPolicy = app.has(outboxPolicyToken) ? app.make(outboxPolicyToken) : { maxAgeDays: OUTBOX_MAX_AGE_DAYS, owners: managersOf };
+  const maxAgeDays = options.maxAgeDays === undefined ? policy.maxAgeDays : options.maxAgeDays;
+  const { result, expired } = await flushOutbox(app.env, { logger: app.logger, clock: app.clock, ...options, maxAgeDays, outbox: app.make(platformOutboxToken) });
+  if (expired.count > 0) await tellExpired(app, expired, { ...policy, maxAgeDays });
+  return result;
 }
 
 /** What the cron's rates job did: refreshed (or found fresh, or failed keeping the last), or nothing to do. */

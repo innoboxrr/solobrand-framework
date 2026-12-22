@@ -16,6 +16,7 @@ export {
 } from './declaration.js';
 export { parseActionField, parseActionFields, rulesOf, type ActionField, type FieldIssue, type FieldParse } from './fields.js';
 export { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
+export { automationsDue, SCHEDULE_TICK, type ScheduleTick } from './schedule.js';
 export { actionsMessages } from './messages.js';
 export {
   ACTION_CONFIRMATIONS_TABLE,

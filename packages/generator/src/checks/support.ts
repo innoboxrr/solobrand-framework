@@ -2,7 +2,7 @@ import { MANIFEST_PATH, type AppSpec, type FileSystem, type Finding, type Findin
 import { joinPath } from '../engine/fs.js';
 import { parseManifest } from '../manifest/manifest.js';
 import { renderMessage, type GeneratorMessageKey } from '../spec/messages.js';
-import { parseSpec, validateSpec, type SpecIssue } from '../spec/parse.js';
+import { duplicateJsonKeys, parseSpec, validateSpec, type SpecIssue } from '../spec/parse.js';
 
 export const SPEC_PATH = 'app.json';
 
@@ -40,6 +40,9 @@ export async function readSpec(fs: FileSystem, root: string): Promise<SpecRead> 
   } catch {
     return { ok: false, findings: [finding('spec_invalid', SPEC_PATH, 'generator.spec.not_json')] };
   }
+  // A key written twice: JSON.parse keeps the last one in silence (a merge that left two `actions` blocks, P6).
+  const repeated = duplicateJsonKeys(text);
+  if (repeated.length > 0) return { ok: false, findings: repeated.map((key) => finding('spec_invalid', SPEC_PATH, 'generator.spec.duplicate_key', { key })) };
   const issues = validateSpec(json);
   if (issues.length > 0) {
     return {

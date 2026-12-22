@@ -8,13 +8,16 @@
  *                   register + login + the API, with the cookies and CSRF production uses
  *   3. OAuth        a person connects an AI client to the app's own MCP by signing in: discovery,
  *                   registration, consent, tokens, a tool over /mcp, rotation (P26-22-F2)
- *   4. R2           the bucket the app gets on deploy answers put / get / delete
+ *   4. automations  an event and the real cron leave runs in D1, and a manager's yes runs them once
+ *   5. the cron    what a tick costs with nothing to do, and that it does resend a kept event
+ *   6. R2           the bucket the app gets on deploy answers put / get / delete
  */
-import { SELF, env } from 'cloudflare:test';
+import { SELF, createExecutionContext, createScheduledController, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '@solobrand/testing';
 import { kernel } from '../app/kernel.js';
 import { allMigrations } from '../database/index.js';
+import worker from '../src/worker.js';
 
 const PASSWORD = 'correct horse battery staple 42';
 const bindings = env as unknown as { DB: D1Database; FILES: R2Bucket };
@@ -24,8 +27,8 @@ async function data<T>(res: { status: number; json<U>(): Promise<U>; text(): Pro
   return (await res.json<{ data: T }>()).data;
 }
 
-async function migrated() {
-  return createTestApp({ kernel, migrations: allMigrations, env: { APP_URL: 'http://localhost:8787', DB: bindings.DB, FILES: bindings.FILES } });
+async function migrated(more: Record<string, unknown> = {}) {
+  return createTestApp({ kernel, migrations: allMigrations, env: { APP_URL: 'http://localhost:8787', DB: bindings.DB, FILES: bindings.FILES, ...more } });
 }
 
 describe('golden on workerd', () => {
@@ -105,6 +108,80 @@ describe('golden on workerd', () => {
     expect((await tools(second.access_token)).status).toBe(200);
     expect((await token({ grant_type: 'refresh_token', refresh_token: first.refresh_token })).status, 'a refresh token used twice').toBe(400);
     expect((await tools(second.access_token)).status, 'ends the connection').toBe(401);
+  });
+
+  it('automates: a booking and the cron of the real Worker prepare runs, and the manager’s yes runs each one once', async () => {
+    const managers = { APP_MANAGERS: 'boss@example.com' };
+    const t = await migrated(managers);
+    await t.anotherClient().request('/auth/register', { method: 'POST', json: { email: 'boss@example.com', password: PASSWORD } });
+    await bindings.DB.prepare("update users set email_verified_at = '2026-01-01T00:00:00.000Z'").run();
+    await t.request('/auth/login', { method: 'POST', json: { email: 'boss@example.com', password: PASSWORD } });
+    const post = <T>(path: string, json: unknown, status = 200) => t.request(path, { method: 'POST', json }).then((r) => data<T>(r, status));
+    type Run = { id: number; status: string; name: string };
+    const runs = async (): Promise<Run[]> => (await data<{ runs: Run[] }>(await t.request('/api/automations'), 200)).runs;
+
+    await post('/api/automations', { name: 'Confirm', trigger: { type: 'event', event: 'booking.created' }, when: [{ field: 'data.customer_name', op: 'eq', value: 'Luz' }], action: 'bookings.update_booking', input: { id: '{{data.id}}', status: 'confirmed' } }, 201);
+    const serviceId = (await post<{ id: number }>('/api/services', { name: 'Corte', duration_minutes: 30, price: 2500, active: true }, 201)).id;
+    const booking = { service_id: serviceId, customer_email: 'luz@example.com', starts_at: '2026-12-01T10:00:00.000Z', status: 'pending', notes: null };
+    await post('/api/bookings', { ...booking, customer_name: 'Otra' }, 201);
+    const { id } = await post<{ id: number }>('/api/bookings', { ...booking, customer_name: 'Luz' }, 201);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: 'waiting', name: 'Confirm' });
+    expect(await runs()).toHaveLength(1);
+    expect(await post(`/api/automations/runs/${run?.id}/review`, {})).toMatchObject({ confirms: false, preview: { input: { status: 'confirmed' } } });
+    expect(await post(`/api/automations/runs/${run?.id}/approve`, {})).toEqual({ status: 'done' });
+    expect((await t.request(`/api/automations/runs/${run?.id}/approve`, { method: 'POST', json: {} })).status, 'twice').toBe(404);
+    expect((await data<{ status: string }>(await t.request(`/api/bookings/${id}`), 200)).status).toBe('confirmed');
+
+    // The same Worker SoloBrand deploys, its */5 cron: the hour's run is written once however many ticks it has.
+    await post('/api/automations', { name: 'Hourly', trigger: { type: 'schedule', every: 'hourly' }, action: 'services.create_service', input: { name: 'De {{event.id}}', duration_minutes: 30, price: 100, active: true } }, 201);
+    const nextHour = Date.now() + 3_600_000;
+    for (const at of [nextHour, nextHour + 1000]) {
+      const ctx = createExecutionContext();
+      worker.scheduled(createScheduledController({ scheduledTime: new Date(at), cron: '*/5 * * * *' }), { ...env, ...managers }, ctx);
+      await waitOnExecutionContext(ctx);
+    }
+    const hourly = (await runs()).filter((r) => r.name === 'Hourly');
+    expect(hourly).toHaveLength(1);
+    await post(`/api/automations/runs/${hourly[0]?.id}/approve`, {});
+    const made = await bindings.DB.prepare("select count(*) as n from services where name like 'De 20%'").first<{ n: number }>();
+    expect(made?.n).toBe(1);
+  });
+
+  it('a cron tick with nothing to do is two questions to D1 and no app; one with a kept CRM event sends it', async () => {
+    await migrated();
+    const tick = async (more: Record<string, unknown> = {}): Promise<{ statements: number; ms: number }> => {
+      let statements = 0;
+      const DB = new Proxy(bindings.DB, { get: (db, key) => (key === 'prepare' ? (sql: string) => (statements++, db.prepare(sql)) : typeof db[key as keyof D1Database] === 'function' ? (db[key as keyof D1Database] as () => unknown).bind(db) : db[key as keyof D1Database]) });
+      const ctx = createExecutionContext();
+      const from = performance.now();
+      // 10:10, not the first tick of the hour: no plugin's hourly task either.
+      worker.scheduled(createScheduledController({ scheduledTime: new Date('2026-12-22T10:10:00.000Z'), cron: '*/5 * * * *' }), { ...env, DB, ...more }, ctx);
+      await waitOnExecutionContext(ctx);
+      return { statements, ms: performance.now() - from };
+    };
+    const linked = { SOLOBRAND_EVENTS_URL: 'https://events.solobrand.test/v1/events', SOLOBRAND_EVENTS_KEY: 'test-only-'.padEnd(40, 'x') };
+    const idle = await tick(linked);
+    const samples = [];
+    for (let i = 0; i < 20; i++) samples.push((await tick(linked)).ms);
+    console.log(`cron tick, nothing to do: ${idle.statements} D1 statements, ${samples.sort((a, b) => a - b)[10]?.toFixed(1)} ms (median of 20)`);
+    expect(idle.statements).toBe(2);
+
+    const sent: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (sent.push(`${String(input)} ${String(init?.body)}`), new Response('', { status: 202 }))) as typeof fetch;
+    try {
+      await bindings.DB.prepare(`insert into platform_event_outbox (event_id, type, body, attempts, next_attempt_at, created_at) values ('kept-1', 'booking.created', '{"id":"kept-1"}', 1, 0, ?), ('old-1', 'booking.created', '{"id":"old-1"}', 1, 0, ?)`)
+        .bind(new Date().toISOString(), new Date(Date.now() - 4 * 86_400_000).toISOString())
+        .run();
+      const busy = await tick(linked);
+      console.log(`cron tick, one kept event: ${busy.statements} D1 statements, ${busy.ms.toFixed(1)} ms`);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(sent).toEqual(['https://events.solobrand.test/v1/events {"id":"kept-1"}']);
+    // Four days old: never sent, and its data is gone.
+    expect((await bindings.DB.prepare('select event_id, body, last_error from platform_event_outbox').all()).results).toEqual([{ event_id: 'old-1', body: '', last_error: 'expired' }]);
   });
 
   it('reads and writes the R2 bucket the app is bound to', async () => {
