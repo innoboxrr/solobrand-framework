@@ -2,6 +2,7 @@
 import { createApplication, fakeClock, type Logger } from '@solobrand/core';
 import { describe, expect, it } from 'vitest';
 import {
+  PLATFORM_EVENT_EMITTED,
   SIGNATURE_HEADER,
   flushPlatformOutboxOf,
   platformExecutionToken,
@@ -10,6 +11,7 @@ import {
   verifyEventSignature,
   type EventOutbox,
   type OutboxEvent,
+  type PlatformEventEmitted,
 } from './index.js';
 
 const KEY = 'whsec_0123456789abcdef0123456789abcdef';
@@ -120,6 +122,33 @@ describe('platformProvider without SOLOBRAND_*', () => {
     const app = createApplication({ env: {} });
     app.register(platformProvider({ strict: true }));
     await expect(app.boot()).rejects.toMatchObject({ messageKey: 'platform.env_missing' });
+  });
+});
+
+describe('platform.event_emitted: the same event, inside the app', () => {
+  it('linked or not, what a listener reads is what leaves: with its id and without secrets; a wrong one is not told', async () => {
+    for (const env of [{}, ENV]) {
+      const { logger } = recorder();
+      const app = createApplication({ env, logger, clock: fakeClock(NOW), providers: [platformProvider({ fetch: async () => new Response('{}') })] });
+      await app.boot();
+      const told: PlatformEventEmitted[] = [];
+      app.events.on<PlatformEventEmitted>(PLATFORM_EVENT_EMITTED, (e) => void told.push(e));
+      const scope = app.scope();
+      const execution = { waitUntil() {} } as unknown as ExecutionContext;
+      scope.instance(platformExecutionToken, execution);
+      const { events } = scope.make(platformToken);
+      await events.emit({ type: 'lead.created', data: { id: 1, password: 'x' }, contact: { email: 'a@example.test' } });
+      await events.sale.paid({ amount_minor: 100, currency: 'MXN', order: 7 });
+      await events.emit({ type: 'NOT VALID', data: {} });
+      await app.make(platformToken).events.emit({ type: 'lead.created', id: 'mine', data: {} });
+      expect(told.map((t) => [t.event.type, t.event.data, t.container === scope, t.execution === execution])).toEqual([
+        ['lead.created', { id: 1 }, true, true],
+        ['crm.sale.paid', { order: 7, amount_minor: 100, currency: 'MXN' }, true, true],
+        ['lead.created', {}, false, false],
+      ]);
+      expect(told[0]?.event).toMatchObject({ id: expect.stringMatching(/^[0-9A-Z]{26}$/), occurredAt: NOW.toISOString(), contact: { email: 'a@example.test' } });
+      expect(told[2]).toMatchObject({ event: { id: 'mine' }, execution: null });
+    }
   });
 });
 

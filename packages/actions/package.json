@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./automations": {
+      "types": "./dist/automations/index.d.ts",
+      "import": "./dist/automations/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
