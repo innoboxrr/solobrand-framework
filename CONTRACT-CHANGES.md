@@ -2,6 +2,33 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## actions: cookies declaradas y cuerpo binario en la superficie `ui` (PROPUESTA, P26-22-P6, 7.14)
+
+- **Dónde está P6**: los plugins de ecommerce nacieron en sb-app-9 y sólo ella los usa; ya son acciones y su base
+  (`.solobrand/actions-baseline.json`) está vacía, igual que la de sb-app-1/7. Lo que queda son rutas exentas cuya
+  razón es «una acción aún no puede»: 25 entre las tres apps, de dos clases.
+  - **Responde con Set-Cookie**: el carrito (`POST|PUT|DELETE /api/public/cart/items…`, sb-app-9); la entrada y la
+    salida del comprador (`/api/buyer/access`, `/api/buyer/logout`, sb-app-1/7); aceptar una invitación
+    (`/api/public/invitations/:token`, las tres).
+  - **El cuerpo es un archivo**: el PDF legal (`PUT /api/legal/documents/:kind/pdf`, las tres); la biblioteca
+    (`POST /api/site/media`, `…/variants`, las tres); fotos y documentos de anuncios (sb-app-1/7).
+- **Qué (propuesta, sin código hasta el sí de SB·6)**:
+  1. `cookies: ["sb_cart"]` en la declaración. El código pide `call.cookie(name, value, { maxAge })` y sólo
+     `screenAction` (superficie `ui`, con navegador) lo pone en la respuesta, siempre `HttpOnly; Secure;
+     SameSite=Lax; Path=/`. Un nombre no declarado lanza. En las puertas A y B, el asistente y las automatizaciones
+     se ignora, así que la acción no puede depender de él. `problems()` rechaza los nombres de sesión del framework
+     (`sb_session`, `sb_buyer`, y el de `auth`): **abrir o cerrar una sesión no se vuelve acción**. La entrada y
+     salida del comprador y aceptar una invitación siguen exentas; sólo el carrito migra.
+  2. `input: { file: "binary" }` con `binary: { types: [...], max_bytes }` obligatorio. Sólo con `surfaces: ["ui"]`,
+     porque la puerta A tiene tope de 64 KiB y un archivo no cabe. `screenAction` lee el cuerpo como bytes cuando no
+     es JSON, revisa el tipo por contenido y el tope antes de llamar al código, y los campos que no son el archivo
+     van en la consulta. La auditoría guarda sólo `sha256` y tamaño, nunca los bytes. Migran el PDF legal, las
+     variantes y las fotos y documentos de anuncios. La subida por partes de un video (`POST /api/site/media`) sigue
+     exenta.
+- **Por qué**: cada exención es una escritura sin la auditoría, la idempotencia ni la vista previa del ejecutor.
+  Con esto la lista baja de 25 a 13 (cada app guarda las de sesión, las puertas, OAuth y los webhooks).
+- **Quién lo necesita**: P26-22-P6; SB·6, porque toca permisos y cookies.
+
 ## auth + platform: `purpose: 'access'` en el correo (siguiente versión, P26-22-F2, 7.35)
 
 - **Qué**: el puerto `Mailer` de @solobrand/auth y `client.mail.send` de @solobrand/platform aceptan
