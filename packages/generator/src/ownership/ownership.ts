@@ -31,6 +31,12 @@ export const MERGES_DIR = '.solobrand/merges';
  */
 export const PROTECTED_PATHS: readonly string[] = ['.github/**', MANIFEST_PATH, 'src/worker.ts', '.dev.vars*', '.env*', '*.pem', ACTIONS_BASELINE];
 
+/**
+ * File names never protected, whatever pattern they match (ownership@1 `except`, 0.2.10, found by
+ * 7.22): the template's `.dev.vars.example` is a public example (no value in it), not a secret.
+ */
+export const PROTECTED_EXCEPT: readonly string[] = ['.dev.vars.example'];
+
 function patternRegex(pattern: string): RegExp {
   let re = '';
   for (let i = 0; i < pattern.length; i++) {
@@ -53,6 +59,7 @@ const MATCHERS = PROTECTED_PATHS.map((p) => ({ pattern: p, re: patternRegex(p), 
 /** The first protected pattern `path` matches, or null. */
 export function protectedPattern(path: string): string | null {
   const name = path.slice(path.lastIndexOf('/') + 1);
+  if (PROTECTED_EXCEPT.includes(name)) return null;
   for (const m of MATCHERS) if (m.re.test(m.byName ? name : path)) return m.pattern;
   return null;
 }

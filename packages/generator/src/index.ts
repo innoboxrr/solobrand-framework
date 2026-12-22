@@ -72,7 +72,7 @@ export {
 } from './engine/index.js';
 
 export { adopt, adoptWith, editedFiles, assertAdopted, resolve, resolveWith, type AdoptResult, type AdoptRefusal, type ResolveResult, type ResolveRefusal } from './ownership/adopt.js';
-export { OWNERSHIP_CONTRACT, PROTECTED_PATHS, BASE_DIR, MERGES_DIR, protectedPattern, isProtectedPath, basePath, mergePath, ownershipState, baseHash, type OwnershipState } from './ownership/ownership.js';
+export { OWNERSHIP_CONTRACT, PROTECTED_PATHS, PROTECTED_EXCEPT, BASE_DIR, MERGES_DIR, protectedPattern, isProtectedPath, basePath, mergePath, ownershipState, baseHash, type OwnershipState } from './ownership/ownership.js';
 export { sha256, skeletonHash, specHash, manifestEntry, buildManifest, serializeManifest, parseManifest, generatorVersion, GENERATOR_VERSION } from './manifest/index.js';
 
 export { huecosReport, applyEdits, applyEditsWith, HUECOS_CONTRACT, type HuecosReport, type HuecosFile, type HuecoInfo, type Edit, type EditIssue, type EditRefusal, type EditResult } from './checks/index.js';

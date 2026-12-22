@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ManifestEntry } from '../contracts.js';
 import { parseManifest, skeletonHash } from '../manifest/manifest.js';
-import { BASE_DIR, MERGES_DIR, OWNERSHIP_CONTRACT, PROTECTED_PATHS, baseHash, basePath, mergePath, ownershipState, protectedPattern } from './ownership.js';
+import { BASE_DIR, MERGES_DIR, OWNERSHIP_CONTRACT, PROTECTED_EXCEPT, PROTECTED_PATHS, baseHash, basePath, mergePath, ownershipState, protectedPattern } from './ownership.js';
 
 const FILE = fileURLToPath(new URL('../../conformance/ownership.json', import.meta.url));
 
@@ -23,6 +23,8 @@ const PATHS: readonly string[] = [
   'web/src/worker.ts',
   '.dev.vars',
   '.dev.vars.production',
+  '.dev.vars.example',
+  'config/.dev.vars.example',
   'config/.env.local',
   '.env',
   'keys/server.pem',
@@ -74,8 +76,9 @@ async function expected(): Promise<string> {
   const doc = {
     contract: OWNERSHIP_CONTRACT,
     about:
-      'Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a "/" matches the whole repository-relative POSIX path, one without matches the file name at any depth; "**/" is any number of leading segments (and "/**" anything below), "*" any characters inside one segment; case-sensitive. A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework\'s last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. `manifest_entries`: an entry as JSON, whether the manifest that holds it is accepted (one refused entry refuses the whole manifest) and how it reads. The Studio uses this as a warning; `sb guard` and SoloBrand\'s push check are the authority.',
+      'Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a "/" matches the whole repository-relative POSIX path, one without matches the file name at any depth; "**/" is any number of leading segments (and "/**" anything below), "*" any characters inside one segment; case-sensitive. `except`: file names never protected, whatever pattern they match (a public example such as `.dev.vars.example`). A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework\'s last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. `manifest_entries`: an entry as JSON, whether the manifest that holds it is accepted (one refused entry refuses the whole manifest) and how it reads. The Studio uses this as a warning; `sb guard` and SoloBrand\'s push check are the authority.',
     protected: PROTECTED_PATHS,
+    except: PROTECTED_EXCEPT,
     base_dir: BASE_DIR,
     merges_dir: MERGES_DIR,
     paths: PATHS.map((path) => ({ path, protected: protectedPattern(path) })),
@@ -102,6 +105,10 @@ describe('conformance/ownership.json', () => {
     expect(protectedPattern('docs/.github/x.yml')).toBeNull();
     expect(protectedPattern('app/routes/index.ts')).toBeNull();
     expect(protectedPattern('server.pem.txt')).toBeNull();
+    // The template's example of the variables is public, not a secret (7.22); .dev.vars itself stays protected.
+    expect(protectedPattern('.dev.vars.example')).toBeNull();
+    expect(protectedPattern('.dev.vars')).toBe('.dev.vars*');
+    expect(protectedPattern('.dev.vars.local')).toBe('.dev.vars*');
   });
 
   it('an adopted entry round-trips through the manifest; one without base is refused', async () => {

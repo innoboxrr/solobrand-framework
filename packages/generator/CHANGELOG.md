@@ -1,5 +1,14 @@
 # @solobrand/generator
 
+## 0.2.10
+
+### Patch Changes
+
+- 2cc1f21: ownership@1 gains `except`: file names never protected whatever pattern they match. `.dev.vars.example`, the template's public example of the variables (no value in it), is no longer caught by `.dev.vars*`; `.dev.vars` and every other `.dev.vars.*` stay protected. `PROTECTED_EXCEPT` is exported and `conformance/ownership.json` lists it.
+  - @solobrand/actions@0.2.10
+  - @solobrand/core@0.2.10
+  - @solobrand/plugins@0.2.10
+
 ## 0.2.9
 
 ### Patch Changes
