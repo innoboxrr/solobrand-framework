@@ -6,7 +6,7 @@
  *
  *   solobrandActions({ actions, actor, operations: mcpSettingsOperations() })
  *
- *   mcp.settings.get {}                                    → { enabled, caps, missing_caps }
+ *   mcp.settings.get {}                                    → { enabled, caps, missing_caps, serves }
  *   mcp.settings.set { caps?: { '<action>'|'*': { daily, per_call } | null },
  *                      enabled?: { team?: boolean, customers?: boolean } } → the same, after
  *
@@ -16,6 +16,11 @@
  * `customers` is never on without `team` (7.14): turning customers on while the team is off is a
  * `conflict`; turning the team off turns customers off too (turning off is always allowed, SB·6b).
  * Caps are written before the switch.
+ *
+ * `mcp.settings` also answers `serves`: how many actions a key or a connection could ever reach, for
+ * the team and for the buyers. An assistant only sees actions whose `scope` the app declares
+ * (`auth.api_tokens.scopes`); without one there is no OAuth and no tool, so the door would open onto
+ * nothing. Turning it on is then a `conflict` with `enabled: ['no_scoped_actions']`.
  */
 import {
   ACTION_ID,
@@ -33,8 +38,10 @@ import {
   type SolobrandOperation,
   type SolobrandOperationCall,
 } from '@solobrand/actions';
+import { authTokens } from '@solobrand/auth';
 import { dbTokens, type Database } from '@solobrand/db';
 import { audienceSwitch, MCP_AUDIENCES, MCP_SETTINGS_TABLE, mcpReadiness, setAudience, type McpAudience, type McpSwitch } from './settings.js';
+import { offerable } from './tools.js';
 
 export const MCP_SETTINGS_GET = 'mcp.settings.get';
 export const MCP_SETTINGS_SET = 'mcp.settings.set';
@@ -46,6 +53,15 @@ export interface McpSettings {
   readonly caps: Readonly<Record<string, { readonly daily: number; readonly per_call: number }>>;
   /** Actions of the app's MCP that spend credits and have no cap: hidden and refused until set. */
   readonly missing_caps: readonly string[];
+  /** Only for the app's MCP: the actions a credential could reach at most. Each person still sees only their own. */
+  readonly serves?: McpServes;
+}
+
+export interface McpServes {
+  /** Actions with a declared scope that a member of the team may be allowed to run. */
+  readonly team: number;
+  /** Actions with a declared scope for the app's buyers (`who.buyer`). */
+  readonly buyers: number;
 }
 
 type Fields = Record<string, string[]>;
@@ -72,6 +88,20 @@ export interface SwitchedSurface {
   readonly table: string;
   /** Actions of the framework itself on that surface (the assistant's own turn). */
   readonly own?: readonly ActionDeclaration[];
+  /** The surface takes keys: only actions with a scope the app declares can be reached through it. */
+  readonly scoped?: boolean;
+}
+
+/** What a credential could reach on the surface; undefined where a session is enough (the assistant). */
+function servesOf(on: SwitchedSurface, call: SolobrandOperationCall): McpServes | undefined {
+  if (on.scoped !== true) return undefined;
+  const { container } = call.context;
+  const tokens = container.has(authTokens.config) ? container.make(authTokens.config).tokens : null;
+  const declared = new Set(tokens?.enabled === true ? tokens.scopes : []);
+  const reachable = actionsOf(on, call).filter((d) => d.who.scope !== undefined && declared.has(d.who.scope) && offerable(d, on.surface));
+  // `buyer` alone (a scope beside it does not widen it) is for buyers only.
+  const forTeam = (d: ActionDeclaration): boolean => d.who.buyer !== true || d.who.user === true || d.who.owner === true || d.who.permission !== undefined;
+  return { team: reachable.filter(forTeam).length, buyers: reachable.filter((d) => d.who.buyer === true).length };
 }
 
 /** Only the actions that can reach the surface count for its readiness. */
@@ -79,10 +109,12 @@ function actionsOf(on: SwitchedSurface, call: SolobrandOperationCall): readonly 
   return [...call.declarations, ...(on.own ?? [])].filter((d) => d.surfaces.includes(on.surface));
 }
 
-async function settingsOf(on: SwitchedSurface, db: Database, declarations: readonly ActionDeclaration[]): Promise<McpSettings> {
+async function settingsOf(on: SwitchedSurface, call: SolobrandOperationCall): Promise<McpSettings> {
+  const db = databaseOf(call);
+  const serves = servesOf(on, call);
   const caps: Record<string, { daily: number; per_call: number }> = {};
   for (const [action, cap] of Object.entries(await creditCaps(db))) Object.defineProperty(caps, action, { value: { daily: cap.daily, per_call: cap.perCall }, enumerable: true });
-  return { enabled: await audienceSwitch(db, on.table), caps, missing_caps: (await mcpReadiness(db, declarations, on.surface)).missingCaps };
+  return { enabled: await audienceSwitch(db, on.table), caps, missing_caps: (await mcpReadiness(db, actionsOf(on, call), on.surface)).missingCaps, ...(serves !== undefined ? { serves } : {}) };
 }
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -160,7 +192,7 @@ async function missingAfter(db: Database, declarations: readonly ActionDeclarati
 
 /** `mcp.settings.get` and `mcp.settings.set`, for `solobrandActions({ operations })`. */
 export function mcpSettingsOperations(): Readonly<Record<string, SolobrandOperation>> {
-  return switchOperations({ name: 'mcp.settings', surface: 'mcp', table: MCP_SETTINGS_TABLE });
+  return switchOperations({ name: 'mcp.settings', surface: 'mcp', table: MCP_SETTINGS_TABLE, scoped: true });
 }
 
 /** The same pair for any switched surface: read, and set with everything checked before anything is written. */
@@ -169,7 +201,7 @@ export function switchOperations(on: SwitchedSurface): Readonly<Record<string, S
     [`${on.name}.get`]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
       const extra = Object.keys(call.input);
       if (extra.length > 0) return refusal(call, 'invalid_input', Object.fromEntries(extra.map((k) => [k, ['unknown']])));
-      return { ok: true, status: 200, data: await settingsOf(on, databaseOf(call), actionsOf(on, call)) };
+      return { ok: true, status: 200, data: await settingsOf(on, call) };
     },
 
     [`${on.name}.set`]: async (call: SolobrandOperationCall): Promise<ActionResult> => {
@@ -182,22 +214,25 @@ export function switchOperations(on: SwitchedSurface): Readonly<Record<string, S
       // customers only with team: asking for it alone is a conflict; the team off takes customers with it.
       const current = await audienceSwitch(db, on.table);
       const team = valid.enabled.get('team') ?? current.team;
-      if (!team && valid.enabled.get('customers') === true) return { ...refusal(call, 'conflict', { 'enabled.customers': ['needs_team'] }), data: await settingsOf(on, db, declarations) };
+      if (!team && valid.enabled.get('customers') === true) return { ...refusal(call, 'conflict', { 'enabled.customers': ['needs_team'] }), data: await settingsOf(on, call) };
       const enabled = new Map(valid.enabled);
       if (!team && current.customers) enabled.set('customers', false);
 
       // Never on while something that spends would run uncapped (counting this call's caps).
       const turningOn = [...valid.enabled.values()].some((open) => open);
       if (turningOn) {
+        // Nor onto nothing: with no scoped action, nobody could connect and nobody would know why.
+        const serves = servesOf(on, call);
+        if (serves !== undefined && serves.team + serves.buyers === 0) return { ...refusal(call, 'conflict', { enabled: ['no_scoped_actions'] }), data: await settingsOf(on, call) };
         const missing = await missingAfter(db, declarations, valid);
-        if (missing.length > 0) return { ...refusal(call, 'credit_cap_missing', { missing_caps: missing }), data: await settingsOf(on, db, declarations) };
+        if (missing.length > 0) return { ...refusal(call, 'credit_cap_missing', { missing_caps: missing }), data: await settingsOf(on, call) };
       }
 
       const now = nowOf(call);
       for (const [action, cap] of valid.caps) await setCreditCap(db, action, cap, now);
       // Off before on: the switch is never, even for a moment, wider than what was asked.
       for (const [audience, open] of [...enabled].sort(([, a], [, b]) => Number(a) - Number(b))) await setAudience(db, on.table, audience, open, now);
-      return { ok: true, status: 200, data: await settingsOf(on, db, declarations) };
+      return { ok: true, status: 200, data: await settingsOf(on, call) };
     },
   });
 }

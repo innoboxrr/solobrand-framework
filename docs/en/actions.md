@@ -166,6 +166,10 @@ It needs three things to exist:
 2. Scopes declared in `app.json` → `auth.api_tokens.scopes`. With `api_tokens: false` there is no OAuth.
 3. Door B on for that person (team or customers). While it is off, all these routes answer 404.
 
+If no action of the app carries a declared scope, door B refuses to turn on (`conflict`,
+`no_scoped_actions`): nobody could connect. `mcp.settings.get` says in `serves` how many actions an
+assistant could reach, for the team and for the buyers.
+
 The consent page shows, under each scope, **the actions that person could run**, and where the access is
 handed. They can untick scopes before allowing. Each person sees and ends their connections at
 `/auth/oauth/connections`.

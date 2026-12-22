@@ -166,6 +166,10 @@ Para que exista hacen falta tres cosas:
 2. Alcances declarados en `app.json` → `auth.api_tokens.scopes`. Con `api_tokens: false` no hay OAuth.
 3. La puerta B encendida para esa persona (equipo o clientes). Apagada, todas estas rutas dan 404.
 
+Si ninguna acción de la app lleva un alcance declarado, la puerta B no se deja encender (`conflict`,
+`no_scoped_actions`): nadie podría conectarse. `mcp.settings.get` dice en `serves` a cuántas acciones llegaría
+un asistente, para el equipo y para los compradores.
+
 La página de consentimiento enseña, por cada alcance, **las acciones que esa persona podría correr**, y a
 dónde se entrega el acceso. Puede quitar alcances antes de aceptar. Cada quien ve y termina sus conexiones en
 `/auth/oauth/connections`.
