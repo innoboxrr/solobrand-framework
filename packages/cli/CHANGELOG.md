@@ -1,5 +1,18 @@
 # @solobrand/cli
 
+## 0.2.5
+
+### Patch Changes
+
+- a79c41b: What the last routes of a real store need (P6). An app.json action may name in `record` a table of its own (not an app.json model): its row comes from the `<id>.load` hueco, a 404 until filled. Every app.json action gets an `<id>.authorize` hueco, run before the input is validated (`false` is a 403). An app.json action for buyers has its route under `/api/buyer`, mounted with the buyers' session and called by the request's buyer (`buyerOrSession`). `body_limit` raises an action route's body cap (up to 64 MiB), for app.json and plugins. The generated contract test expects `forbidden` when a team key calls a buyers-only action. `sb new`'s door A mounts `mcpSettingsOperations()` (found by 7.32), and the 0.2.5 codemod adds it to existing apps whose `app/routes/solobrand.ts` is the shape `sb new` wrote.
+- f30b5c6: The app's own MCP (door B) can be connected by signing in: OAuth 2.1 with PKCE, dynamic client registration, a consent page that lists the actions each scope opens, one-hour access tokens, rotating refresh tokens and a page to end connections. New apps are born with it mounted, and still off until the owner turns the door on. In an existing app nothing changes until you add `oauth: true` to `appMcp` and mount its routes: copy them from a new app's `app/routes/solobrand.ts` and its `app.json`. `tokens.revokeAll(userId)` and any password change also end a person's OAuth connections.
+- 426df31: New apps let SoloBrand's console turn the app's MCP (door B) on and set its credit caps: `app/routes/solobrand.ts` now passes `operations: mcpSettingsOperations()` to door A. Apps created with 0.2.0–0.2.3 answered `unknown_op` and could not be turned on: add that option (and its import from `@solobrand/mcp/runtime`) in `app/routes/solobrand.ts`.
+- Updated dependencies [a79c41b]
+  - @solobrand/plugins@0.2.5
+  - @solobrand/generator@0.2.5
+  - @solobrand/core@0.2.5
+  - @solobrand/db@0.2.5
+
 ## 0.2.4
 
 ### Patch Changes

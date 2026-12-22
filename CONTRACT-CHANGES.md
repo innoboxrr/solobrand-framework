@@ -779,3 +779,19 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   pasar a un usuario del equipo con ese alcance, y el runner leía su id como el de un comprador. El alcance es lo que
   necesita una llave, no quién puede: en una acción de compradores nunca deja entrar a un usuario (`forbidden`, y no
   aparece en `available`). Publicado en 0.2.3; en 0.2.4, arreglado.
+
+### 0.2.5 · acciones de app.json para las rutas que quedan (P6) y el interruptor de la puerta B — A1, A2
+
+- **A2 · `record` de tablas propias**: una acción de `app.json` puede nombrar en `record` una tabla que no es modelo
+  de `app.json`; su fila la trae el hueco `<id>.load`, que sin llenar responde `null` (404). Con `who.owner` sigue
+  haciendo falta un modelo (el load generado filtra por su dueño).
+- **A2 · hueco `<id>.authorize`** en toda acción de `app.json`: corre antes de validar la entrada (puerta 6 del
+  runner); `false` es un 403. Por omisión `true`, igual que sin él.
+- **A2 · acciones de comprador en `app.json`**: su ruta va bajo `/api/buyer` (`generator.spec.action_route_buyer`), en un
+  grupo con `middleware: ['buyer']`, y quien llama es el comprador de la petición (`buyerOrSession(currentBuyer)`).
+- **A1 · `body_limit`** (bytes, 1..64 MiB): el tope del cuerpo de su ruta de pantalla (`.bodyLimit()`), para app.json y
+  plugins. Fuera del catálogo `actions@1`.
+- La prueba generada espera `forbidden` (no `key_scope`) cuando una llave del equipo llama a una acción sólo de
+  compradores (coherente con el arreglo buyer+scope de 0.2.4).
+- **Plantilla (7.32)**: la puerta A de `sb new` monta `mcpSettingsOperations()`; el codemod 0.2.5 lo añade a las apps
+  que tienen `app/routes/solobrand.ts` como lo escribió `sb new` (y avisa a las demás).

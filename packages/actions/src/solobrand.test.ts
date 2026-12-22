@@ -637,5 +637,26 @@ describe('door A: what an action spends is its signed call\'s (X-SoloBrand-Call,
     // The capability tells SoloBrand it can count on the header.
     expect(s.door.capability({ app: s.app })).toMatchObject({ call_header: true });
   });
+
+  it('a plugin cannot drop or change it: its own caller, an input naming it, travel beside it (7.31, SB·6)', async () => {
+    const seen: { call: string | null; caller: string | null }[] = [];
+    const plugin = defineAction<HttpContext>('notes.plugin_ask', { ...base, who: { user: true }, risk: 'safe', undone_by: 'nothing', kind: 'read' }, {
+      handle: async (call) => {
+        // services.call takes no headers: its only options are caller and idempotencyKey.
+        await call.context.container.make(platformToken).services.call('ai.text', { 'X-SoloBrand-Call': 'forged-0000000000' }, { caller: 'plugin:acme.notes' });
+        return { ok: true };
+      },
+    });
+    const s = setup({ env: { SOLOBRAND_SERVICES_URL: 'https://api.solobrand.test/v1/services/', SOLOBRAND_APP_TOKEN: 'app-token-for-tests' }, actions: () => [plugin] });
+    s.app.register(platformProvider({ fetch: (async (_u: RequestInfo | URL, init: RequestInit = {}) => {
+      const h = new Headers(init.headers);
+      seen.push({ call: h.get('X-SoloBrand-Call'), caller: h.get('X-SoloBrand-Caller') });
+      return Response.json({ data: {} });
+    }) as typeof fetch }));
+    await s.app.boot();
+    const id = s.nextId();
+    await s.request(JSON.stringify({ v: 1, id, op: 'actions.run', action: 'notes.plugin_ask', input: {}, actor: s.ana }));
+    expect(seen).toEqual([{ call: id, caller: 'plugin:acme.notes' }]);
+  });
 });
 

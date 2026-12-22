@@ -1,5 +1,18 @@
 # @solobrand/buyers
 
+## 0.2.5
+
+### Patch Changes
+
+- 1d4e926: An app's buyers can connect their own assistant to its MCP by OAuth, signing in with the mailed link or Google they already use; they only see buyer actions that declare a scope, over their own rows and with their own credit cap. Nothing to mount: `buyersProvider` and `appMcp({ oauth: true })` find each other. Behaviour change: an action with `who: { buyer: true, scope }` is now for buyers only; if your team runs it too, add `user: true` (or a `permission`) and check `call.principal.kind`. Blocking a buyer also ends their connections.
+- Updated dependencies [f30b5c6]
+- Updated dependencies [1d4e926]
+  - @solobrand/auth@0.2.5
+  - @solobrand/platform@0.2.5
+  - @solobrand/core@0.2.5
+  - @solobrand/db@0.2.5
+  - @solobrand/http@0.2.5
+
 ## 0.2.4
 
 ### Patch Changes
