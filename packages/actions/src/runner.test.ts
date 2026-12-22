@@ -1,6 +1,7 @@
 import { AppError } from '@solobrand/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  ActionDeclaration,
   ActionAuditEntry,
   ActionPrincipal,
   ActionSpec,
@@ -583,6 +584,43 @@ describe('available — what tools/list shows', () => {
     expect(guestList.map((d) => d.id)).toEqual(['availability.check_availability']);
     const off = await r.available({ principal: user(1, ['coupons:read']), surface: 'mcp', context: { plugins: new Set() } });
     expect(off.map((d) => d.id)).not.toContain('coupons.check_coupon');
+  });
+
+  it('asks once per plugin, and only about what this credential could reach', async () => {
+    const make = (plugin: string, n: number, scope: string) =>
+      Array.from({ length: n }, (_, i) => {
+        const a = defineAction<Ctx>(`${plugin}.list_things_${i}`, { label: { es: 'Ver', en: 'List' }, kind: 'read', who: { user: true, scope }, risk: 'safe', undone_by: 'nothing', surfaces: ['mcp'] }, { handle: () => ({}) });
+        return { ...a, declaration: { ...a.declaration, plugin } } as RegisteredAction<Ctx>;
+      });
+    const asked: (string | null)[] = [];
+    const r = createActionRunner<Ctx>({
+      actions: [...make('orders', 20, 'orders:read'), ...make('stock', 20, 'stock:read'), ...make('gone', 5, 'orders:read')],
+      active: (d) => {
+        asked.push(d.plugin);
+        return d.plugin !== 'gone';
+      },
+    });
+    const listed = await r.available({ principal: user(1, ['orders:read']), surface: 'mcp', context: ctx });
+    expect(listed).toHaveLength(20);
+    expect(listed.every((d) => d.plugin === 'orders')).toBe(true);
+    expect(asked).toEqual(['orders', 'gone']);
+    // Nothing is remembered from one call to the next: a plugin turned off is off at once.
+    await r.available({ principal: user(1, ['orders:read']), surface: 'mcp', context: ctx });
+    expect(asked).toEqual(['orders', 'gone', 'orders', 'gone']);
+  });
+
+  it('`active` decides for the whole plugin: one that looks at the action gives its first answer to them all', async () => {
+    const two = ['first', 'second'].map((name) => {
+      const a = defineAction<Ctx>(`shop.list_${name}`, { label: { es: 'Ver', en: 'List' }, kind: 'read', who: { user: true, scope: 'shop:read' }, risk: 'safe', undone_by: 'nothing', surfaces: ['mcp'] }, { handle: () => ({}) });
+      return { ...a, declaration: { ...a.declaration, plugin: 'shop' } } as RegisteredAction<Ctx>;
+    });
+    const listed = async (active: (d: ActionDeclaration) => boolean) =>
+      (await createActionRunner<Ctx>({ actions: two, active }).available({ principal: user(1, ['shop:read']), surface: 'mcp', context: ctx })).map((d) => d.id);
+    expect(await listed((d) => d.plugin === 'shop')).toEqual(['shop.list_first', 'shop.list_second']);
+    expect(await listed(() => false)).toEqual([]);
+    // Not a way to hide one action: the contract says so, and this is what it means.
+    expect(await listed((d) => d.id !== 'shop.list_first')).toEqual([]);
+    expect(await listed((d) => d.id !== 'shop.list_second')).toEqual(['shop.list_first', 'shop.list_second']);
   });
 });
 
