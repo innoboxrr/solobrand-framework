@@ -1,5 +1,17 @@
 # @solobrand/mcp
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [7e80069]
+  - @solobrand/actions@0.2.3
+  - @solobrand/generator@0.2.3
+  - @solobrand/auth@0.2.3
+  - @solobrand/core@0.2.3
+  - @solobrand/db@0.2.3
+  - @solobrand/http@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes
