@@ -16,7 +16,7 @@ describe('the doors to the app’s actions', () => {
     expect(await res.json()).toEqual({
       capabilities: {
         actions: { version: 1, endpoint: '/api/solobrand/actions', configured: false },
-        mcp: { version: 1, endpoint: '/mcp', auth: ['token'] },
+        mcp: { version: 1, endpoint: '/mcp', auth: ['token', 'oauth'] },
       },
     });
   });
@@ -62,5 +62,8 @@ describe('the doors to the app’s actions', () => {
       const res = await t.request('/mcp', { method, json: method === 'POST' ? { jsonrpc: '2.0', id: 1, method: 'tools/list' } : undefined });
       assertStatus(res, 404);
     }
+    // And its OAuth with it: nothing to discover, no client to register, no consent to ask.
+    for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/auth/oauth/authorize', '/auth/oauth/connections']) assertStatus(await t.request(path), 404);
+    assertStatus(await t.request('/auth/oauth/register', { method: 'POST', json: { redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] } }), 404);
   });
 });

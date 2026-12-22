@@ -208,11 +208,20 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
   scopes still bound every action) or their **verified** e-mail is in `APP_MANAGERS`. Any other
   signed-in user is a **customer**: 404 until the owner turns on `customers` (a member is never let
   in as a customer while `team` is off). `appMcp({ member })` replaces the rule.
-- **Credential (phase 1): the app's API token** `sb_<id>_…` in `Authorization: Bearer`. A session
-  cookie never counts here. No token, a bad or revoked one ⇒ 401 with `WWW-Authenticate`. The
-  token's scopes are what it may do: an action without a `scope` the token holds is not offered
-  (fail closed). OAuth 2.1 is phase 2 (buyers have no token yet: `customers` lets in only the
-  app's users who are not on the team).
+- **Credential: the app's API token** `sb_<id>_…` in `Authorization: Bearer`, or an OAuth access
+  token (below). A session cookie never counts here. No token, a bad or revoked one ⇒ 401 with
+  `WWW-Authenticate`. The token's scopes are what it may do: an action without a `scope` the token
+  holds is not offered (fail closed). Buyers have neither yet: `customers` lets in only the app's
+  users who are not on the team.
+- **OAuth 2.1 of the app** (`appMcp({ oauth: true })`, P26-22-F2): a person adds the address to their
+  Claude, signs in and consents; nothing to copy. The app mounts every path of `OAUTH_PATHS` to
+  `mcp.oauth.handle` (the template does). PKCE S256 only, public clients by dynamic registration,
+  access 1 h (`sboa_`, valid at this endpoint and nowhere else), refresh rotated on every use
+  (`sbor_`; a second use ends the connection), 90 days in all. The consent lists, per scope, the
+  actions the runner would open to that person. Access is only handed to `claude.ai`, `claude.com`,
+  loopback, or the exact hosts of `oauth: { redirectHosts }`. Each person ends theirs at
+  `/auth/oauth/connections`. 404 with the door off or no `auth.api_tokens.scopes`. Threats and
+  proofs: `security/THREAT-MODEL.md` §2.12.
 - **Tools = the registry, filtered.** `tools/list` shows the actions with `mcp` in their surfaces
   that this principal with this key can run (`ActionRunner.available`); an action that spends
   credits without its daily cap does not appear. Name = action id; title/description from the

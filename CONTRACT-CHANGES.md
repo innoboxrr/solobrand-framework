@@ -632,6 +632,28 @@ de significado, y una app que no declara acciones genera exactamente lo mismo qu
   error. Fase 1: los compradores aún no tienen credencial (OAuth, fase 2), así que `customers` sólo
   deja entrar a usuarios de la app que no son del equipo.
 
+### F2.1 · OAuth 2.1 de la app para la puerta B (P26-22-F2, pieza 1, sin publicar) — A6, auth
+
+- **Qué**: la app es su propio servidor de autorización para `/mcp`. `@solobrand/auth` suma `OAuthServer` (clientes
+  públicos, códigos con PKCE S256, acceso de 1 h, refresh rotatorio, revocación) y `signIn(ctx, email, password)`;
+  `@solobrand/mcp/runtime` suma `appMcp({ oauth: true | { redirectHosts } })` y `mcp.oauth.handle(ctx)` para las rutas
+  de `OAUTH_PATHS`: `/.well-known/oauth-protected-resource{,/mcp}`, `/.well-known/oauth-authorization-server`,
+  `/auth/oauth/{register,authorize,token,revoke,connections}`. Bajo `/auth/` porque ese prefijo siempre llega al Worker.
+- **A6**: `capabilities.mcp.auth` es `['token', 'oauth']` cuando la app lo monta. El 401 de `/mcp` suma
+  `resource_metadata` y `scope`. Sin `oauth`, nada cambia.
+- **auth**: `TokenManager.revokeAll(userId)` termina también las conexiones OAuth (mismo valor de retorno);
+  `PruneResult` suma `oauth`. Un cambio o recuperación de contraseña las termina por `users.auth_version`.
+- **D1**: `sb_oauth_clients`, `sb_oauth_grants`, `sb_oauth_codes`, `sb_oauth_tokens`, creadas al primer uso (sin
+  migración); los secretos sólo como SHA-256. `sb_oauth_grants` ya distingue `user` y `buyer` para la pieza 2.
+- **Decisiones** (con revisión de SB·6): registro dinámico abierto, pero el código sólo se entrega a `claude.ai`,
+  `claude.com`, loopback o los hosts que la app nombre (contra el phishing de consentimiento); sólo clientes públicos;
+  sin periodo de gracia al reusar un refresh (se termina la conexión); con la puerta apagada todo es 404; sin alcances
+  declarados no hay OAuth.
+- **Especificación**: MCP vigente 2026-07-28. Marca el registro dinámico como obsoleto (se mantiene al menos doce meses)
+  y prefiere Client ID Metadata Documents. Claude usa el registro dinámico cuando el servidor no anuncia CIMD. CIMD queda
+  fuera de esta pieza: obliga a la app a descargar una URL que elige un desconocido.
+- **Compatibilidad**: aditivo. Una app que ya montó las puertas no cambia hasta que suma la opción y las rutas.
+
 ### M12 · plantilla y `sb upgrade` (parte 1, sin publicar)
 
 - Codemod `@solobrand/cli` `0.2.0-actions` (la clave de versión supone que la próxima versión es 0.2.0, porque los

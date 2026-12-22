@@ -11,11 +11,12 @@ import { authProvider, authTokens, authMigrations, memoryMailer } from '@solobra
 import { createApplication, fakeClock, type Application } from '@solobrand/core';
 import { createMigrator, dbTokens, type Database, type Primitive, type Row } from '@solobrand/db';
 import { createKernel, FormRequest, respond, type HttpContext, type Kernel } from '@solobrand/http';
+import { OAUTH_PATHS } from './oauth.js';
 import { appMcp, type AppMcp, type AppMcpOptions } from './server.js';
 import { setMcpAudience, type McpAudience } from './settings.js';
 
 export const APP = 'https://notes.example.test';
-const PASSWORD = 'correct horse battery staple';
+export const PASSWORD = 'correct horse battery staple';
 
 export function sqlite(): Database & { raw: DatabaseSync } {
   const raw = new DatabaseSync(':memory:');
@@ -138,6 +139,7 @@ export interface World {
   readonly kernel: Kernel;
   readonly db: ReturnType<typeof sqlite>;
   readonly mcp: AppMcp;
+  readonly clock: ReturnType<typeof fakeClock>;
   /** A user with a password and an API token with these scopes; on the team unless `member: false`. */
   user(email: string, scopes: readonly string[], options?: { member?: boolean; verified?: boolean }): Promise<{ id: number; token: string }>;
   turn(audience: McpAudience, on: boolean): Promise<void>;
@@ -148,7 +150,7 @@ export interface World {
   fetch(request: Request): Promise<Response>;
 }
 
-export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; env?: Record<string, unknown> } = {}): Promise<World> {
+export async function world(options: { actions?: RegisteredAction<HttpContext>[]; ratePerMinute?: number; runnerOptions?: AppMcpOptions['runnerOptions']; oauth?: AppMcpOptions['oauth']; tokens?: { enabled?: boolean; scopes?: string[] }; verify?: boolean; env?: Record<string, unknown> } = {}): Promise<World> {
   const database = sqlite();
   await createMigrator(database, authMigrations).migrate();
   await database.execute('CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, body TEXT NOT NULL)');
@@ -156,17 +158,21 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
   const app = createApplication({
     env: { APP_URL: APP, ...options.env },
     clock,
-    providers: [authProvider({ tokens: { scopes: ['notes:read', 'notes:write', 'notes:delete'] }, passwords: { iterations: 10_000 } })],
+    providers: [authProvider({ tokens: { scopes: ['notes:read', 'notes:write', 'notes:delete', 'notes:unused'], ...options.tokens }, verification: { required: options.verify === true }, passwords: { iterations: 10_000 } })],
   });
   app.instance(dbTokens.database, database);
   app.instance(authTokens.mailer, memoryMailer());
-  const mcp = appMcp({ actions: options.actions ?? notesActions(), name: 'notes', version: '0.1.0', ...(options.ratePerMinute !== undefined ? { ratePerMinute: options.ratePerMinute } : {}), ...(options.runnerOptions ? { runnerOptions: options.runnerOptions } : {}) });
+  const mcp = appMcp({ actions: options.actions ?? notesActions(), name: 'notes', version: '0.1.0', ...(options.ratePerMinute !== undefined ? { ratePerMinute: options.ratePerMinute } : {}), ...(options.runnerOptions ? { runnerOptions: options.runnerOptions } : {}), ...(options.oauth !== undefined ? { oauth: options.oauth } : {}) });
   const kernel = createKernel({
     app,
     routes: (r) => {
       r.post('/mcp', (ctx) => mcp.handle(ctx));
       r.get('/mcp', (ctx) => mcp.handle(ctx));
       r.delete('/mcp', (ctx) => mcp.handle(ctx));
+      const o = (ctx: HttpContext): Promise<Response> => mcp.oauth.handle(ctx);
+      for (const path of [OAUTH_PATHS.server, OAUTH_PATHS.resource, `${OAUTH_PATHS.resource}/mcp`, OAUTH_PATHS.authorize, OAUTH_PATHS.connections]) r.get(path, o);
+      for (const path of [OAUTH_PATHS.authorize, OAUTH_PATHS.token, OAUTH_PATHS.register, OAUTH_PATHS.revoke, OAUTH_PATHS.connections]) r.post(path, o);
+      r.get('/api/notes', (ctx) => Response.json({ user: ctx.user?.id })).middleware('auth');
       r.get('/.well-known/solobrand.json', async (ctx) => Response.json({ capabilities: { mcp: await mcp.capability(ctx) } }));
     },
   });
@@ -182,6 +188,7 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
     kernel,
     db: database,
     mcp,
+    clock,
     fetch,
     async user(email, scopes, opts = {}) {
       const accounts = app.make(authTokens.accounts);

@@ -7,7 +7,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Browser } from './browser.test-helper.js';
 import { world, type World } from './world.test-helper.js';
 
 const servers: Server[] = [];
@@ -83,5 +86,47 @@ describe('a real MCP client (the SDK over Streamable HTTP) against the app', () 
     const client = await connect(url, ana.token);
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['notes.fail_note', 'notes.list_notes']);
     await client.close();
+  });
+});
+
+describe('a real MCP client connecting by OAuth, from the address alone', () => {
+  it('finds the server, registers, sends the person to consent, gets its tokens, and refreshes them by itself', async () => {
+    const w = await world({ oauth: true });
+    await w.user('ana@example.test', []);
+    await w.turn('team', true);
+    const url = await serve(w);
+    const redirect = 'http://localhost:3118/callback';
+    const kept: { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string; went?: URL } = {};
+    const provider: OAuthClientProvider = {
+      redirectUrl: redirect,
+      clientMetadata: { client_name: 'Claude Code', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], token_endpoint_auth_method: 'none' },
+      state: () => 'st-9',
+      clientInformation: () => kept.client,
+      saveClientInformation: (c) => void (kept.client = c),
+      tokens: () => kept.tokens,
+      saveTokens: (t) => void (kept.tokens = t),
+      redirectToAuthorization: (to) => void (kept.went = to),
+      saveCodeVerifier: (v) => void (kept.verifier = v),
+      codeVerifier: () => kept.verifier ?? '',
+    };
+    const transport = new StreamableHTTPClientTransport(url, { authProvider: provider });
+    await expect(new Client({ name: 'claude-test', version: '1.0.0' }).connect(transport)).rejects.toThrow(UnauthorizedError);
+    expect(kept.went?.searchParams.get('resource')).toBe(url.href);
+
+    const browser = new Browser(w, url.origin);
+    const back = await browser.submit(await browser.signIn(await browser.open(kept.went?.href ?? ''), 'ana@example.test'), 'allow');
+    await transport.finishAuth(back.goTo?.searchParams.get('code') ?? '');
+    const connected = async (): Promise<string[]> => {
+      const client = new Client({ name: 'claude-test', version: '1.0.0' });
+      await client.connect(new StreamableHTTPClientTransport(url, { authProvider: provider }));
+      const { tools } = await client.listTools();
+      await client.close();
+      return tools.map((t) => t.name).sort();
+    };
+    expect(await connected()).toContain('notes.create_note');
+    const before = kept.tokens?.access_token;
+    w.clock.advance(3_600_000);
+    expect(await connected()).toContain('notes.create_note');
+    expect(kept.tokens?.access_token).not.toBe(before);
   });
 });

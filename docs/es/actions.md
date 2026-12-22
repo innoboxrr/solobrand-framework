@@ -22,7 +22,7 @@ Todas las formas de llamar a una acción pasan por **el mismo ejecutor** (`@solo
 | Superficie | Quién llama | Credencial |
 |---|---|---|
 | `ui` | La pantalla de la app (una persona que aprieta un botón) | Sólo sesión, nunca una llave |
-| `mcp` | El Claude (o cualquier cliente MCP) de un usuario de la app | Su token `sb_` con alcances |
+| `mcp` | El Claude (o cualquier cliente MCP) de un usuario de la app | Su token `sb_` con alcances, o su conexión OAuth |
 | `solobrand` | El MCP, el orbe y los flujos de SoloBrand | Llamada firmada con la llave de la app |
 | `assistant`, `flow` | El asistente y las automatizaciones de la app (fase 2) | — |
 
@@ -146,7 +146,45 @@ invitados nunca gastan. El dueño fija el tope desde la consola de SoloBrand.
   - **Clientes** son todos los demás usuarios de la app, incluidos los que se registran solos
     (registro abierto), no sólo los compradores. Todo lo que gastan en créditos va con tope.
 
+  - Una persona entra con un token `sb_` o **iniciando sesión** (ver abajo).
+
 `/.well-known/solobrand.json` anuncia las dos puertas, pero nunca dice si la puerta B está encendida.
+
+## Conectar un asistente iniciando sesión (OAuth 2.1)
+
+Con la puerta B encendida, una persona agrega la dirección `https://<tu-app>/mcp` en su Claude, entra a
+la app con su cuenta y decide qué le permite. No copia ninguna llave. La app es su propio servidor de
+autorización: no hay nada que registrar en otro lado.
+
+Para que exista hacen falta tres cosas:
+
+1. `oauth: true` en `appMcp` y sus rutas montadas (`sb new` ya las trae en `app/routes/solobrand.ts`).
+2. Alcances declarados en `app.json` → `auth.api_tokens.scopes`. Con `api_tokens: false` no hay OAuth.
+3. La puerta B encendida para esa persona (equipo o clientes). Apagada, todas estas rutas dan 404.
+
+La página de consentimiento enseña, por cada alcance, **las acciones que esa persona podría correr**, y a
+dónde se entrega el acceso. Puede quitar alcances antes de aceptar. Cada quien ve y termina sus conexiones en
+`/auth/oauth/connections`.
+
+| Pieza | Regla |
+|---|---|
+| Acceso | Un token `sboa_` que dura una hora y sólo abre `/mcp` de ese dominio: nunca `/api/*` |
+| Renovación | Un token `sbor_` de un solo uso que cambia en cada renovación; usarlo dos veces termina la conexión |
+| Duración | 30 días sin renovarse, y 90 en total; después se vuelve a pedir permiso |
+| Se termina sola | Al cambiar o recuperar la contraseña, y con `tokens.revokeAll(userId)` al dar de baja a alguien |
+| Código | PKCE `S256` obligatorio, 60 segundos, un solo uso |
+| Límites y topes | Los mismos: 60 peticiones por minuto por conexión, y el mismo tope de créditos por persona y día, sumado con sus tokens `sb_` |
+
+**A dónde puede ir el acceso.** Cualquiera puede registrar un cliente y ponerle «Claude», así que el nombre no
+prueba nada. Lo que protege a la persona es que el acceso sólo se entrega a `claude.ai`, a `claude.com` o a un
+programa de su propia computadora (`localhost`). Para admitir otro cliente web, nombra su dominio exacto:
+
+```ts
+const doorB = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: ['chat.ejemplo.com'] } });
+```
+
+Hoy inician sesión así los **usuarios** de la app (su equipo y quien se registró). Los compradores de
+`@solobrand/buyers` todavía no.
 
 ## El candado: toda ruta que escribe es una acción
 
@@ -184,7 +222,9 @@ escriben sin ser acción, las de la app y las de sus plugins. Si tu app quedó e
 (el codemod de 0.2.0 fallaba al subir desde 0.1.x), `sb upgrade` a 0.2.1 la escribe. La base **sólo baja**: cada ruta que migras a una acción sale de ella, y una
 ruta nueva fuera de ella hace fallar `--strict`. Las puertas A y B no se montan solas en una app
 existente, porque su `app/kernel.ts` es suyo: copia `app/routes/solobrand.ts` de una app nueva y
-llama `solobrandRoutes(router)` en el kernel.
+llama `solobrandRoutes(router)` en el kernel. Suma a tu `app.json` las rutas que ese archivo monta
+(`public.routes` y `actions_exempt`), tal como vienen en el de una app nueva. Si ya montaste las puertas antes de
+que existiera OAuth, todo sigue igual hasta que sumes `oauth: true` y sus rutas.
 
 ## Trampas
 

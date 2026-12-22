@@ -31,3 +31,4 @@ export {
 } from './settings.js';
 export { MCP_RESERVED_ARGUMENTS, fieldSchema, offerable, toolOf, type JsonSchema, type McpTool } from './tools.js';
 export { MCP_SETTINGS_GET, MCP_SETTINGS_SET, mcpSettingsOperations, type McpSettings } from './operations.js';
+export { OAUTH_PATHS, OAUTH_REGISTRATIONS, type McpOAuth, type McpOAuthOptions } from './oauth.js';
