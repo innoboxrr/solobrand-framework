@@ -1,6 +1,6 @@
 {
   "name": "@solobrand/actions",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "description": "The action as the unit of an app: one declaration (who, risk, undo, credits, surfaces), one runner with the same gates for the screen, the app's MCP and SoloBrand.",
   "license": "MIT",
   "type": "module",
@@ -28,13 +28,13 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@solobrand/auth": "0.2.15",
-    "@solobrand/core": "0.2.15",
-    "@solobrand/db": "0.2.15",
-    "@solobrand/http": "0.2.15",
-    "@solobrand/platform": "0.2.15",
-    "@solobrand/storage": "0.2.15",
-    "@solobrand/validation": "0.2.15"
+    "@solobrand/auth": "0.2.16",
+    "@solobrand/core": "0.2.16",
+    "@solobrand/db": "0.2.16",
+    "@solobrand/http": "0.2.16",
+    "@solobrand/platform": "0.2.16",
+    "@solobrand/storage": "0.2.16",
+    "@solobrand/validation": "0.2.16"
   },
   "repository": {
     "type": "git",

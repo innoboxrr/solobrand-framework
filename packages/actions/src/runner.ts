@@ -209,10 +209,16 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
     async available(opts) {
       const out: ActionDeclaration[] = [];
+      // Every gate must say yes, so the ones that ask the database go last, and a plugin is asked about
+      // once: a store with 20 modules had each of its actions read `_plugin_states` for every scope of
+      // the consent page (1,386 reads, one after another).
+      const on = new Map<string | null, boolean>();
       for (const decl of declarations) {
-        if (!(await exists(decl, opts.context))) continue;
         if (!surfaceOpen(decl, opts)) continue;
         if ((await permitted(decl, opts.principal, opts.context)) !== null) continue;
+        let active = on.get(decl.plugin);
+        if (active === undefined) on.set(decl.plugin, (active = await exists(decl, opts.context)));
+        if (!active) continue;
         if (decl.credits !== 'none' && capped(opts.surface, opts.principal) && (opts.principal.kind === 'guest' || !(options.credits && (await options.credits.configured(decl))))) continue;
         out.push(decl);
       }
