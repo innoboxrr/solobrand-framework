@@ -6,7 +6,7 @@ import { pluginFindingText, verifyAppPlugins, verifyPluginsMessages } from './pl
 const FRAMEWORK = '0.1.13';
 
 const manifest = (id: string, patch: Record<string, unknown> = {}): string =>
-  JSON.stringify({ id, version: '1.0.0', name: { es: id, en: id }, description: { es: id, en: id }, publisher: 'acme', targets: { '*': '*' }, framework: '^0.1', ...patch });
+  JSON.stringify({ id, version: '1.0.0', name: { es: id, en: id }, description: { es: id, en: id }, publisher: 'acme', targets: { '*': '*' }, framework: '>=0.1.0 <1.0.0', ...patch });
 
 const HOST = {
   'host/package.json': JSON.stringify({ name: '@solobrand/host', private: true, host: { team: '1.0.0', i18n: '1.0.0' }, exports: { './team': './team.ts', './i18n': './i18n.ts' } }),

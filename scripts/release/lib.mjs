@@ -113,3 +113,38 @@ export async function syncGeneratorVersion(root) {
   if (next !== src) await writeFile(file, next);
   return version;
 }
+
+/**
+ * Internal peerDependencies (one @solobrand/* package that peers another, e.g. platform → auth)
+ * and the "fixed" group: changesets bumps a peer dependent to a MAJOR whenever the peer's new
+ * version leaves the declared range. On 0.x a caret range (`^0.2.0`) never holds the next minor,
+ * so one `minor` changeset would push the whole group to 1.0.0. The version step therefore
+ * opens every internal peer to `>=<current> <1` before `changeset version` (with
+ * `onlyUpdatePeerDependentsWhenOutOfRange` in .changeset/config.json the minor then stays a minor)
+ * and pins it back to `^<new>` afterwards, the lockstep range the pre-publish gate accepts.
+ * From 1.0 on, `^` covers minors and this is a no-op for ranges already in `^`.
+ * @param {string} root
+ * @param {'open' | 'pin'} mode
+ * @returns {Promise<string[]>} `name: dep range` lines that changed
+ */
+export async function setInternalPeerRanges(root, mode) {
+  const pkgs = publishable(await listPackages(root));
+  const names = new Set(pkgs.map((p) => p.name));
+  const changed = [];
+  for (const p of pkgs) {
+    const peers = p.manifest.peerDependencies;
+    if (!peers) continue;
+    let dirty = false;
+    for (const dep of Object.keys(peers)) {
+      if (!names.has(dep)) continue;
+      const next = mode === 'open' ? `>=${p.version} <1` : `^${p.version}`;
+      if (mode === 'open' && !/^0\./.test(p.version)) continue;
+      if (peers[dep] === next) continue;
+      peers[dep] = next;
+      dirty = true;
+      changed.push(`${p.name}: ${dep} ${next}`);
+    }
+    if (dirty) await writeFile(join(p.dir, 'package.json'), `${JSON.stringify(p.manifest, null, 2)}\n`);
+  }
+  return changed;
+}

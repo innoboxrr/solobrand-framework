@@ -9,7 +9,7 @@ import { checkPackedFiles, checkRepo, findStubCalls, hasStatusSection } from './
 import { packOne } from './pack.mjs';
 import { isPublished, publishArgs, validatePlan } from './publish.mjs';
 import { existsSync, readFileSync } from 'node:fs';
-import { syncGeneratorVersion, topoSort } from './lib.mjs';
+import { setInternalPeerRanges, syncGeneratorVersion, topoSort } from './lib.mjs';
 
 const tmp = [];
 after(async () => {
@@ -405,5 +405,40 @@ describe('every workflow (P24-254: zizmor artipacked, template-injection)', () =
       const runs = [...yml.matchAll(/^\s*run:\s*(.*)$/gm)].map((m) => m[1]);
       assert.deepEqual(runs.filter((r) => /\$\{\{\s*matrix\./.test(r)), [], f);
     }
+  });
+});
+
+describe('setInternalPeerRanges (a minor must not make the 0.x group 1.0.0)', () => {
+  it('opens internal peers to >=current <1, then pins them to ^new; other peers untouched', async () => {
+    const root = await fixture([
+      { dir: 'auth', name: '@solobrand/auth', version: '0.1.71' },
+      {
+        dir: 'platform',
+        name: '@solobrand/platform',
+        version: '0.1.71',
+        manifest: { peerDependencies: { '@solobrand/auth': '0.1.71', hono: '^4.0.0' } },
+      },
+    ]);
+    const file = join(root, 'packages/platform/package.json');
+    const peers = () => JSON.parse(readFileSync(file, 'utf8')).peerDependencies;
+
+    assert.deepEqual(await setInternalPeerRanges(root, 'open'), ['@solobrand/platform: @solobrand/auth >=0.1.71 <1']);
+    assert.deepEqual(peers(), { '@solobrand/auth': '>=0.1.71 <1', hono: '^4.0.0' });
+
+    // What `changeset version` does to the versions, then the pin.
+    const m = JSON.parse(readFileSync(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...m, version: '0.2.0' }));
+    await setInternalPeerRanges(root, 'pin');
+    assert.deepEqual(peers(), { '@solobrand/auth': '^0.2.0', hono: '^4.0.0' });
+    // Idempotent.
+    assert.deepEqual(await setInternalPeerRanges(root, 'pin'), []);
+  });
+
+  it('from 1.0 on, open leaves the ranges alone', async () => {
+    const root = await fixture([
+      { dir: 'auth', name: '@solobrand/auth', version: '1.0.0' },
+      { dir: 'platform', name: '@solobrand/platform', version: '1.0.0', manifest: { peerDependencies: { '@solobrand/auth': '^1.0.0' } } },
+    ]);
+    assert.deepEqual(await setInternalPeerRanges(root, 'open'), []);
   });
 });

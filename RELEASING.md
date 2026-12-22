@@ -167,6 +167,12 @@ reference runner (`codemods/runner.mjs`) was removed with that change.
 rewrites `GENERATOR_VERSION` from `package.json` before compiling, so a stale constant shows up
 as a diff to commit, and the gate refuses it if it reaches a tarball.
 
+Internal peers (platform → auth/db, plugins → platform): on 0.x a `minor` changeset would make
+changesets bump every peer dependent to a major, and the fixed group with it, to 1.0.0.
+`version.mjs` opens those peers to `>=<current> <1` before `changeset version`
+(`onlyUpdatePeerDependentsWhenOutOfRange` in `.changeset/config.json`) and pins them back to
+`^<new>` after, so 0.1.71 + minor is 0.2.0. Version with `npm run version-packages`.
+
 `--only @solobrand/core` checks one package; `--json` for machines.
 
 ## One-time setup (repository owner)
