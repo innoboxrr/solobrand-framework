@@ -402,6 +402,19 @@ when the kernel mounts its routes any other way, and reads the routes of modules
 
 ## Pitfalls
 
+- **A middleware answers before the action.** A global or route middleware (`middleware: [...]`, the
+  kernel's `global`) can answer a POST without the action running, and the lock does not see it: it is one
+  more route. Review it as the app's code; never write data in a middleware.
+- **A provider's `.routes(fn)`.** The kernel registry mounts its routes after the app's and the contract
+  test never sees them: `--strict` refuses it in `app/`. Put your routes in `appRoutes` or in a module's
+  `routes`.
+- **`src/worker.ts` answers through the kernel.** `--strict` accepts only `return kernelFor(env).fetch(request, env, ctx);`
+  or `return (await page(request, env, ctx)) ?? kernelFor(env).fetch(request, env, ctx);`, with a `page` of the app
+  (or one that calls a function of the app) whose first statement is
+  `if (request.method !== 'GET' && request.method !== 'HEAD') return null;`.
+- **A plugin's `undone_by`.** An `app.json` action may be undone by an action of one of the app's plugins
+  (`"undone_by": "catalog.delete_product"`) with the same `who`; with the plugin off, undoing it is not available.
+
 - **A key on the screen**: an action route called with a token answers `surface_off`; keys use
   `/mcp`.
 - **A `load` that does not filter by owner** shows other people's rows. The generated one filters;

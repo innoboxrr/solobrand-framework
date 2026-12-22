@@ -23,7 +23,7 @@
  */
 import { AppError } from '@solobrand/core';
 import { MANIFEST_PATH, type AppSpec, type FileSystem, type GenerateOptions, type GenerateReport, type GeneratedFile, type Manifest, type ManifestEntry, type PieceGenerator } from '../contracts.js';
-import { finding, type CheckFinding } from '../checks/support.js';
+import { finding, pluginActionIds, type CheckFinding } from '../checks/support.js';
 import { buildManifest, parseManifest, serializeManifest, skeletonHash } from '../manifest/manifest.js';
 import { registeredPieces } from '../pieces/registry.js';
 import { APP_COMPOSITION, appPluginsPiece, discoverAppPlugins } from '../plugins/index.js';
@@ -182,7 +182,7 @@ export async function generateWith(spec: AppSpec, fs: FileSystem, options: Engin
   const dryRun = options.dryRun === true;
   const force = options.force === true;
   // SEC-009: the spec is checked here too, whoever calls generate(): no piece ever sees an unvalidated name.
-  const issues = validateSpec(spec);
+  const issues = validateSpec(spec, { pluginActions: await pluginActionIds(fs, root) });
   if (issues.length > 0) throw specError(issues);
   const previous = await readManifest(fs, root);
   const files = collectFiles(spec, await withAppPlugins(fs, root, pieces, previous));
@@ -313,7 +313,7 @@ export interface ComposeReport {
 export async function composeAppPlugins(spec: AppSpec, fs: FileSystem, options: Pick<EngineOptions, 'root' | 'dryRun'>): Promise<ComposeReport> {
   const root = options.root;
   // The composition only needs the app's name: a new app (no model yet) installs plugins too.
-  const issues = validateSpec(spec).filter((i) => i.key !== 'generator.spec.no_models');
+  const issues = validateSpec(spec, { pluginActions: await pluginActionIds(fs, root) }).filter((i) => i.key !== 'generator.spec.no_models');
   if (issues.length > 0) throw specError(issues);
   const previous = await readManifest(fs, root);
   if (previous === null) throw new Error('generator: no .solobrand/manifest.json; run `sb generate` once first');

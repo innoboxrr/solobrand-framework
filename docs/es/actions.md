@@ -399,6 +399,19 @@ las de un proveedor (`registry.routes(…)`) y las puertas no pasaban por el can
 
 ## Trampas
 
+- **Un middleware contesta antes que la acción.** Un middleware global o de ruta (`middleware: [...]`, el
+  `global` del kernel) puede responder a un POST sin que la acción corra, y el candado no lo ve: es una ruta
+  más. Revísalo como código de la app; nunca escribas datos en un middleware.
+- **`.routes(fn)` de un proveedor.** El registro del kernel monta sus rutas después de las de la app y la
+  prueba de contrato no las ve: `--strict` lo rechaza en `app/`. Pon tus rutas en `appRoutes` o en el
+  `routes` de un módulo.
+- **`src/worker.ts` contesta por el kernel.** `--strict` acepta sólo `return kernelFor(env).fetch(request, env, ctx);`
+  o `return (await page(request, env, ctx)) ?? kernelFor(env).fetch(request, env, ctx);`, con un `page` de la app
+  (o que llama a una función de la app) cuya primera sentencia es
+  `if (request.method !== 'GET' && request.method !== 'HEAD') return null;`.
+- **`undone_by` de un plugin.** Una acción de `app.json` puede deshacerse con la de un plugin de la app
+  (`"undone_by": "catalog.delete_product"`) con el mismo `who`; si el plugin está apagado, deshacerla no está disponible.
+
 - **Una llave en la pantalla**: una ruta de acción con un token responde `surface_off`; las llaves
   usan `/mcp`.
 - **Un `load` que no filtra por dueño** deja ver filas ajenas. El generado filtra; si lo escribes a

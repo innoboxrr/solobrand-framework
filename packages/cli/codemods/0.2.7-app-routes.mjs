@@ -7,7 +7,7 @@
  * and mounts it, without changing what is mounted or in what order. Any other shape is left alone
  * and told: `sb verify --strict` refuses it until it is done by hand.
  */
-import { baselineInFreshProcess } from './0.2.0-actions.mjs';
+import { baselineInFreshProcess, pluginActionIdsOf } from './0.2.0-actions.mjs';
 
 export const description = 'the kernel mounts an exported appRoutes(router), the same function the contract test mounts, so every route the app mounts is locked';
 
@@ -131,10 +131,12 @@ async function baselineNewlySeen(api) {
     }
   }
   const files = {};
-  for (const path of await api.files((p) => /^app\/.+\.tsx?$/.test(p) && !p.startsWith('app/routes/') && !/\.test\.tsx?$/.test(p))) files[path] = await api.read(path);
-  const result = baselineInFreshProcess({ spec: await readOrNull(api, 'app.json'), manifest: await readOrNull(api, '.solobrand/manifest.json'), files });
+  // TypeScript and JavaScript alike (0.2.8): a route in a .js file inside app/ is never unseen.
+  for (const path of await api.files((p) => /^app\/.+\.(?:tsx?|mts|cts|jsx?|mjs|cjs)$/.test(p) && !p.startsWith('app/routes/') && !/\.test\.[a-z]+$/.test(p))) files[path] = await api.read(path);
+  const result = baselineInFreshProcess({ spec: await readOrNull(api, 'app.json'), manifest: await readOrNull(api, '.solobrand/manifest.json'), files, pluginActions: await pluginActionIdsOf(api) });
   if (!result.ok) {
-    api.log('app.json: missing or invalid; the routes of modules are baselined by the next `sb upgrade` once app.json is valid');
+    // This step does not run again (sb upgrade runs the codemods of the packages it moves): say so.
+    api.log('app.json: missing or invalid, so the write routes of modules were NOT added to the baseline, and this step does not run again. sb verify --strict lists each of them: make it an action, or exempt it in app.json with its reason');
     return;
   }
   const have = new Set(current);

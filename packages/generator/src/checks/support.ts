@@ -1,5 +1,5 @@
 import { MANIFEST_PATH, type AppSpec, type FileSystem, type Finding, type FindingKind, type Manifest } from '../contracts.js';
-import { joinPath } from '../engine/fs.js';
+import { joinPath, listFiles } from '../engine/fs.js';
 import { parseManifest } from '../manifest/manifest.js';
 import { renderMessage, type GeneratorMessageKey } from '../spec/messages.js';
 import { duplicateJsonKeys, parseSpec, validateSpec, type SpecIssue } from '../spec/parse.js';
@@ -31,6 +31,26 @@ function lineOf(text: string, issue: SpecIssue): number | undefined {
   return idx === -1 ? undefined : text.slice(0, idx).split('\n').length;
 }
 
+/**
+ * The actions the app's plugins declare (`plugins/<id>/plugin.json` → `actions`, id → its `who`), for
+ * app.json's `undone_by`. A plugin.json that cannot be read adds nothing: the plugin checks report it.
+ */
+export async function pluginActionIds(fs: FileSystem, root: string): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/plugin\.json$/.test(p))) {
+    try {
+      const parsed: unknown = JSON.parse((await fs.read(joinPath(root, path))) ?? 'null');
+      const actions = typeof parsed === 'object' && parsed !== null ? (parsed as { actions?: unknown }).actions : undefined;
+      if (typeof actions === 'object' && actions !== null && !Array.isArray(actions)) {
+        for (const [id, decl] of Object.entries(actions as Record<string, unknown>)) out.set(id, typeof decl === 'object' && decl !== null ? (decl as { who?: unknown }).who : undefined);
+      }
+    } catch {
+      // unreadable: no ids from it
+    }
+  }
+  return out;
+}
+
 export async function readSpec(fs: FileSystem, root: string): Promise<SpecRead> {
   const text = await fs.read(joinPath(root, SPEC_PATH));
   if (text === null) return { ok: false, findings: [finding('missing_file', SPEC_PATH, 'generator.finding.missing_file')] };
@@ -43,7 +63,8 @@ export async function readSpec(fs: FileSystem, root: string): Promise<SpecRead> 
   // A key written twice: JSON.parse keeps the last one in silence (a merge that left two `actions` blocks, P6).
   const repeated = duplicateJsonKeys(text);
   if (repeated.length > 0) return { ok: false, findings: repeated.map((key) => finding('spec_invalid', SPEC_PATH, 'generator.spec.duplicate_key', { key })) };
-  const issues = validateSpec(json);
+  const pluginActions = await pluginActionIds(fs, root);
+  const issues = validateSpec(json, { pluginActions });
   if (issues.length > 0) {
     return {
       ok: false,
@@ -53,7 +74,7 @@ export async function readSpec(fs: FileSystem, root: string): Promise<SpecRead> 
       }),
     };
   }
-  const parsed = parseSpec(json);
+  const parsed = parseSpec(json, { pluginActions });
   if (!parsed.ok) return { ok: false, findings: [finding('spec_invalid', SPEC_PATH, 'generator.spec_invalid', { count: 1 })] };
   return { ok: true, spec: parsed.value };
 }

@@ -2,6 +2,22 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## generator + cli: el candado lee JS, rechaza `.routes(fn)` y `undone_by` de plugin (0.2.8, SB·6)
+
+- **Qué**: `verify --strict` lee `.js/.mjs/.cjs/.mts/.cts/.jsx` además de `.ts/.tsx` (app/, sus módulos y
+  plugins), y los codemods 0.2.0/0.2.7 también. En `app/**` fuera de `app/routes`, `x.routes(arg)` se rechaza con
+  `generator.finding.routes_outside_kernel` salvo `m.routes?.(router)` con el `router: Router` de la función que
+  lo contiene. `validateSpec`/`parseSpec` aceptan `{ pluginActions }`, y `readSpec` y `generate` las leen de
+  `plugins/*/plugin.json`: `undone_by` puede nombrar una acción de plugin. El mensaje del codemod 0.2.7 sin
+  `app.json` válido dice que el paso no vuelve a correr. `--strict` exige que `src/worker.ts` sólo delegue en el
+  kernel (`generator.finding.worker_not_delegating`), con un `page` previo admitido sólo si su primera sentencia sale
+  para todo lo que no es GET/HEAD; `routes: fn` de un módulo se lee donde está `fn` si toma `router: Router`;
+  `undone_by` de plugin exige el mismo `who` (`generator.spec.action_undo_who`).
+- **Por qué**: notas de SB·6 a 0.2.7 (rutas en archivos JS sin leer; rutas del registro del kernel que la
+  prueba no monta; mensaje que prometía un reintento que no existe) y `store.import_products` de sb-app-9, que
+  se deshace con `catalog.delete_product`.
+- **Quién lo necesita**: toda app (llega con `sb upgrade`); SB·6; sb-app-9.
+
 ## generator + template: el candado de acciones monta la API entera (0.2.7, 7.19 y SB·6)
 
 - **Qué**: `app/kernel.ts` exporta `appRoutes(router)` y la monta (`createKernel({ routes: appRoutes })`); la prueba de

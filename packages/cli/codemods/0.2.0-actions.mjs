@@ -28,13 +28,27 @@ const PRUNE_ACTIONS = '      jobs.push(pruneActions(app));\n';
 const TEAM_MANAGE = "gate.define('team.manage', (user) => user.via === 'session' && managers.has(user.email.toLowerCase()));";
 const TEAM_MANAGE_VERIFIED = "gate.define('team.manage', (user) => user.via === 'session' && user.emailVerifiedAt !== null && managers.has(user.email.toLowerCase()));";
 
+/** The actions plugins/<id>/plugin.json declare, id → its `who` (for app.json's undone_by); unreadable ones add none. */
+export async function pluginActionIdsOf(api) {
+  const out = {};
+  for (const path of await api.files((p) => /^plugins\/[^/]+\/plugin\.json$/.test(p))) {
+    try {
+      const actions = JSON.parse(await api.read(path))?.actions;
+      if (actions !== null && typeof actions === 'object' && !Array.isArray(actions)) for (const [id, decl] of Object.entries(actions)) out[id] = decl?.who;
+    } catch {
+      // unreadable: none from it
+    }
+  }
+  return out;
+}
+
 /**
  * The baseline, computed by the generator this upgrade just installed, in a fresh Node process.
  * `sb upgrade` runs its codemods inside the sb that started it (the OLD one), whose
  * `@solobrand/generator` is already loaded and cached: an `import()` here would get the old module
  * (0.1.x has no `actionsBaselineFor`). The child resolves the same package from this file's
  * folder, from disk, and only reads what it is given on stdin (the app's files never leave memory).
- * @param {{ spec: string | null, manifest: string | null, files: Record<string, string> }} input
+ * @param {{ spec: string | null, manifest: string | null, files: Record<string, string>, pluginActions?: Record<string, unknown> }} input
  * @returns {{ ok: false } | { ok: true, routes: string[], dynamic: { path: string, line?: number, message: string }[] }}
  */
 export function baselineInFreshProcess(input) {
@@ -56,7 +70,8 @@ const { actionsBaselineFor, parseManifest, parseSpec } = await import('@solobran
 let text = '';
 for await (const chunk of process.stdin) text += chunk;
 const input = JSON.parse(text);
-const parsed = input.spec === null ? null : parseSpec(input.spec);
+// undone_by may name a plugin's action (0.2.8): the ids its plugins declare, read by the caller.
+const parsed = input.spec === null ? null : parseSpec(input.spec, { pluginActions: new Map(Object.entries(input.pluginActions ?? {})) });
 if (parsed === null || !parsed.ok) {
   process.stdout.write(JSON.stringify({ ok: false }));
 } else {
@@ -138,8 +153,8 @@ export default async function (api) {
   }
   const specText = await readOrNull(api, 'app.json');
   const files = {};
-  for (const path of await api.files((p) => /^app\/.+\.tsx?$/.test(p) || /^plugins\/[^/]+\/app\/.+\.tsx?$/.test(p))) files[path] = await api.read(path);
-  const result = baselineInFreshProcess({ spec: specText, manifest: await readOrNull(api, '.solobrand/manifest.json'), files });
+  for (const path of await api.files((p) => (/^app\//.test(p) || /^plugins\/[^/]+\/app\//.test(p)) && /\.(?:tsx?|mts|cts|jsx?|mjs|cjs)$/.test(p))) files[path] = await api.read(path);
+  const result = baselineInFreshProcess({ spec: specText, manifest: await readOrNull(api, '.solobrand/manifest.json'), files, pluginActions: await pluginActionIdsOf(api) });
   if (!result.ok) {
     api.log('app.json: missing or invalid; the baseline is written by the next `sb upgrade` once app.json is valid');
     return;
