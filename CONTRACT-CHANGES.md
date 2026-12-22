@@ -2,6 +2,14 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## generator: ownership@1 `except` — `.dev.vars.example` no es protegido (0.2.10, 7.22)
+
+- **Qué**: `conformance/ownership.json` gana `except` (nombres de archivo que nunca son protegidos aunque un patrón
+  los atrape): `[".dev.vars.example"]`. `protectedPattern` devuelve null para ellos. `.dev.vars` y los demás
+  `.dev.vars.*` siguen protegidos.
+- **Por qué**: la plantilla trae `.dev.vars.example` (público, sin valores) y la frontera lo trataba como secreto.
+- **Quién lo necesita**: la frontera de SoloBrand (su copia de ownership.json debe ser idéntica), el Estudio; SB·6.
+
 ## cli: el replay de `sb upgrade` para la frontera de SoloBrand (0.2.10, P26-22)
 
 - **Qué**: `@solobrand/cli` exporta `replayUpgrade({ files, from, to })`: con los archivos de la app (la base de
@@ -12,7 +20,8 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
 - **Por qué**: la frontera rechazaba el main de sb-app-9 por los archivos protegidos que escribe `sb upgrade`; con el
   replay los acepta sólo si coinciden byte a byte. Medido contra el `sb upgrade` real: sb-app-9 0.2.8→0.2.9 (6
   archivos), 0.2.5→0.2.9 (47) y sb-app-1 0.2.8→0.2.9 (6), sin una diferencia.
-- **Quién lo necesita**: la frontera (7.22, el banco con `op: 'replay'`); SB·6.
+- **Quién lo necesita**: la frontera (7.22, el banco con `op: 'replay'`); SB·6. Corre en un proceso hijo con un
+  entorno mínimo (PATH, HOME temporal, NODE_ENV), 180 s de tope y hasta 5 000 archivos / 64 MiB (SB·6).
 
 ## storage + generator: el bucket se protege solo (0.2.9, P26-22, SB·6)
 

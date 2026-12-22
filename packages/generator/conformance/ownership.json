@@ -1,6 +1,6 @@
 {
   "contract": "ownership@1",
-  "about": "Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a \"/\" matches the whole repository-relative POSIX path, one without matches the file name at any depth; \"**/\" is any number of leading segments (and \"/**\" anything below), \"*\" any characters inside one segment; case-sensitive. A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework's last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. `manifest_entries`: an entry as JSON, whether the manifest that holds it is accepted (one refused entry refuses the whole manifest) and how it reads. The Studio uses this as a warning; `sb guard` and SoloBrand's push check are the authority.",
+  "about": "Who owns each file of a SoloBrand app (@solobrand/generator). `protected`: patterns of paths an app never changes; a pattern with a \"/\" matches the whole repository-relative POSIX path, one without matches the file name at any depth; \"**/\" is any number of leading segments (and \"/**\" anything below), \"*\" any characters inside one segment; case-sensitive. `except`: file names never protected, whatever pattern they match (a public example such as `.dev.vars.example`). A manifest entry (.solobrand/manifest.json) has kind generated, once or adopted; an adopted entry also has `base`, the sha256 hex of the framework's last text (LF) kept at base_dir/<path>, and a merge that waits for the person is at merges_dir/<path>. `state`: protected if the path is protected; else app with no entry or kind once; else adopted (merge_pending when its merge file exists); else generated when the skeleton hash of the file (huecos@1, CRLF read as LF) equals the entry hash or the file is missing, edited otherwise. `manifest_entries`: an entry as JSON, whether the manifest that holds it is accepted (one refused entry refuses the whole manifest) and how it reads. The Studio uses this as a warning; `sb guard` and SoloBrand's push check are the authority.",
   "protected": [
     ".github/**",
     ".solobrand/manifest.json",
@@ -9,6 +9,9 @@
     ".env*",
     "*.pem",
     ".solobrand/actions-baseline.json"
+  ],
+  "except": [
+    ".dev.vars.example"
   ],
   "base_dir": ".solobrand/base",
   "merges_dir": ".solobrand/merges",
@@ -48,6 +51,14 @@
     {
       "path": ".dev.vars.production",
       "protected": ".dev.vars*"
+    },
+    {
+      "path": ".dev.vars.example",
+      "protected": null
+    },
+    {
+      "path": "config/.dev.vars.example",
+      "protected": null
     },
     {
       "path": "config/.env.local",
