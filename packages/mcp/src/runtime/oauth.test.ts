@@ -226,7 +226,7 @@ describe('attack: where the code goes', () => {
     for (const uris of [undefined, [], 'x', Array(6).fill(REDIRECT)]) expect((await send(w, '/auth/oauth/register', { redirect_uris: uris })).status).toBe(400);
   });
 
-  it('ChatGPT out of the box: exactly chatgpt.com (its two connector callbacks); look-alikes, other hosts and ports are refused', async () => {
+  it('ChatGPT out of the box: exactly chatgpt.com and only its two connector callbacks; any other path, look-alikes, hosts and ports are refused', async () => {
     const w = await door();
     await w.user('ana@example.test', []);
     for (const uri of ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/cb_7f3a9e']) {
@@ -252,6 +252,28 @@ describe('attack: where the code goes', () => {
       'https://chatgpt.com@evil.test/connector_platform_oauth_redirect',
       'https://evil.test/https://chatgpt.com/connector_platform_oauth_redirect',
       'https://chatgpt.com/connector_platform_oauth_redirect#x',
+      // The path is pinned (T-OA-1): chatgpt.com serves people's own pages, whose URL (and so the code) an attacker can read.
+      'https://chatgpt.com/share/x',
+      'https://chatgpt.com/g/x',
+      'https://chatgpt.com/',
+      'https://chatgpt.com',
+      'https://chatgpt.com/connector_platform_oauth_redirect/../x',
+      'https://chatgpt.com/connector_platform_oauth_redirect/%2e%2e/share/x',
+      'https://chatgpt.com/connector_platform_oauth_redirect/%2E%2E/share/x',
+      'https://chatgpt.com/connector/oauth/../../share/x',
+      'https://chatgpt.com/connector/oauth/a/b',
+      'https://chatgpt.com/connector/oauth/',
+      `https://chatgpt.com/connector/oauth/${'a'.repeat(129)}`,
+      'https://chatgpt.com/connector/oauth/a.b',
+      'https://chatgpt.com/connector/oauth/a%2Fb',
+      'https://chatgpt.com/connector_platform_oauth_redirect?x=1',
+      'https://chatgpt.com/connector_platform_oauth_redirect?',
+      'https://chatgpt.com/connector_platform_oauth_redirect/',
+      'https://chatgpt.com//connector_platform_oauth_redirect',
+      'https://chatgpt.com/Connector_platform_oauth_redirect',
+      'https://CHATGPT.com/connector_platform_oauth_redirect',
+      'https://chatgpt.com:443/connector_platform_oauth_redirect',
+      'https://chatgpt.com./connector_platform_oauth_redirect',
     ]) {
       const res = await send(w, '/auth/oauth/register', { client_name: 'ChatGPT', redirect_uris: [uri] });
       expect([uri, res.status, res.body['error']]).toEqual([uri, 400, 'invalid_redirect_uri']);
@@ -269,6 +291,20 @@ describe('attack: where the code goes', () => {
     }
     const twice = await browser.open(`${await authorizeUrl(client)}&redirect_uri=${encodeURIComponent('https://evil.test/cb')}`);
     expect([twice.status, twice.goTo]).toEqual([400, null]);
+  });
+
+  it('an app may pin the paths of its own hosts; unanchored or flagged patterns are refused at boot', async () => {
+    const w = await door({ oauth: { redirectHosts: [{ host: 'chat.example.org', paths: [/^\/cb$/] }] } });
+    expect((await send(w, '/auth/oauth/register', { redirect_uris: ['https://chat.example.org/cb'] })).status).toBe(201);
+    for (const uri of ['https://chat.example.org/other', 'https://chat.example.org/cb?x=1', 'https://chat.example.org/cb/']) {
+      expect([uri, (await send(w, '/auth/oauth/register', { redirect_uris: [uri] })).status]).toEqual([uri, 400]);
+    }
+    // The bare name of a default pinned host does not unpin it.
+    const again = await door({ oauth: { redirectHosts: ['chatgpt.com'] } });
+    expect((await send(again, '/auth/oauth/register', { redirect_uris: ['https://chatgpt.com/share/x'] })).status).toBe(400);
+    for (const paths of [[/\/cb$/], [/^\/cb/], [/^\/cb$/i], [], ['^/cb$']]) {
+      await expect(world({ oauth: { redirectHosts: [{ host: 'chat.example.org', paths: paths as RegExp[] }] } })).rejects.toThrow('OAuth redirect');
+    }
   });
 
   it('a host the app stopped trusting gets no code, even for a client registered before', async () => {

@@ -18,7 +18,7 @@ import type { Clock } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
 import { base64UrlEncode, randomToken, sha256Hex, timingSafeEqual } from '../crypto/index.js';
 import { parseToken } from '../tokens/format.js';
-import { checkRedirectHosts, DEFAULT_REDIRECT_HOSTS, parseRedirectUri, redirectMatches } from './redirects.js';
+import { checkRedirectHosts, DEFAULT_REDIRECT_HOSTS, parseRedirectUri, redirectMatches, type RedirectHost } from './redirects.js';
 import { ensureOAuthTables, OAUTH_CLIENTS_TABLE, OAUTH_CODES_TABLE, OAUTH_GRANTS_TABLE, OAUTH_TOKENS_TABLE } from './schema.js';
 
 export const OAUTH_ACCESS_PREFIX = 'sboa_';
@@ -97,7 +97,7 @@ export interface OAuthServerOptions {
   /** The scopes the app declares NOW: one it no longer declares stops working at once. */
   readonly scopes: readonly string[];
   /** Exact https hosts a code may be sent to, besides loopback (default: Claude's). */
-  readonly redirectHosts?: readonly string[];
+  readonly redirectHosts?: readonly RedirectHost[];
   /** The buyer as they are now, or null when gone or blocked. Without it, no buyer has a connection. */
   readonly findBuyer?: (id: number) => Promise<{ readonly id: number; readonly email: string } | null>;
 }
@@ -166,7 +166,7 @@ export class OAuthServer {
   private readonly db: Database;
   private readonly clock: Clock;
   private readonly declared: ReadonlySet<string>;
-  readonly redirectHosts: readonly string[];
+  readonly redirectHosts: readonly RedirectHost[];
   private readonly findBuyer: OAuthServerOptions['findBuyer'];
 
   constructor(options: OAuthServerOptions) {
