@@ -361,3 +361,16 @@ describe('app.json plural, on_delete, readonly and contact', () => {
     expect(msg).toContain('models.B.contact.name');
   });
 });
+
+describe('the contract test checks the bucket only when app.json declares storage (0.2.9)', () => {
+  it('declares PUBLIC and the storage case with it; nothing of the sort without it', async () => {
+    const { actionsContractTest } = await import('./actions.js');
+    const base = { app: 'shop', models: {} } as unknown as AppSpec;
+    const without = actionsContractTest(base).contents;
+    expect(without).not.toContain('appStorageProvider');
+    const withList = actionsContractTest({ ...base, storage: { public: ['site/', 'variants/media/'] } } as AppSpec).contents;
+    expect(withList).toContain("const PUBLIC: readonly string[] = ['site/', 'variants/media/'];");
+    expect(withList).toContain("import { appStorageProvider } from '../app/providers/StorageServiceProvider.js';");
+    expect(withList).toContain('the bucket serves to anyone only the prefixes of app.json storage.public (0.2.9)');
+  });
+});
