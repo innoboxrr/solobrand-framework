@@ -151,7 +151,8 @@
           "surfaces": { "type": "array", "items": { "enum": ["ui", "mcp", "assistant", "solobrand", "flow"] }, "uniqueItems": true, "minItems": 1 },
           "route": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /api/[^\\s]*$" },
           "events": { "type": "string" },
-          "money": { "type": "boolean" }
+          "money": { "type": "boolean" },
+          "status": { "enum": [200, 201, 202], "description": "The HTTP status of a success on its screen route (default 200; 201 when it creates something)." }
         },
         "additionalProperties": false
       }

@@ -92,7 +92,12 @@ export interface ActionSpec {
   readonly events?: string;
   /** Money moves: forces `risk: confirm`. */
   readonly money?: boolean;
+  /** The HTTP status of a success on its screen route (default 200; 201 when it creates something). */
+  readonly status?: ActionSuccessStatus;
 }
+
+/** What a screen route answers when the action succeeds. */
+export type ActionSuccessStatus = 200 | 201 | 202;
 
 /** An action after its defaults are applied: what the runner, the catalog and the adapters read. */
 export interface ActionDeclaration {
@@ -114,6 +119,7 @@ export interface ActionDeclaration {
   readonly route: string | null;
   readonly events: string | null;
   readonly money: boolean;
+  readonly status: ActionSuccessStatus;
   /** The plugin that declares it, or null for the app's own. */
   readonly plugin: string | null;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { definePlugins } from './compose.js';
 import type { PluginManifest, ThemeManifest } from './manifest.js';
-import { resolvePlugins } from './resolve.js';
+import { frameworkFits, resolvePlugins } from './resolve.js';
 
 const ctx = { app: 'ecommerce', appVersion: '1.2.0', framework: '0.1.4' };
 
@@ -39,6 +39,20 @@ const theme = (id: string, patch: Partial<ThemeManifest> = {}): ThemeManifest =>
 const keys = (r: { issues: readonly { key: string }[] }) => r.issues.map((i) => i.key);
 
 describe('resolvePlugins', () => {
+  it('0.x: a plugin written for 0.1 fits 0.2, whose plugin contract is 0.1.71 (P6, 0.2.2)', () => {
+    expect(frameworkFits('0.2.1', '^0.1.13')).toBe(true);
+    expect(frameworkFits('0.2.1', '^0.1')).toBe(true);
+    expect(frameworkFits('0.2.0', '>=0.1.13 <0.2.0')).toBe(true);
+    // A range that 0.1.71 itself does not meet, a line that is not listed, a prerelease: no.
+    expect(frameworkFits('0.2.1', '^0.1.80')).toBe(false);
+    expect(frameworkFits('0.3.0', '^0.1.13')).toBe(false);
+    expect(frameworkFits('0.2.1-beta.1', '^0.1.13')).toBe(false);
+    // What fits directly still does.
+    expect(frameworkFits('0.2.1', '^0.2.0')).toBe(true);
+    expect(frameworkFits('0.1.4', '^0.2.0')).toBe(false);
+    expect(resolvePlugins([plugin('a.one', { framework: '^0.1.13' })], [], { app: 'ecommerce', appVersion: '1.0.0', framework: '0.2.1' }).ok).toBe(true);
+  });
+
   it('orders every plugin after what it requires, by id among equals', () => {
     const r = resolvePlugins(
       [plugin('s.e.cupones', { requires: { 's.e.pedidos': '^1' } }), plugin('s.e.pedidos', { requires: { 's.e.catalogo': '^1' } }), plugin('s.e.catalogo'), plugin('s.e.blog')],

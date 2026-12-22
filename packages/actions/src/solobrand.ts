@@ -115,7 +115,8 @@ export interface SolobrandActionsCapability {
 }
 
 /** One action of the catalog `actions.list` answers: its declaration, nothing of its code. */
-export type SolobrandCatalogEntry = ActionDeclaration;
+// `status` is how the app's own screen answers: not part of actions@1 (catalogEntry leaves it out).
+export type SolobrandCatalogEntry = Omit<ActionDeclaration, 'status'>;
 
 type EnvHolder = { readonly app: Pick<Application, 'env'> };
 

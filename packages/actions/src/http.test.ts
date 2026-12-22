@@ -121,6 +121,24 @@ describe('adaptedAction (M7: the lock at run time, by identity)', () => {
   });
 });
 
+describe('screenAction: the path names what runs (0.2.2)', () => {
+  it('a path param is input over the body, and a success answers the declared status', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const add = defineAction<HttpContext>(
+      'catalog.add_variant_note',
+      { label: { es: 'Nota', en: 'Note' }, input: { variant: 'integer', note: 'string|max:20' }, who: { user: true }, risk: 'confirm', undone_by: 'irreversible', status: 201 },
+      { handle: (_call, input) => (seen.push({ ...input }), { ok: true }) },
+    );
+    const route = screenAction(add, () => ({}));
+    const ctx = { ...context(), params: { variant: '7' }, body: async () => ({ variant: 8, note: 'hola' }) };
+    const res = await route(ctx);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ data: { ok: true } });
+    // The body said 8; the route said 7: what the route names is what runs.
+    expect(seen).toEqual([{ variant: 7, note: 'hola' }]);
+  });
+});
+
 describe('requestRunnerOptions and plugins (SB·6b)', () => {
   it("takes the plugin gate from the container when @solobrand/plugins bound it; without it there is none (fail closed)", async () => {
     const { createDatabase } = await import('@solobrand/db');

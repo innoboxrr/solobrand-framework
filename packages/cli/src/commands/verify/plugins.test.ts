@@ -115,6 +115,10 @@ describe('sb verify --plugins', () => {
     const [f] = verifyAppPlugins(cwd, FRAMEWORK);
     expect(f && pluginFindingText(f, 'es')).toContain('un plugin sólo importa');
     expect(f && pluginFindingText(f, 'en')).toContain('a plugin only imports');
+    // A plugin's actions are checked by @solobrand/actions: their keys are translated too (0.2.2).
+    const spec = { plugin: 'acme.x', rule: 'manifest' as const, where: 'plugins/acme.x/plugin.json', key: 'actions.spec.record', params: {} };
+    expect(pluginFindingText(spec, 'es')).toBe('record nombra un modelo en PascalCase.');
+    expect(pluginFindingText(spec, 'en')).toBe('record names a model in PascalCase.');
     expect(Object.keys(verifyPluginsMessages.es).sort()).toEqual(Object.keys(verifyPluginsMessages.en).sort());
     expect(runVerifyPlugins(makeCtx(cwd, [], { plugins: true }), FRAMEWORK)).toBe(1);
   });

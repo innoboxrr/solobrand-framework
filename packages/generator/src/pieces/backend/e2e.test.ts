@@ -265,7 +265,7 @@ const manifest = {
   description: { es: 'Notas', en: 'Notes' },
   publisher: 'acme',
   targets: { '*': '*' },
-  framework: '^0.1',
+  framework: '^0.2',
   requires: {},
   permissions: ['notes.manage'],
   settings: {},
@@ -278,7 +278,7 @@ const manifest = {
   },
 };
 export const plugins = definePlugins({
-  context: { app: 'bookings', appVersion: '0.1.0', framework: '0.1.71', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
+  context: { app: 'bookings', appVersion: '0.1.0', framework: '0.2.1', host: { team: '1.0.0', http: '1.0.0', i18n: '1.0.0', api: '1.0.0', plugins: '1.0.0' } },
   plugins: [{ manifest, app: defineAppPlugin({ actions: { 'notes.archive_notes': pluginAction({ handle: () => ({ archived: 0 }) }) } }) }],
   themes: [],
 });

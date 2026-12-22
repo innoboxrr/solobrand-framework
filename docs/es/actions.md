@@ -170,6 +170,13 @@ lado no se puede leer y no pasa: escríbela en la entrada.
 Un plugin declara sus acciones en `plugin.json` (`actions`), con su código en la entrada de la app.
 Con el plugin apagado, sus acciones no existen en ninguna superficie, igual que sus rutas dan 404.
 
+La ruta de una acción lleva el `:id` del registro y, si hace falta, otros parámetros con nombre en minúsculas
+(`/variants/:variant`), cada uno declarado en `input`: el parámetro de la ruta gana sobre el cuerpo. Una acción que
+crea algo declara `"status": 201` y su ruta responde 201, como antes.
+
+Un plugin escrito para 0.1 (`"framework": "^0.1.13"`) sigue cabiendo en una app en 0.2: el contrato de plugins
+no cambió. Un plugin que declara `actions` pide `^0.2`.
+
 ## Apps existentes
 
 `sb upgrade` a 0.2.0 suma `@solobrand/actions`, la purga diaria y la lista base con las rutas que hoy

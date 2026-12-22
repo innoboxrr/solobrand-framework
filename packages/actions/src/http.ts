@@ -232,11 +232,14 @@ export function screenAction(
     const runner = createActionRunner<HttpContext>({ ...options(ctx), actions: [action] });
     const input: Record<string, unknown> = {};
     const source: Iterable<[string, unknown]> = ctx.method === 'GET' || ctx.method === 'DELETE' ? ctx.query.entries() : Object.entries(await ctx.body());
+    // The path's params win over the body's or the query's keys of the same name: what the route
+    // names is what runs (a body cannot point `/variants/7` at variant 8). `:id` is the record.
+    const params = Object.entries(ctx.params);
+    const fromPath = new Set(params.map(([k]) => k));
     for (const [k, v] of source) {
-      if (k !== 'id') Object.defineProperty(input, k, { value: v, enumerable: true });
+      if (k !== 'id' && !fromPath.has(k)) Object.defineProperty(input, k, { value: v, enumerable: true });
     }
-    const recordId = ctx.params['id'];
-    if (recordId !== undefined) Object.defineProperty(input, 'id', { value: recordId, enumerable: true });
+    for (const [k, v] of params) Object.defineProperty(input, k, { value: v, enumerable: true });
     const result = await runner.run(id, input, { principal: await principal(ctx), surface: 'ui', context: ctx, locale: localeOfRequest(ctx.request) });
     return actionResponse(result);
   };

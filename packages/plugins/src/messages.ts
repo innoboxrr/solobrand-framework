@@ -1,5 +1,6 @@
-/** The messages @solobrand/plugins ships, in es and en. `pluginsProvider()` adds them. */
-export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<string, string>>>> = {
+import { actionsMessages } from '@solobrand/actions';
+
+const own: Readonly<Record<'es' | 'en', Readonly<Record<string, string>>>> = {
   en: {
     'plugins.manifest.action_module': 'Action {action} must start with "{module}.": a plugin only names its own actions.',
     'plugins.manifest.action_permission': 'Action {action} asks for the permission {permission}, which the plugin does not declare (permissions).',
@@ -12,7 +13,8 @@ export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'plugins.manifest.action_route_buyer': 'The route of {action} ({route}) must be under /api/buyer exactly when the action is for buyers (who.buyer).',
     'plugins.manifest.action_route_record': 'Action {action} works on a record: its route ({route}) needs the :id of that record.',
     'plugins.manifest.action_route_duplicate': 'Actions {other} and {action} declare the same route ({route}).',
-    'plugins.manifest.action_route_params': 'The route of {action} ({route}) has {param}: its only param is the record\'s :id; the rest of the input goes in the body or the query.',
+    'plugins.manifest.action_route_params': 'The route of {action} ({route}) has {param}: besides the record\'s :id, each param of the path is an input field the action declares (input), named in lowercase.',
+    'plugins.manifest.actions_framework': 'Plugin {id} declares actions, which exist since @solobrand 0.2: its framework range ({range}) must not admit 0.1.',
     'plugins.manifest.action_public_credits': 'Action {action} is public and spends credits: a guest never spends, so nobody could run it. Make it for buyers (with a daily cap) or for the team.',
     'plugins.compose.undeclared_action': '{id} gives code for the action {action}, which its plugin.json does not declare.',
     'plugins.compose.missing_action': '{id} declares the action {action} in its plugin.json but its app entry has no code for it (actions).',
@@ -90,7 +92,8 @@ export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'plugins.manifest.action_route_buyer': 'La ruta de {action} ({route}) va bajo /api/buyer justo cuando la acción es de compradores (who.buyer).',
     'plugins.manifest.action_route_record': 'La acción {action} trabaja sobre un registro: su ruta ({route}) necesita el :id de ese registro.',
     'plugins.manifest.action_route_duplicate': 'Las acciones {other} y {action} declaran la misma ruta ({route}).',
-    'plugins.manifest.action_route_params': 'La ruta de {action} ({route}) tiene {param}: su único parámetro es el :id del registro; el resto de la entrada va en el cuerpo o la consulta.',
+    'plugins.manifest.action_route_params': 'La ruta de {action} ({route}) tiene {param}: además del :id del registro, cada parámetro del camino es un campo de entrada que la acción declara (input), con nombre en minúsculas.',
+    'plugins.manifest.actions_framework': 'El plugin {id} declara acciones, que existen desde @solobrand 0.2: su rango de framework ({range}) no debe admitir 0.1.',
     'plugins.manifest.action_public_credits': 'La acción {action} es pública y gasta créditos: un invitado nunca gasta, así que nadie podría correrla. Hazla de compradores (con tope diario) o del equipo.',
     'plugins.compose.undeclared_action': '{id} trae código para la acción {action}, que su plugin.json no declara.',
     'plugins.compose.missing_action': '{id} declara la acción {action} en su plugin.json pero su entrada de app no trae su código (actions).',
@@ -156,4 +159,14 @@ export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<strin
     'plugins.errors.app_key_missing': 'Falta APP_KEY o es débil (al menos 32 caracteres aleatorios): no se pueden guardar los secretos de los plugins.',
     'plugins.errors.database_missing': 'Los plugins necesitan la base de la app (registra @solobrand/db antes).',
   },
+};
+
+/**
+ * The messages @solobrand/plugins ships, in es and en. `pluginsProvider()` adds them. A plugin's
+ * `actions` are checked by @solobrand/actions (`actions.spec.*` keys in its manifest issues), so its
+ * texts come along: `sb verify --plugins` and every reader of a manifest issue can translate them.
+ */
+export const pluginsMessages: Readonly<Record<'es' | 'en', Readonly<Record<string, string>>>> = {
+  en: { ...actionsMessages.en, ...own.en },
+  es: { ...actionsMessages.es, ...own.es },
 };

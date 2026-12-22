@@ -170,6 +170,13 @@ in the entry.
 A plugin declares its actions in `plugin.json` (`actions`), with their code in the app entry. With
 the plugin off, its actions do not exist on any surface, just as its routes answer 404.
 
+An action's route carries the record's `:id` and, when needed, other lowercase named params
+(`/variants/:variant`), each one declared in `input`: the route's param wins over the body. An action that
+creates something declares `"status": 201` and its route answers 201, as before.
+
+A plugin written for 0.1 (`"framework": "^0.1.13"`) still fits an app on 0.2: the plugin contract did not
+change. A plugin that declares `actions` asks for `^0.2`.
+
 ## Existing apps
 
 `sb upgrade` to 0.2.0 adds `@solobrand/actions`, the daily purge and the baseline with the routes
