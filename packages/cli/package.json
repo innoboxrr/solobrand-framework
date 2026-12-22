@@ -75,7 +75,8 @@
       "0.2.1": "./codemods/0.2.0-actions.mjs",
       "0.2.5": "./codemods/0.2.5-door-b-switch.mjs",
       "0.2.6": "./codemods/0.2.6-assistant-automations.mjs",
-      "0.2.7": "./codemods/0.2.7-app-routes.mjs"
+      "0.2.7": "./codemods/0.2.7-app-routes.mjs",
+      "0.2.9": "./codemods/0.2.9-storage.mjs"
     }
   }
 }

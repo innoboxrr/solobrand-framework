@@ -89,6 +89,28 @@ return { download: url };
 
 Use it to let a browser download a private file without exposing the bucket. Issue it only after the gate allowed the user to see the file, and keep the TTL short.
 
+## Public and private
+
+Nothing in the bucket is public unless you declare it. In `app.json`, `storage.public` lists the key prefixes
+served to anyone, as narrow as possible; `sb new` starts with none:
+
+```json
+"storage": { "public": ["site/", "variants/media/"] }
+```
+
+- `servePublic(request, storage, key)` answers 404 for any key outside that list, even one that exists, and for
+  any odd key (`..`, `//`, `\`, `%`, control characters, a leading `/`). The route still decides what is
+  published (only what is): the list is one more layer, not the rule.
+- A private file, for someone the route has already authorized, goes out with
+  `servePrivate(request, storage, key, { filename })`: always a download, never cached, never run as HTML or SVG.
+  Keep it under a prefix that is not public.
+- `sb verify --strict` fails (`storage_exposed`) when `servePublic` is used without the list, when the bucket
+  binding is read from the environment (`env.FILES`) or with a name it cannot read (`env[x]`), when a
+  `storage.get(…)` is streamed raw (`new Response(object.body)`), or when `servePrivate` serves a key under a
+  public prefix.
+- Whether the bucket has a public address of its own (r2.dev or a domain) is a bucket setting in Cloudflare:
+  SoloBrand keeps it off. Never turn it on to serve files.
+
 ## Limits <Badge type="warning" text="under construction" />
 
 - **Upload size**: `put` refuses bodies above `maxBytes`, 10 MiB by default.

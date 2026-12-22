@@ -90,6 +90,26 @@ const url = await storage.signedUrl('invoices/2026-11-001.pdf', 15 * 60); // vá
 
 La URL la sirve tu propia app; una firma alterada o vencida se rechaza.
 
+## Lo público y lo privado
+
+Nada del bucket es público si no lo declaras. En `app.json`, `storage.public` lista los prefijos de llaves
+que se sirven a cualquiera, lo más estrechos posible; `sb new` nace con la lista vacía:
+
+```json
+"storage": { "public": ["site/", "variants/media/"] }
+```
+
+- `servePublic(request, storage, key)` responde 404 a cualquier llave fuera de esa lista, aunque exista, y a
+  toda llave rara (`..`, `//`, `\`, `%`, caracteres de control, `/` inicial). La ruta sigue decidiendo qué se
+  publica (sólo lo publicado): la lista es una capa más, no la regla.
+- Un archivo privado, a quien la ruta ya autorizó, sale con `servePrivate(request, storage, key, { filename })`:
+  siempre descarga, sin caché, sin ejecutarse nunca como HTML o SVG. Guárdalo bajo un prefijo que no sea público.
+- `sb verify --strict` falla (`storage_exposed`) si usas `servePublic` sin la lista, si lees el binding del
+  bucket del entorno (`env.FILES`) o con un nombre que no se puede leer (`env[x]`), si sirves crudo un
+  `storage.get(…)` (`new Response(object.body)`), o si `servePrivate` sirve una llave bajo un prefijo público.
+- Que el bucket tenga una salida pública propia (r2.dev o un dominio) es una opción del bucket en Cloudflare:
+  SoloBrand la mantiene apagada. Nunca la enciendas para servir archivos.
+
 ## Límites
 
 | Límite | Valor |
