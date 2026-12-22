@@ -94,7 +94,7 @@ describe('declareScopes', () => {
       app({
         actions: {
           'store.settle': act({ money: true }),
-          'store.export_all': act({ kind: 'read', output: { rows: 'json|secret' } }),
+          'store.export_all': act({ kind: 'read', output: { rows: 'json | secret' } }),
           'store.look': act({ input: { who: 'string|secret' }, output: { who: 'string' } }),
           'store.announce': act({ services: ['mail.send'] }),
           'store.log_in_link': act({ services: ['identity.login'] }),

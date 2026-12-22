@@ -44,7 +44,7 @@ function byName(name: string): ScopeAsideReason | null {
   return all.some((w) => PERSONAL.has(w)) ? 'personal' : null;
 }
 
-const isSecret = (field: unknown): boolean => typeof field === 'string' && field.split('|').includes('secret');
+const isSecret = (field: unknown): boolean => typeof field === 'string' && field.split('|').some((part) => part.trim() === 'secret');
 
 /** A model that holds people's data, whatever its name. */
 function isPersonal(spec: AppSpec, model: string): boolean {
