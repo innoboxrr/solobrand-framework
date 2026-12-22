@@ -1,5 +1,15 @@
 # @solobrand/plugins
 
+## 0.2.15
+
+### Patch Changes
+
+- @solobrand/actions@0.2.15
+- @solobrand/core@0.2.15
+- @solobrand/db@0.2.15
+- @solobrand/http@0.2.15
+- @solobrand/validation@0.2.15
+
 ## 0.2.14
 
 ### Patch Changes
