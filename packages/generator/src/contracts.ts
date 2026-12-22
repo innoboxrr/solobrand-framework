@@ -110,6 +110,11 @@ export interface AppSpec {
    * `"POST /api/webhooks/stripe": "Stripe calls it, signed"`. Everything else that writes is an action.
    */
   readonly actions_exempt?: Readonly<Record<string, string>>;
+  /**
+   * The app's bucket (0.2.9): `public` lists the key prefixes served to anyone (`site/`,
+   * `variants/media/`); `servePublic` answers 404 for any other key. `sb new` starts with none.
+   */
+  readonly storage?: { readonly public: readonly string[] };
 }
 
 // ── What the generator produces ────────────────────────────────────────
@@ -181,6 +186,7 @@ export type FindingKind =
   | 'merge_pending' // verify (P24-180): an adopted file's merge with the framework's change waits in .solobrand/merges
   | 'semantic_unchecked' // verify (advisory): the semantic checks could not run (no typescript)
   | 'write_route_not_action' // verify --strict (M8): a route that writes is not an action, not exempt in app.json, not in the baseline
+  | 'storage_exposed' // verify --strict (0.2.9): the bucket served without app.json `storage.public`, used directly, or streamed raw
   | 'spec_invalid';
 
 export interface Finding {

@@ -13,7 +13,11 @@ const BOOT = 'bootstrap/app.ts';
 const APP = 'web/src/App.tsx';
 const LAYOUT = 'web/src/layouts/AppLayout.tsx';
 const NEW = ['web/src/layouts/AutomationsLink.tsx', 'web/src/pages/AutomationsPage.tsx'];
-const template = (path: string): string => readFileSync(join(CLI, '../../templates/app', path), 'utf8').replace(/\r\n/g, '\n');
+// What sb new writes now, without what later codemods add (0.2.9: app.json `storage`).
+const template = (path: string): string => {
+  const text = readFileSync(join(CLI, '../../templates/app', path), 'utf8').replace(/\r\n/g, '\n');
+  return path === 'app.json' ? text.replace('  "storage": {\n    "public": []\n  },\n', '') : text;
+};
 
 /** What `sb new` 0.2.5 wrote. */
 const OLD: Readonly<Record<string, string>> = {

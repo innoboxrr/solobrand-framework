@@ -296,6 +296,27 @@ export const ACTIONS_CONTRACT_TEST_PATH = 'tests/actions.contract.test.ts';
  */
 export function actionsContractTest(app: AppSpec): GeneratedFile {
   const exempt = Object.keys(app.actions_exempt ?? {});
+  // app.json `storage.public` (0.2.9): the app's own storage provider is wired with exactly that list.
+  const publicPrefixes = app.storage?.public;
+  const storageImports: string[] = publicPrefixes === undefined ? [] : [
+    "import { createApplication, generateAppKey } from '@solobrand/core';",
+    "import { storageToken } from '@solobrand/storage';",
+    "import { appStorageProvider } from '../app/providers/StorageServiceProvider.js';",
+  ];
+  const storageTest: string[] = publicPrefixes === undefined ? [] : [
+    '',
+    "  it('the bucket serves to anyone only the prefixes of app.json storage.public (0.2.9)', async () => {",
+    '    // A bucket that holds nothing: only which keys the app calls public is checked here.',
+    '    const bucket = { put: async () => null, get: async () => null, head: async () => null, delete: async () => undefined, list: async () => ({ objects: [], truncated: false }) };',
+    '    const app = createApplication({ env: { FILES: bucket, APP_KEY: generateAppKey() }, providers: [appStorageProvider()] });',
+    '    await app.boot();',
+    '    const storage = app.make(storageToken);',
+    "    expect(typeof storage.isPublic, 'app/providers/StorageServiceProvider.ts passes app.json storage.public to storageProvider').toBe('function');",
+    '    for (const prefix of PUBLIC) expect(storage.isPublic?.(`${prefix}a.png`), prefix).toBe(true);',
+    "    expect(storage.isPublic?.('not-public-by-default/a.png')).toBe(false);",
+    "    for (const prefix of PUBLIC) expect(storage.isPublic?.(`${prefix}../a.png`), prefix).toBe(false);",
+    '  });',
+  ];
   const lines: Lines = [
     GENERATED_HEADER,
     "import { readFileSync } from 'node:fs';",
@@ -307,7 +328,9 @@ export function actionsContractTest(app: AppSpec): GeneratedFile {
     "import { plugins } from '../app/plugins.generated.js';",
     "// The kernel's own routes function: the whole API the app mounts (its modules' routes included).",
     "import { appRoutes } from '../app/kernel.js';",
+    ...storageImports,
     '',
+    ...(publicPrefixes === undefined ? [] : ['/** app.json `storage.public`: the only key prefixes of the bucket served to anyone. */', `const PUBLIC: readonly string[] = [${publicPrefixes.map(q).join(', ')}];`]),
     '/** app.json `actions_exempt`: write routes that are not actions on purpose. */',
     `const EXEMPT: readonly string[] = [${exempt.map(q).join(', ')}];`,
     "const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);",
@@ -387,6 +410,7 @@ export function actionsContractTest(app: AppSpec): GeneratedFile {
     "    expect(shown.filter((d) => d.who.public !== true).map((d) => d.id)).toEqual([]);",
     "    expect(shown.filter((d) => d.credits !== 'none').map((d) => d.id)).toEqual([]);",
     '  });',
+    ...storageTest,
     '});',
   ];
   return { path: ACTIONS_CONTRACT_TEST_PATH, contents: render(lines), kind: 'generated', generator: 'actions' };

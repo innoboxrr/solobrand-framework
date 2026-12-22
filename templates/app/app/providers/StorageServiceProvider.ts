@@ -4,14 +4,21 @@
  * short, repeated and `change-me` keys; the template also refuses anything that
  * is not 32 random bytes (a sentence like `your-app-key-goes-here…` included),
  * with `app.errors.app_key_missing`, the first time files are used.
+ *
+ * `storage.public` of app.json (0.2.9): the key prefixes served to anyone. `servePublic` answers
+ * 404 for any other key; `sb new` starts with none (nothing in the bucket is public).
  */
 import { AppError, type Application, type Factory, type ServiceProvider, type Token } from '@solobrand/core';
 import { storageProvider, storageToken } from '@solobrand/storage';
 import { databaseConfig } from '../../config/index.js';
 import { isStrongAppKey } from '../support/appKey.js';
+import spec from '../../app.json';
+
+/** app.json `storage.public`; absent only in an app that has not declared it yet. */
+const publicPrefixes = (spec as { readonly storage?: { readonly public?: readonly string[] } }).storage?.public;
 
 export function appStorageProvider(): ServiceProvider {
-  const inner = storageProvider({ binding: databaseConfig.schema.parse(databaseConfig.defaults({})).files });
+  const inner = storageProvider({ binding: databaseConfig.schema.parse(databaseConfig.defaults({})).files, ...(publicPrefixes === undefined ? {} : { public: publicPrefixes }) });
   return {
     name: inner.name,
     register(app: Application) {

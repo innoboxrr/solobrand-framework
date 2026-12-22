@@ -1,5 +1,15 @@
 # @solobrand/generator
 
+## 0.2.9
+
+### Patch Changes
+
+- aba8856: `sb new` starts with `"storage": { "public": [] }`: nothing in the bucket is public. The template's storage provider passes app.json `storage.public` to `storageProvider`, and the generated contract test checks it at run time (each declared prefix public, anything else and `..` not). `sb upgrade` wires the list into a provider of the shape `sb new` wrote, and writes the empty list into an app.json that has none only when no code calls `servePublic`; an app that serves files declares its prefixes by hand (`sb verify --strict` says where).
+- 4210f26: `app.json` takes `storage.public`, the bucket's key prefixes served to anyone (each ends in `/`, nothing odd in it). Under `sb verify --strict` a new finding, `storage_exposed`, refuses: `servePublic` without that list; the bucket binding read from the environment (`env.FILES`, `env['FILES']`, destructured), or an environment name the check cannot read; `new Response(object.body)` of a `storage.get(…)` (use `servePrivate`); and `servePrivate` of a literal key under a public prefix. The binding is the one wrangler declares (`r2_buckets`).
+  - @solobrand/actions@0.2.9
+  - @solobrand/plugins@0.2.9
+  - @solobrand/core@0.2.9
+
 ## 0.2.8
 
 ### Patch Changes

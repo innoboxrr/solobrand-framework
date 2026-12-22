@@ -2,7 +2,7 @@
 import { AppError, type Application, type ServiceProvider } from '@solobrand/core';
 import { storageToken } from './index.js';
 import { storageMessages } from './messages.js';
-import { createStorageWith, isStrongSecret, type StorageOptions } from './storage.js';
+import { createStorageWith, isStrongSecret, publicPrefixes, type StorageOptions } from './storage.js';
 
 export interface StorageProviderOptions extends StorageOptions {
   /** R2 binding name (default `FILES`). */
@@ -22,6 +22,8 @@ export function storageProvider(options: StorageProviderOptions = {}): ServicePr
   const binding = options.binding ?? 'FILES';
   const secretBinding = options.secretBinding ?? 'APP_KEY';
   const { binding: _b, secretBinding: _s, ...storageOptions } = options;
+  // A bad public prefix is a boot error, not a surprise on the first request (0.2.9).
+  if (storageOptions.public !== undefined) publicPrefixes(storageOptions.public);
   return {
     name: 'storage',
     register(app: Application) {

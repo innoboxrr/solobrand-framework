@@ -32,6 +32,9 @@
       "POST /api/assistant"
     ]
   },
+  "storage": {
+    "public": []
+  },
   "actions_exempt": {
     "POST /api/solobrand/actions": "Door A: SoloBrand signs each call; it runs declared actions through the runner",
     "POST /mcp": "Door B: the app's MCP; it runs declared actions through the runner",

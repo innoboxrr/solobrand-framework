@@ -137,6 +137,8 @@ export const appSpecSchema = z
     // Each declaration is checked by @solobrand/actions (declarationProblems) and against the app below.
     actions: z.record(z.string(), z.unknown()).optional(),
     actions_exempt: z.record(z.string().regex(WRITE_ROUTE), z.string().trim().min(3).max(300)).optional(),
+    // The bucket's key prefixes served to anyone (0.2.9): `servePublic` answers 404 outside them.
+    storage: z.object({ public: z.array(z.string().min(2).max(200)).max(20) }).strict().optional(),
   })
   .strict();
 
@@ -193,8 +195,17 @@ function snakeOf(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 }
 
+/** A public prefix (0.2.9): ends in `/`, nothing odd in it (the same rule as @solobrand/storage `publicPrefixes`). */
+function badPublicPrefix(p: string): boolean {
+  return !p.endsWith('/') || p.startsWith('/') || p.includes('..') || p.includes('//') || p.includes('\\') || p.includes('%') || /[\u0000-\u001f\u007f\s]/.test(p);
+}
+
 function semanticIssues(spec: AppSpec): SpecIssue[] {
   const out: SpecIssue[] = [];
+  (spec.storage?.public ?? []).forEach((p, i) => {
+    if (badPublicPrefix(p)) out.push(issue(['storage', 'public', i], 'generator.spec.public_prefix', { prefix: p }));
+  });
+  if (spec.storage?.public) duplicates(spec.storage.public, ['storage', 'public'], out);
   if (!APP_NAME.test(spec.app)) out.push(issue(['app'], 'generator.spec.app_name'));
   if (spec.locales) duplicates(spec.locales, ['locales'], out);
   if (spec.currency?.display) {

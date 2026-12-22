@@ -76,3 +76,14 @@ class D1DatabaseAdapter implements Database {
 export function createDatabase(d1: D1Database): Database {
   return new D1DatabaseAdapter(d1);
 }
+
+/**
+ * The D1 database the environment holds under `binding`, or null when that binding is not a D1
+ * (absent, or anything else: an R2 bucket never comes out of here). The app reads its database
+ * binding through this, never as `env[name]` (0.2.9: `sb verify --strict` refuses an environment
+ * read it cannot name, as it could be the bucket).
+ */
+export function d1From(env: Readonly<Record<string, unknown>>, binding: string): D1Database | null {
+  const value = Object.prototype.hasOwnProperty.call(env, binding) ? env[binding] : undefined;
+  return typeof value === 'object' && value !== null && typeof (value as { prepare?: unknown }).prepare === 'function' && typeof (value as { put?: unknown }).put !== 'function' ? (value as D1Database) : null;
+}

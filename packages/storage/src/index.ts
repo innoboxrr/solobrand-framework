@@ -38,6 +38,11 @@ export interface Storage {
   list(prefix: string, limit?: number): Promise<StoredFile[]>;
   /** A URL the app serves that expires (HMAC with the app secret). */
   signedUrl(key: string, ttlSeconds: number): Promise<string>;
+  /**
+   * Whether `key` is under one of the app's public prefixes (app.json `storage.public`, 0.2.9).
+   * Absent when the app declares no list; `servePublic` then serves as before 0.2.9.
+   */
+  isPublic?(key: string): boolean;
 }
 
 export const storageToken: Token<Storage> = token<Storage>('storage');
@@ -47,13 +52,15 @@ export function createStorage(bucket: R2Bucket, secret: string): Storage {
   return createStorageWith(bucket, secret);
 }
 
-export { createStorageWith, isStrongSecret, DEFAULT_MAX_BYTES, HARD_MAX_BYTES, STREAM_MAX_BYTES, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type StorageOptions } from './storage.js';
-export { normalizeKey, normalizePrefix, assertKey, userKey, userPrefix, encodeKeyPath, decodeKeyPath, MAX_KEY_LENGTH } from './keys.js';
+export { createStorageWith, publicPrefixes, isStrongSecret, DEFAULT_MAX_BYTES, HARD_MAX_BYTES, STREAM_MAX_BYTES, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type StorageOptions } from './storage.js';
+export { normalizeKey, normalizePrefix, oddKey, assertKey, userKey, userPrefix, encodeKeyPath, decodeKeyPath, MAX_KEY_LENGTH } from './keys.js';
 export { DEFAULT_ACCEPT, ACTIVE_TYPES, INLINE_TYPES, normalizeMime, isAccepted, sniff, looksLikeMarkup, checkContent } from './mime.js';
 export { signUrl, verifySignedUrl, MAX_TTL_SECONDS, DEFAULT_BASE_PATH, type SignOptions } from './signing.js';
 export {
   serveSigned,
   servePublic,
+  servePrivate,
+  type PrivateServeOptions,
   parseRange,
   type ByteRange,
   signedFileHandler,

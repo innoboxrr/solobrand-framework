@@ -1,7 +1,7 @@
 /** `createStorage(bucket, secret)` — the R2-backed `Storage`. */
 import { AppError, err, ok, type Result } from '@solobrand/core';
 import type { PutOptions, Storage, StoredFile } from './index.js';
-import { assertKey, normalizeKey, normalizePrefix } from './keys.js';
+import { assertKey, normalizeKey, normalizePrefix, oddKey } from './keys.js';
 import { DEFAULT_ACCEPT, SNIFF_BYTES, checkContent, isAccepted, normalizeMime } from './mime.js';
 import { signUrl, type SignOptions } from './signing.js';
 
@@ -22,7 +22,22 @@ export const STREAM_MAX_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_LIST_LIMIT = 100;
 export const MAX_LIST_LIMIT = 1000;
 
-export interface StorageOptions extends SignOptions {}
+export interface StorageOptions extends SignOptions {
+  /**
+   * The key prefixes the app serves to anyone (app.json `storage.public`, 0.2.9): `servePublic`
+   * answers 404 for any other key. Each ends in `/`. Absent: no list (an app from before 0.2.9;
+   * `sb verify --strict` refuses `servePublic` without one).
+   */
+  readonly public?: readonly string[];
+}
+
+/** The declared public prefixes, checked once: each ends in `/`, none is odd. A bad one is a boot error. */
+export function publicPrefixes(list: readonly string[]): readonly string[] {
+  for (const p of list) {
+    if (typeof p !== 'string' || !p.endsWith('/') || p.length < 2 || p.length > 200 || oddKey(p)) throw new AppError('internal', 'storage.errors.public_prefix_invalid', { params: { prefix: String(p) } });
+  }
+  return [...list];
+}
 
 const fieldError = (code: 'validation_failed' | 'payload_too_large', messageKey: string, params?: Record<string, string | number>): AppError =>
   new AppError(code, messageKey, params ? { params, errors: { file: [messageKey] } } : { errors: { file: [messageKey] } });
@@ -222,7 +237,9 @@ export function isStrongSecret(secret: unknown): secret is string {
 
 export function createStorageWith(bucket: R2Bucket, secret: string, options: StorageOptions = {}): Storage {
   if (!isStrongSecret(secret)) throw new AppError('internal', 'storage.errors.app_key_missing');
+  const declared = options.public === undefined ? undefined : publicPrefixes(options.public);
   return {
+    ...(declared === undefined ? {} : { isPublic: (key: string): boolean => !oddKey(key) && normalizeKey(key).ok && declared.some((p) => key.startsWith(p)) }),
     async put(key, body, putOptions: PutOptions): Promise<Result<StoredFile>> {
       const k = normalizeKey(key);
       if (!k.ok) return k;

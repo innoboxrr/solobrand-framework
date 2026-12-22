@@ -1,5 +1,18 @@
 # @solobrand/cli
 
+## 0.2.9
+
+### Patch Changes
+
+- aba8856: `sb new` starts with `"storage": { "public": [] }`: nothing in the bucket is public. The template's storage provider passes app.json `storage.public` to `storageProvider`, and the generated contract test checks it at run time (each declared prefix public, anything else and `..` not). `sb upgrade` wires the list into a provider of the shape `sb new` wrote, and writes the empty list into an app.json that has none only when no code calls `servePublic`; an app that serves files declares its prefixes by hand (`sb verify --strict` says where).
+- Updated dependencies [06290e8]
+- Updated dependencies [aba8856]
+- Updated dependencies [4210f26]
+  - @solobrand/db@0.2.9
+  - @solobrand/generator@0.2.9
+  - @solobrand/plugins@0.2.9
+  - @solobrand/core@0.2.9
+
 ## 0.2.8
 
 ### Patch Changes

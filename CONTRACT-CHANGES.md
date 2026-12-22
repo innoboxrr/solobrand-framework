@@ -2,6 +2,17 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## storage + generator: el bucket se protege solo (0.2.9, P26-22, SB·6)
+
+- **Qué**: `app.json` gana `storage.public` (prefijos de llaves públicas). `@solobrand/storage`: `StorageOptions.public`,
+  `Storage.isPublic?(key)`, `oddKey`, `publicPrefixes`, `servePrivate`; `servePublic` da 404 fuera de la lista y a
+  toda llave rara. `FindingKind` gana `storage_exposed`: `verify --strict` falla con `servePublic` sin lista, el
+  binding del bucket leído del entorno (o un nombre ilegible), `new Response(x.body)` de un `storage.get`, y
+  `servePrivate` de una llave literal bajo un prefijo público.
+- **Por qué**: la fuga del 2026-12-22; cada app tiene su bucket y nada impedía servir cualquier llave.
+- **Quién lo necesita**: toda app (llega con `sb upgrade`); SB·6; la frontera de SoloBrand (`semantic:storage_exposed`),
+  y 7.22 para vigilar r2.dev y dominios públicos del bucket, que el framework no ve.
+
 ## generator + cli: el candado lee JS, rechaza `.routes(fn)` y `undone_by` de plugin (0.2.8, SB·6)
 
 - **Qué**: `verify --strict` lee `.js/.mjs/.cjs/.mts/.cts/.jsx` además de `.ts/.tsx` (app/, sus módulos y
