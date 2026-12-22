@@ -22,7 +22,7 @@
 import { dbTokens } from '@solobrand/db';
 import type { Application } from '@solobrand/core';
 import type { HttpContext, Principal } from '@solobrand/http';
-import { claimSignedCall, SIGNATURE_HEADER, verifyEventSignature } from '@solobrand/platform';
+import { claimSignedCall, markSolobrandCall, SIGNATURE_HEADER, verifyEventSignature } from '@solobrand/platform';
 import type { OwnerAccessOwner } from '@solobrand/platform/owner-access';
 import type { ActionDeclaration, ActionErrorCode, ActionLocale, ActionPrincipal, ActionResult, RegisteredAction, RunOptions } from './contracts.js';
 import { ACTION_ID } from './declaration.js';
@@ -112,6 +112,8 @@ export interface SolobrandActionsCapability {
   readonly version: typeof ACTIONS_DOOR_VERSION;
   readonly endpoint: string;
   readonly configured: boolean;
+  /** Every services.call inside `actions.run` carries `X-SoloBrand-Call` (P26-22-P4b): SoloBrand charges it to the call's key. */
+  readonly call_header: true;
 }
 
 /** One action of the catalog `actions.list` answers: its declaration, nothing of its code. */
@@ -409,6 +411,8 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
       ...(typeof cid === 'string' ? { confirmation_id: cid } : {}),
       ...(typeof key === 'string' ? { idempotency_key: key } : {}),
     };
+    // What the action spends on SoloBrand's services is this signed call's (X-SoloBrand-Call), preview included.
+    markSolobrandCall(as.container, id);
     const result = await runner.run(action, input, { principal: principalFor(user, actor, id), surface: 'solobrand', context: as, locale, ...flags });
     return json({ v: ACTIONS_DOOR_VERSION, id, result: outward(result, declared.get(action)) });
   }
@@ -416,7 +420,7 @@ export function solobrandActions(options: SolobrandActionsOptions): SolobrandAct
   return {
     endpoint,
     configured: (ctx) => keyOf(ctx.app.env) !== null,
-    capability: (ctx) => ({ version: ACTIONS_DOOR_VERSION, endpoint, configured: keyOf(ctx.app.env) !== null }),
+    capability: (ctx) => ({ version: ACTIONS_DOOR_VERSION, endpoint, configured: keyOf(ctx.app.env) !== null, call_header: true }),
 
     async handle(ctx) {
       const key = keyOf(ctx.app.env);
