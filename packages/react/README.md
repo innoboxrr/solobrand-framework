@@ -57,6 +57,9 @@ const api = createApiClient('/api'); // your own endpoints; AuthProvider makes o
 - **Assistant** — `<Assistant client? audience? title? greeting? />` and `useAssistant()`: the app's
   assistant (`@solobrand/mcp/assistant`). Nothing on screen until the owner turns it on; every change
   waits for a click; replies are plain text; the conversation is only in memory.
+- **Automations** — `<Automations client? endpoint? title? />`, `useAutomations(client)` and
+  `useAutomationsAccess(client, when?)` (for the menu's link): the page of the app's automations
+  (`@solobrand/actions/automations`). A run that waits is reviewed before it can be approved.
 - **i18n** — `useT()`, `useI18n()`, `<I18nProvider locale? messages?>`; strings in
   `src/i18n/es.json` / `en.json` (mirrored in `messages.ts`, a test keeps them equal).
 

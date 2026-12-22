@@ -12,6 +12,7 @@ import { clientErrorsProvider } from '@solobrand/http';
 import { databaseOutbox, platformProvider } from '@solobrand/platform';
 import { pluginsProvider } from '@solobrand/plugins';
 import { platformLinkedServices } from '@solobrand/plugins/services';
+import { automations } from '../app/automations.js';
 import { isManager } from '../app/providers/AuthServiceProvider.js';
 import { plugins } from '../app/plugins.generated.js';
 import { AppServiceProvider } from '../app/providers/AppServiceProvider.js';
@@ -37,6 +38,8 @@ export function providers(): ServiceProvider[] {
     // (APP_MANAGERS, AuthServiceProvider) list, activate and configure them under /api/plugins.
     // A plugin whose SoloBrand services are not linked to the app is not turned on (P24-114).
     pluginsProvider({ set: plugins, authorize: isManager, adminMiddleware: ['auth'], linkedServices: platformLinkedServices }),
+    // The app's automations listen to its events and to its cron (app/automations.ts).
+    automations.provider(),
     // What breaks in the visitor's browser (installErrorReporting in web/src/main.tsx) lands in
     // the app's logs as client.error, and in the agency's Sentry when SENTRY_DSN is set.
     clientErrorsProvider(),

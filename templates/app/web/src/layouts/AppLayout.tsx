@@ -1,6 +1,6 @@
-import { Alert, Assistant, ThemeIcon, useAuth } from '@solobrand/react';
+import { Alert, Assistant, Badge, ThemeIcon, useAuth, useAutomationsAccess } from '@solobrand/react';
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { t } from '../i18n.js';
 import { modules } from '../modules/index.js';
 import { panelNav } from '../plugins.js';
@@ -11,6 +11,8 @@ const link = ({ isActive }: { isActive: boolean }): string =>
 
 export function AppLayout() {
   const { user, logout, client } = useAuth();
+  // The link is there for who manages the app, once there is something to automate.
+  const automations = useAutomationsAccess(client, useLocation().pathname);
   // A sign-out the server did not confirm keeps the user signed in: say so instead of
   // pretending (the session may still be alive on this computer).
   const [logoutFailed, setLogoutFailed] = useState(false);
@@ -38,6 +40,11 @@ export function AppLayout() {
               {t(entry.labelKey)}
             </NavLink>
           ))}
+          {automations.enabled && (
+            <NavLink to="/app/automations" className={link}>
+              {t('web.nav.automations')} {automations.waiting > 0 && <Badge tone="warning">{automations.waiting}</Badge>}
+            </NavLink>
+          )}
         </nav>
       </aside>
       <div className="flex-1">

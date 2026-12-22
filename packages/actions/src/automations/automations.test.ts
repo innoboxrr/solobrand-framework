@@ -99,7 +99,7 @@ async function world(more: RegisteredAction<HttpContext>[] = []) {
   const managers = new Set([1, 2]);
   const admins = new Set([1]);
   const gate = app.make(authTokens.gate);
-  gate.define('automations.manage', (u) => u.via === 'session' && managers.has(u.id));
+  gate.define('automations.manage', (u) => managers.has(u.id));
   gate.define('notes.admin', (u) => admins.has(u.id));
 
   const kernel = createKernel({
@@ -380,6 +380,9 @@ describe('attacks', () => {
     await w.happen('lead.created', { id: 1 });
     expect(w.ran).toEqual([]);
     expect(w.runs()).toMatchObject([{ status: 'failed', code: 'not_found' }]);
+    // Why it failed is hers to read, not every manager's.
+    const said = async (who: string): Promise<unknown> => (await w.api(who, 'GET', '')).data.runs[0].message;
+    expect([await said('1'), await said('2')]).toEqual(['Not found.', null]);
   });
 
   it('only what its developer opened can be automated, with values it takes', async () => {
@@ -504,6 +507,17 @@ describe('the queue', () => {
     const run = await store.enqueue((await store.find(id)) as Automation, 'e3', {}, [], 'queued', now);
     const taken = await Promise.all([store.claim(run ?? 0, 'queued', now), store.claim(run ?? 0, 'queued', now)]);
     expect(taken.filter((t) => t !== null)).toHaveLength(1);
+  });
+
+  it('an action that started to need its person while a run was queued waits for them', async () => {
+    const w = await world();
+    const id = await w.make('1', { action: 'notes.publish_note', input: { body: 'a' } });
+    const store = automationStore(w.db);
+    // As it was written when the action still ran alone.
+    await store.enqueue((await store.find(id)) as Automation, 'e', { body: 'a' }, [], 'queued', w.clock.now());
+    await w.tick();
+    expect(w.ran).toEqual([]);
+    expect(w.runs()).toMatchObject([{ status: 'waiting' }]);
   });
 
   it('no more automations than an app may have', async () => {

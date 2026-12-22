@@ -222,6 +222,22 @@ Proofs are in `packages/mcp/src/assistant/assistant.test.ts` and `packages/react
 | T-AS-8 | Exfiltration through the reply (a link or an image the browser loads). | Replies are plain text, never HTML, links or images (react). | `what it says is text…`. |
 | T-AS-9 | The store's assistant acting with the panel's session, or the reverse. | The page says which session; the other is dropped before anything runs. | `a buyer, on the store`. |
 
+### 2.14 The app's automations (P26-22-F2) — API1, API4, API5, API6
+
+Proofs are in `packages/actions/src/automations/automations.test.ts`, `packages/react/src/automations/Automations.test.tsx`
+and `templates/app/tests/automations.test.ts` (real sessions).
+
+| ID | Threat | Defense (owner) | Proof |
+|---|---|---|---|
+| T-AM-1 | **Acting as someone else**: a manager edits, turns on or answers another's automation, which runs as its person. | Only its person changes it, turns it on, reviews or answers; anyone else who manages the app can stop or delete it. Another's failure messages are not shown. | `nobody acts as someone else…`. |
+| T-AM-2 | An automation outlives its person's access. | Every run reads the person again and asks the gate (`automations.manage`, `team.manage`) and the action's own permission; the first failure turns it off (actions). | `the person who left…`, `a permission taken away…`. |
+| T-AM-3 | Something the developer meant for a person runs alone. | The declaration of today decides at the time of running: `manual`, reads, other surfaces and secret inputs are refused; `assisted` waits; `confirm` is bound to exactly what was reviewed, once. | `only what its developer opened…`, `what cannot be undone…`, `an action that started to need its person…`. |
+| T-AM-4 | **Hostile event data** (a public form): it names another's row, or smuggles places or code. | It only fills chosen fields, once, with no expressions and own properties only; the action loads its person's rows and validates as always. **Residual**: an `auto` action aimed at `{{contact.email}}` reaches whom the form says; the docs warn. | `an event that names someone else's row…`, `what an event says is data…`. |
+| T-AM-5 | A flood of events, or a circle, burns credits or writes forever. | 60 runs an hour each, chains of three with no repeats, a daily credit cap per person (without one it does not run), 100 per app. **Residual**: an action that emits outside its request's container starts a new chain; the hourly limit holds. | `a flood of events…`, `never in a circle…`, `the owner's credits…`. |
+| T-AM-6 | Something runs twice (a repeated event, two ticks, two clicks, a Worker cut halfway). | One row per automation and event; one conditional UPDATE takes a run; an idempotency key per run; what was cut is reported, never repeated. | `an event fills the action…once`, `one run is taken once`, `a run cut halfway…`. |
+| T-AM-7 | Reached by a key, by another site or by who does not manage the app. | `auth` on the routes, the app's CSRF check, surface `ui` only (a key is refused), and not offered to the assistant, the MCP or SoloBrand. | `who does not manage the app, a key, and nobody…`. |
+| T-AM-8 | Secrets or personal data left behind. | A secret cannot be part of a definition; events are scrubbed; a run's values are erased when it ends (the audit keeps them redacted, 90 days). | `what it was filled with is not kept`, `only what its developer opened…`. |
+
 ## 3. ASVS L2 coverage map
 
 | ASVS chapter | Threats |

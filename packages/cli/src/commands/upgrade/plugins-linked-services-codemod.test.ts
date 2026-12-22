@@ -7,7 +7,8 @@ import { tempDir, writeFiles } from '../support/ctx.test-helper.js';
 import { runCodemods, type CodemodStep } from './codemods.js';
 
 const CLI = fileURLToPath(new URL('../../../', import.meta.url));
-const TEMPLATE = readFileSync(join(CLI, '../../templates/app/bootstrap/app.ts'), 'utf8');
+// The template as it stood up to 0.2.4 (after it, new apps also mount their automations).
+const TEMPLATE = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/bootstrap-app-0.2.4.ts.txt'), 'utf8');
 const OLD = readFileSync(join(CLI, 'src/commands/upgrade/__fixtures__/bootstrap-app-0.1.41.ts.txt'), 'utf8');
 const STEP: CodemodStep = { package: '@solobrand/cli', version: '0.1.42', module: './codemods/0.1.42-plugins-linked-services.mjs', dir: CLI };
 const PATH = 'bootstrap/app.ts';
@@ -27,7 +28,7 @@ async function upgrade(text: string | null): Promise<{ text: string | null; chan
 }
 
 describe('codemod 0.1.42: pluginsProvider checks the linked services', () => {
-  it('the 0.1.41 template becomes exactly the template sb new writes now; twice changes nothing', async () => {
+  it('the 0.1.41 template becomes exactly the 0.2.4 template; twice changes nothing', async () => {
     expect(OLD).not.toContain('linkedServices');
     const r = await upgrade(OLD);
     expect(r.changed).toEqual([PATH]);

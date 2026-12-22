@@ -38,7 +38,14 @@
     "POST /auth/oauth/token": "Door B's OAuth: a code or a refresh token becomes tokens",
     "POST /auth/oauth/revoke": "Door B's OAuth: the client ends its connection",
     "POST /auth/oauth/connections": "Door B's OAuth: the person ends one of their connections",
-    "POST /api/assistant": "The assistant: it runs declared actions through the runner, with the person's session and their click"
+    "POST /api/assistant": "The assistant: it runs declared actions through the runner, with the person's session and their click",
+    "POST /api/automations": "The automations: an action of the framework (automations.*), through the runner, for who manages the app",
+    "PUT /api/automations/:id": "The automations: an action of the framework (automations.*), through the runner, for who manages the app",
+    "DELETE /api/automations/:id": "The automations: an action of the framework (automations.*), through the runner, for who manages the app",
+    "POST /api/automations/:id/switch": "The automations: an action of the framework (automations.*), through the runner, for who manages the app",
+    "POST /api/automations/runs/:id/review": "The automations: an action of the framework (automations.*), through the runner, for who manages the app",
+    "POST /api/automations/runs/:id/approve": "The automations: an action of the framework (automations.*), through the runner, for who manages the app",
+    "POST /api/automations/runs/:id/decline": "The automations: an action of the framework (automations.*), through the runner, for who manages the app"
   },
   "models": {
     "Service": {
