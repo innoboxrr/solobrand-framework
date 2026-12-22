@@ -408,6 +408,22 @@ describe('--strict: src/worker.ts answers through the kernel (0.2.8, SB·6)', ()
     expect(await findings(w)).toEqual(['src/worker.ts']);
   });
 
+  it("only a const or function page is read (a let could be reassigned); wrangler's main must be src/worker.ts", async () => {
+    const w = (decl: string) => worker(`    return (await page(request, env, ctx)) ?? ${DELEGATE};`, decl);
+    const body = "(request: Request, env: Env, ctx: ExecutionContext): Promise<Response | null> => {\n  if (request.method !== 'GET' && request.method !== 'HEAD') return null;\n  return Promise.resolve(null);\n}";
+    expect(await findings(w(`const page = ${body};`))).toEqual([]);
+    expect(await findings(w(`let page = ${body};`))).toEqual(['src/worker.ts']);
+    const paths = async (wrangler: Record<string, string>) => {
+      const { fs, manifest } = await app();
+      for (const [k, v] of Object.entries(wrangler)) fs.files.set(k, v);
+      return (await checkSemantics(fs, '', spec, manifest, { strict: true })).filter((f) => f.messageKey === 'generator.finding.worker_not_delegating').map((f) => f.path);
+    };
+    expect(await paths({ 'wrangler.jsonc': '{\n  // comment\n  "main": "src/worker.ts"\n}' })).toEqual([]);
+    expect(await paths({ 'wrangler.jsonc': '{ "main": "./src/worker.ts" }' })).toEqual([]);
+    expect(await paths({ 'wrangler.jsonc': '{ "main": "src/other.ts" }' })).toEqual(['wrangler.jsonc']);
+    expect(await paths({ 'wrangler.toml': 'name = "x"\nmain = "dist/index.js"\n' })).toEqual(['wrangler.toml']);
+  });
+
   it('anything else in fetch is refused', async () => {
     expect(await findings(worker(`    if (new URL(request.url).pathname === '/hook') return new Response('ok');\n    return ${DELEGATE};`))).toEqual(['src/worker.ts']);
     expect(await findings(worker(`    return otherKernel(ctx).fetch(request, env, ctx);`))).toEqual(['src/worker.ts']);

@@ -506,7 +506,8 @@ function isMethodExit(t: Ts, st: ts.Statement | undefined, request: string): boo
 async function functionNamed(t: Ts, fs: FileSystem, root: string, path: string, source: ts.SourceFile, name: string, depth: number): Promise<{ fn: FnLike; path: string; source: ts.SourceFile } | null> {
   for (const st of source.statements) {
     if (t.isFunctionDeclaration(st) && st.name?.text === name) return { fn: st, path, source };
-    if (t.isVariableStatement(st)) {
+    // `const` only (SB·6): a `let` could be reassigned after this read.
+    if (t.isVariableStatement(st) && (st.declarationList.flags & t.NodeFlags.Const) !== 0) {
       for (const d of st.declarationList.declarations) {
         if (t.isIdentifier(d.name) && d.name.text === name && d.initializer !== undefined && (t.isArrowFunction(d.initializer) || t.isFunctionExpression(d.initializer))) return { fn: d.initializer, path, source };
       }
@@ -537,6 +538,21 @@ async function functionNamed(t: Ts, fs: FileSystem, root: string, path: string, 
 async function checkWorker(t: Ts, fs: FileSystem, root: string, report: (f: CheckFinding) => void): Promise<void> {
   const text = await fs.read(joinPath(root, WORKER_PATH));
   const refuse = (line?: number): void => report(finding('write_route_not_action', WORKER_PATH, 'generator.finding.worker_not_delegating', {}, line));
+  // What runs is wrangler's `main` (SB·6): it must be this file, or none of this is what answers.
+  for (const config of ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml']) {
+    const raw = await fs.read(joinPath(root, config));
+    if (raw === null) continue;
+    let main: unknown;
+    if (config.endsWith('.toml')) main = /^\s*main\s*=\s*["']([^"']+)["']/m.exec(raw)?.[1];
+    else {
+      const parsed = t.parseConfigFileTextToJson(config, raw);
+      main = parsed.error === undefined && typeof parsed.config === 'object' && parsed.config !== null ? (parsed.config as { main?: unknown }).main : null;
+      if (parsed.error !== undefined) main = null;
+    }
+    if (main !== undefined && (typeof main !== 'string' || main.replace(/^\.\//, '') !== WORKER_PATH)) {
+      report(finding('write_route_not_action', config, 'generator.finding.worker_not_delegating'));
+    }
+  }
   if (text === null) return refuse();
   const source = t.createSourceFile(WORKER_PATH, text, t.ScriptTarget.Latest, true, t.ScriptKind.TS);
   let handler: ts.ObjectLiteralExpression | null = null;
