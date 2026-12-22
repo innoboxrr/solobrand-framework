@@ -40,6 +40,7 @@ import {
   type OAuthResult,
   type OAuthSubject,
   type OAuthTokens,
+  type RedirectHost,
 } from '@solobrand/auth';
 import { AppError } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
@@ -69,8 +70,11 @@ const MAX_FORM = 16 * 1024;
 const MAX_STATE = 2048;
 
 export interface McpOAuthOptions {
-  /** Exact https hosts, besides Claude's and loopback, that a connection may be handed to. */
-  readonly redirectHosts?: readonly string[];
+  /**
+   * Exact https hosts, besides Claude's, ChatGPT's (its two callback paths) and loopback, that a connection may be
+   * handed to. A bare name trusts every path of it; `{ host, paths }` only those paths (RegExps anchored `^\/…$`).
+   */
+  readonly redirectHosts?: readonly RedirectHost[];
 }
 
 export interface McpOAuth {
@@ -83,7 +87,7 @@ export interface McpOAuthDoor {
   readonly name: string;
   readonly endpoint: string;
   readonly offered: readonly RegisteredAction<HttpContext>[];
-  readonly redirectHosts: readonly string[];
+  readonly redirectHosts: readonly RedirectHost[];
   runnerOptions(ctx: HttpContext): ScreenRunnerOptions;
   /** Whether the door is on for anyone. */
   on(ctx: HttpContext): Promise<boolean>;

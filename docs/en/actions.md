@@ -192,11 +192,18 @@ handed. They can untick scopes before allowing. Each person sees and ends their 
 | Limits and caps | The same: 60 requests a minute per connection, and the same credit cap per person and day, added up with their `sb_` tokens |
 
 **Where the access can go.** Anyone can register a client and call it "Claude", so the name proves nothing.
-What protects the person is that the access is only ever handed to `claude.ai`, to `claude.com`, or to a
-program on their own computer (`localhost`). To admit another web client, name its exact host:
+What protects the person is that the access is only ever handed to `claude.ai`, to `claude.com`, to
+`chatgpt.com`, or to a program on their own computer (`localhost`). So Claude and ChatGPT connect with nothing
+to configure. On `chatgpt.com` only the two paths where ChatGPT receives the permission per OpenAI's
+documentation count, `/connector_platform_oauth_redirect` and `/connector/oauth/<id>`, with no query: people's
+own pages live there too (shared chats, GPTs), and a code that reached one could be read by someone else. The
+exact name is compared: `www.chatgpt.com`, `chat.openai.com` or `chatgpt.com:8443` do not get in.
+To admit another web client, name its exact host:
 
 ```ts
 const doorB = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: ['chat.example.com'] } });
+// or only one path of that host (patterns anchored ^\/…$):
+const doorB2 = appMcp({ actions: catalog, name: spec.app, oauth: { redirectHosts: [{ host: 'chat.example.com', paths: [/^\/oauth\/callback$/] }] } });
 ```
 
 ### Buyers connect their own

@@ -2,6 +2,29 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## auth: `chatgpt.com` entre los hosts de confianza del OAuth de la app (0.2.16, P26-22, pedido de la padre vía 7.32)
+
+- **Qué**: `DEFAULT_REDIRECT_HOSTS` pasa de `['claude.ai', 'claude.com']` a `['claude.ai', 'claude.com',
+  { host: 'chatgpt.com', paths: [/^\/connector_platform_oauth_redirect$/, /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/] }]`.
+  Su tipo, y el de `redirectHosts` (auth y `appMcp({ oauth })`), pasa a `RedirectHost[]` = `string | { host, paths }`:
+  un nombre confía en toda ruta https; `{ host, paths }` sólo en esas rutas, en forma canónica (`href` igual a lo
+  registrado) y sin `?`. Las rutas se exigen ancladas `^\/…$` y sin banderas al arrancar. Un nombre suelto que repite
+  un host fijado por omisión no lo abre (gana la regla por omisión). SB·6 pidió fijar la ruta: en chatgpt.com hay
+  páginas de las personas (chats compartidos, GPTs) cuya URL podría leer un atacante que registra su cliente e inicia
+  el flujo él mismo (con su PKCE).
+  Según developers.openai.com/apps-sdk/build/auth («Redirect URL»), ChatGPT recibe el código de un conector en
+  `https://chatgpt.com/connector_platform_oauth_redirect` si el servidor devuelve `iss` (RFC 9207; el nuestro lo
+  anuncia y lo devuelve) o en `https://chatgpt.com/connector/oauth/{callback_id}` si no. Ningún otro host.
+- **Por qué**: que una persona conecte ChatGPT a su app como conecta Claude, sin que la app nombre hosts.
+- **Compatibilidad**: aditivo para quien pasa nombres; quien leía `DEFAULT_REDIRECT_HOSTS` como `string[]` ve ahora
+  una entrada objeto (ninguna app lo hace). Prueba: `attack: where the code goes` (mcp/runtime/oauth.test.ts) acepta
+  las dos rutas de ChatGPT de punta a punta y rechaza: otras rutas (`/share/x`, `/g/x`, `/`, `/connector/oauth/a/b`,
+  id de 129 o con `.`/`%2F`, barra final o doble), `..` y `%2e%2e`/`%2E%2E`, `?x=1` y `?` vacío, mayúsculas, `:443`,
+  punto final, parecidos (`chatgpt.com.evil.test`, `evil-chatgpt.com`, `chatgpt.co`, `www.`/`sub.chatgpt.com`), otros
+  hosts (`chat.openai.com`, `openai.com`), otros puertos, `http:`, `@` y fragmento. Otra prueba: una app fija rutas
+  propias, y patrones sin anclar o con banderas se rechazan al arrancar.
+- **Quién lo necesita**: la padre (ChatGPT de fábrica); SB·6 da el sí.
+
 ## auth + http: una llave sólo entra en rutas que piden un alcance (siguiente versión, P26-22-F2, SB·6 alto)
 
 - **Qué**: `RouteInfo` (`ctx.locals[routeKey]`) gana `middleware`, los nombres que corre la ruta (sus grupos

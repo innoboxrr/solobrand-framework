@@ -218,7 +218,8 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
   access 1 h (`sboa_`, valid at this endpoint and nowhere else), refresh rotated on every use
   (`sbor_`; a second use ends the connection), 90 days in all. The consent lists, per scope, the
   actions the runner would open to that person. Access is only handed to `claude.ai`, `claude.com`,
-  loopback, or the exact hosts of `oauth: { redirectHosts }`. Each person ends theirs at
+  `chatgpt.com` (only ChatGPT's two connector callback paths), loopback, or the exact hosts of
+  `oauth: { redirectHosts }` (a name, or `{ host, paths }` to pin paths). Each person ends theirs at
   `/auth/oauth/connections`. 404 with the door off or no `auth.api_tokens.scopes`. Threats and
   proofs: `security/THREAT-MODEL.md` §2.12.
 - **Buyers by OAuth**: with `buyersProvider` (`@solobrand/buyers`) in the app and `customers` on, the
