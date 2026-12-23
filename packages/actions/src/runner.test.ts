@@ -497,6 +497,21 @@ describe('gate 10 — handle, output, errors', () => {
     expect(coupon.data).toEqual({ valid: true });
   });
 
+  it('a json output field takes any JSON value, [] and {} included; missing or null only when declared so', async () => {
+    const reply = (value: unknown, output: Record<string, string> = { items: 'json', name: 'string' }) =>
+      createActionRunner<Ctx>({
+        actions: [defineAction<Ctx>('lists.read_list', { ...base, kind: 'read', output, who: { scope: 'lists:read' }, risk: 'safe', undone_by: 'nothing' }, { handle: () => value })],
+      }).run('lists.read_list', {}, { principal: user(1, ['lists:read']), surface: 'mcp', context: ctx });
+    for (const items of [[], {}, '', 0, false, [{ a: 1 }], { b: [] }]) expect((await reply({ items, name: 'n' })).data, JSON.stringify(items)).toEqual({ items, name: 'n' });
+    expect((await reply([{ items: [], name: 'a' }, { items: {}, name: 'b' }])).data).toEqual([{ items: [], name: 'a' }, { items: {}, name: 'b' }]);
+    expect((await reply({ name: 'n' })).error?.code).toBe('output_invalid');
+    expect((await reply({ items: null, name: 'n' })).error?.code).toBe('output_invalid');
+    expect((await reply({ items: [] })).error?.code).toBe('output_invalid'); // the other fields are still checked
+    expect((await reply({ items: null, name: 'n' }, { items: 'json|nullable', name: 'string' })).data).toEqual({ items: null, name: 'n' });
+    expect((await reply({ name: 'n' }, { items: 'json|sometimes', name: 'string' })).data).toEqual({ name: 'n' });
+    expect((await reply({ items: [], name: 'n', extra: 'x' })).data).toEqual({ items: [], name: 'n' }); // only declared fields
+  });
+
   it('an output that breaks its declaration is output_invalid, reported to onError', async () => {
     const onError = vi.fn();
     const res = await runner({ onError }).run('coupons.check_coupon', { code: 'weird' }, { principal: user(1, ['coupons:read']), surface: 'mcp', context: ctx });

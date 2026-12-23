@@ -454,13 +454,30 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
     },
   };
 
-  /** The output, only its declared fields, or null when it does not fit them. Lists are checked item by item. */
+  /**
+   * The output, only its declared fields, or null when it does not fit them. Lists are checked item by item.
+   * A `json` field is any JSON value, `[]` and `{}` included: `required` would take an empty list for a missing one,
+   * so it is checked here (present unless `sometimes`, null only if `nullable`) and the rest by the validator.
+   */
   async function checkOutput(decl: ActionDeclaration, data: unknown): Promise<unknown> {
-    const rules = rulesOf(parseActionFields(decl.output ?? {}));
+    const fields = parseActionFields(decl.output ?? {});
+    const json = fields.filter((f) => f.type === 'json');
+    const rules = rulesOf(fields.filter((f) => f.type !== 'json'));
     const one = async (item: unknown): Promise<unknown> => {
       if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
       const checked = await validator.validate(item as ActionInput, rules);
-      return checked.ok ? checked.value.data : null;
+      if (!checked.ok) return null;
+      const out: Record<string, unknown> = { ...checked.value.data };
+      for (const f of json) {
+        const value = Object.prototype.hasOwnProperty.call(item, f.name) ? (item as Record<string, unknown>)[f.name] : undefined;
+        if (value === undefined) {
+          if (f.rules.includes('sometimes')) continue;
+          return null;
+        }
+        if (value === null && !f.nullable) return null;
+        Object.defineProperty(out, f.name, { value, enumerable: true, writable: true, configurable: true });
+      }
+      return out;
     };
     if (Array.isArray(data)) {
       const out: unknown[] = [];
