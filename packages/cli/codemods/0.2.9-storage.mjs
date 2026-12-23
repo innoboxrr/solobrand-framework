@@ -115,6 +115,13 @@ async function readOrNull(api, path) {
   }
 }
 
+/** `path:line` of every servePublic call in a file (SB·6: the person goes straight to each one). */
+function callSites(path, text) {
+  const out = [];
+  for (const m of text.matchAll(/\bservePublic\s*\(/g)) out.push(`${path}:${text.slice(0, m.index).split('\n').length}`);
+  return out.length > 0 ? out : [path];
+}
+
 /** Where the app's or its plugins' server code calls servePublic of @solobrand/storage. */
 async function servesPublic(api) {
   const out = [];
@@ -183,6 +190,6 @@ export default async function (api) {
     }
     return;
   }
-  const unknown = serving.filter((_, i) => known[i] === null);
-  api.log(`app.json: servePublic is used in ${unknown.join(', ')}, which is not the site template's shape; declare "storage": { "public": [...] } by hand with every key prefix the app serves, as narrow as possible. sb verify --strict refuses servePublic until then`);
+  const unknown = serving.filter((_, i) => known[i] === null).flatMap((path) => callSites(path, (texts[path] ?? '').replace(/\r\n/g, '\n')));
+  api.log(`app.json: servePublic is called at ${unknown.join(', ')}, which is not the site template's shape; declare "storage": { "public": [...] } by hand with every key prefix the app serves, as narrow as possible. sb verify --strict refuses servePublic until then`);
 }

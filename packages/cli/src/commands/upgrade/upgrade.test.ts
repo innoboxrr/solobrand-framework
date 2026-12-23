@@ -126,6 +126,23 @@ describe('sb upgrade', () => {
     expect(ctx.text()).toContain('@solobrand/db');
   });
 
+  it('node_modules ahead of (or behind) the pins of package.json: refuses and changes nothing, instead of «already at x»', async () => {
+    const cwd = app({ '@solobrand/core': '0.2.0' }, { 'app.json': spec });
+    // A branch on 0.1.0 checked out over node_modules of 0.2.0, without npm ci.
+    writeFiles(cwd, { 'package.json': JSON.stringify({ dependencies: { '@solobrand/core': '0.1.0' }, devDependencies: { '@solobrand/cli': '0.2.0' } }) });
+    const before = readFileSync(join(cwd, 'app.json'), 'utf8');
+    const runner = fakeRunner();
+    const ctx = makeCtx(cwd, [], { to: '0.2.0' });
+    expect(await makeUpgradeCommand({ fetch: registry(['0.1.0', '0.2.0']), env, runner, cliVersion: () => '0.2.0' }).run(ctx)).toBe(1);
+    expect(ctx.text()).toContain('@solobrand/core (package.json 0.1.0, node_modules 0.2.0)');
+    expect(ctx.text()).toContain('npm ci');
+    expect(runner.calls).toEqual([]);
+    expect(readFileSync(join(cwd, 'app.json'), 'utf8')).toBe(before);
+    // A range (^) is not a pin: what is installed counts, as before.
+    writeFiles(cwd, { 'package.json': JSON.stringify({ dependencies: { '@solobrand/core': '^0.1.0' }, devDependencies: { '@solobrand/cli': '0.2.0' } }) });
+    expect(await makeUpgradeCommand({ fetch: registry(['0.1.0', '0.2.0']), env, runner, cliVersion: () => '0.2.0' }).run(makeCtx(cwd, [], { to: '0.2.0', 'dry-run': true }))).toBe(0);
+  });
+
   it('--to, --dry-run, already there, bad version, no target, registry failing, npm failing', async () => {
     const cwd = app({ '@solobrand/core': '0.1.0' });
     const fetch = registry(['0.1.0', '0.2.0', '0.3.0']);

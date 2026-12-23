@@ -40,13 +40,6 @@ versión de destino) y de SB·6.
 
 ## Pendientes anotados
 
-- Un campo `json` de `output` se vuelve `required` y rechaza `[]`: hoy hay que declararlo `json|nullable`.
-- sb-app-1/7: las fotos de borradores viven en `listings/`, prefijo público; moverlas a `listings-draft/`.
-
-- `sb upgrade` lee la versión instalada de `node_modules`, no de `package.json`: con `node_modules` por delante
-  (p. ej. al cambiar de rama sin `npm ci`) dice «Everything is already at x», sube `framework` en app.json y no
-  fija versiones ni corre codemods. Debería comparar contra los pines de `package.json` o negarse si no cuadran.
-- Codemod de storage: el aviso de archivo no reconocido debería dar archivo:línea de cada `servePublic` (SB·6).
 - sb-app-1/7, al subir a la versión con `purpose`: ponerlo en el enlace «mi-cuenta/acceso»
   (app/realestate/http/buyers.ts:146) y en las invitaciones (app/http/handlers/team/invitations.ts:76); los avisos de
   comments.ts y referrals.ts van sin él (P26-22-F2).

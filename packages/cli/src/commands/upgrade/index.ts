@@ -223,6 +223,14 @@ export function makeUpgradeCommand(deps: UpgradeDeps = {}): Command {
         ctx.out.info(t('cli.outdated.none_installed'));
         return 0;
       }
+      // The pins of package.json are the app's version, not what node_modules happens to hold (a branch switched
+      // without `npm ci`): when they disagree, «already at x» would bump app.json and skip the pins and codemods.
+      const unsynced = rows.filter((r) => r.installed !== null && parseVersion(r.range) !== null && r.installed !== r.range.replace(/^v/, ''));
+      if (unsynced.length > 0) {
+        ctx.out.error(t('cli.upgrade.not_synced', { list: unsynced.map((r) => `${r.name} (package.json ${r.range}, node_modules ${r.installed})`).join(', ') }));
+        setData(ctx, { unsynced: unsynced.map((r) => ({ name: r.name, pinned: r.range, installed: r.installed })) });
+        return 1;
+      }
       const failed = rows.filter((r) => r.error !== undefined);
       if (failed.length > 0) {
         ctx.out.error(t('cli.upgrade.registry_failed', { list: failed.map((r) => r.name).join(', ') }));

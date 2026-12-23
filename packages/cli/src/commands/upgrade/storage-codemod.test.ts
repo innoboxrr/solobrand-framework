@@ -40,7 +40,13 @@ describe('codemod 0.2.9: storage.public', () => {
     const { r, read, logs } = await upgrade({ 'app.json': OLD_APP, 'app/providers/StorageServiceProvider.ts': OLD_PROVIDER, 'app/http/media.ts': media });
     expect(r.changed).toEqual(['app/providers/StorageServiceProvider.ts']);
     expect(read('app.json')).toBe(OLD_APP);
-    expect(logs.some((l) => l.includes('app/http/media.ts') && l.includes('by hand') && l.includes('sb verify --strict'))).toBe(true);
+    expect(logs.some((l) => l.includes('app/http/media.ts:2') && l.includes('by hand') && l.includes('sb verify --strict'))).toBe(true);
+  });
+
+  it('says file:line of every servePublic it does not recognize (SB·6), CRLF included', async () => {
+    const media = "import { servePublic } from '@solobrand/storage';\r\n// servePublic is how files go out\r\nexport const a = (ctx: any) => servePublic(ctx.request, storageOf(ctx), 'a/x');\r\n\r\nexport const b = (ctx: any) =>\r\n  servePublic(ctx.request, storageOf(ctx), 'b/y');\r\n";
+    const { logs } = await upgrade({ 'app.json': OLD_APP, 'app/providers/StorageServiceProvider.ts': OLD_PROVIDER, 'app/http/media.ts': media });
+    expect(logs.some((l) => l.includes('servePublic is called at app/http/media.ts:3, app/http/media.ts:6,'))).toBe(true);
   });
 
   it('a provider of its own is left alone and told', async () => {
