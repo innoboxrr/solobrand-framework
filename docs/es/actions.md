@@ -199,6 +199,10 @@ configurar nada. En `chatgpt.com` sólo valen las dos rutas donde ChatGPT recibe
 de OpenAI, `/connector_platform_oauth_redirect` y `/connector/oauth/<id>`, sin consulta: ahí también hay páginas
 de las personas (chats compartidos, GPTs), y un código que llegara a una de ellas podría leerlo otro. Se compara
 el nombre exacto: `www.chatgpt.com`, `chat.openai.com` o `chatgpt.com:8443` no entran.
+**VS Code** se conecta por `localhost`, también sin configurar nada: el programa de escritorio recibe el permiso en la
+propia computadora de la persona. Además pide registrar sus páginas web (`vscode.dev`); la app las deja fuera y nunca
+les manda nada. Por eso VS Code abierto en el navegador o en una máquina remota (SSH, contenedores, Codespaces) no puede
+usar este camino: dale un token `sb_`.
 Para admitir otro cliente web, nombra su dominio exacto:
 
 ```ts

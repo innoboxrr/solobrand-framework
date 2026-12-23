@@ -25,6 +25,15 @@ export const DEFAULT_REDIRECT_HOSTS: readonly RedirectHost[] = Object.freeze([
   Object.freeze({ host: 'chatgpt.com', paths: Object.freeze([/^\/connector_platform_oauth_redirect$/, /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/]) }),
 ]);
 
+/**
+ * Redirects a known client registers TOGETHER with its loopback one, and that this server leaves out of the
+ * registration instead of refusing all of it (RFC 7591 §3.2.1 lets the server replace what was asked, and the answer
+ * lists what was registered). They are NOT trusted: no code is ever sent to them. VS Code sends its two web relays next
+ * to `http://127.0.0.1/` (microsoft/vscode, `fetchDynamicRegistration`) and then signs in through the loopback one.
+ * Exact strings; any other untrusted URI still refuses the whole registration.
+ */
+export const LEFT_OUT_REDIRECTS: readonly string[] = Object.freeze(['https://vscode.dev/redirect', 'https://insiders.vscode.dev/redirect']);
+
 export const MAX_REDIRECT_URI = 512;
 
 const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;

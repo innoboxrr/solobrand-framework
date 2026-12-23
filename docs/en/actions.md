@@ -198,6 +198,10 @@ to configure. On `chatgpt.com` only the two paths where ChatGPT receives the per
 documentation count, `/connector_platform_oauth_redirect` and `/connector/oauth/<id>`, with no query: people's
 own pages live there too (shared chats, GPTs), and a code that reached one could be read by someone else. The
 exact name is compared: `www.chatgpt.com`, `chat.openai.com` or `chatgpt.com:8443` do not get in.
+**VS Code** connects through `localhost`, with nothing to configure either: the desktop program receives the permission
+on the person's own computer. It also asks to register its web pages (`vscode.dev`); the app leaves them out and never
+sends anything there. So VS Code opened in the browser, or on a remote machine (SSH, containers, Codespaces), cannot use
+this path: give it an `sb_` token.
 To admit another web client, name its exact host:
 
 ```ts

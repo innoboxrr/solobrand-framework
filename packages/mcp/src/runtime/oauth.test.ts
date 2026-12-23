@@ -226,6 +226,37 @@ describe('attack: where the code goes', () => {
     for (const uris of [undefined, [], 'x', Array(6).fill(REDIRECT)]) expect((await send(w, '/auth/oauth/register', { redirect_uris: uris })).status).toBe(400);
   });
 
+  it('VS Code connects through the person’s own computer; its web relays are left out and never get a code', async () => {
+    const w = await door();
+    await w.user('ana@example.test', []);
+    // What VS Code sends (microsoft/vscode, src/vs/base/common/oauth.ts), word for word.
+    const relays = ['https://insiders.vscode.dev/redirect', 'https://vscode.dev/redirect'];
+    const asks = { client_name: 'Visual Studio Code', client_uri: 'https://code.visualstudio.com', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], redirect_uris: [...relays, 'http://127.0.0.1/', 'http://127.0.0.1:33418/'], scope: 'notes:read notes:write notes:delete', token_endpoint_auth_method: 'none', application_type: 'native' };
+    const res = await send(w, '/auth/oauth/register', asks);
+    expect([res.status, res.body['redirect_uris']]).toEqual([201, ['http://127.0.0.1/', 'http://127.0.0.1:33418/']]);
+    const client = String(res.body['client_id']);
+
+    // Its usual port, and the random one it falls back to: all the way to the tools.
+    for (const uri of ['http://127.0.0.1:33418/', 'http://127.0.0.1:51877/']) {
+      const { browser, shown } = await consent(w, 'ana@example.test', client, { redirect_uri: uri });
+      const back = await browser.submit(shown, 'allow');
+      expect(back.goTo?.origin).toBe(new URL(uri).origin);
+      const { status, body } = await exchange(w, client, back.goTo?.searchParams.get('code') ?? '', { redirect_uri: uri });
+      expect(status).toBe(200);
+      expect(await tools(w, String(body['access_token']))).not.toHaveLength(0);
+    }
+
+    // The relays were not registered: asking for them shows an error here and sends nobody there.
+    for (const uri of relays) {
+      const refused = await new Browser(w).open(await authorizeUrl(client, { redirect_uri: uri }));
+      expect([refused.status, refused.goTo ?? null]).toEqual([400, null]);
+    }
+    // Alone, or almost the same, they refuse the registration like any other site.
+    for (const uris of [relays, ['https://vscode.dev/redirect'], ...['https://vscode.dev/redirect?url=https://evil.test', 'https://vscode.dev/redirect/', 'https://vscode.dev/', 'https://vscode.dev.evil.test/redirect', 'https://VSCODE.dev/redirect', 'http://vscode.dev/redirect', 'https://evil.test/redirect'].map((uri) => [uri, 'http://127.0.0.1/'])]) {
+      expect([uris, (await send(w, '/auth/oauth/register', { ...asks, redirect_uris: uris })).status]).toEqual([uris, 400]);
+    }
+  });
+
   it('ChatGPT out of the box: exactly chatgpt.com and only its two connector callbacks; any other path, look-alikes, hosts and ports are refused', async () => {
     const w = await door();
     await w.user('ana@example.test', []);

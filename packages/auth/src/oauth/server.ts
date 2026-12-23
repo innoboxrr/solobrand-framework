@@ -18,7 +18,7 @@ import type { Clock } from '@solobrand/core';
 import type { Database } from '@solobrand/db';
 import { base64UrlEncode, randomToken, sha256Hex, timingSafeEqual } from '../crypto/index.js';
 import { parseToken } from '../tokens/format.js';
-import { checkRedirectHosts, DEFAULT_REDIRECT_HOSTS, parseRedirectUri, redirectMatches, type RedirectHost } from './redirects.js';
+import { checkRedirectHosts, DEFAULT_REDIRECT_HOSTS, LEFT_OUT_REDIRECTS, parseRedirectUri, redirectMatches, type RedirectHost } from './redirects.js';
 import { ensureOAuthTables, OAUTH_CLIENTS_TABLE, OAUTH_CODES_TABLE, OAUTH_GRANTS_TABLE, OAUTH_TOKENS_TABLE } from './schema.js';
 
 export const OAUTH_ACCESS_PREFIX = 'sboa_';
@@ -185,13 +185,16 @@ export class OAuthServer {
 
   /**
    * RFC 7591: a PUBLIC client (no secret, whatever it asked for). Every redirect URI must be one the
-   * app may send a code to; one bad URI refuses the whole registration.
+   * app may send a code to; one bad URI refuses the whole registration, except the exact ones of
+   * `LEFT_OUT_REDIRECTS`, which are not registered.
    */
   async register(metadata: unknown): Promise<OAuthResult<OAuthClient>> {
     if (!isObject(metadata)) return fail('invalid_client_metadata', 'The body must be a JSON object.');
-    const uris = metadata['redirect_uris'];
-    if (!Array.isArray(uris) || uris.length === 0 || uris.length > MAX_REDIRECT_URIS) return fail('invalid_redirect_uri', `redirect_uris must list 1 to ${MAX_REDIRECT_URIS} URIs.`);
-    for (const uri of uris) if (parseRedirectUri(uri, this.redirectHosts) === null) return fail('invalid_redirect_uri', 'A redirect URI must be http on localhost, 127.0.0.1 or [::1], or https on a host this app trusts.');
+    const asked: unknown = metadata['redirect_uris'];
+    if (!Array.isArray(asked) || asked.length === 0 || asked.length > MAX_REDIRECT_URIS) return fail('invalid_redirect_uri', `redirect_uris must list 1 to ${MAX_REDIRECT_URIS} URIs.`);
+    const trusted = (uri: unknown): boolean => parseRedirectUri(uri, this.redirectHosts) !== null;
+    const uris = asked.filter((uri: unknown) => trusted(uri) || !LEFT_OUT_REDIRECTS.includes(uri as string));
+    if (uris.length === 0 || !uris.every(trusted)) return fail('invalid_redirect_uri', 'A redirect URI must be http on localhost, 127.0.0.1 or [::1], or https on a host this app trusts.');
     const grants = metadata['grant_types'];
     if (grants !== undefined && (!Array.isArray(grants) || !grants.includes('authorization_code'))) return fail('invalid_client_metadata', 'grant_types must include authorization_code.');
     const responses = metadata['response_types'];
