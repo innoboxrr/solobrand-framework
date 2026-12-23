@@ -47,3 +47,5 @@ versión de destino) y de SB·6.
 - `parseLinkedServices` debería dejar pasar `ai_off`.
 - Acciones con cuerpo crudo (binario): hoy `PUT /api/legal/documents/:kind/pdf` va exenta.
 - Una invitación aceptada por una cuenta sin verificar queda bloqueada para la puerta A.
+- OAuth de la app con VS Code (0.2.18): probado con el escritorio 1.151.1 hasta leer las herramientas. Falta, con una sesión
+  de Copilot: su vía nueva («agent host») y correr una herramienta desde el chat.
