@@ -1,5 +1,18 @@
 # @solobrand/actions
 
+## 0.2.18
+
+### Patch Changes
+
+- Updated dependencies [dc21880]
+  - @solobrand/auth@0.2.18
+  - @solobrand/platform@0.2.18
+  - @solobrand/core@0.2.18
+  - @solobrand/db@0.2.18
+  - @solobrand/http@0.2.18
+  - @solobrand/storage@0.2.18
+  - @solobrand/validation@0.2.18
+
 ## 0.2.17
 
 ### Patch Changes

@@ -1,5 +1,22 @@
 # @solobrand/mcp
 
+## 0.2.18
+
+### Patch Changes
+
+- dc21880: OAuth of the app (door B): VS Code connects out of the box. It registers its two web relays (`https://vscode.dev/redirect` and
+  `https://insiders.vscode.dev/redirect`) together with `http://127.0.0.1/`, and the whole registration was refused. Now those
+  two exact URIs are left out and only the loopback ones are registered. They are still not trusted: no code is ever sent to
+  `vscode.dev`, and any other untrusted URI refuses the registration as before. Nothing to change in the app.
+- Updated dependencies [dc21880]
+  - @solobrand/auth@0.2.18
+  - @solobrand/actions@0.2.18
+  - @solobrand/platform@0.2.18
+  - @solobrand/generator@0.2.18
+  - @solobrand/core@0.2.18
+  - @solobrand/db@0.2.18
+  - @solobrand/http@0.2.18
+
 ## 0.2.17
 
 ### Patch Changes
