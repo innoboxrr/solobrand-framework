@@ -49,3 +49,16 @@ versión de destino) y de SB·6.
 - Una invitación aceptada por una cuenta sin verificar queda bloqueada para la puerta A.
 - OAuth de la app con VS Code (0.2.18): probado con el escritorio 1.151.1 hasta leer las herramientas. Falta, con una sesión
   de Copilot: su vía nueva («agent host») y correr una herramienta desde el chat.
+
+## Relevo: 0.2.18 lista, sin publicar (2026-12-23)
+
+- **Qué es:** VS Code de escritorio se conecta al OAuth de la app. Nada más.
+- **Commit exacto que va a main:** `75e23824cdba57fa7d674db6977c874cab5a0681` (rama `claude/p26-22-f2-vscode`). Tiene el sí
+  de SB·6 a ese SHA y la CI en verde. No es la punta de esta rama de relevo, que sólo añade esta nota.
+- **Qué falta:** el permiso del dueño. El control automático de la sesión 7.32 negó el empuje a main; no se rodeó.
+- **Pasos, cuando lo dé:**
+  1. Comprobar que main sigue en `35cf7013`; si se movió, integrar, CI y otra vez el sí de SB·6.
+  2. `git push origin 75e23824cdba57fa7d674db6977c874cab5a0681:refs/heads/main` (avance directo, nunca `--force`).
+  3. Actions → release → Run workflow en main, escribiendo `publish`. Comprobar `npm view @solobrand/auth version` = 0.2.18.
+  4. Banco 0.2.18 (7.22, o quien lo haga; sí de SB·6 y a 7.z).
+  5. Con el banco en producción, subir sb-app-1 y sb-app-7. sb-app-9, sólo cuando lo acuerde A.z de P24.
