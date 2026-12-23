@@ -1,5 +1,18 @@
 # @solobrand/actions
 
+## 0.2.17
+
+### Patch Changes
+
+- b006aad: An output field declared `json` takes any JSON value, `[]` and `{}` included: before, it was checked as `required` and an empty list or object made the action answer `output_invalid`. Missing still fails unless `sometimes`, and `null` only passes with `nullable`. Nothing to change in the app; a `json|nullable` written to work around it keeps working.
+  - @solobrand/auth@0.2.17
+  - @solobrand/core@0.2.17
+  - @solobrand/db@0.2.17
+  - @solobrand/http@0.2.17
+  - @solobrand/platform@0.2.17
+  - @solobrand/storage@0.2.17
+  - @solobrand/validation@0.2.17
+
 ## 0.2.16
 
 ### Patch Changes
