@@ -21,7 +21,7 @@ import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
 import { guardedRouter } from './guarded-routes.js';
 import { createSecretBox, isStrongAppKey } from './secrets.js';
-import { pluginsToken } from './provider-token.js';
+import { pluginsLackingToken, pluginsToken } from './provider-token.js';
 
 export { pluginsToken };
 
@@ -117,6 +117,7 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
       // Plugin id → the middleware its routes name and this app does not have (P24-325). The kernel tells
       // it while it is built, before it serves anything: that plugin does not start, the app does.
       const lacking = new Map<string, readonly string[]>();
+      app.instance(pluginsLackingToken, lacking);
       app.i18n.add('en', pluginsMessages.en);
       app.i18n.add('es', pluginsMessages.es);
       // Every plugin's and theme's texts, as defaults: a text the app already has (its own

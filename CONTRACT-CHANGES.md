@@ -14,8 +14,11 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
 - **Por qué**: seis plugins de sb-app-9 (Carrito, Pedidos, Avisos, Preguntas, Tarjetas de regalo, Búsqueda con IA) nombran
   `cart` o `public-form`, que sólo tiene su kernel. En una app sin ellos el kernel no arrancaba y toda petición respondía 500.
 - **Compatibilidad**: aditivo. Un framework ≤ 0.2.17 rechaza un manifiesto con `limits`: `framework` no puede admitirlo.
+- **Cron**: si algún plugin nombra middleware de la app, la composición trae `kernel` (`CompositionInput.kernel?`) y
+  `runPluginTasks` lo construye (`readyKernel` de http) antes de correr tareas: las de un plugin que no arranca no corren, y
+  si el kernel no se puede construir no corre ninguna. `src/worker.ts` no cambia. Basta `sb generate`.
 - **Límites**: el verificador lee texto y, en la duda, da por presente el middleware de la app (queda la guarda en
-  ejecución). El cron no construye el kernel: las tareas de un plugin que no arranca siguen corriendo si está encendido.
+  ejecución).
 - **Quién lo necesita**: todo plugin de sb-app-9 que se publique al catálogo.
 
 ## auth: `chatgpt.com` entre los hosts de confianza del OAuth de la app (0.2.16, P26-22, pedido de la padre vía 7.32)

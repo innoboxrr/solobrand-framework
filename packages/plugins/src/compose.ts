@@ -7,7 +7,7 @@
 import { defineAction, type ActionHandler, type RegisteredAction } from '@solobrand/actions';
 import { AppError, type Application, type Listener } from '@solobrand/core';
 import type { Migration } from '@solobrand/db';
-import type { HttpContext, Router } from '@solobrand/http';
+import type { HttpContext, Kernel, Router } from '@solobrand/http';
 import { parsePluginManifest, parseThemeManifest, pluginModule, pluginTablePrefix, type ManifestIssue, type PluginManifest, type ThemeManifest } from './manifest.js';
 import type { Provision } from './contracts.js';
 import { checkScheduled, type PluginTask } from './scheduled.js';
@@ -107,9 +107,15 @@ export interface CompositionInput {
   readonly context: ResolveContext;
   readonly plugins: readonly PluginInput[];
   readonly themes?: readonly ThemeInput[];
+  /**
+   * The app's kernel (`app/kernel.ts`), when some plugin's routes name middleware only the app can have
+   * (P24-325): the cron builds it before that plugin's tasks, to know whether the app still has it.
+   */
+  readonly kernel?: (env: Readonly<Record<string, unknown>>) => Promise<Kernel>;
 }
 
 export interface PluginSet {
+  readonly kernel?: CompositionInput['kernel'];
   readonly context: ResolveContext;
   /** In dependency order. */
   readonly plugins: readonly PluginManifest[];
@@ -214,6 +220,7 @@ export function definePlugins(input: CompositionInput): PluginSet {
   const actions = composeActions(resolution.order.map((id) => byId.get(id)).filter((p): p is { manifest: PluginManifest; input: PluginInput } => p !== undefined), issues);
   if (issues.length > 0) fail(issues);
   return {
+    ...(input.kernel === undefined ? {} : { kernel: input.kernel }),
     context: input.context,
     plugins: resolution.order.map((id) => byId.get(id)?.manifest).filter((m): m is PluginManifest => m !== undefined),
     themes,

@@ -355,8 +355,8 @@ Lo demás que nombren sus rutas tiene que traerlo el framework (`auth`, `auth:�
 y `buyer` en una app con compradores) o la app. Si no, `sb generate` y `sb verify --plugins` fallan y dicen cuál falta y
 dónde. Si aun así llega a una app que no lo tiene, **ese plugin no arranca y la app sigue**: sus rutas dan 404; sus acciones,
 oyentes y contratos quedan apagados, igual que los plugins que lo requieren; activarlo responde 409, y el registro dice
-`plugins.not_started` con lo que falta. `GET /api/plugins` lo trae en `missingMiddleware`. El cron no lo nota: sus tareas
-programadas siguen corriendo mientras esté encendido.
+`plugins.not_started` con lo que falta. `GET /api/plugins` lo trae en `missingMiddleware`. Sus tareas programadas
+tampoco corren.
 
 ## Servicios de SoloBrand en un plugin
 
