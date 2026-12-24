@@ -71,6 +71,18 @@ describe('plugin.json actions_exempt', () => {
     expect(routesOf((r) => registerPluginRoutes(more, r)).map((r) => pluginExempts(more, r))).toEqual([false]);
   });
 
+  it('its own declared limit may be on it; any other middleware beside it takes the exemption away', () => {
+    const limits = { hooks: [{ max: 60, perSeconds: 60 }] };
+    const exempt = (...names: string[]) => {
+      const s = set((r) => void r.post('/api/public/payments/webhook/:gateway', () => respond({})).middleware(...names), { limits });
+      const router = createRouter();
+      registerPluginRoutes(s, router);
+      return router.routes().map((r) => pluginExempts(s, r));
+    };
+    expect(exempt('limit:hooks')).toEqual([true]);
+    for (const names of [['limit:hooks', 'auth'], ['auth', 'limit:hooks'], ['limit:other'], ['limit:s.commerce.payments/hooks'], ['hooks'], ['scope:x'], ['plugin:s.commerce.payments'], ['buyer'], ['plugin-limit:s.commerce.other/hooks'], ['plugin-limit:s.commerce.paymentz/hooks']]) expect(exempt(...names), names.join()).toEqual([false]);
+  });
+
   it('off, the exempt webhook is a 404; on, it answers without a session', async () => {
     const s = set(webhook);
     const database: ServiceProvider = { name: 'test.database', register: (app) => void app.singleton(dbTokens.database, () => createDatabase(app.env['DB'] as D1Database)) };

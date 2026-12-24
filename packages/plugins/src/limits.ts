@@ -65,6 +65,35 @@ export function limitedRouter(router: Router, id: string): Router {
   };
 }
 
+/**
+ * The middleware and limiters that `register` puts on its routes and only an app can have: what is neither
+ * the framework's nor a plugin's own limit. For the cron of a composition that carries no kernel to ask.
+ */
+export function appMiddlewareOf(register: (router: Router) => void): string[] {
+  const names = new Set<string>();
+  const middleware = (list: readonly string[]): void => {
+    for (const n of list) if (!FRAMEWORK_NAMES.has(n) && ![...FRAMEWORK_PREFIXES, `${PLUGIN_LIMIT_FACTORY}:`].some((p) => n.startsWith(p))) names.add(n);
+  };
+  const def: RouteDefinition = {
+    name: () => def,
+    middleware: (...list) => (middleware(list), def),
+    throttle: (limiter) => (names.add(limiter), def),
+    bodyLimit: () => def,
+  };
+  const recorder: Router = {
+    get: () => def,
+    post: () => def,
+    put: () => def,
+    patch: () => def,
+    delete: () => def,
+    group: (options, routes) => (middleware(options.middleware ?? []), routes(recorder)),
+    resource: () => undefined,
+    url: () => '',
+  };
+  register(recorder);
+  return [...names];
+}
+
 /** The limiter's counters in the app's database; the table is made the first time it is missing. */
 function countersIn(database: () => Database): RateLimitStore {
   const statement = (sql: string, params: readonly unknown[]): D1StatementLike => ({
