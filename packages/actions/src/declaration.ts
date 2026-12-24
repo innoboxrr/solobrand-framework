@@ -24,6 +24,16 @@ export const ACTION_RISKS: readonly ActionRisk[] = ['safe', 'review', 'confirm']
 export const ACTION_AUTONOMIES: readonly ActionAutonomy[] = ['manual', 'assisted', 'auto'];
 export const ACTION_CREDITS: readonly ActionCredits[] = ['none', 'metered', 'fixed'];
 export const ACTION_KINDS: readonly ActionKind[] = ['read', 'change'];
+/** The most every public action of an app spends together in a UTC day (P24-331). Nothing raises it: not a plugin, not the owner. */
+export const PUBLIC_DAILY_MAX = 300;
+/** The most one run of a public action may hold. */
+export const PUBLIC_PER_RUN_MAX = 5;
+/** The services a visitor may reach: each takes the text as data to look with, never as a conversation with the model. */
+export const PUBLIC_CREDIT_SERVICES: readonly string[] = ['ai.search', 'ai.recommend'];
+/** Its route's body cap, in bytes. */
+export const PUBLIC_BODY_MAX = 16 * 1024;
+const PUBLIC_TEXT_MAX = 500;
+const PUBLIC_FIELDS_MAX = 8;
 export const UNDONE_NOTHING = 'nothing';
 export const UNDONE_IRREVERSIBLE = 'irreversible';
 
@@ -79,9 +89,10 @@ export function declare(id: string, spec: ActionSpec, plugin: string | null = nu
     status: spec.status ?? 200,
     middleware: spec.middleware ?? [],
     // A binary action's route takes exactly its file's cap.
-    body_limit: spec.body_limit ?? spec.binary?.max_bytes ?? null,
+    body_limit: spec.body_limit ?? spec.binary?.max_bytes ?? (spec.public_credits === undefined ? null : PUBLIC_BODY_MAX),
     cookies: spec.cookies ?? [],
     binary: spec.binary ?? null,
+    public_credits: spec.public_credits ?? null,
     plugin,
   });
 }
@@ -155,6 +166,50 @@ function binaryProblems(spec: Readonly<Record<string, unknown>>, at: (k: string)
       if (typeof field === 'string' && field.split('|').some((m) => m.trim() === 'secret')) issues.push(issue(at(`input.${name}`), 'actions.spec.binary_secret', { field: name }));
     }
   }
+}
+
+const PUBLIC_INPUT_TYPES = new Set(['string', 'text', 'enum', 'integer', 'int', 'boolean', 'bool', 'money', 'date', 'id']);
+/** Nothing about a person fits in these: no e-mail, no phone, no free `json`. */
+const PUBLIC_OUTPUT_TYPES = new Set([...PUBLIC_INPUT_TYPES, 'url', 'datetime']);
+
+/** `public_credits` (P24-331, SB·6): a visitor's read on the screen, with a limit of its own, short text in and nothing about people out. */
+function publicCreditProblems(spec: Readonly<Record<string, unknown>>, at: (k: string) => string, issues: Issue[]): void {
+  const credits = spec['public_credits'];
+  if (credits === undefined) return;
+  const whole = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= max;
+  const say = (k: string, key: string, params: Readonly<Record<string, string | number>> = {}): void => void issues.push(issue(at(k), `actions.spec.public_${key}`, params));
+  if (!isRecord(credits) || Object.keys(credits).some((k) => k !== 'daily' && k !== 'per_run') || !whole(credits['daily'], PUBLIC_DAILY_MAX) || !whole(credits['per_run'], PUBLIC_PER_RUN_MAX) || credits['per_run'] > credits['daily']) {
+    say('public_credits', 'credits', { daily: PUBLIC_DAILY_MAX, per_run: PUBLIC_PER_RUN_MAX });
+  }
+  const who = spec['who'];
+  if (!isRecord(who) || who['public'] !== true || Object.keys(who).length !== 1) say('who', 'who');
+  if (spec['kind'] !== 'read' || spec['risk'] !== 'safe' || spec['undone_by'] !== UNDONE_NOTHING) say('kind', 'read');
+  for (const k of ['record', 'events', 'cookies', 'binary', 'money']) if (spec[k] !== undefined && spec[k] !== false) say(k, 'plain', { key: k });
+  const surfaces = spec['surfaces'];
+  if (!(Array.isArray(surfaces) && surfaces.length === 1 && surfaces[0] === 'ui')) say('surfaces', 'ui');
+  const route = spec['route'];
+  if (!(typeof route === 'string' && route.startsWith('POST /api/public/'))) say('route', 'route');
+  const services = spec['services'];
+  if (!Array.isArray(services) || services.length === 0 || services.some((s) => !PUBLIC_CREDIT_SERVICES.includes(s as string))) say('services', 'services', { allowed: PUBLIC_CREDIT_SERVICES.join(', ') });
+  const middleware = spec['middleware'];
+  if (!(Array.isArray(middleware) && middleware.some((m) => typeof m === 'string' && m.startsWith('limit:')))) say('middleware', 'limit');
+  const body = spec['body_limit'];
+  if (typeof body === 'number' && body > PUBLIC_BODY_MAX) say('body_limit', 'body', { max: PUBLIC_BODY_MAX });
+
+  const tokensOf = (field: unknown): string[] => (typeof field === 'string' ? field.split('|').map((m) => m.trim()) : ['']);
+  const typeOf = (field: unknown): string => (tokensOf(field)[0] ?? '').split(':')[0] ?? '';
+  const input = isRecord(spec['input']) ? Object.entries(spec['input']) : [];
+  if (input.length > PUBLIC_FIELDS_MAX) say('input', 'input_fields', { max: PUBLIC_FIELDS_MAX });
+  for (const [name, field] of input) {
+    const tokens = tokensOf(field);
+    const type = typeOf(field);
+    const max = Number(tokens.find((m) => m.startsWith('max:'))?.slice(4));
+    const short = (type !== 'string' && type !== 'text') || (max >= 1 && max <= PUBLIC_TEXT_MAX);
+    if (!PUBLIC_INPUT_TYPES.has(type) || tokens.includes('secret') || !short) say(`input.${name}`, 'input', { field: name, max: PUBLIC_TEXT_MAX, allowed: [...PUBLIC_INPUT_TYPES].join(', ') });
+  }
+  const output = isRecord(spec['output']) ? Object.entries(spec['output']) : [];
+  if (output.length === 0) say('output', 'output_missing');
+  for (const [name, field] of output) if (!PUBLIC_OUTPUT_TYPES.has(typeOf(field)) || tokensOf(field).includes('secret')) say(`output.${name}`, 'output', { field: name, allowed: [...PUBLIC_OUTPUT_TYPES].join(', ') });
 }
 
 /**
@@ -239,9 +294,10 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
 
   cookieProblems(spec['cookies'], at, issues);
   binaryProblems(spec, at, issues);
+  publicCreditProblems(spec, at, issues);
 
   for (const k of Object.keys(spec)) {
-    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware', 'body_limit', 'cookies', 'binary'].includes(k)) {
+    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware', 'body_limit', 'cookies', 'binary', 'public_credits'].includes(k)) {
       issues.push(issue(at(k), 'actions.spec.unknown_key', { key: k }));
     }
   }

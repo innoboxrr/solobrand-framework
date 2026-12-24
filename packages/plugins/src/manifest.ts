@@ -7,6 +7,7 @@ import { declarationProblems, ACTION_ID, UNDONE_IRREVERSIBLE, UNDONE_NOTHING, ty
 import { z } from 'zod';
 import { pluginLimitProblems, type PluginLimit } from './limits.js';
 import { pluginExemptionProblems } from './exemptions.js';
+import { publicCreditProblems } from './public-credits.js';
 import { isHostPart } from './host.js';
 import { isRange, isVersion, satisfies } from './semver.js';
 
@@ -231,7 +232,7 @@ const under = (path: string, prefix: string): boolean => path === prefix || path
  * it declares, services it declares, an event it emits, an undo among its own actions, and a route
  * that the provider can actually serve to the `who` it declares.
  */
-export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions' | 'services' | 'events'> & { readonly framework?: string; readonly actions: Readonly<Record<string, unknown>> }): ManifestIssue[] {
+export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions' | 'services' | 'events'> & { readonly framework?: string; readonly limits?: PluginManifest['limits']; readonly actions: Readonly<Record<string, unknown>> }): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
   // Actions exist since 0.2: a plugin that declares them cannot also promise to run on 0.1.
   if (m.framework !== undefined && Object.keys(m.actions).length > 0 && satisfies('0.1.71', m.framework)) issues.push({ path: 'framework', key: 'plugins.manifest.actions_framework', params: { id: m.id, range: m.framework } });
@@ -253,8 +254,9 @@ export function pluginActionProblems(m: Pick<PluginManifest, 'id' | 'permissions
       if (!m.services.includes(service)) issues.push({ path: at('services'), key: 'plugins.manifest.action_service', params: { action, service } });
     }
     if (spec.events !== undefined && !m.events.emits.includes(spec.events)) issues.push({ path: at('events'), key: 'plugins.manifest.action_event', params: { action, event: spec.events } });
-    // A guest never spends credits (the runner refuses it): a public action that costs serves nobody.
-    if (spec.who.public === true && (spec.credits ?? 'none') !== 'none') issues.push({ path: at('credits'), key: 'plugins.manifest.action_public_credits', params: { action } });
+    // A guest spends credits only through the declared exception (the runner refuses any other).
+    if (spec.public_credits !== undefined) issues.push(...publicCreditProblems(m, action, spec));
+    else if (spec.who.public === true && (spec.credits ?? 'none') !== 'none') issues.push({ path: at('credits'), key: 'plugins.manifest.action_public_credits', params: { action } });
     const undone = spec.undone_by;
     if (undone !== UNDONE_NOTHING && undone !== UNDONE_IRREVERSIBLE && ACTION_ID.test(undone) && m.actions[undone] === undefined) {
       issues.push({ path: at('undone_by'), key: 'plugins.manifest.action_undone', params: { action, undone } });

@@ -126,7 +126,8 @@ redacted. The daily cron prunes it after 90 days (`pruneActions`).
 An action that calls SoloBrand services spends the credits of the workspace that owns the app. What
 **end users** spend (MCP, assistant, flows, and buyers on any surface) needs a cap per user and per
 day. **Without a cap, the action does not switch on**: it answers `credit_cap_missing` and is not
-listed. Past the cap it answers `credit_cap_reached`. Guests never spend. The owner sets the cap from
+listed. Past the cap it answers `credit_cap_reached`. Guests do not spend, except through a plugin's public action that declares it
+with its cap ([`public_credits`](plugins.md#a-public-action-that-spends-credits-public_credits)). The owner sets the cap from
 SoloBrand's console.
 
 ## The app's doors: SoloBrand and its own MCP

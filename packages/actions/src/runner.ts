@@ -48,6 +48,9 @@ function withoutFiles(input: Readonly<Record<string, string>>): Record<string, s
   return Object.fromEntries(Object.entries(input).filter(([k]) => !files.includes(k)));
 }
 
+/** Whitespace of any kind is a space; control, zero-width and bidi characters are dropped (an emoji keeps its joiner). */
+const plainText = (text: string): string => text.replace(/\s+/g, ' ').replace(/(?!\u200D)[\p{Cc}\p{Cf}]/gu, '').trim();
+
 export const ACTION_STATUS: Readonly<Record<ActionErrorCode, number>> = {
   unknown_action: 404,
   surface_off: 403,
@@ -81,7 +84,7 @@ const CAPPED_SURFACES = new Set(['mcp', 'assistant', 'flow', 'solobrand']);
  * (SB·6b: a buyer pressing a button in the app spends the owner's credits just the same). Only the
  * app's own team on its screen spends uncapped.
  */
-const capped = (surface: string, principal: ActionPrincipal): boolean => CAPPED_SURFACES.has(surface) || principal.kind !== 'user';
+const capped = (decl: ActionDeclaration, surface: string, principal: ActionPrincipal): boolean => decl.credits !== 'none' && decl.public_credits === null && (CAPPED_SURFACES.has(surface) || principal.kind !== 'user');
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
 const RECORD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DEFAULT_CONFIRMATION_TTL = 600;
@@ -187,6 +190,8 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
   function surfaceOpen(decl: ActionDeclaration, opts: Pick<RunOptions<C>, 'surface' | 'principal'>): boolean {
     if (!decl.surfaces.includes(opts.surface)) return false;
+    // A guest's spending is the screen's alone, whatever a hand-made declaration lists.
+    if (decl.public_credits !== null && opts.surface !== 'ui') return false;
     // Only a call SoloBrand signed is the `solobrand` surface, and such a call is nothing else.
     if ((opts.surface === 'solobrand') !== (opts.principal.via.kind === 'solobrand')) return false;
     // The app's MCP is reached with a key, never with a session cookie.
@@ -219,7 +224,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         let active = on.get(decl.plugin);
         if (active === undefined) on.set(decl.plugin, (active = await exists(decl, opts.context)));
         if (!active) continue;
-        if (decl.credits !== 'none' && capped(opts.surface, opts.principal) && (opts.principal.kind === 'guest' || !(options.credits && (await options.credits.configured(decl))))) continue;
+        if (capped(decl, opts.surface, opts.principal) && (opts.principal.kind === 'guest' || !(options.credits && (await options.credits.configured(decl))))) continue;
         out.push(decl);
       }
       return out;
@@ -248,8 +253,13 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         },
       };
       const handler = registered.handler;
+      const publicGate = decl.public_credits === null ? null : options.publicCredits;
+      if (publicGate === undefined) return fail(locale, 'credit_cap_missing');
+      publicGate?.seal(call);
       const who = principalKey(opts.principal);
-      const source: ActionInput = typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput) ? (rawInput as ActionInput) : {};
+      const given: ActionInput = typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput) ? (rawInput as ActionInput) : {};
+      // A visitor's text that reaches a model is plain text: no control, invisible or direction-changing characters.
+      const source: ActionInput = publicGate === null ? given : withEntries({}, Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' ? plainText(v) : v])));
       const secrets = secretFieldsOf(decl);
       // Screen reads leave no row (they would be every page load); everything else does.
       const audited = !(opts.surface === 'ui' && decl.kind === 'read');
@@ -380,7 +390,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
 
         // Credits: what end users spend is the app owner's, never without a daily cap, and the
         // hold is taken atomically before running (given back if the run does not succeed).
-        if (decl.credits !== 'none' && capped(opts.surface, opts.principal)) {
+        if (capped(decl, opts.surface, opts.principal)) {
           // Guests share one principal: one of them would spend everyone's cap. They do not spend.
           if (opts.principal.kind === 'guest') return await settle(await finish(fail(locale, 'forbidden'), { input }));
           if (!options.credits) return await settle(await finish(fail(locale, 'credit_cap_missing'), { input }));
@@ -393,7 +403,9 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         const previous = handler.previous ? await handler.previous(call, input, record) : undefined;
         let data: unknown;
         try {
-          data = await handler.handle(call, input, record);
+          const { paid } = handler;
+          const withPaid = publicGate === null ? call : { ...call, paid: await publicGate.answer(call, input, async () => paid?.call(handler, call, input)) };
+          data = await handler.handle(withPaid, input, record);
         } catch (error) {
           return await settle(await finish(thrown(locale, error, decl.id), { input, previous }));
         }

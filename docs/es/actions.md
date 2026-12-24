@@ -127,7 +127,8 @@ Una acción que llama servicios de SoloBrand gasta créditos del workspace dueñ
 gastan **los usuarios finales** (MCP, asistente, flujos, y los compradores en cualquier superficie)
 necesita un tope por usuario y por día. **Sin tope, la acción no se enciende**: responde
 `credit_cap_missing` y no aparece en la lista. Pasado el tope responde `credit_cap_reached`. Los
-invitados nunca gastan. El dueño fija el tope desde la consola de SoloBrand.
+invitados no gastan, salvo en la acción pública de un plugin que lo declara con su tope
+([`public_credits`](plugins.md#una-acción-pública-que-gasta-créditos-public_credits)). El dueño fija el tope desde la consola de SoloBrand.
 
 ## Las puertas de la app: SoloBrand y su propio MCP
 

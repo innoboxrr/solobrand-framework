@@ -11,6 +11,7 @@
 import { dbTokens, type Database } from '@solobrand/db';
 import type { ActionAuditEntry, ActionResult, AuditSink, ConfirmationBinding, ConfirmationStore, IdempotencyStore } from './contracts.js';
 import { pruneCreditSpend } from './credits.js';
+import { prunePublicCredits } from './public-credits.js';
 import { sha256Hex } from './redact.js';
 
 export const ACTION_INVOCATIONS_TABLE = 'sb_action_invocations';
@@ -201,6 +202,8 @@ export interface PruneActionsResult {
   readonly confirmations: number;
   readonly idempotency: number;
   readonly creditSpend: number;
+  /** Expired answers and old days of the public actions that spend credits. */
+  readonly publicCredits: number;
 }
 
 /** The daily purge: audit and credit spend older than `keepDays` (90), spent or expired confirmations, stale keys. */
@@ -216,7 +219,8 @@ export async function pruneActionTables(db: Database, options: { readonly now: D
     now - IDEMPOTENCY_PENDING_SECONDS * 1000,
   ]);
   const creditSpend = await pruneCreditSpend(db, { now: options.now, keepDays });
-  return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes, creditSpend };
+  const publicCredits = await prunePublicCredits(db, { now: options.now, keepDays });
+  return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes, creditSpend, publicCredits };
 }
 
 /** The daily purge of an app (its cron): boots it, then prunes the action tables with its clock. */

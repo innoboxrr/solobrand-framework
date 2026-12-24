@@ -5,14 +5,14 @@
  *  - mounts every plugin's routes behind its own `plugin:<id>` (a plugin cannot forget it);
  *  - subscribes every plugin's listeners, each one gated by the plugin being active;
  *  - `GET <prefix>/active` (public: which plugins are on, nothing else);
- *  - the administration routes (list, activate, deactivate, settings) ONLY when the app
+ *  - the administration routes (list, activate, deactivate, settings, public credits) ONLY when the app
  *    passes `authorize`: closed unless the app says who may configure.
  */
 import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
 import { kernelRegistry, respond, type HttpContext, type Middleware, type Router } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
-import { actionActiveToken } from '@solobrand/actions';
+import { actionActiveToken, publicCredits, setPublicCredits } from '@solobrand/actions';
 import { pluginActionActive, pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
 import type { AppPluginEntry, PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
@@ -212,6 +212,21 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
               const registry = await guard(ctx);
               return respond(await registry.configure(ctx.params['id'] ?? '', await ctx.body()));
             }).name('plugins.settings.update');
+            // The owner's switch of its public actions that spend credits (P24-331): what each may spend, then on or off.
+            const spending = (id: string) => set.actions.map((x) => x.declaration).filter((d) => d.plugin === id && d.public_credits !== null);
+            const answer = async (ctx: HttpContext): Promise<Response> => respond(await publicCredits(ctx.container.make(dbTokens.database), spending(ctx.params['id'] ?? ''), ctx.app.clock.now()));
+            a.get('/:id/public-credits', async (ctx) => {
+              await guard(ctx);
+              return answer(ctx);
+            }).name('plugins.public_credits.show');
+            a.put('/:id/public-credits/:action', async (ctx) => {
+              await guard(ctx);
+              const declaration = spending(ctx.params['id'] ?? '').find((d) => d.id === ctx.params['action']);
+              if (declaration === undefined) throw new AppError('not_found');
+              const body = await ctx.body();
+              await setPublicCredits(ctx.container.make(dbTokens.database), declaration, { active: body['active'] === true, daily: body['daily'] }, ctx.app.clock.now());
+              return answer(ctx);
+            }).name('plugins.public_credits.update');
           });
         }),
       );

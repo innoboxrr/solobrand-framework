@@ -27,6 +27,7 @@
  * app.json), and advisory in the app's own code otherwise. It reads TypeScript with `typescript`
  * (the app's, or the verifier's); without it, one advisory `semantic_unchecked`.
  */
+import type { ActionSpec } from '@solobrand/actions';
 import { parsePluginManifest } from '@solobrand/plugins';
 import type ts from 'typescript';
 import type { AppSpec, FileSystem, GeneratedFile, Manifest } from '../contracts.js';
@@ -269,6 +270,27 @@ async function pluginExemptions(fs: FileSystem, root: string): Promise<Map<strin
     const parsed = parsePluginManifest(json);
     const folder = path.split('/')[1] ?? '';
     if (parsed.ok && parsed.manifest.id === folder && parsed.manifest.actions_exempt !== undefined) out.set(folder, { reasons: new Map(Object.entries(parsed.manifest.actions_exempt)), limits: new Set(Object.keys(parsed.manifest.limits ?? {}).map((n) => `limit:${n}`)), seen: new Map() });
+  }
+  return out;
+}
+
+/** The plugins' actions with `public_credits`, and the migrations that keep one on where it already was. */
+async function publicCreditActions(fs: FileSystem, root: string): Promise<{ readonly id: string; readonly actions: readonly (readonly [string, ActionSpec])[]; readonly continues: readonly string[] }[]> {
+  const out = [];
+  const files = await listFiles(fs, root, 'plugins');
+  for (const path of files.filter((p) => /^plugins\/[^/]+\/plugin\.json$/.test(p))) {
+    const id = path.split('/')[1] ?? '';
+    let json: unknown;
+    try {
+      json = JSON.parse((await fs.read(joinPath(root, path))) ?? 'null');
+    } catch {
+      continue;
+    }
+    const parsed = parsePluginManifest(json); // one that does not parse fails before this
+    const actions = Object.entries(parsed.ok ? (parsed.manifest.actions ?? {}) : {}).filter(([, spec]) => spec.public_credits !== undefined);
+    const continues: string[] = [];
+    for (const file of files.filter((p) => p.startsWith(`plugins/${id}/`) && CODE.test(p) && !TEST.test(p))) if ((await fs.read(joinPath(root, file)))?.includes('continuePublicCredits')) continues.push(file);
+    if (actions.length > 0 || continues.length > 0) out.push({ id, actions, continues });
   }
   return out;
 }
@@ -1129,6 +1151,15 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       else out.push(finding('write_route_not_action', path, `generator.finding.${wrong ?? 'plugin_exempt_stale'}`, { id, route }));
     }
   }
+  // A visitor may spend the owner's credits through these (P24-331): always listed, with how much.
+  for (const { id, actions, continues } of await publicCreditActions(fs, root)) {
+    const path = `plugins/${id}/plugin.json`;
+    for (const [action, spec] of actions) {
+      const { daily, per_run } = spec.public_credits ?? { daily: 0, per_run: 0 };
+      out.push({ ...finding('write_route_not_action', path, 'generator.finding.plugin_public_credits', { id, action, route: spec.route ?? '', services: (spec.services ?? []).join(', '), daily, per_run }), advisory: true });
+    }
+    for (const file of continues) out.push({ ...finding('write_route_not_action', file, 'generator.finding.plugin_public_credits_continues', { id }), advisory: true });
+  }
   // An exemption for a route that is gone, or that is an action, would exempt in silence a new route
   // of that name (0.2.8, SB·6): refused.
   if (strictAll) {
@@ -1167,7 +1198,7 @@ export async function actionsBaselineFor(fs: FileSystem, root: string, spec: App
     if (f.kind !== 'write_route_not_action') continue;
     if (f.messageKey === 'generator.finding.write_route_not_action' && typeof f.params?.['route'] === 'string' && / \//.test(f.params['route'])) routes.add(f.params['route']);
     // The kernel's and the worker's shapes are no route: verify --strict holds them (`sb upgrade` 0.2.7 moves the kernel).
-    else if (!['generator.finding.baseline_stale', 'generator.finding.plugin_exempt', 'generator.finding.routes_not_mounted', 'generator.finding.worker_not_delegating'].includes(f.messageKey)) dynamic.push(f);
+    else if (!['generator.finding.baseline_stale', 'generator.finding.plugin_exempt', 'generator.finding.plugin_public_credits', 'generator.finding.plugin_public_credits_continues', 'generator.finding.routes_not_mounted', 'generator.finding.worker_not_delegating'].includes(f.messageKey)) dynamic.push(f);
   }
   return { routes: [...routes].sort(), dynamic };
 }
