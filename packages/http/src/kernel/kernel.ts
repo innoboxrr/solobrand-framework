@@ -143,6 +143,20 @@ export function privateWhenSignedIn(res: Response, ctx: { readonly user: unknown
   }
 }
 
+/** Kernel → boots it and builds its routes; its app. */
+const readied = new WeakMap<Kernel, () => Promise<Application>>();
+
+/**
+ * A kernel's app, booted and with its routes built, without serving a request: what a cron asks to know
+ * what the routes found out (P24-325: a plugin that lacks middleware). Rejects when the kernel would
+ * answer every request with a 500.
+ */
+export async function readyKernel(kernel: Kernel): Promise<Application> {
+  const ready = readied.get(kernel);
+  if (ready === undefined) throw new AppError('internal', 'errors.kernel_registry_foreign');
+  return ready();
+}
+
 export function createKernel(options: KernelOptions): Kernel {
   const app: Application = options.app;
   registerHttpMessages(app);
@@ -218,7 +232,7 @@ export function createKernel(options: KernelOptions): Kernel {
     return envelopeResponse(405, { data: null, message: t.t('errors.method_not_allowed') }, { allow: found.allowed.join(', ') });
   };
 
-  return {
+  const kernel: Kernel = {
     async fetch(request: Request, _env: Readonly<Record<string, unknown>>, execution: ExecutionContext): Promise<Response> {
       const isHead = request.method.toUpperCase() === 'HEAD';
       const finish = (res: Response): Response => (isHead && res.body ? stripBody(res) : res);
@@ -259,4 +273,10 @@ export function createKernel(options: KernelOptions): Kernel {
       }
     },
   };
+  readied.set(kernel, async () => {
+    await boot();
+    ready();
+    return app;
+  });
+  return kernel;
 }

@@ -2,7 +2,7 @@
 import { SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
 import { createApplication, type Application, type ServiceProvider } from '@solobrand/core';
 import { createDatabase, dbTokens } from '@solobrand/db';
-import { createKernel } from '@solobrand/http';
+import { createKernel, respond, type Middleware } from '@solobrand/http';
 import { createTestApp } from '@solobrand/testing';
 import { describe, expect, it } from 'vitest';
 import { defineAppPlugin, definePlugins, type PluginSet } from './compose.js';
@@ -109,6 +109,65 @@ describe('runPluginTasks', () => {
     expect(calls).toEqual([]);
     await t.app.make(pluginsToken).activate('s.e.stock');
     expect((await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).ran).toEqual(['s.e.stock:low-stock']);
+  });
+
+  it('a plugin whose middleware the app lost runs no task and hears no tick, nor one that requires it; the others do; a kernel that cannot be built: nothing runs', async () => {
+    const heard: string[] = [];
+    const hears = (id: string) => ({ [SCHEDULE_TICK]: (() => void heard.push(id)) as never });
+    const manifest = (id: string, patch: Record<string, unknown> = {}): unknown => JSON.parse(JSON.stringify(plugin(id, { events: { emits: [], listens: [] }, ...patch }))) as unknown;
+    let middleware: Record<string, Middleware> = {};
+    let broken = false;
+    const set: PluginSet = definePlugins({
+      context: { app: 'ecommerce', appVersion: '1.0.0', framework: '0.1.4' },
+      kernel: async (env) => kernelOf(env).kernel,
+      plugins: [
+        { manifest: manifest('s.e.cart'), app: defineAppPlugin({ routes: (r) => void r.get('/api/public/cart', () => respond({})).middleware('cart'), scheduled: [task('cart', 'hourly')], listeners: hears('cart') }) },
+        { manifest: manifest('s.e.orders', { requires: { 's.e.cart': '^1' } }), app: defineAppPlugin({ scheduled: [task('orders', 'hourly')], listeners: hears('orders') }) },
+        { manifest: manifest('s.e.stock'), app: defineAppPlugin({ scheduled: [task('stock', 'hourly')], listeners: hears('stock') }) },
+      ],
+    });
+    const kernelOf = (env: Record<string, unknown>) => {
+      const app = createApplication({ env, providers: [databaseProvider, pluginsProvider({ set })] });
+      return { kernel: createKernel({ app, routes: (r) => void (broken && r.get('/x', () => respond({})).middleware('ghost')), middleware }), app };
+    };
+    const t = await createTestApp({ kernel: kernelOf, migrations: set.migrations, env: { APP_URL: 'https://app.test', APP_KEY: 'k'.repeat(48) } });
+    for (const id of ['s.e.cart', 's.e.orders', 's.e.stock']) await t.db.execute("insert into _plugin_states (plugin_id, version, active, settings) values (?, '1.0.0', 1, '{}')", [id]);
+    // The cron's own app, with no kernel of its own, as src/worker.ts makes it.
+    const tick = () => {
+      heard.length = 0;
+      return runPluginTasks(createApplication({ env: t.app.env, providers: [databaseProvider, pluginsProvider({ set })] }), set, { cron: FIVE, scheduledTime: at('2026-12-08T10:00:00Z') });
+    };
+    expect(await tick()).toEqual({ ran: ['s.e.stock:stock'], inactive: ['s.e.cart:cart', 's.e.orders:orders'], failed: [] });
+    expect(heard).toEqual(['stock']);
+    middleware = { cart: async (_c, next) => next() };
+    expect([...(await tick()).ran].sort()).toEqual(['s.e.cart:cart', 's.e.orders:orders', 's.e.stock:stock']);
+    expect([...heard].sort()).toEqual(['cart', 'orders', 'stock']);
+    broken = true;
+    expect([...(await tick()).failed].sort()).toEqual(['s.e.cart:cart', 's.e.orders:orders', 's.e.stock:stock']);
+    expect(heard).toEqual([]);
+  });
+
+  it('a composition with no kernel to ask: the plugins that need something of the app, and those that require them, are off, and it is logged', async () => {
+    const m = (id: string, patch: Record<string, unknown> = {}): unknown => JSON.parse(JSON.stringify(plugin(id, patch))) as unknown;
+    const set: PluginSet = definePlugins({
+      context: { app: 'ecommerce', appVersion: '1.0.0', framework: '0.2.18' },
+      plugins: [
+        { manifest: m('s.e.cart'), app: defineAppPlugin({ routes: (r) => r.group({ prefix: '/api/public/cart', middleware: ['cart'] }, (g) => void g.get('/', () => respond({}))), scheduled: [task('cart', 'hourly')] }) },
+        { manifest: m('s.e.login'), app: defineAppPlugin({ routes: (r) => void r.post('/api/public/login', () => respond({})).name('x').throttle('login'), scheduled: [task('login', 'hourly')] }) },
+        { manifest: m('s.e.orders', { requires: { 's.e.cart': '^1' } }), app: defineAppPlugin({ scheduled: [task('orders', 'hourly')] }) },
+        { manifest: m('s.e.stock', { framework: '^0.2.18', limits: { own: [{ max: 5, perSeconds: 60 }] } }), app: defineAppPlugin({ routes: (r) => void r.get('/api/stock', () => respond({})).middleware('auth', 'scope:stock:read', 'limit:own'), scheduled: [task('stock', 'hourly')] }) },
+      ],
+    });
+    const make = (env: Record<string, unknown>) => createApplication({ env, providers: [databaseProvider, pluginsProvider({ set })] });
+    const t = await createTestApp({ kernel: (env) => { const app = make(env); return { kernel: createKernel({ app, routes: () => {}, middleware: { cart: async (_c, next) => next() } }), app }; }, migrations: set.migrations, env: { APP_URL: 'https://app.test', APP_KEY: 'k'.repeat(48) } });
+    for (const id of set.entries.keys()) await t.db.execute("insert into _plugin_states (plugin_id, version, active, settings) values (?, '1.0.0', 1, '{}')", [id]);
+    const cron = make(t.app.env);
+    const logged: unknown[] = [];
+    cron.logger.error = (message: string, context?: Record<string, unknown>) => void logged.push([message, context]);
+    const r = await runPluginTasks(cron, set, { cron: FIVE, scheduledTime: at('2026-12-08T10:00:00Z') });
+    expect(r.ran).toEqual(['s.e.stock:stock']);
+    expect([...r.inactive].sort()).toEqual(['s.e.cart:cart', 's.e.login:login', 's.e.orders:orders']);
+    expect(logged).toEqual([['plugins.tasks_unknown', { plugin: 's.e.cart', unknown: 'cart' }], ['plugins.tasks_unknown', { plugin: 's.e.login', unknown: 'login' }]]);
   });
 
   it('nothing due: nothing runs; no plugin registry: every due task counts as failed, never thrown; the app is told of every tick (its automations listen)', async () => {

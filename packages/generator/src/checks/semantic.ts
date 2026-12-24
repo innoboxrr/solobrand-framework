@@ -250,6 +250,8 @@ function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports
 /** One plugin's `actions_exempt` (P24-323), and what its code says of each route. */
 interface PluginExemptions {
   readonly reasons: ReadonlyMap<string, string>;
+  /** `limit:<name>` of each limit it declares: the only middleware an exempt route may name. */
+  readonly limits: ReadonlySet<string>;
   /** Route → what is wrong with it, or null; absent: never registered. */
   readonly seen: Map<string, 'plugin_exempt_guarded' | 'plugin_exempt_is_action' | null>;
 }
@@ -266,23 +268,26 @@ async function pluginExemptions(fs: FileSystem, root: string): Promise<Map<strin
     }
     const parsed = parsePluginManifest(json);
     const folder = path.split('/')[1] ?? '';
-    if (parsed.ok && parsed.manifest.id === folder && parsed.manifest.actions_exempt !== undefined) out.set(folder, { reasons: new Map(Object.entries(parsed.manifest.actions_exempt)), seen: new Map() });
+    if (parsed.ok && parsed.manifest.id === folder && parsed.manifest.actions_exempt !== undefined) out.set(folder, { reasons: new Map(Object.entries(parsed.manifest.actions_exempt)), limits: new Set(Object.keys(parsed.manifest.limits ?? {}).map((n) => `limit:${n}`)), seen: new Map() });
   }
   return out;
 }
 
-const CHAIN_FREE = new Set(['name', 'throttle', 'bodyLimit']);
+const CHAIN_FREE = new Set(['name', 'bodyLimit']);
 
 /** Nothing on this route signs anyone in, and everything around it is written so that the check can tell. */
-function runsBare(t: Ts, node: ts.CallExpression): boolean {
-  // Its own chain: `.name(…)`, `.throttle(…)`, `.bodyLimit(…)`; then nobody keeps the definition to add to it later.
+function runsBare(t: Ts, node: ts.CallExpression, limits: ReadonlySet<string>): boolean {
+  const ownLimits = (names: readonly ts.Expression[]): boolean => names.every((n) => t.isStringLiteralLike(n) && limits.has(n.text));
+  // Its own chain: `.name(…)`, `.bodyLimit(…)`, `.middleware('limit:<its own>')`; then nobody keeps the definition to add to it later.
   let end: ts.Node = node;
   while (t.isPropertyAccessExpression(end.parent) && t.isCallExpression(end.parent.parent) && end.parent.parent.expression === end.parent) {
-    if (!CHAIN_FREE.has(end.parent.name.text)) return false;
-    end = end.parent.parent;
+    const step = end.parent.name.text;
+    const call = end.parent.parent;
+    if (!CHAIN_FREE.has(step) && !(step === 'middleware' && ownLimits(call.arguments))) return false;
+    end = call;
   }
   if (!t.isExpressionStatement(end.parent) && !(t.isArrowFunction(end.parent) && end.parent.body === end)) return false;
-  // Its groups: literal options, `prefix` and `name` as text, no `middleware`; and no function in
+  // Its groups: literal options, `prefix` and `name` as text, `middleware` only its own limits; and no function in
   // between that a group elsewhere could be given (`r.group({ middleware: ['auth'] }, helper)`).
   const entry = (n: ts.Node): boolean => (t.isPropertyAssignment(n) || t.isMethodDeclaration(n)) && (t.isIdentifier(n.name) || t.isStringLiteralLike(n.name)) && (n.name.text === 'routes' || n.name.text === 'publicRoutes');
   for (let n: ts.Node | undefined = end.parent; n !== undefined; n = n.parent) {
@@ -292,6 +297,7 @@ function runsBare(t: Ts, node: ts.CallExpression): boolean {
     const options = n.arguments[0];
     if (options === undefined || !t.isObjectLiteralExpression(options)) return false;
     for (const p of options.properties) {
+      if (t.isPropertyAssignment(p) && t.isIdentifier(p.name) && p.name.text === 'middleware' && t.isArrayLiteralExpression(p.initializer) && ownLimits(p.initializer.elements)) continue;
       if (!t.isPropertyAssignment(p) || !t.isIdentifier(p.name) || !['prefix', 'name'].includes(p.name.text) || !t.isStringLiteralLike(p.initializer)) return false;
     }
   }
@@ -299,12 +305,12 @@ function runsBare(t: Ts, node: ts.CallExpression): boolean {
 }
 
 /** Notes a registration of a route its plugin exempts; one bad registration spoils the exemption. */
-function seeExempt(t: Ts, node: ts.CallExpression, method: string, imports: ReturnType<typeof importsOf>, { reasons, seen }: PluginExemptions): void {
+function seeExempt(t: Ts, node: ts.CallExpression, method: string, imports: ReturnType<typeof importsOf>, { reasons, limits, seen }: PluginExemptions): void {
   const first = node.arguments[0];
   if (!WRITE_VERBS.has(method) || node.arguments.length < 2 || first === undefined || !t.isStringLiteralLike(first)) return;
   const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
   if (!reasons.has(route)) return;
-  const wrong = isActionAdapter(t, node.arguments[1], imports) ? 'plugin_exempt_is_action' : runsBare(t, node) ? null : 'plugin_exempt_guarded';
+  const wrong = isActionAdapter(t, node.arguments[1], imports) ? 'plugin_exempt_is_action' : runsBare(t, node, limits) ? null : 'plugin_exempt_guarded';
   seen.set(route, seen.get(route) ?? wrong);
 }
 

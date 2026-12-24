@@ -20,10 +20,10 @@ const spec = JSON.parse(readFileSync(new URL('../../fixtures/bookings.app.json',
 const HOOK = 'POST /api/public/payments/webhook/:gateway';
 const WHY = 'The gateway calls it, not a person: each one checks its signature.';
 const ID = 'acme.commerce.payments';
-const manifestOf = (id: string, exempt?: Record<string, string>): string =>
-  JSON.stringify({ id, version: '1.0.0', name: { es: id, en: id }, description: { es: id, en: id }, publisher: 'acme', targets: { '*': '*' }, framework: '^0.2.18', ...(exempt === undefined ? {} : { actions_exempt: exempt }) });
+const manifestOf = (id: string, exempt?: Record<string, string>, limits: readonly string[] = []): string =>
+  JSON.stringify({ id, version: '1.0.0', name: { es: id, en: id }, description: { es: id, en: id }, publisher: 'acme', targets: { '*': '*' }, framework: '^0.2.18', ...(exempt === undefined ? {} : { actions_exempt: exempt }), ...(limits.length === 0 ? {} : { limits: Object.fromEntries(limits.map((l) => [l, [{ max: 60, perSeconds: 60 }]])) }) });
 const entry = (routes: string): string => `import { defineAppPlugin } from '@solobrand/plugins';\nimport { screenAction } from '@solobrand/actions';\nexport default defineAppPlugin({\n  routes: (router) => {\n    ${routes}\n  },\n});\n`;
-const GROUPED = "router.group({ prefix: '/api/public/payments', name: 'public.payments.' }, (r) => {\n      r.post('/webhook/:gateway', webhook).name('webhook').throttle('hooks');\n    });";
+const GROUPED = "router.group({ prefix: '/api/public/payments', name: 'public.payments.' }, (r) => {\n      r.post('/webhook/:gateway', webhook).name('webhook').bodyLimit(65536);\n    });";
 const FLAT = "router.post('/api/public/payments/webhook/:gateway', webhook);";
 
 async function app(files: Record<string, string>, appSpec: AppSpec = spec) {
@@ -38,6 +38,7 @@ async function app(files: Record<string, string>, appSpec: AppSpec = spec) {
   return { fs, judge };
 }
 const payments = (routes: string, exempt: Record<string, string> | undefined = { [HOOK]: WHY }) => ({ [`plugins/${ID}/plugin.json`]: manifestOf(ID, exempt), [`plugins/${ID}/app/index.ts`]: entry(routes) });
+const limited = (routes: string) => ({ ...payments(routes), [`plugins/${ID}/plugin.json`]: manifestOf(ID, { [HOOK]: WHY }, ['hooks']) });
 const JSON_PATH = `plugins/${ID}/plugin.json`;
 const CODE_PATH = `plugins/${ID}/app/index.ts`;
 
@@ -67,8 +68,32 @@ describe('sb verify and a plugin\'s actions_exempt', () => {
     ['a helper mounted elsewhere', `const helper = (r) => { r.post('/api/public/payments/webhook/:gateway', webhook); }; router.group({ middleware: ['auth'] }, helper);`],
     ['a second registration that signs in', `${FLAT} router.group({ middleware: ['auth'] }, (r) => { r.post('/api/public/payments/webhook/:gateway', webhook); });`],
   ])('refuses, with and without --strict, %s', async (_name, routes) => {
-    const { judge } = await app(payments(routes));
+    // An app with buyers: `buyer` is there to be asked for.
+    const { judge } = await app({ ...payments(routes), 'bootstrap/providers.ts': 'export const providers = [buyersProvider({})];\n' });
     for (const strict of [true, false]) expect(await judge(strict)).toEqual([[JSON_PATH, 'plugin_exempt_guarded', 'error']]);
+  });
+
+  it('it may run its own declared limits, on the route or on its group', async () => {
+    for (const routes of [`${FLAT.slice(0, -1)}.middleware('limit:hooks');`, `router.group({ prefix: '/api/public/payments', middleware: ['limit:hooks'] }, (r) => { r.post('/webhook/:gateway', webhook); });`]) {
+      const { judge } = await app(limited(routes));
+      for (const strict of [true, false]) expect(await judge(strict), routes).toEqual([[JSON_PATH, 'plugin_exempt', 'advisory']]);
+    }
+  });
+
+  it.each([
+    ['a session beside its limit', `${FLAT.slice(0, -1)}.middleware('limit:hooks', 'auth');`],
+    ['a session in a second call', `${FLAT.slice(0, -1)}.middleware('limit:hooks').middleware('auth:session');`],
+    ['a session on the group', `router.group({ middleware: ['limit:hooks', 'auth'] }, (r) => { r.post('/api/public/payments/webhook/:gateway', webhook); });`],
+    ['middleware of the app', `${FLAT.slice(0, -1)}.middleware('json-only');`],
+    ['a limiter of the app', `${FLAT.slice(0, -1)}.throttle('login');`],
+    ['names nobody can read', `${FLAT.slice(0, -1)}.middleware(...names);`],
+  ])('with a declared limit, any other middleware is still refused: %s', async (_name, routes) => {
+    const { judge } = await app({ ...limited(routes), 'app/http/middleware/index.ts': "export const appMiddleware = { 'json-only': x };\nexport const limiters = { login: y };\n" });
+    for (const strict of [true, false]) expect(await judge(strict)).toEqual([[JSON_PATH, 'plugin_exempt_guarded', 'error']]);
+  });
+
+  it('a limit it does not declare, or that names another plugin, does not even generate', async () => {
+    for (const name of ['limit:other', 'limit:acme.commerce.other/hooks']) await expect(app(limited(`${FLAT.slice(0, -1)}.middleware('${name}');`)), name).rejects.toThrow(/does not declare \(limits\)/);
   });
 
   it('refuses an exemption with no route, a computed one, and an action\'s', async () => {

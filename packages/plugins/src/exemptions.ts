@@ -7,8 +7,9 @@
  *
  *  - only `POST /api/public/<the plugin's own module>/webhook…` (or `webhooks`): never the app's or
  *    another plugin's routes, never a buyer's or the panel's;
- *  - only on a route that plugin itself registers, with no middleware (a limiter is not one): a route
- *    that signs someone in is a person's change, so an action. `sb verify` reads it in the code and
+ *  - only on a route that plugin itself registers, with no middleware but its own declared limits
+ *    (`limit:<name>`, limits.ts): a route that signs someone in is a person's change, so an action, and
+ *    any other name is code of the app nobody can vouch for. `sb verify` reads it in the code and
  *    the app's contract test on the real router (`pluginExempts`);
  *  - only behind `plugin:<id>`: off, the route is a 404.
  *
@@ -17,6 +18,7 @@
  */
 import type { RegisteredRoute } from '@solobrand/http';
 import type { PluginSet } from './compose.js';
+import { PLUGIN_LIMIT_FACTORY } from './limits.js';
 import type { ManifestIssue, PluginManifest } from './manifest.js';
 import { satisfies } from './semver.js';
 
@@ -61,10 +63,15 @@ export function pluginExemptions(set: Pick<PluginSet, 'plugins'>): PluginExempti
 
 /**
  * Whether a registered route is exempt by the plugin that mounted it: the declaring plugin's own
- * gate is the only middleware on it. The same path registered by the app or by another plugin is not
- * behind that gate, and one that signs someone in has more than it.
+ * gate comes first and nothing follows it but limits that plugin declares. The same path registered by
+ * the app or by another plugin is not behind that gate, and one that signs someone in has more than it.
  */
 export function pluginExempts(set: Pick<PluginSet, 'plugins'>, route: Pick<RegisteredRoute, 'method' | 'path' | 'middleware'>): boolean {
   const name = `${route.method} ${route.path}`;
-  return pluginExemptions(set).some((e) => e.route === name && route.middleware.length === 1 && route.middleware[0] === `plugin:${e.plugin}`);
+  const [gate, ...rest] = route.middleware;
+  return set.plugins.some((m) => {
+    if (gate !== `plugin:${m.id}` || !Object.hasOwn(m.actions_exempt ?? {}, name)) return false;
+    const own = `${PLUGIN_LIMIT_FACTORY}:${m.id}/`;
+    return rest.every((n) => n.startsWith(own) && Object.hasOwn(m.limits ?? {}, n.slice(own.length)));
+  });
 }

@@ -34,7 +34,7 @@ function plugins(own: boolean): Record<string, string> {
       const used = own ? `limit:${name}` : name;
       return [
         [`plugins/${id}/plugin.json`, JSON.stringify({ id, version: '1.0.0', name: text(id), description: text(id), publisher: 'acme', targets: { '*': '*' }, framework: '^0.2.18', ...(own ? { limits: { [name]: [{ max: 2, perSeconds: 3600 }] } } : {}) })],
-        [`plugins/${id}/app/index.ts`, `import { respond } from '@solobrand/http';\nimport { defineAppPlugin } from '@solobrand/plugins';\n\nexport default defineAppPlugin({\n  routes: (router) => {\n    router.group({ prefix: '/api/public/${name}', middleware: ['${used}'] }, (r) => {\n      r.get('/', () => respond({ ok: true }));\n    });\n  },\n});\n`],
+        [`plugins/${id}/app/index.ts`, `import { respond } from '@solobrand/http';\nimport { defineAppPlugin } from '@solobrand/plugins';\n\nexport default defineAppPlugin({\n  routes: (router) => {\n    router.group({ prefix: '/api/public/${name}', middleware: ['${used}'] }, (r) => {\n      r.get('/', () => respond({ ok: true }));\n    });\n  },\n  scheduled: [{ name: 'tick', every: 'every_5_minutes', run: () => undefined }],\n});\n`],
       ] as [string, string][];
     }),
   );
@@ -42,6 +42,9 @@ function plugins(own: boolean): Record<string, string> {
 
 /** The app as it is served: its own kernel, and every plugin's switch on. `expected`: what three calls answer. */
 const served = (expected: string): string => `import { expect, it } from 'vitest';
+import { runPluginTasks } from '@solobrand/plugins';
+import { plugins } from '../app/plugins.generated.js';
+import { createApp } from '../bootstrap/app.js';
 import { makeApp, registerAndLogin } from './support.js';
 
 it('the app serves', async () => {
@@ -53,6 +56,9 @@ it('the app serves', async () => {
     for (let i = 0; i < 3; i++) got.push((await t.request('/api/public/' + name)).status);
     expect([name, got]).toEqual([name, ${expected}]);
   }
+  // The cron, as src/worker.ts runs it: an app of its own.
+  const cron = await runPluginTasks(createApp(t.app.env), plugins, { cron: '*/5 * * * *', scheduledTime: 0 });
+  expect([cron.ran.length, cron.inactive.length, cron.failed.length]).toEqual(${expected.includes('404') ? '[0, 3, 0]' : '[3, 0, 0]'});
   await registerAndLogin(t, 'boss@example.com');
   await t.db.execute("update users set email_verified_at = '2026-01-01T00:00:00.000Z'");
   const turned = await t.request('/api/plugins/${idOf('cart')}/activate', { method: 'POST', json: {} });
@@ -111,6 +117,9 @@ describe('plugins that need a limit, in a new app', { timeout: 240_000 }, () => 
     writeFileSync(kernel, has);
     expect(verifyPlugins(cwd).code).toBe(0);
     await compose(cwd);
+    expect(readFileSync(composition, 'utf8')).toContain("import('./kernel.js')");
+    const types = await tool('typescript/bin/tsc', ['-p', cwd, '--noEmit'], cwd);
+    expect(types.out.trim()).toBe('');
     writeFileSync(kernel, own);
     const ran = await tool('vitest/vitest.mjs', ['run', '--root', cwd, 'tests/served.test.ts'], cwd);
     expect(ran.ok, ran.out).toBe(true);
@@ -120,6 +129,8 @@ describe('plugins that need a limit, in a new app', { timeout: 240_000 }, () => 
   it('bringing it: it installs, compiles and limits, with nothing added to the app', async () => {
     const cwd = await newApp('brings', { ...plugins(true), 'tests/served.test.ts': served('[200, 200, 429]') });
     await compose(cwd);
+    // It asks the app for nothing: its composition does not carry the kernel.
+    expect(readFileSync(join(cwd, 'app/plugins.generated.ts'), 'utf8')).not.toContain('kernel');
     const verified = verifyPlugins(cwd);
     expect(verified.code, verified.out).toBe(0);
     const [types, ran] = await Promise.all([tool('typescript/bin/tsc', ['-p', cwd, '--noEmit'], cwd), tool('vitest/vitest.mjs', ['run', '--root', cwd, 'tests/served.test.ts', 'tests/actions.contract.test.ts'], cwd)]);

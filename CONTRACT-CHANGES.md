@@ -2,22 +2,6 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
-## plugins + generator: `plugin.json` → `actions_exempt` (siguiente versión, P24-323, pendiente del sí de SB·6)
-
-- **Qué**: `PluginManifest.actions_exempt?: Record<string, string>` (ruta → razón de 10 a 300 caracteres). Sólo
-  `POST /api/public/<módulo del plugin>/webhook(s)[/…]`; `framework` no puede admitir 0.2.17 ni anteriores
-  (`plugins.manifest.exempt_route`, `exempt_framework`). `verify` exige que ese plugin la registre literal, sin middleware
-  y sin ser acción (`generator.finding.plugin_exempt_stale`, `_guarded`, `_is_action`: errores con y sin `--strict`) y
-  lista cada una (`plugin_exempt`, aviso). La prueba de contrato las lee de la composición (`pluginExemptions`,
-  `pluginExempts`): la ruta sólo está exenta detrás de `plugin:<id>` del que la declara. `FindingKind` no cambia.
-- **Por qué**: instalar Pagos dejaba sin compilar la app hasta agregar a mano la exención en su `app.json`.
-- **Compatibilidad**: aditivo. Un framework ≤ 0.2.17 rechaza el manifiesto entero, así que el banco de SoloBrand que juzga
-  los pushes sube antes que cualquier app. La exención a mano en `app.json` sigue valiendo.
-- **Límite**: que el webhook verifique la firma, o que no lea por su cuenta la cookie de sesión, no se prueba leyendo
-  código; por eso `verify` las lista para quien revisa.
-- **Quién lo necesita**: `solobrand.commerce.payments` y lo que lo requiere (sb-app-9). No cubre
-  `POST /api/buyer/orders/discount`: lleva sesión de comprador.
-
 ## http + plugins + generator: los límites de un plugin, y el que pide lo que no hay se aparta solo (siguiente versión, P24-325)
 
 - **Qué**: `PluginManifest.limits?: Record<string, { max, perSeconds }[]>` (de 1 a 4 ventanas), que sus rutas y acciones usan
@@ -30,9 +14,30 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
 - **Por qué**: seis plugins de sb-app-9 (Carrito, Pedidos, Avisos, Preguntas, Tarjetas de regalo, Búsqueda con IA) nombran
   `cart` o `public-form`, que sólo tiene su kernel. En una app sin ellos el kernel no arrancaba y toda petición respondía 500.
 - **Compatibilidad**: aditivo. Un framework ≤ 0.2.17 rechaza un manifiesto con `limits`: `framework` no puede admitirlo.
+- **Cron**: si algún plugin nombra middleware de la app, la composición trae `kernel` (`CompositionInput.kernel?`) y
+  `runPluginTasks` lo construye (`readyKernel` de http) antes de correr tareas: las de un plugin que no arranca no corren, y
+  si el kernel no se puede construir no corre ninguna. `src/worker.ts` no cambia. Sin `kernel` en la
+  composición (generada antes de esto) el cron no lo puede saber: no corre las tareas de los plugins que piden algo de la app y lo
+  registra (`plugins.tasks_unknown`); `sb generate`, que `sb upgrade` ya corre, lo resuelve.
 - **Límites**: el verificador lee texto y, en la duda, da por presente el middleware de la app (queda la guarda en
-  ejecución). El cron no construye el kernel: las tareas de un plugin que no arranca siguen corriendo si está encendido.
+  ejecución).
 - **Quién lo necesita**: todo plugin de sb-app-9 que se publique al catálogo.
+
+## plugins + generator: `plugin.json` → `actions_exempt` (siguiente versión, P24-323, pendiente del sí de SB·6)
+
+- **Qué**: `PluginManifest.actions_exempt?: Record<string, string>` (ruta → razón de 10 a 300 caracteres). Sólo
+  `POST /api/public/<módulo del plugin>/webhook(s)[/…]`; `framework` no puede admitir 0.2.17 ni anteriores
+  (`plugins.manifest.exempt_route`, `exempt_framework`). `verify` exige que ese plugin la registre literal, sin ser
+  acción y sin más middleware que los `limit:` que él mismo declara (`generator.finding.plugin_exempt_stale`, `_guarded`, `_is_action`: errores con y sin `--strict`) y
+  lista cada una (`plugin_exempt`, aviso). La prueba de contrato las lee de la composición (`pluginExemptions`,
+  `pluginExempts`): la ruta sólo está exenta detrás de `plugin:<id>` del que la declara. `FindingKind` no cambia.
+- **Por qué**: instalar Pagos dejaba sin compilar la app hasta agregar a mano la exención en su `app.json`.
+- **Compatibilidad**: aditivo. Un framework ≤ 0.2.17 rechaza el manifiesto entero, así que el banco de SoloBrand que juzga
+  los pushes sube antes que cualquier app. La exención a mano en `app.json` sigue valiendo.
+- **Límite**: que el webhook verifique la firma, o que no lea por su cuenta la cookie de sesión, no se prueba leyendo
+  código; por eso `verify` las lista para quien revisa.
+- **Quién lo necesita**: `solobrand.commerce.payments` y lo que lo requiere (sb-app-9). No cubre
+  `POST /api/buyer/orders/discount`: lleva sesión de comprador.
 
 ## auth: `chatgpt.com` entre los hosts de confianza del OAuth de la app (0.2.16, P26-22, pedido de la padre vía 7.32)
 

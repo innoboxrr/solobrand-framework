@@ -26,7 +26,7 @@ const HOOK = 'POST /api/public/payments/webhook/:gateway';
 const text = (id: string) => ({ es: id, en: id });
 
 const PLUGIN = {
-  [`plugins/${ID}/plugin.json`]: JSON.stringify({ id: ID, version: '1.0.0', name: text(ID), description: text(ID), publisher: 'acme', targets: { '*': '*' }, framework: '^0.2.18', actions_exempt: { [HOOK]: 'The gateway calls it, not a person: an unsigned call is a 401.' } }),
+  [`plugins/${ID}/plugin.json`]: JSON.stringify({ id: ID, version: '1.0.0', name: text(ID), description: text(ID), publisher: 'acme', targets: { '*': '*' }, framework: '^0.2.18', limits: { hooks: [{ max: 3, perSeconds: 3600 }] }, actions_exempt: { [HOOK]: 'The gateway calls it, not a person: an unsigned call is a 401.' } }),
   [`plugins/${ID}/app/index.ts`]: `import { AppError } from '@solobrand/core';
 import { respond, type HttpContext } from '@solobrand/http';
 import { defineAppPlugin } from '@solobrand/plugins';
@@ -39,7 +39,7 @@ async function webhook(ctx: HttpContext): Promise<Response> {
 export default defineAppPlugin({
   routes: (router) => {
     router.group({ prefix: '/api/public/payments', name: 'public.payments.' }, (r) => {
-      r.post('/webhook/:gateway', webhook).name('webhook');
+      r.post('/webhook/:gateway', webhook).name('webhook').middleware('limit:hooks');
     });
   },
 });
@@ -48,14 +48,15 @@ export default defineAppPlugin({
   'tests/webhook.test.ts': `import { expect, it } from 'vitest';
 import { makeApp, registerAndLogin } from './support.js';
 
-it('the webhook: a 404 while the plugin is off, a 401 unsigned, a 200 signed', async () => {
+it('the webhook: a 404 while the plugin is off, a 401 unsigned, a 200 signed, a 429 past its own limit', async () => {
   const t = await makeApp({ APP_MANAGERS: 'boss@example.com', APP_KEY: 'k'.repeat(48) });
   const call = async (headers: Record<string, string> = {}) => (await t.anotherClient().request('/api/public/payments/webhook/stripe', { method: 'POST', json: {}, headers })).status;
   const off = await call({ 'x-signature': 'good' });
   await registerAndLogin(t, 'boss@example.com');
   await t.db.execute("update users set email_verified_at = '2026-01-01T00:00:00.000Z'");
   expect((await t.request('/api/plugins/${ID}/activate', { method: 'POST', json: {} })).status).toBe(200);
-  expect([off, await call(), await call({ 'x-signature': 'good' })]).toEqual([404, 401, 200]);
+  const good = { 'x-signature': 'good' };
+  expect([off, await call(), await call(good), await call(good), await call(good)]).toEqual([404, 401, 200, 200, 429]);
 });
 `,
 };
