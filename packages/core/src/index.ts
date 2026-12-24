@@ -2,7 +2,7 @@ export type * from './contracts.js';
 export { APP_KEY_RULES, generateAppKey, isStrongAppKey } from './app-key.js';
 export { AppError, STATUS, err, notImplemented, ok, token, internalError, tokenName } from './errors.js';
 export { tokens } from './tokens.js';
-export { createApplication, registerConfig, type CreateApplicationOptions } from './application.js';
+export { applicationIn, createApplication, registerConfig, type CreateApplicationOptions } from './application.js';
 export { ServiceContainer, createContainer } from './container.js';
 export { ConfigRepository, deepMerge, defineConfig } from './config.js';
 export { Events, describeError } from './events.js';

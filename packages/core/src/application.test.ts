@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Application, Logger, ServiceProvider } from './index.js';
-import { AppError, createApplication, defineConfig, fakeClock, registerConfig, token, tokens } from './index.js';
+import { AppError, applicationIn, createApplication, defineConfig, fakeClock, registerConfig, token, tokens } from './index.js';
 
 const silent = (): Logger => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
@@ -309,5 +309,39 @@ describe('Application events', () => {
     await app.events.emit('x', 5);
     expect(seen).toEqual([5, app]);
     expect(logger.error).toHaveBeenCalledWith('events.listener_failed', expect.objectContaining({ event: 'x' }));
+  });
+});
+
+describe('applicationIn', () => {
+  it('is the same application, making from the container, and hands that view to the listeners of what it tells', async () => {
+    const app = createApplication({ env: { A: 1 } });
+    await app.boot();
+    const t = token<string>('t');
+    app.instance(t, 'app');
+    const handed: string[] = [];
+    app.events.on('one', async (_p, a) => {
+      handed.push(a.make(t));
+      await a.events.emit('two', null);
+    });
+    app.events.on('two', (_p, a) => void handed.push(a.make(t)));
+    const view = (name: string) => {
+      const container = app.scope();
+      container.instance(t, name);
+      return applicationIn(app, container);
+    };
+    const first = view('first');
+    expect([first.env, first.booted, first.has(t), first.make(t), app.make(t)]).toEqual([{ A: 1 }, true, true, 'first', 'app']);
+    await first.events.emit('one', null);
+    await app.events.emit('one', null);
+    // A view of a view is of the application: nothing of the first is left in it.
+    const container = app.scope();
+    container.instance(t, 'second');
+    await applicationIn(first, container).events.emit('one', null);
+    expect(handed).toEqual(['first', 'first', 'app', 'app', 'second', 'second']);
+    // A scope made from it is the application's, and what is bound on it is bound on the application.
+    expect(first.scope().make(t)).toBe('app');
+    const u = token<number>('u');
+    first.instance(u, 1);
+    expect(app.make(u)).toBe(1);
   });
 });

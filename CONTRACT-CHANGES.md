@@ -2,6 +2,22 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## core + http + plugins: el estado de los plugins, una vez por petición (siguiente versión, P24-317, pendiente del sí de SB·6)
+
+- **Qué**: `pluginsToken` y `contractsToken` dan un registro por petición, en su contenedor, que lee `_plugin_states` entera una
+  sola vez; muere con la petición. Fuera de una petición (el `app` de un script, un `app.scope()` cualquiera) cada pregunta va a D1,
+  como antes. `ctx.app` pasa a ser la vista de la app en esa petición (`applicationIn` de core): `make` y `has` salen de
+  `ctx.container`, y los oyentes de lo que emite reciben esa misma vista. Registrar algo en ella lo registra en la app, y
+  `scope()` sigue siendo un ámbito de la app. El cron usa una vista por tick; cada corrida de una automatización, la suya.
+- **Por qué**: una venta de mostrador de sb-app-9 hacía 69 consultas, 30 de ellas a `_plugin_states`; ahora 40 y 1.
+- **Frescura**: activar, desactivar y configurar leen de D1 en el momento y olvidan lo leído, así que la petición ve su propio
+  cambio y nunca reescribe algo viejo. Lo que cambie otra petición se ve en la siguiente; una petición larga (una respuesta por
+  partes) termina con el estado con el que empezó.
+- **Compatibilidad**: los contratos no cambian. `ctx.app === app` deja de ser cierto; ningún código del framework ni de sb-app-9 lo
+  compara. `Events.emit` acepta un tercer argumento, la vista que reciben los oyentes. Quien escriba `_plugin_states` con SQL
+  propio a media petición no lo verá en esa misma petición.
+- **Quién lo necesita**: toda app con plugins.
+
 ## http + plugins + generator: los límites de un plugin, y el que pide lo que no hay se aparta solo (0.2.18, P24-325)
 
 - **Qué**: `PluginManifest.limits?: Record<string, { max, perSeconds }[]>` (de 1 a 4 ventanas), que sus rutas y acciones usan

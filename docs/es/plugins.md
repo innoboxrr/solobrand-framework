@@ -175,6 +175,10 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
   de `plugin:<id>` (apagado sigue siendo 404, no 401). Una ruta que deba responder sin sesión en otro
   lugar (un archivo en la raíz del sitio) va en `publicRoutes` de la
   entrada, que se monta tal cual: `defineAppPlugin({ routes, publicRoutes: (r) => r.get('/feed.xml', feed) })`;
+- lee el estado y los ajustes de los plugins una vez por petición: rutas, acciones, contratos y oyentes ven lo mismo, y lo que
+  se active o desactive se ve en la petición siguiente (`ctx.app` es la app vista desde esa petición);
+  un oyente recibe esa misma vista, con el contexto y la persona de quien provocó el evento: **no es un permiso**. Que el evento
+  haya ocurrido no dice que esa persona pueda hacer lo que hace el oyente;
 - registra sus oyentes y sólo los llama mientras está activo;
 - expone `GET /api/plugins/active` (público: qué plugins están encendidos, nada más), para que el
   frontend esconda lo apagado;

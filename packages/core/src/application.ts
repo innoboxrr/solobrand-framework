@@ -1,4 +1,4 @@
-import type { Application, Clock, Config, ConfigSection, EventBus, Locale, Logger, ServiceProvider, Translator } from './contracts.js';
+import type { Application, Clock, Config, ConfigSection, Container, EventBus, Locale, Logger, ServiceProvider, Translator } from './contracts.js';
 import { ServiceContainer } from './container.js';
 import { ConfigRepository } from './config.js';
 import { AppError, internalError } from './errors.js';
@@ -131,6 +131,32 @@ class App extends ServiceContainer implements Application {
 /** Creates the application: container, config, events, i18n, clock and logger bound under `tokens`. */
 export function createApplication(options: CreateApplicationOptions): Application {
   return new App(options);
+}
+
+/** A view of an application → the application itself. */
+const viewed = new WeakMap<Application, Application>();
+
+/**
+ * The application as seen from inside one request (or one run of something): the same one, but what it
+ * makes comes from `container`, and what is told through its `events` hands listeners this same view.
+ * So a request-scoped binding is one for the whole request, whoever asks: a route (`ctx.container`), a
+ * service holding `ctx.app`, or a listener. Binding on it still binds on the application, and `scope()`
+ * is still a new scope of the application, not of the request.
+ */
+export function applicationIn(app: Application, container: Container): Application {
+  const root = viewed.get(app) ?? app;
+  const events: EventBus = {
+    on: (event, listener) => root.events.on(event, listener),
+    emit: (event, payload) => (root.events as { emit(event: string, payload: unknown, as: Application): Promise<void> }).emit(event, payload, view),
+  };
+  const view = Object.create(root, {
+    make: { value: container.make.bind(container) },
+    has: { value: container.has.bind(container) },
+    scope: { value: () => root.scope() },
+    events: { value: events, enumerable: true },
+  }) as Application;
+  viewed.set(view, root);
+  return view;
 }
 
 /**

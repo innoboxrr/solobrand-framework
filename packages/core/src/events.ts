@@ -42,12 +42,13 @@ export class Events implements EventBus {
     };
   }
 
-  async emit<P>(event: string, payload: P): Promise<void> {
+  /** `as`: the app its listeners are handed, when it is told from inside a request (`applicationIn`). */
+  async emit<P>(event: string, payload: P, as?: Application): Promise<void> {
     // Snapshot: listeners added or removed while emitting affect the next emit.
     const list = [...(this.listeners.get(event) ?? [])];
     for (const [index, entry] of list.entries()) {
       try {
-        await entry.listener(payload, this.app());
+        await entry.listener(payload, as ?? this.app());
       } catch (error) {
         this.logger().error('events.listener_failed', { event, listener: index, error: describeError(error) });
       }
