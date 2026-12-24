@@ -27,6 +27,7 @@
  * app.json), and advisory in the app's own code otherwise. It reads TypeScript with `typescript`
  * (the app's, or the verifier's); without it, one advisory `semantic_unchecked`.
  */
+import { parsePluginManifest } from '@solobrand/plugins';
 import type ts from 'typescript';
 import type { AppSpec, FileSystem, GeneratedFile, Manifest } from '../contracts.js';
 import { joinPath, listFiles } from '../engine/fs.js';
@@ -246,6 +247,73 @@ function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports
   if (!isActionAdapter(t, node.arguments[1], imports) && !writesAllowed.has(route)) report(finding('write_route_not_action', path, 'generator.finding.write_route_not_action', { route }, lineOf(source, node)));
 }
 
+/** One plugin's `actions_exempt` (P24-323), and what its code says of each route. */
+interface PluginExemptions {
+  readonly reasons: ReadonlyMap<string, string>;
+  /** `limit:<name>` of each limit it declares: the only middleware an exempt route may name. */
+  readonly limits: ReadonlySet<string>;
+  /** Route → what is wrong with it, or null; absent: never registered. */
+  readonly seen: Map<string, 'plugin_exempt_guarded' | 'plugin_exempt_is_action' | null>;
+}
+
+/** `actions_exempt` of every plugin, by folder. An invalid plugin.json exempts nothing (the plugin checks refuse it). */
+async function pluginExemptions(fs: FileSystem, root: string): Promise<Map<string, PluginExemptions>> {
+  const out = new Map<string, PluginExemptions>();
+  for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/plugin\.json$/.test(p))) {
+    let json: unknown;
+    try {
+      json = JSON.parse((await fs.read(joinPath(root, path))) ?? 'null');
+    } catch {
+      continue;
+    }
+    const parsed = parsePluginManifest(json);
+    const folder = path.split('/')[1] ?? '';
+    if (parsed.ok && parsed.manifest.id === folder && parsed.manifest.actions_exempt !== undefined) out.set(folder, { reasons: new Map(Object.entries(parsed.manifest.actions_exempt)), limits: new Set(Object.keys(parsed.manifest.limits ?? {}).map((n) => `limit:${n}`)), seen: new Map() });
+  }
+  return out;
+}
+
+const CHAIN_FREE = new Set(['name', 'bodyLimit']);
+
+/** Nothing on this route signs anyone in, and everything around it is written so that the check can tell. */
+function runsBare(t: Ts, node: ts.CallExpression, limits: ReadonlySet<string>): boolean {
+  const ownLimits = (names: readonly ts.Expression[]): boolean => names.every((n) => t.isStringLiteralLike(n) && limits.has(n.text));
+  // Its own chain: `.name(…)`, `.bodyLimit(…)`, `.middleware('limit:<its own>')`; then nobody keeps the definition to add to it later.
+  let end: ts.Node = node;
+  while (t.isPropertyAccessExpression(end.parent) && t.isCallExpression(end.parent.parent) && end.parent.parent.expression === end.parent) {
+    const step = end.parent.name.text;
+    const call = end.parent.parent;
+    if (!CHAIN_FREE.has(step) && !(step === 'middleware' && ownLimits(call.arguments))) return false;
+    end = call;
+  }
+  if (!t.isExpressionStatement(end.parent) && !(t.isArrowFunction(end.parent) && end.parent.body === end)) return false;
+  // Its groups: literal options, `prefix` and `name` as text, `middleware` only its own limits; and no function in
+  // between that a group elsewhere could be given (`r.group({ middleware: ['auth'] }, helper)`).
+  const entry = (n: ts.Node): boolean => (t.isPropertyAssignment(n) || t.isMethodDeclaration(n)) && (t.isIdentifier(n.name) || t.isStringLiteralLike(n.name)) && (n.name.text === 'routes' || n.name.text === 'publicRoutes');
+  for (let n: ts.Node | undefined = end.parent; n !== undefined; n = n.parent) {
+    if (entry(n)) return true;
+    if (t.isFunctionLike(n) && !entry(n.parent) && !(t.isCallExpression(n.parent) && t.isPropertyAccessExpression(n.parent.expression) && n.parent.expression.name.text === 'group' && (n.parent.arguments[1] as ts.Node) === n)) return false;
+    if (!t.isCallExpression(n) || !t.isPropertyAccessExpression(n.expression) || n.expression.name.text !== 'group') continue;
+    const options = n.arguments[0];
+    if (options === undefined || !t.isObjectLiteralExpression(options)) return false;
+    for (const p of options.properties) {
+      if (t.isPropertyAssignment(p) && t.isIdentifier(p.name) && p.name.text === 'middleware' && t.isArrayLiteralExpression(p.initializer) && ownLimits(p.initializer.elements)) continue;
+      if (!t.isPropertyAssignment(p) || !t.isIdentifier(p.name) || !['prefix', 'name'].includes(p.name.text) || !t.isStringLiteralLike(p.initializer)) return false;
+    }
+  }
+  return false;
+}
+
+/** Notes a registration of a route its plugin exempts; one bad registration spoils the exemption. */
+function seeExempt(t: Ts, node: ts.CallExpression, method: string, imports: ReturnType<typeof importsOf>, { reasons, limits, seen }: PluginExemptions): void {
+  const first = node.arguments[0];
+  if (!WRITE_VERBS.has(method) || node.arguments.length < 2 || first === undefined || !t.isStringLiteralLike(first)) return;
+  const route = `${method.toUpperCase()} ${fullPath(t, node, first.text)}`;
+  if (!reasons.has(route)) return;
+  const wrong = isActionAdapter(t, node.arguments[1], imports) ? 'plugin_exempt_is_action' : runsBare(t, node, limits) ? null : 'plugin_exempt_guarded';
+  seen.set(route, seen.get(route) ?? wrong);
+}
+
 /**
  * The write lock over a plugin's server code (`plugins/<id>/app/**`): the routes its entry registers
  * in `routes` / `publicRoutes`, the same ones the contract test mounts with `registerPluginRoutes`,
@@ -255,13 +323,14 @@ function lockWrite({ t, path, source, report, writesAllowed, writesSeen, imports
  * read here and is refused like a computed path. A plugin action with a `route` in plugin.json is
  * mounted by the framework and never appears here.
  */
-function checkPluginRoutes({ t, path, source, report, writesAllowed, writesSeen }: Judge): void {
+function checkPluginRoutes({ t, path, source, report, writesAllowed, writesSeen }: Judge, exemptions?: PluginExemptions): void {
   const imports = importsOf(t, source);
   const lock: WriteLock = { t, path, source, report, writesAllowed, writesSeen, imports };
   const unreadable = (node: ts.Node, method: string): void =>
     report(finding('write_route_not_action', path, 'generator.finding.write_route_dynamic', { method }, lineOf(source, node)));
   const inRoutes = (node: ts.Node): void => {
     if (t.isCallExpression(node) && t.isPropertyAccessExpression(node.expression)) {
+      if (exemptions !== undefined) seeExempt(t, node, node.expression.name.text, imports, exemptions);
       lockWrite(lock, node, node.expression.name.text);
       lockKeys(t, path, source, report, node, node.expression.name.text);
     } else if (t.isCallExpression(node) && t.isElementAccessExpression(node.expression)) {
@@ -1040,13 +1109,24 @@ export async function checkSemantics(fs: FileSystem, root: string, spec: AppSpec
       checkStorage({ t, path, source, bindings, publicPrefixes: spec.storage?.public, report: (f) => out.push(f) });
     }
   }
-  // Plugins' server code, under --strict only (the push check): the write lock alone.
-  if (strictAll) {
-    for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\//.test(p) && CODE.test(p) && !TEST.test(p))) {
-      const text = await fs.read(joinPath(root, path));
-      if (text === null) continue;
-      const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path));
-      checkPluginRoutes({ t, path, source, models, report: (f) => out.push(f), all: true, publicRoutes, publicRequests, writesAllowed, writesSeen });
+  // Plugins' server code, under --strict only (the push check): the write lock alone. A plugin's own
+  // `actions_exempt` opens it for that plugin's files and no other's, and is judged always (P24-323).
+  const exemptions = await pluginExemptions(fs, root);
+  for (const path of (await listFiles(fs, root, 'plugins')).filter((p) => /^plugins\/[^/]+\/app\//.test(p) && CODE.test(p) && !TEST.test(p))) {
+    const own = exemptions.get(path.split('/')[1] ?? '');
+    if (!strictAll && own === undefined) continue;
+    const text = await fs.read(joinPath(root, path));
+    if (text === null) continue;
+    const source = t.createSourceFile(path, text, t.ScriptTarget.Latest, true, scriptKind(t, path));
+    const allowed = own === undefined ? writesAllowed : new Set([...writesAllowed, ...own.reasons.keys()]);
+    checkPluginRoutes({ t, path, source, models, report: (f) => void (strictAll && out.push(f)), all: true, publicRoutes, publicRequests, writesAllowed: allowed, writesSeen }, own);
+  }
+  for (const [id, { reasons, seen }] of exemptions) {
+    const path = `plugins/${id}/plugin.json`;
+    for (const [route, reason] of reasons) {
+      const wrong = seen.get(route);
+      if (wrong === null) out.push({ ...finding('write_route_not_action', path, 'generator.finding.plugin_exempt', { id, route, reason }), advisory: true });
+      else out.push(finding('write_route_not_action', path, `generator.finding.${wrong ?? 'plugin_exempt_stale'}`, { id, route }));
     }
   }
   // An exemption for a route that is gone, or that is an action, would exempt in silence a new route
@@ -1087,7 +1167,7 @@ export async function actionsBaselineFor(fs: FileSystem, root: string, spec: App
     if (f.kind !== 'write_route_not_action') continue;
     if (f.messageKey === 'generator.finding.write_route_not_action' && typeof f.params?.['route'] === 'string' && / \//.test(f.params['route'])) routes.add(f.params['route']);
     // The kernel's and the worker's shapes are no route: verify --strict holds them (`sb upgrade` 0.2.7 moves the kernel).
-    else if (!['generator.finding.baseline_stale', 'generator.finding.routes_not_mounted', 'generator.finding.worker_not_delegating'].includes(f.messageKey)) dynamic.push(f);
+    else if (!['generator.finding.baseline_stale', 'generator.finding.plugin_exempt', 'generator.finding.routes_not_mounted', 'generator.finding.worker_not_delegating'].includes(f.messageKey)) dynamic.push(f);
   }
   return { routes: [...routes].sort(), dynamic };
 }

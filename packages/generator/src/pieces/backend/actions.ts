@@ -291,6 +291,16 @@ export function actionsFile(app: AppSpec): GeneratedFile {
 
 export const ACTIONS_CONTRACT_TEST_PATH = 'tests/actions.contract.test.ts';
 
+/** A plugin's own exemptions (plugin.json `actions_exempt`, P24-323), read from the composition: `sb generate --plugins` is enough. */
+const PLUGIN_EXEMPTIONS: Lines = [
+  '    // A plugin exempts only its own webhooks: mounted by it, behind its gate (off: 404) and nothing else, and no action.',
+  '    for (const e of pluginExemptions(plugins)) {',
+  '      const own = routes.find((r) => `${r.method} ${r.path}` === e.route && pluginExempts(plugins, r));',
+  '      expect(own, `${e.plugin} exempts ${e.route} but does not register it, or not without a session`).toBeDefined();',
+  '      if (own !== undefined) expect(adaptedAction(own.handler, actions), `${e.plugin} exempts ${e.route}, which is an action`).toBeNull();',
+  '    }',
+];
+
 /**
  * The contract test of every action, generated from the declarations (design §3.7.2–3): the lock at
  * run time (every registered route that writes adapts a registered action, by identity), a whole
@@ -324,7 +334,7 @@ export function actionsContractTest(app: AppSpec): GeneratedFile {
     "import { readFileSync } from 'node:fs';",
     "import { adaptedAction, catalogProblems, createActionRunner, type ActionPrincipal } from '@solobrand/actions';",
     "import { createRouter, type HttpContext } from '@solobrand/http';",
-    "import { registerPluginRoutes } from '@solobrand/plugins';",
+    "import { pluginExemptions, pluginExempts, registerPluginRoutes } from '@solobrand/plugins';",
     "import { describe, expect, it } from 'vitest';",
     "import { actions as appActions } from '../app/actions.generated.js';",
     "import { plugins } from '../app/plugins.generated.js';",
@@ -371,7 +381,7 @@ export function actionsContractTest(app: AppSpec): GeneratedFile {
     '    registerPluginRoutes(plugins, router);',
     '    const allowed = new Set([...EXEMPT, ...baseline()]);',
     '    const routes = router.routes();',
-    '    const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`));',
+    '    const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`) && !pluginExempts(plugins, r));',
     '    expect(loose.map((r) => `${r.method} ${r.path}`)).toEqual([]);',
     '    // Every exemption names a route the app mounts that writes and is no action: a stale one would exempt a new route of that name.',
     "    const mounted = new Map<string, (typeof routes)[number]>(routes.map((r) => [`${r.method} ${r.path}`, r]));",
@@ -380,6 +390,7 @@ export function actionsContractTest(app: AppSpec): GeneratedFile {
     "      expect(r, `${route} is exempt in app.json but no route of the app has it`).toBeDefined();",
     "      if (r !== undefined) expect(adaptedAction(r.handler, actions), `${route} is exempt in app.json but it is an action`).toBeNull();",
     '    }',
+    ...PLUGIN_EXEMPTIONS,
     '    // A route marked with an action adapts exactly that one.',
     '    for (const r of routes) if (r.action !== null) expect(adaptedAction(r.handler, actions), `${r.method} ${r.path}`).toBe(r.action);',
     '  });',
