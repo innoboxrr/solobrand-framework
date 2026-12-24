@@ -177,6 +177,8 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
   mounted as written: `defineAppPlugin({ routes, publicRoutes: (r) => r.get('/feed.xml', feed) })`;
 - reads the plugins' states and settings once per request: routes, actions, contracts and listeners see the same, and what is
   turned on or off shows on the next request (`ctx.app` is the application as seen from that request);
+  a listener is handed that same view, with the context and the person who caused the event: **it is no permission**. That the
+  event happened does not say that person may do what the listener does;
 - registers its listeners and only calls them while it is active;
 - exposes `GET /api/plugins/active` (public: which plugins are on, nothing else), so the frontend
   hides what is off;
