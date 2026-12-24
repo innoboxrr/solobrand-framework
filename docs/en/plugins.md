@@ -477,7 +477,7 @@ a store's AI search.
 | Route | What it does |
 |---|---|
 | `GET /api/plugins/:id/public-credits` | Each action: `active`, `daily`, `dailyMax`, `perRun`, `spentToday`, `refusedToday`, `reachedAt` |
-| `PUT /api/plugins/:id/public-credits/:action` | `{ "active": true, "daily": 500 }`, or `{ "active": false }` |
+| `PUT /api/plugins/:id/public-credits/:action` | `{ "active": true, "daily": 200 }`, or `{ "active": false }` |
 
 Each action also carries `cost`: the most it may cost per day and per month, in credits and in dollars (`perCredit` is a credit's
 nominal value; packs are cheaper). The screen shows `dailyMax` and `cost` before turning it on and sends the number the person saw. It may be lower, never higher. What was

@@ -2,7 +2,7 @@
  * A public action that spends credits (P24-331): the one exception to «a guest never spends», declared
  * in a plugin's `plugin.json` and enforced here, never by the action's own code.
  *
- *   "public_credits": { "daily": 1000, "per_run": 10 }
+ *   "public_credits": { "daily": 300, "per_run": 5 }
  *
  * The action splits in two: `paid()` asks SoloBrand, `handle()` answers the visitor and always runs.
  * `paid()` runs only when all of this holds; otherwise `handle()` runs with no answer (`call.paid.data`

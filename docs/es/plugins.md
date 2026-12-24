@@ -476,7 +476,7 @@ declara, como el buscador con IA de una tienda.
 | Ruta | Qué hace |
 |---|---|
 | `GET /api/plugins/:id/public-credits` | Cada acción: `active`, `daily`, `dailyMax`, `perRun`, `spentToday`, `refusedToday`, `reachedAt` |
-| `PUT /api/plugins/:id/public-credits/:action` | `{ "active": true, "daily": 500 }`, o `{ "active": false }` |
+| `PUT /api/plugins/:id/public-credits/:action` | `{ "active": true, "daily": 200 }`, o `{ "active": false }` |
 
 Cada acción trae además `cost`: lo más que puede costar al día y al mes, en créditos y en dólares (`perCredit` es el valor nominal
 de un crédito; los paquetes salen más baratos). La pantalla enseña `dailyMax` y `cost` antes de encender y manda el número que la persona vio. Puede ser menor, nunca mayor. Lo aceptado
