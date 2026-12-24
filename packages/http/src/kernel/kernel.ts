@@ -8,7 +8,6 @@
  * envelope, rendered inside the pipeline so outer middleware still decorates
  * it; nothing leaks a stack.
  */
-import { builtFile } from './built-files.js';
 import { AppError } from '@solobrand/core';
 import type { Application } from '@solobrand/core';
 import { httpTokens } from './tokens.js';
@@ -22,6 +21,7 @@ import { runPipeline } from './pipeline.js';
 import { runAction } from './form-request.js';
 import { readContributions, type MiddlewareFactory } from './registry.js';
 import { testHookWarning } from '../context/test-principal.js';
+import { builtFile } from './built-files.js';
 
 interface Built {
   readonly router: RouterImpl;
