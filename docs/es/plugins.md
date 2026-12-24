@@ -349,7 +349,7 @@ router.group({ prefix: '/api/public/cart', middleware: ['limit:cart'] }, (r) => 
 ```
 
 En una acción, `"middleware": ["limit:cart"]`. De una a cuatro ventanas, y se cumplen todas. Cuenta por persona con sesión y,
-sin sesión, por IP, en la base de la app; al pasarse responde 429. `limit:cart` es siempre el de ese plugin: no choca con el
+sin sesión, por IP, en la base de la app; al pasarse responde 429. El cron diario borra los contadores vencidos. `limit:cart` es siempre el de ese plugin: no choca con el
 `cart` de la app ni con el de otro plugin.
 
 Lo demás que nombren sus rutas tiene que traerlo el framework (`auth`, `auth:…`, `scope:…`, `verified`, `guest`, `plugin:…`,

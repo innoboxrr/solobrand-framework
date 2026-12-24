@@ -32,6 +32,7 @@ export {
   SLIDING_RATE_LIMIT_TABLE,
 } from './sliding-window.js';
 export type { SlidingRateLimitStore, SlidingWindowHit } from './sliding-window.js';
+export { pruneRateLimits, RATE_LIMIT_PRUNE_BATCH, RATE_LIMIT_PRUNE_BATCHES, type PruneRateLimitsResult } from './prune.js';
 export { rateLimitMigration, slidingRateLimitMigration } from './migrations.js';
 export type { FrameworkMigration, RawSchemaLike } from './migrations.js';
 export { bodyLimit, readLimited } from './body-limit.js';

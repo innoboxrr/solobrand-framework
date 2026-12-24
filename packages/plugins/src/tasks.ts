@@ -1,9 +1,10 @@
 /** The runner of plugins' scheduled tasks (types and checks in ./scheduled.ts), P24-127. */
 import { automationsDue, SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
 import type { Application } from '@solobrand/core';
-import { readyKernel } from '@solobrand/http';
+import { dbTokens } from '@solobrand/db';
+import { pruneRateLimits, readyKernel } from '@solobrand/http';
 import type { PluginSet } from './compose.js';
-import { appMiddlewareOf } from './limits.js';
+import { appMiddlewareOf, d1Of } from './limits.js';
 import { mountPluginRoutes, pluginsToken } from './provider.js';
 import { pluginsLackingToken } from './provider-token.js';
 import { DEFAULT_DAILY_CRON, isDue, type PluginTask, type PluginTasksResult, type RunPluginTasksOptions, type SchedulerTick } from './scheduled.js';
@@ -23,6 +24,7 @@ export async function runPluginTasks(app: Application, set: PluginSet, tick: Sch
   }
   if (due.length === 0 && !daily && !app.booted && (await automationsDue(app.env, at, app.clock.now())) === false) return { ran: [], inactive: [], failed: [] };
   await app.boot().catch(() => undefined); // it logs why; runDue refuses below
+  if (daily) await purgeCounters(app);
   if (set.kernel !== undefined) {
     // Only the kernel knows whether the app has what a plugin's routes name (P24-325). One that does not
     // start runs no tasks, and hears no tick. A kernel that cannot be built serves nothing: nothing runs.
@@ -48,6 +50,17 @@ export async function runPluginTasks(app: Application, set: PluginSet, tick: Sch
   // An app that did not boot has nobody listening; a listener that throws is logged by the bus.
   if (app.booted) await app.events.emit<ScheduleTick>(SCHEDULE_TICK, { at, daily });
   return result;
+}
+
+/** Once a day, the rate limiters' counters whose window is over (P24-329). Here because every app's cron already comes through. */
+async function purgeCounters(app: Application): Promise<void> {
+  if (!app.booted || !app.has(dbTokens.database)) return;
+  try {
+    const { deleted, more } = await pruneRateLimits(d1Of(() => app.make(dbTokens.database)), app.clock.now().getTime());
+    if (more) app.logger.warn('plugins.rate_limits_left', { deleted });
+  } catch (error) {
+    app.logger.error('plugins.rate_limits_purge_failed', { error: error instanceof Error ? error.message : 'unknown' });
+  }
 }
 
 async function runDue(app: Application, due: readonly { id: string; task: PluginTask }[], at: Date): Promise<PluginTasksResult> {
