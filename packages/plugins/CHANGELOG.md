@@ -1,5 +1,18 @@
 # @solobrand/plugins
 
+## 0.2.18
+
+### Patch Changes
+
+- 0f4b726: A plugin that asks for middleware your app does not have no longer takes the whole app down with a 500: that plugin does not start (404, and 409 when you turn it on, naming what is missing) and the rest serves. `sb generate` and `sb verify --plugins` now refuse such a plugin before it ships. A plugin brings its own rate limits in `plugin.json` (`limits`) and uses them as `limit:<name>`; its `framework` must then start at `^0.2.18`. Nothing to change in your app.
+- 0c1191f: A plugin exempts its own signed webhook from the action lock: `plugin.json` takes `actions_exempt` (`"POST /api/public/<its module>/webhook…": "<reason>"`), so installing a payments plugin no longer asks you to edit `app.json`. Only a webhook that plugin registers without a session; `sb verify` lists each one with its reason and fails on any other. After `sb upgrade`, run `sb generate`: the generated contract test reads them. A line you had already added to `app.json` keeps working. If you publish a plugin that uses it, its `framework` must start at `^0.2.18`.
+- Updated dependencies [0f4b726]
+  - @solobrand/http@0.2.18
+  - @solobrand/actions@0.2.18
+  - @solobrand/core@0.2.18
+  - @solobrand/db@0.2.18
+  - @solobrand/validation@0.2.18
+
 ## 0.2.17
 
 ### Patch Changes
