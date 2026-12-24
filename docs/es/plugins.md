@@ -319,7 +319,7 @@ pluginsProvider({ set: plugins, actions: { buyer: currentBuyer } });
 Lo que gasta un comprador o un invitado en pantalla lo paga el dueño de la app: una acción con
 `credits` distinto de `none` corrida por un comprador pasa por su tope diario (sin tope,
 `credit_cap_missing`; pasado, `credit_cap_reached`), y un invitado no gasta (`forbidden`), igual que
-por el MCP. Sólo el equipo de la app en su pantalla gasta sin ese tope.
+por el MCP, salvo en una acción con [`public_credits`](#una-acción-pública-que-gasta-créditos-public_credits). Sólo el equipo de la app en su pantalla gasta sin ese tope.
 
 **Apagado = sin acciones.** Mientras el plugin está apagado sus rutas dan 404 y sus acciones no
 existen en ninguna superficie (`unknown_action`). El ejecutor de la app (su MCP, la puerta de
@@ -419,6 +419,91 @@ const r = await ai.call<{ text: string }>('ai.chat', { messages }, { idempotency
 cliente, puede llamar cualquier servicio con el token de la app. La frontera real del gasto sigue
 siendo SoloBrand: el token por app y `CreditService`, que reservan y cobran créditos del workspace
 sin importar quién llamó.
+
+### Una acción pública que gasta créditos (`public_credits`)
+
+Un invitado no gasta los créditos del dueño, con una sola excepción (desde 0.2.19): una lectura pública de un plugin que lo
+declara, como el buscador con IA de una tienda.
+
+```jsonc
+// plugin.json
+"framework": "^0.2.19",
+"services": ["ai.search"],
+"limits": { "search": [{ "max": 10, "perSeconds": 60 }] },
+"actions": {
+  "ai_search.find_products": {
+    "label": { "es": "Buscar con IA", "en": "Search with AI" },
+    "kind": "read", "risk": "safe", "undone_by": "nothing",
+    "who": { "public": true }, "surfaces": ["ui"],
+    "route": "POST /api/public/ai-search", "middleware": ["limit:search"],
+    "input": { "query": "string|max:200" },
+    "output": { "category": "string|nullable", "q": "string|nullable" },
+    "credits": "metered", "services": ["ai.search"],
+    "public_credits": { "daily": 300, "per_run": 5 }
+  }
+}
+```
+
+```ts
+'ai_search.find_products': pluginAction({
+  // Lo único que puede llamar a SoloBrand, y una sola vez.
+  paid: async (call, input) => {
+    const r = await pluginServices(call.context.container, ID).call('ai.search', { query: input['query'], catalog });
+    return r.ok ? toFilters(r.value) : null;
+  },
+  // Siempre corre. Sin respuesta (`data: null`), la tienda sigue sin IA.
+  handle: (call) => (call.paid?.data as Filters | null) ?? { category: null, q: null },
+}),
+```
+
+**El tope lo cumple el framework, no el plugin**:
+
+- `daily` son **créditos** al día (UTC) de toda la tienda, no llamadas; `per_run`, lo que cada corrida aparta antes de llamar.
+  Se aparta en una sola sentencia: muchas corridas a la vez no pasan el tope. Después el apartado se ajusta a los `credits`
+  que contesta SoloBrand (si no los dice, cuenta entero; si no la corrió, se devuelve). Si la base no puede contar, no se gasta.
+- Techos fijos que nada sube: 5 créditos por corrida y **300 al día entre todas las acciones públicas de la app**.
+- `per_run` es lo que se aparta, no un límite en SoloBrand: si una corrida cobra más, el día lo cuenta completo aunque pase el
+  tope, el resto del día sigue sin IA y queda en el registro. Decláralo por encima de lo que cuesta de verdad.
+- Fuera de `paid()`, el cliente de SoloBrand de esa petición se niega (`actions.error.public_service`), y tampoco manda correo.
+- La misma pregunta (sin contar mayúsculas ni espacios) se contesta de memoria 24 horas sin cobrar. Se guarda su huella, no el
+  texto; la respuesta de `paid()` sí se guarda: que diga **qué** salió (filtros o ids), nunca su precio ni existencias, ni nada de quien
+  pregunta. `handle()` corre siempre y lee al momento precio, existencias y si el producto se ve: así una respuesta de memoria no
+  enseña algo oculto.
+- `call.paid.status` dice qué pasó: `answered`, `remembered`, `off`, `capped` o `unavailable`. Ninguno es un error.
+
+**Nace apagada.** Quien administra los plugins la enciende y acepta un máximo diario:
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /api/plugins/:id/public-credits` | Cada acción: `active`, `daily`, `dailyMax`, `perRun`, `spentToday`, `refusedToday`, `reachedAt` |
+| `PUT /api/plugins/:id/public-credits/:action` | `{ "active": true, "daily": 500 }`, o `{ "active": false }` |
+
+Cada acción trae además `cost`: lo más que puede costar al día y al mes, en créditos y en dólares (`perCredit` es el valor nominal
+de un crédito; los paquetes salen más baratos). La pantalla enseña `dailyMax` y `cost` antes de encender y manda el número que la persona vio. Puede ser menor, nunca mayor. Lo aceptado
+se queda: si el plugin sube su `daily` en una actualización, el de la tienda no sube.
+
+**Al llegar al tope** se emite una vez al día, por acción, `actions.public_credits_reached` en `app.events`
+(`{ action, plugin, day, cap, by }`; `by: 'app'` si fue el techo de la app). El framework no sabe quiénes son los dueños: la app
+lo escucha y les escribe.
+
+**Un plugin que ya gastaba en público** con su propia ruta y su propio tope pasa a la acción sin apagársele a quien ya lo tenía
+encendido. `continuePublicCredits` va en su migración: sólo enciende donde el plugin **ya está activo** y con el tope que lea ese
+`SELECT`, en créditos al día (`NULL` la deja apagada).
+
+```ts
+up: (schema) => continuePublicCredits(schema, ID, 'ai_search.find_products', 'SELECT … * 5 FROM …'),
+```
+
+`plugin.json` se rechaza si la acción no es exactamente eso: `who: { public: true }`, `kind: read`, `risk: safe`, `surfaces: ["ui"]`
+(nunca MCP, flujo ni asistente), `POST /api/public/…`, sin `record`, `events` ni `cookies`; sólo los servicios `ai.search` y
+`ai.recommend`; un `limit:` propio con una ventana de un minuto o más y 60 peticiones como mucho; hasta 8 campos de entrada, con
+los textos de `max:500` o menos; y un `output` declarado, sin correo, teléfono, `json` ni `secret`. El texto llega limpio
+(sin caracteres de control ni invisibles). `sb verify` la **lista siempre** con sus topes, y también la migración que la deja
+encendida: sin bloquear, para quien revisa. En `app.json` no se puede declarar.
+
+Como lo demás de esta sección, se cumple del lado de la app: un `fetch` propio se lo salta. A una app que lo haga la frena
+SoloBrand: un tope al **mes** por app sumando todos sus servicios (2 000 créditos si nadie lo cambió), sus interruptores y el
+saldo. No tiene un tope por app y día.
 
 ### Servicios vinculados y cuotas (desde 0.1.42)
 

@@ -362,6 +362,7 @@ function actionIssues(spec: AppSpec, pluginActions: ReadonlyMap<string, unknown>
     for (const p of problems) out.push(actionIssue([...at, ...p.path.split('.').slice(id.split('.').length)], p.key, p.params));
     if (problems.length > 0) continue;
     const a = raw as ActionSpec;
+    if (a.public_credits !== undefined) out.push(issue([...at, 'public_credits'], 'generator.spec.action_public_credits'));
     if (crud.has(id)) out.push(issue(at, 'generator.spec.action_crud', { id }));
     const model = a.record === undefined ? undefined : spec.models[a.record];
     // A record of the app's own tables (not an app.json model) is loaded in its `load` hueco (0.2.5); only

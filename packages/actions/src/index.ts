@@ -8,6 +8,10 @@ export {
   ACTION_KINDS,
   ACTION_RISKS,
   ACTION_SURFACES,
+  PUBLIC_BODY_MAX,
+  PUBLIC_CREDIT_SERVICES,
+  PUBLIC_DAILY_MAX,
+  PUBLIC_PER_RUN_MAX,
   UNDONE_IRREVERSIBLE,
   UNDONE_NOTHING,
   catalogProblems,
@@ -50,6 +54,22 @@ export {
   setCreditCap,
   type CreditCap,
 } from './credits.js';
+export {
+  CREDIT_USD,
+  PUBLIC_ANSWER_HOURS,
+  PUBLIC_CREDITS_REACHED,
+  PUBLIC_CREDIT_SWITCHES_DDL,
+  PUBLIC_CREDIT_SWITCHES_TABLE,
+  d1PublicCreditGate,
+  prunePublicCredits,
+  publicCredits,
+  setPublicCredits,
+  spendsInPublic,
+  type PublicCreditGateOptions,
+  type PublicCreditsCost,
+  type PublicCreditsReached,
+  type PublicCreditsState,
+} from './public-credits.js';
 export {
   actionActiveToken,
   actionResponse,

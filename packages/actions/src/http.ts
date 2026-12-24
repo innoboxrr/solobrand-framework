@@ -17,6 +17,7 @@ import { actionsMessages } from './messages.js';
 import { platformExecutionToken, platformToken } from '@solobrand/platform';
 import type { ActionCall, ActionDeclaration, ActionHandler, ActionInput, ActionLocale, ActionPrincipal, ActionResult, ActionRunnerOptions, ActionSpec, ActionVia, RegisteredAction } from './contracts.js';
 import { d1CreditGate } from './credits.js';
+import { d1PublicCreditGate, PUBLIC_CREDITS_REACHED } from './public-credits.js';
 import { d1ActionStores } from './d1.js';
 import { defineAction } from './define.js';
 import { createActionRunner } from './runner.js';
@@ -209,6 +210,15 @@ export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
   return {
     ...d1ActionStores(db, { now }),
     credits: d1CreditGate(db, { now }),
+    publicCredits: d1PublicCreditGate(db, {
+      now,
+      onError: (error, action) => ctx.app.logger.error('public credits failed', { action, error: String(error) }),
+      reached: (event) => {
+        ctx.app.logger.warn(PUBLIC_CREDITS_REACHED, { ...event });
+        // The visitor does not wait for whoever tells the owner.
+        ctx.execution.waitUntil(ctx.app.events.emit(PUBLIC_CREDITS_REACHED, event));
+      },
+    }),
     can: gateCan,
     emit: emitActionEvent,
     ...(active !== null ? { active } : {}),

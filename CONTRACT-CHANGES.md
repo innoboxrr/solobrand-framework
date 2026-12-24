@@ -18,6 +18,23 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   propio a media petición no lo verá en esa misma petición.
 - **Quién lo necesita**: toda app con plugins.
 
+## actions + plugins + generator: una acción pública que gasta créditos (0.2.19, P24-331)
+
+- **Qué**: `ActionSpec.public_credits?: { daily, per_run }` (créditos) y `ActionDeclaration.public_credits`;
+  `ActionHandler.paid?(call, input)`, lo único que puede llamar a SoloBrand; `ActionCall.paid?: PaidAnswer`, que recibe `handle`;
+  `ActionRunnerOptions.publicCredits?: PublicCreditGate` (`requestRunnerOptions` lo trae). Techos fijos en `declaration.ts`:
+  300 créditos al día por app y 5 por corrida (SB·6). Rutas `GET /api/plugins/:id/public-credits` y
+  `PUT /api/plugins/:id/public-credits/:action` (administración de plugins). `continuePublicCredits` para la migración de un plugin
+  que ya gastaba. `PruneActionsResult.publicCredits`. `sb verify` la lista siempre (`generator.finding.plugin_public_credits`,
+  aviso); `FindingKind` no cambia.
+- **Por qué**: el buscador con IA de una tienda lo usa cualquiera; hoy es una ruta a mano, exenta del candado, con su propio tope.
+- **Compatibilidad**: aditivo. Un framework ≤ 0.2.18 rechaza el manifiesto entero: el banco de SoloBrand que juzga los pushes sube
+  antes que cualquier app. Las demás acciones públicas con créditos siguen rechazadas, y las de compradores no cambian.
+- **Límite**: `per_run` se aparta antes de llamar, pero SoloBrand no recibe ese máximo: una corrida que cobre más se cuenta después.
+  Un `fetch` propio del plugin no pasa por aquí. Ahí lo frena SoloBrand, al mes y por app
+  (`apps.services.default_monthly_credits`), no por día.
+- **Quién lo necesita**: `solobrand.ecommerce.ai-search` (sb-app-9).
+
 ## http + plugins + generator: los límites de un plugin, y el que pide lo que no hay se aparta solo (0.2.18, P24-325)
 
 - **Qué**: `PluginManifest.limits?: Record<string, { max, perSeconds }[]>` (de 1 a 4 ventanas), que sus rutas y acciones usan

@@ -114,6 +114,17 @@ export interface ActionSpec {
    * in the query string (so none may be `secret`).
    */
   readonly binary?: ActionBinary;
+  /**
+   * A guest may spend the owner's credits through it (P24-331, public-credits.ts). Only a plugin's own
+   * public read with a `limit:` of its own, only on the screen; born off, the owner turns it on.
+   */
+  readonly public_credits?: ActionPublicCredits;
+}
+
+/** Whole credits: the most it spends per UTC day, and what one run holds before it asks SoloBrand. */
+export interface ActionPublicCredits {
+  readonly daily: number;
+  readonly per_run: number;
 }
 
 /** A binary action's file: the types it takes (BINARY_TYPES) and its cap in bytes (up to 16 MiB). */
@@ -150,6 +161,7 @@ export interface ActionDeclaration {
   readonly body_limit: number | null;
   readonly cookies: readonly string[];
   readonly binary: ActionBinary | null;
+  readonly public_credits: ActionPublicCredits | null;
   /** The plugin that declares it, or null for the app's own. */
   readonly plugin: string | null;
 }
@@ -199,6 +211,17 @@ export interface ActionCall<C = unknown> {
    * characters, or a `maxAge` past 30 days. Never kept in the audit nor the idempotency store.
    */
   cookie(name: string, value: string, options?: ActionCookieOptions): void;
+  /** In `handle` of an action with `public_credits`: what its `paid()` answered, or why there is nothing. */
+  readonly paid?: PaidAnswer;
+}
+
+/**
+ * The paid half of a public action. `data` is null unless `answered` or `remembered` (the same question,
+ * already answered: not charged). `off`: the owner has not turned it on. `capped`: today's cap was reached.
+ */
+export interface PaidAnswer {
+  readonly status: 'answered' | 'remembered' | 'off' | 'capped' | 'unavailable';
+  readonly data: unknown;
 }
 
 export type ActionInput = Readonly<Record<string, unknown>>;
@@ -217,6 +240,11 @@ export interface ActionHandler<C = unknown, R = unknown> {
   rules?(call: ActionCall<C>, record: R | null): RuleSet | null | Promise<RuleSet | null>;
   /** What it would do, changing nothing. Default: the validated input. */
   preview?(call: ActionCall<C>, input: ActionInput, record: R | null): unknown;
+  /**
+   * With `public_credits`, required, and the only place where the action may call SoloBrand (once). It runs
+   * only if the owner turned it on and the credits fit; what it returns, JSON, reaches `handle` in `call.paid`.
+   */
+  paid?(call: ActionCall<C>, input: ActionInput): unknown;
   handle(call: ActionCall<C>, input: ActionInput, record: R | null): unknown;
   /** What undoing it needs (kept in the audit as `previous`). */
   previous?(call: ActionCall<C>, input: ActionInput, record: R | null): unknown;
@@ -372,6 +400,13 @@ export interface CreditGate {
   release(call: ActionCall<unknown>, held: CreditHold): Promise<void>;
 }
 
+/** Decides whether the paid half of a public action runs (P24-331). Never throws: without credits there is no answer. */
+export interface PublicCreditGate<C = unknown> {
+  /** From here on, the request's SoloBrand client spends nothing outside `answer`. */
+  seal(call: ActionCall<C>): void;
+  answer(call: ActionCall<C>, input: ActionInput, paid: () => Promise<unknown>): Promise<PaidAnswer>;
+}
+
 export interface ActionRunnerOptions<C = unknown> {
   readonly actions: readonly RegisteredAction<C>[];
   readonly validator?: Validator;
@@ -387,6 +422,8 @@ export interface ActionRunnerOptions<C = unknown> {
   readonly idempotency?: IdempotencyStore;
   readonly audit?: AuditSink;
   readonly credits?: CreditGate;
+  /** Without it, an action with `public_credits` does not run. */
+  readonly publicCredits?: PublicCreditGate<C>;
   /**
    * Translates a message key (the app's translator: a plugin's `orders.errors.*`, the app's own). A key it
    * does not know (it answers the key back) falls back to this package's and validation's messages.

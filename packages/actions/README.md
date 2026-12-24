@@ -61,7 +61,7 @@ its declaration → audit (redacted).
   or `'*'`, daily and per call; `sb_action_credit_spend`). No cap ⇒ `credit_cap_missing` and not
   listed; the hold is one conditional `UPDATE`, so simultaneous calls cannot pass the cap together;
   a failed run gives it back; a replay holds nothing. One counter per principal and day for every
-  action (an action's own cap bounds that total, not a separate budget); guests never spend. `setCreditCap`, `creditCaps`,
+  action (an action's own cap bounds that total, not a separate budget); guests never spend, but for a plugin's action with `public_credits` (`public-credits.ts`: born off, its own daily cap, one paid call in `paid()`). `setCreditCap`, `creditCaps`,
   `creditsSpentToday` for the owner's console (P4).
 - **HTTP (M5)**: `formRequestAction(id, spec, Request, { method, record?, query? })` — an action whose
   code is a FormRequest (the generated CRUD, `app/actions.generated.ts`), run through the same
