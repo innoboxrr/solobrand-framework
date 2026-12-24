@@ -4,6 +4,7 @@ import type { Envelope } from './contracts.js';
 
 export { httpTokens } from './kernel/tokens.js';
 export { createKernel, readyKernel } from './kernel/kernel.js';
+export { BUILT_FILES, builtFile } from './kernel/built-files.js';
 export { routeKey, throttleKey, THROTTLE_MIDDLEWARE, type RouteInfo, type ThrottleInfo } from './kernel/keys.js';
 export { throttle } from './kernel/throttle.js';
 export { createKernelRegistry, kernelRegistry, kernelRegistryToken, type KernelRegistry, type MiddlewareFactory, type RoutesOptions } from './kernel/registry.js';

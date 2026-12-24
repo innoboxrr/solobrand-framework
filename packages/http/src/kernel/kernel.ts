@@ -21,6 +21,7 @@ import { runPipeline } from './pipeline.js';
 import { runAction } from './form-request.js';
 import { readContributions, type MiddlewareFactory } from './registry.js';
 import { testHookWarning } from '../context/test-principal.js';
+import { builtFile } from './built-files.js';
 
 interface Built {
   readonly router: RouterImpl;
@@ -234,6 +235,8 @@ export function createKernel(options: KernelOptions): Kernel {
 
   const kernel: Kernel = {
     async fetch(request: Request, _env: Readonly<Record<string, unknown>>, execution: ExecutionContext): Promise<Response> {
+      const file = await builtFile(request, _env);
+      if (file !== null) return file;
       const isHead = request.method.toUpperCase() === 'HEAD';
       const finish = (res: Response): Response => (isHead && res.body ? stripBody(res) : res);
       const render = (error: unknown): Response => renderError(error, app, request);

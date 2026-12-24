@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import type { InlineConfig } from 'vite';
 import { BundleError } from './messages.js';
+import { recoverPlugin } from './recover.js';
 
 /** Builds `webDir` with Vite into `outDir`. Uses the app's vite.config if it has one. */
 export type WebBuilder = (webDir: string, outDir: string) => Promise<void>;
@@ -8,7 +9,7 @@ export type WebBuilder = (webDir: string, outDir: string) => Promise<void>;
 /**
  * A WebBuilder over Vite's `build()`. The app's own vite.config applies; `outDir`
  * (always the bundle's `assets/`), `emptyOutDir` and `mode` are forced; `overrides`
- * is merged on top (e.g. `resolve.alias` in tests).
+ * is merged on top; every page gets `sb-recover.js` (P24-310) (e.g. `resolve.alias` in tests).
  */
 export function createViteBuilder(overrides: InlineConfig = {}): WebBuilder {
   return async (webDir, outDir) => {
@@ -23,6 +24,7 @@ export function createViteBuilder(overrides: InlineConfig = {}): WebBuilder {
         logLevel: 'silent',
         mode: 'production',
         build: { outDir, emptyOutDir: true },
+        plugins: [recoverPlugin()],
       };
       await build(mergeConfig(forced, overrides) as InlineConfig);
     } catch (e) {

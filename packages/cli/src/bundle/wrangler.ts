@@ -6,6 +6,29 @@ import { BundleError } from './messages.js';
 /** The routes the Worker must always see first; an app may add to them, never drop one. */
 export const REQUIRED_RUN_WORKER_FIRST = ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] as const;
 
+const BUILT_FILES = '/assets/';
+/** Cloudflare takes 100 routes, of 100 characters each; 10 are left for what the deployer adds (SoloBrand's scheduled entry). */
+const MAX_RULES = 90;
+const MAX_RULE_LENGTH = 100;
+
+/**
+ * `rules` for the files this build made (P24-310). One that is there is served without the Worker (no
+ * invocation, nothing to pay); one that is not must reach the Worker, whose kernel answers a 404
+ * (`builtFile`, @solobrand/http). With `!/assets/*` it would be `index.html` with a 200: a blank page. So it is with a list that does not name `/assets`: under a list, Cloudflare
+ * answers every path it lacks with the page. So `/assets/*` goes to the Worker and each file is left out
+ * by its name: those of `first` (the page's own), then the biggest, while they fit; the rest go
+ * through the Worker, which serves them the same.
+ */
+export function rulesForFiles(rules: readonly string[], files: Readonly<Record<string, { readonly size: number }>>, first: readonly string[] = []): readonly string[] {
+  const kept = rules.filter((r) => !(r.startsWith('!') && (r.startsWith(`!${BUILT_FILES}`) || covers(r.slice(1), `${BUILT_FILES}*`))));
+  if (!kept.some((r) => !r.startsWith('!') && covers(r, `${BUILT_FILES}*`))) kept.push(`${BUILT_FILES}*`);
+  const rank = (path: string): number => (first.includes(path) ? Infinity : (files[path]?.size ?? 0));
+  const names = Object.keys(files)
+    .filter((path) => path.startsWith(BUILT_FILES) && !path.includes('*') && path.length < MAX_RULE_LENGTH)
+    .sort((a, b) => (rank(a) === rank(b) ? (a < b ? -1 : 1) : rank(b) > rank(a) ? 1 : -1));
+  return [...kept, ...names.slice(0, Math.max(0, MAX_RULES - kept.length)).map((path) => `!${path}`)];
+}
+
 /**
  * Whether Cloudflare hands a request for `pathname` to the Worker before the static assets, under
  * a `run_worker_first` list: it matches some route, and no `!` route (exclusions win). `*` matches
@@ -88,6 +111,7 @@ function assets(config: Record<string, unknown> | null): Record<string, unknown>
  * of route patterns that covers every required entry (it may add routes, e.g. `/sitemap.xml`, or
  * widen one, e.g. `/*`; routes another one covers are dropped, as wrangler rejects them);
  * anything else stops the build instead of deploying something else than `sb dev` serves.
+ * The build then adds what its own files need (`rulesForFiles`).
  */
 export function runWorkerFirst(config: Record<string, unknown> | null): readonly string[] {
   const a = assets(config);

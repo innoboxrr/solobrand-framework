@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BUILD_DIR, DEFAULT_ASSETS_CONFIG, buildApp } from './build.js';
 import { BundleError } from './messages.js';
-import { parseJsonc, runWorkerFirst } from './wrangler.js';
+import { parseJsonc, REQUIRED_RUN_WORKER_FIRST, rulesForFiles, runWorkerFirst } from './wrangler.js';
 
 const template = fileURLToPath(new URL('../../../../templates/app/wrangler.jsonc', import.meta.url));
 
@@ -100,5 +100,18 @@ describe('a run_worker_first with "/*" (P24-162: wrangler 4.169 rejects "/api/*"
   it('the template has no entry another one covers', () => {
     const list = (parseJsonc(readFileSync(template, 'utf8')) as { assets: { run_worker_first: string[] } }).assets.run_worker_first;
     expect(runWorkerFirst({ assets: { run_worker_first: list } })).toEqual(list);
+  });
+
+  it('the files of this build: /assets/* to the Worker, and out of it each one that is there', () => {
+    const files = { '/index.html': { size: 9 }, '/assets/a.js': { size: 1 }, '/assets/b.js': { size: 5 }, '/assets/c.css': { size: 3 }, [`/assets/${'x'.repeat(100)}.js`]: { size: 99 } };
+    expect(rulesForFiles(REQUIRED_RUN_WORKER_FIRST, files)).toEqual([...REQUIRED_RUN_WORKER_FIRST, '/assets/*', '!/assets/b.js', '!/assets/c.css', '!/assets/a.js']);
+    expect(rulesForFiles(['/api/*', '!/assets/*'], {})).toEqual(['/api/*', '/assets/*']);
+    expect(rulesForFiles(['/*', '!/assets/*', '!/assets/fonts/*', '!/favicon.svg'], files, ['/assets/a.js'])).toEqual(['/*', '!/favicon.svg', '!/assets/a.js', '!/assets/b.js', '!/assets/c.css']);
+    const many = Object.fromEntries(Array.from({ length: 200 }, (_v, n) => [`/assets/f${n}.js`, { size: n }]));
+    const list = rulesForFiles(['/*', '!/favicon.svg'], many, ['/assets/f0.js']);
+    expect(list).toHaveLength(90);
+    expect(list).toContain('!/assets/f0.js');
+    expect(list).toContain('!/assets/f199.js');
+    expect(list).not.toContain('!/assets/f1.js');
   });
 });

@@ -75,7 +75,11 @@ describe('sb build over the fixture app (real esbuild + Vite)', () => {
     expect(bundle.main).toBe('index.js');
     expect(bundle.framework).toMatch(/^@solobrand\/core@\d+\.\d+\.\d+/);
     expect(bundle.framework).not.toBe('@solobrand/core@0.0.0');
-    expect(bundle.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] });
+    const built = Object.keys(bundle.assets?.manifest ?? {}).filter((f) => f.startsWith('/assets/')).map((f) => `!${f}`);
+    const rules = bundle.assetsConfig?.run_worker_first ?? [];
+    expect(bundle.assetsConfig?.not_found_handling).toBe('single-page-application');
+    expect(rules.slice(0, 5)).toEqual(['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email', '/assets/*']);
+    expect([...rules.slice(5)].sort()).toEqual(built.sort());
   });
 
   it('bundles the Worker as minified ESM chunks; source maps next to the build, never in it (FRAMEWORK-ISSUES #15)', async () => {

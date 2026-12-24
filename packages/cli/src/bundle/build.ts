@@ -13,7 +13,7 @@ import { collectMigrations, compileMigrations, loadMigrationsModule, resolveSche
 import { loadTypeScript, previewPlugin } from './preview.js';
 import { createViteBuilder, viteBuilder, type WebBuilder } from './web.js';
 import { bundleWorker } from './worker.js';
-import { readWranglerConfig, REQUIRED_RUN_WORKER_FIRST, runWorkerFirst } from './wrangler.js';
+import { readWranglerConfig, REQUIRED_RUN_WORKER_FIRST, rulesForFiles, runWorkerFirst } from './wrangler.js';
 
 /** Where `sb build` writes, relative to the app. */
 export const BUILD_DIR = '.solobrand/build';
@@ -186,7 +186,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   if (options.workerSha256 !== undefined) await checkWorker(cwd, entry, options.workerSha256);
   const fingerprint = await sourceFingerprint(cwd);
   // Read before anything is removed: a bad run_worker_first stops the build with the old one intact.
-  const assetsConfig = { ...DEFAULT_ASSETS_CONFIG, run_worker_first: runWorkerFirst(await readWranglerConfig(cwd)) };
+  let assetsConfig: NonNullable<DeployBundle['assetsConfig']> = { ...DEFAULT_ASSETS_CONFIG, run_worker_first: runWorkerFirst(await readWranglerConfig(cwd)) };
 
   await rm(dir, { recursive: true, force: true });
   await mkdir(join(dir, 'modules'), { recursive: true });
@@ -200,6 +200,8 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     const web = options.web ?? (options.preview === true ? createViteBuilder({ plugins: [previewPlugin(await loadTypeScript(), await realpath(cwd))] }) : viteBuilder);
     await web(webDir, outDir);
     assets = { dir: 'assets', manifest: await buildAssetsManifest(outDir, limits) };
+    const page = [...(await readFile(join(outDir, 'index.html'), 'utf8').catch(() => '')).matchAll(/(?:src|href)="(\/[^"?#]+)/g)].map((m) => m[1] ?? '');
+    assetsConfig = { ...assetsConfig, run_worker_first: rulesForFiles(assetsConfig.run_worker_first ?? [], assets.manifest, page) };
   }
 
   let migrations: DeployBundle['migrations'] = [];

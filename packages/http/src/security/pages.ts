@@ -243,6 +243,17 @@ export function createPageSecurity(options: PageSecurityOptions = {}): PageSecur
  * keeps them equal.
  */
 export function staticHeadersFile(): string {
+  return [
+    '# Security headers for files Cloudflare serves without the Worker. Pages the Worker serves get the',
+    '# same policy with a nonce (createPageSecurity, @solobrand/http). Generated from it: do not edit.',
+    '/*',
+    ...staticHeaders().map(([name, value]) => `  ${name}: ${value}`),
+    '',
+  ].join('\n');
+}
+
+/** The same, for a file the Worker itself hands out (`builtFile`). */
+export function staticHeaders(): readonly (readonly [string, string])[] {
   const csp: Record<string, string[]> = {};
   for (const [name, sources] of Object.entries(DEFAULT_CSP)) {
     if (name === 'script-src') csp[name] = sources.filter((s) => s !== "'nonce'" && s !== "'strict-dynamic'");
@@ -251,16 +262,12 @@ export function staticHeadersFile(): string {
   }
   const permissions = Object.entries(DEFAULT_PERMISSIONS_POLICY).map(([f, allow]) => `${f}=(${allow.join(' ')})`).join(', ');
   return [
-    '# Security headers for files Cloudflare serves without the Worker. Pages the Worker serves get the',
-    '# same policy with a nonce (createPageSecurity, @solobrand/http). Generated from it: do not edit.',
-    '/*',
-    '  X-Content-Type-Options: nosniff',
-    '  Referrer-Policy: strict-origin-when-cross-origin',
-    '  X-Frame-Options: DENY',
-    '  Cross-Origin-Opener-Policy: same-origin',
-    '  Cross-Origin-Resource-Policy: same-origin',
-    `  Permissions-Policy: ${permissions}`,
-    `  Content-Security-Policy: ${buildCsp(csp, 'unused')}`,
-    '',
-  ].join('\n');
+    ['X-Content-Type-Options', 'nosniff'],
+    ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+    ['X-Frame-Options', 'DENY'],
+    ['Cross-Origin-Opener-Policy', 'same-origin'],
+    ['Cross-Origin-Resource-Policy', 'same-origin'],
+    ['Permissions-Policy', permissions],
+    ['Content-Security-Policy', buildCsp(csp, 'unused')],
+  ];
 }
