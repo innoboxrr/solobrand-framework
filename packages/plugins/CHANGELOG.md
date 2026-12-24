@@ -1,5 +1,22 @@
 # @solobrand/plugins
 
+## 0.2.19
+
+### Patch Changes
+
+- f3f491f: The plugins' states are read from the database once per request instead of once per question: routes, actions, contracts, settings and listeners of a request share one view, which dies with it, so turning a plugin on or off shows on the next request as before. A counter sale of the store went from 69 queries to 40. A tick of the cron does the same. Inside a request, `ctx.app` is that request's view of the application (`ctx.app.make(…)` reaches what is bound on `ctx.container`, and so do the listeners of what it tells). Nothing to change in your app.
+- 7e4ff44: A plugin's public read may spend the owner's credits, declared with `public_credits: { daily, per_run }` (a store's AI search). The framework holds the cap, in credits, in one statement; the action is born off and whoever administers plugins turns it on accepting a daily maximum (`/api/plugins/:id/public-credits`); at the cap, or when it cannot count, `handle()` still answers, without AI. Fixed ceilings: 300 credits a day per app, 5 per run. A repeated question is answered from memory for 24 hours, uncharged. `sb verify` always lists it. Such a plugin needs `framework` `^0.2.19`.
+- 7edc88b: The app's daily cron deletes the rate limiters' counters whose window ended (`sb_rate_limits`, `sb_rate_limits_sliding`): nothing removed them before, so the table grew with every visitor. In batches of 500, at most 50 000 rows per table and day, and never a counter that still counts. Nothing to change in the app. For another cron: `pruneRateLimits(db, now)` of `@solobrand/http`.
+- Updated dependencies [6f4c532]
+- Updated dependencies [f3f491f]
+- Updated dependencies [7e4ff44]
+- Updated dependencies [7edc88b]
+  - @solobrand/http@0.2.19
+  - @solobrand/core@0.2.19
+  - @solobrand/actions@0.2.19
+  - @solobrand/db@0.2.19
+  - @solobrand/validation@0.2.19
+
 ## 0.2.18
 
 ### Patch Changes

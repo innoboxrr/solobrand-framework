@@ -1,5 +1,12 @@
 # @solobrand/platform
 
+## 0.2.19
+
+### Patch Changes
+
+- Updated dependencies [f3f491f]
+  - @solobrand/core@0.2.19
+
 ## 0.2.18
 
 ### Patch Changes

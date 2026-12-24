@@ -1,5 +1,16 @@
 # @solobrand/http
 
+## 0.2.19
+
+### Patch Changes
+
+- 6f4c532: No page stays blank while a version is being published. A built file the running version does not have answered `index.html` with a 200; now it is an uncached 404, and every page starts with a small script, added by `sb build`, that loads it again when one of its files fails. For this `sb build` sends `/assets/*` to the Worker, whatever `wrangler.jsonc` says, except each file it made, by name: serving those costs no invocation. If your `src/worker.ts` answers pages before the kernel, make it leave paths under `/assets/` to the kernel; otherwise there is nothing to do.
+- f3f491f: The plugins' states are read from the database once per request instead of once per question: routes, actions, contracts, settings and listeners of a request share one view, which dies with it, so turning a plugin on or off shows on the next request as before. A counter sale of the store went from 69 queries to 40. A tick of the cron does the same. Inside a request, `ctx.app` is that request's view of the application (`ctx.app.make(…)` reaches what is bound on `ctx.container`, and so do the listeners of what it tells). Nothing to change in your app.
+- 7edc88b: The app's daily cron deletes the rate limiters' counters whose window ended (`sb_rate_limits`, `sb_rate_limits_sliding`): nothing removed them before, so the table grew with every visitor. In batches of 500, at most 50 000 rows per table and day, and never a counter that still counts. Nothing to change in the app. For another cron: `pruneRateLimits(db, now)` of `@solobrand/http`.
+- Updated dependencies [f3f491f]
+  - @solobrand/core@0.2.19
+  - @solobrand/validation@0.2.19
+
 ## 0.2.18
 
 ### Patch Changes

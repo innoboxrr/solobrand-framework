@@ -2,7 +2,7 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
-## core + http + plugins: el estado de los plugins, una vez por petición (siguiente versión, P24-317, pendiente del sí de SB·6)
+## core + http + plugins: el estado de los plugins, una vez por petición (0.2.19, P24-317, sí de SB·6)
 
 - **Qué**: `pluginsToken` y `contractsToken` dan un registro por petición, en su contenedor, que lee `_plugin_states` entera una
   sola vez; muere con la petición. Fuera de una petición (el `app` de un script, un `app.scope()` cualquiera) cada pregunta va a D1,

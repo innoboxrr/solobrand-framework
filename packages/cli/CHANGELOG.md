@@ -1,5 +1,18 @@
 # @solobrand/cli
 
+## 0.2.19
+
+### Patch Changes
+
+- 6f4c532: No page stays blank while a version is being published. A built file the running version does not have answered `index.html` with a 200; now it is an uncached 404, and every page starts with a small script, added by `sb build`, that loads it again when one of its files fails. For this `sb build` sends `/assets/*` to the Worker, whatever `wrangler.jsonc` says, except each file it made, by name: serving those costs no invocation. If your `src/worker.ts` answers pages before the kernel, make it leave paths under `/assets/` to the kernel; otherwise there is nothing to do.
+- Updated dependencies [f3f491f]
+- Updated dependencies [7e4ff44]
+- Updated dependencies [7edc88b]
+  - @solobrand/core@0.2.19
+  - @solobrand/plugins@0.2.19
+  - @solobrand/generator@0.2.19
+  - @solobrand/db@0.2.19
+
 ## 0.2.18
 
 ### Patch Changes
