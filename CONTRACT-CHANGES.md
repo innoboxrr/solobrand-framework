@@ -18,6 +18,22 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
 - **Quién lo necesita**: `solobrand.commerce.payments` y lo que lo requiere (sb-app-9). No cubre
   `POST /api/buyer/orders/discount`: lleva sesión de comprador.
 
+## http + plugins + generator: los límites de un plugin, y el que pide lo que no hay se aparta solo (siguiente versión, P24-325)
+
+- **Qué**: `PluginManifest.limits?: Record<string, { max, perSeconds }[]>` (de 1 a 4 ventanas), que sus rutas y acciones usan
+  como `limit:<nombre>`; al montarlas pasa a `plugin-limit:<id>/<nombre>`: no choca con la app ni con otro plugin, y un límite
+  llamado `auth` no cuenta como sesión. `KernelRegistry.routes(fn, { unresolved })`: rutas opcionales; un middleware o
+  limitador que nadie registró deja en 404 la ruta que lo nombra y avisa a su dueño, en vez de fallar el arranque. Sólo
+  `pluginsProvider` lo usa: lo que falte en la app o en otro proveedor sigue siendo error de arranque.
+  `PluginState.missingMiddleware?`, e `isActive` es falso para ese plugin y los que lo requieren. `sb generate` y
+  `sb verify --plugins` fallan antes (`plugins.compose.missing_middleware`, `undeclared_limit`).
+- **Por qué**: seis plugins de sb-app-9 (Carrito, Pedidos, Avisos, Preguntas, Tarjetas de regalo, Búsqueda con IA) nombran
+  `cart` o `public-form`, que sólo tiene su kernel. En una app sin ellos el kernel no arrancaba y toda petición respondía 500.
+- **Compatibilidad**: aditivo. Un framework ≤ 0.2.17 rechaza un manifiesto con `limits`: `framework` no puede admitirlo.
+- **Límites**: el verificador lee texto y, en la duda, da por presente el middleware de la app (queda la guarda en
+  ejecución). El cron no construye el kernel: las tareas de un plugin que no arranca siguen corriendo si está encendido.
+- **Quién lo necesita**: todo plugin de sb-app-9 que se publique al catálogo.
+
 ## auth: `chatgpt.com` entre los hosts de confianza del OAuth de la app (0.2.16, P26-22, pedido de la padre vía 7.32)
 
 - **Qué**: `DEFAULT_REDIRECT_HOSTS` pasa de `['claude.ai', 'claude.com']` a `['claude.ai', 'claude.com',

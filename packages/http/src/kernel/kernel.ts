@@ -75,7 +75,13 @@ function build(options: KernelOptions, app: Application): Built {
 
   const router = new RouterImpl();
   options.routes(router);
-  for (const fn of extra?.routes ?? []) fn(router);
+  // Optional routes (a plugin's): from which registration order on, and who is told what they lack.
+  const optional: { from: number; to: number; lacks: Set<string>; tell: (names: readonly string[]) => void }[] = [];
+  for (const { fn, unresolved } of extra?.routes ?? []) {
+    const from = router.routes().length;
+    fn(router);
+    if (unresolved !== undefined) optional.push({ from, to: router.routes().length, lacks: new Set(), tell: unresolved });
+  }
   const routes = router.freeze();
 
   const globalNames = [...(options.global ?? [])];
@@ -84,23 +90,34 @@ function build(options: KernelOptions, app: Application): Built {
 
   const chains = new Map<Route, Middleware[]>();
   for (const route of routes) {
+    const resolve = (step: RouteStep): Middleware => {
+      if (step.kind === 'middleware') return table.resolve(step.name);
+      const limit = limiters.get(step.limiter);
+      if (!limit) throw new AppError('internal', 'errors.limiter_unknown', { params: { limiter: step.limiter } });
+      // Fail closed: a route that asks for a limit never runs without one.
+      if (!table.has(THROTTLE_MIDDLEWARE)) throw new AppError('internal', 'errors.throttle_middleware_missing', { params: { limiter: step.limiter } });
+      const throttle = table.resolve(THROTTLE_MIDDLEWARE);
+      const info: ThrottleInfo = { name: step.limiter, limit };
+      return (ctx, next) => {
+        ctx.locals.set(throttleKey, info);
+        return throttle(ctx, next);
+      };
+    };
+    const owner = optional.find((o) => route.order >= o.from && route.order < o.to);
     chains.set(
       route,
-      route.steps.map((step: RouteStep): Middleware => {
-        if (step.kind === 'middleware') return table.resolve(step.name);
-        const limit = limiters.get(step.limiter);
-        if (!limit) throw new AppError('internal', 'errors.limiter_unknown', { params: { limiter: step.limiter } });
-        // Fail closed: a route that asks for a limit never runs without one.
-        if (!table.has(THROTTLE_MIDDLEWARE)) throw new AppError('internal', 'errors.throttle_middleware_missing', { params: { limiter: step.limiter } });
-        const throttle = table.resolve(THROTTLE_MIDDLEWARE);
-        const info: ThrottleInfo = { name: step.limiter, limit };
-        return (ctx, next) => {
-          ctx.locals.set(throttleKey, info);
-          return throttle(ctx, next);
-        };
+      route.steps.map((step) => {
+        if (owner === undefined) return resolve(step);
+        try {
+          return resolve(step);
+        } catch {
+          owner.lacks.add(step.kind === 'middleware' ? step.name : step.limiter);
+          return () => Promise.reject(new AppError('not_found'));
+        }
       }),
     );
   }
+  for (const o of optional) if (o.lacks.size > 0) o.tell([...o.lacks]);
   return { router, global, chains };
 }
 

@@ -16,6 +16,7 @@ import { actionActiveToken } from '@solobrand/actions';
 import { pluginActionActive, pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
 import type { AppPluginEntry, PluginSet } from './compose.js';
 import { contractsToken, createContractRegistry, type Provision } from './contracts.js';
+import { limitedRouter, PLUGIN_LIMIT_FACTORY, pluginLimitFactory } from './limits.js';
 import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
 import { guardedRouter } from './guarded-routes.js';
@@ -78,16 +79,16 @@ export function mountPluginRoutes(
 ): void {
   const routes = entry.routes;
   // Born signed-in (P24-249, guarded-routes.ts); `publicRoutes` is the spelled-out exception.
-  if (routes !== undefined) register((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => routes(guardedRouter(g))));
+  if (routes !== undefined) register((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => routes(guardedRouter(limitedRouter(g, id)))));
   const publicRoutes = entry.publicRoutes;
-  if (publicRoutes !== undefined) register((r) => r.group({ middleware: [`plugin:${id}`] }, publicRoutes));
+  if (publicRoutes !== undefined) register((r) => r.group({ middleware: [`plugin:${id}`] }, (g) => publicRoutes(limitedRouter(g, id))));
   // Its actions with a route: the route IS the action's screen adapter (runner, surface `ui`),
   // behind `plugin:<id>` and born signed-in like the rest (a public or buyer path stays open).
   const routed = set.actions.filter((a) => a.declaration.plugin === id && a.declaration.route !== null);
   if (routed.length > 0) {
     register((r) =>
       r.group({ middleware: [`plugin:${id}`] }, (g) => {
-        const guarded = guardedRouter(g);
+        const guarded = guardedRouter(limitedRouter(g, id));
         for (const action of routed) {
           const [method = 'POST', path = '/'] = (action.declaration.route ?? '').split(' ');
           const verb = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
@@ -113,6 +114,9 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
   return {
     name: 'plugins',
     register(app: Application) {
+      // Plugin id → the middleware its routes name and this app does not have (P24-325). The kernel tells
+      // it while it is built, before it serves anything: that plugin does not start, the app does.
+      const lacking = new Map<string, readonly string[]>();
       app.i18n.add('en', pluginsMessages.en);
       app.i18n.add('es', pluginsMessages.es);
       // Every plugin's and theme's texts, as defaults: a text the app already has (its own
@@ -139,6 +143,7 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
             return { es: app.i18n.withLocale('es').t(key), en: app.i18n.withLocale('en').t(key) };
           },
           validator,
+          lacking: () => lacking,
           clock: app.clock,
           secrets: () => {
             if (box === null) {
@@ -162,10 +167,17 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
 
       const k = kernelRegistry(app);
       k.middlewareFactory('plugin', (id) => pluginGate(id));
+      k.middlewareFactory(PLUGIN_LIMIT_FACTORY, pluginLimitFactory(set.plugins, () => app.make(dbTokens.database)));
+      const without = (id: string) => (names: readonly string[]): void => {
+        // `plugin-limit:<id>/cart` is what its code calls `limit:cart`.
+        const own = names.map((n) => n.replace(`${PLUGIN_LIMIT_FACTORY}:${id}/`, 'limit:'));
+        lacking.set(id, [...new Set([...(lacking.get(id) ?? []), ...own])]);
+        app.logger.error('plugins.not_started', { plugin: id, missing: own.join(', ') });
+      };
 
       for (const [id, entry] of set.entries) {
         entry.register?.(app);
-        mountPluginRoutes(set, id, entry, (routes) => k.routes(routes), options.actions);
+        mountPluginRoutes(set, id, entry, (routes) => k.routes(routes, { unresolved: without(id) }), options.actions);
         for (const [event, listener] of Object.entries(entry.listeners ?? {})) {
           app.events.on(event, async (payload, a) => {
             if (await a.make(pluginsToken).isActive(id)) await (listener as (p: unknown, app: Application) => void | Promise<void>)(payload, a);

@@ -75,6 +75,7 @@ codemod de `sb upgrade` lo agrega a una app anterior).
 | `settings` | Reglas de [validación](./validation). El token `secret` marca un secreto: se guarda cifrado y nunca se devuelve. |
 | `services` | Los servicios de SoloBrand que usa, para que quien lo instala sepa qué consume. |
 | `actions_exempt` | Sus webhooks que no son acciones, cada uno con su razón. Ver [El webhook de un plugin](#el-webhook-de-un-plugin-actions-exempt). |
+| `limits` | Sus límites de velocidad, que usa como `limit:<nombre>`. Ver [Los límites de un plugin](#los-limites-de-un-plugin-limits). |
 | `events` | Lo que emite y escucha. Un plugin habla con otro por eventos o por lo que el otro exporta, nunca importando sus archivos internos. |
 
 Rangos aceptados: `*`, `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3`, `>`, `<`, `<=`, parciales (`1`,
@@ -358,6 +359,31 @@ una máquina y no una persona. El plugin la declara en su `plugin.json` y la app
 comprueba en ejecución. **Que tu código rechace una llamada sin firma no lo puede comprobar nadie leyéndolo:** escribe esa
 prueba en tu plugin.
 
+## Los límites de un plugin (`limits`)
+
+El middleware con nombre de una app (`cart`, `public-form`…) es de esa app: otra puede no tenerlo. Un plugin que necesita un
+límite de velocidad lo trae él mismo (desde 0.2.18):
+
+```json
+"framework": "^0.2.18",
+"limits": { "cart": [{ "max": 120, "perSeconds": 60 }, { "max": 2000, "perSeconds": 3600 }] }
+```
+
+```ts
+router.group({ prefix: '/api/public/cart', middleware: ['limit:cart'] }, (r) => { /* … */ });
+```
+
+En una acción, `"middleware": ["limit:cart"]`. De una a cuatro ventanas, y se cumplen todas. Cuenta por persona con sesión y,
+sin sesión, por IP, en la base de la app; al pasarse responde 429. `limit:cart` es siempre el de ese plugin: no choca con el
+`cart` de la app ni con el de otro plugin.
+
+Lo demás que nombren sus rutas tiene que traerlo el framework (`auth`, `auth:…`, `scope:…`, `verified`, `guest`, `plugin:…`,
+y `buyer` en una app con compradores) o la app. Si no, `sb generate` y `sb verify --plugins` fallan y dicen cuál falta y
+dónde. Si aun así llega a una app que no lo tiene, **ese plugin no arranca y la app sigue**: sus rutas dan 404; sus acciones,
+oyentes y contratos quedan apagados, igual que los plugins que lo requieren; activarlo responde 409, y el registro dice
+`plugins.not_started` con lo que falta. `GET /api/plugins` lo trae en `missingMiddleware`. El cron no lo nota: sus tareas
+programadas siguen corriendo mientras esté encendido.
+
 ## Servicios de SoloBrand en un plugin
 
 Un plugin que usa IA u otro servicio de SoloBrand (P24-113, desde 0.1.34) los declara en su
@@ -546,6 +572,7 @@ Revisa cada plugin y tema de la app con las reglas que le permiten instalarse en
 | `imports` | sólo lo permitido (arriba); nada de la app por ruta relativa |
 | `host` | cada `@solobrand/host/*` importado tiene su parte en `host`; la app la provee; `host/package.json` y sus fachadas están completos |
 | `contracts` | cada `provide(x)` está en `provides` con la versión del contrato; cada `implementations(x)` ajeno, en `consumes`; cada `provides` tiene su `defineContract` |
+| `middleware` | lo que nombran sus rutas y acciones existe aquí: del framework, de la app, o suyo (`limit:<nombre>` en `limits`), y está escrito como texto |
 | `events` | lo que emite está en `events.emits`; lo que escucha, en `events.listens` |
 | `tokens` | su mitad web sólo usa los tokens del tema (nada de colores fijos ni `dark:`); una excepción se justifica con `token-exempt:` |
 | `texts` | cada `t('clave')` de su mitad web existe en `es` y `en` (suya o de la app) |

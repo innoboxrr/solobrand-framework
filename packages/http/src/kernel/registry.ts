@@ -18,9 +18,18 @@ import type { Middleware, RateLimit, Router } from '../contracts.js';
 
 export type MiddlewareFactory = (argument: string) => Middleware;
 
+export interface RoutesOptions {
+  /**
+   * These routes are optional to the app (a plugin's, P24-325): a middleware or limiter they name that
+   * cannot be resolved is no boot error. The route that names it answers 404, never unguarded, and this
+   * is told the names, once, before the first request is served. Without it, it is a boot error.
+   */
+  readonly unresolved?: (names: readonly string[]) => void;
+}
+
 export interface KernelRegistry {
   /** Runs after the app's own `routes`, on the same router (same duplicate checks). */
-  routes(fn: (router: Router) => void): void;
+  routes(fn: (router: Router) => void, options?: RoutesOptions): void;
   /** A named middleware. A name already taken (here or in `KernelOptions.middleware`) is a boot error. */
   middleware(name: string, mw: Middleware): void;
   /** `middlewareFactory('scope', fn)` resolves `scope:<arg>` to `fn('<arg>')` (built once per name). */
@@ -35,7 +44,7 @@ export interface KernelRegistry {
 }
 
 export interface KernelContributions {
-  readonly routes: readonly ((router: Router) => void)[];
+  readonly routes: readonly { readonly fn: (router: Router) => void; readonly unresolved: RoutesOptions['unresolved'] }[];
   readonly middleware: ReadonlyMap<string, Middleware>;
   readonly factories: ReadonlyMap<string, MiddlewareFactory>;
   readonly global: readonly string[];
@@ -51,17 +60,17 @@ function checkName(kind: string, name: string): void {
 }
 
 export class Registry implements KernelRegistry {
-  private readonly routeFns: ((router: Router) => void)[] = [];
+  private readonly routeFns: KernelContributions['routes'][number][] = [];
   private readonly named = new Map<string, Middleware>();
   private readonly factoryMap = new Map<string, MiddlewareFactory>();
   private readonly globals: string[] = [];
   private readonly limiterMap = new Map<string, RateLimit>();
   private sealed = false;
 
-  routes(fn: (router: Router) => void): void {
+  routes(fn: (router: Router) => void, options: RoutesOptions = {}): void {
     this.open();
     if (typeof fn !== 'function') throw new AppError('internal', 'errors.kernel_routes_invalid');
-    this.routeFns.push(fn);
+    this.routeFns.push({ fn, unresolved: options.unresolved });
   }
 
   middleware(name: string, mw: Middleware): void {
