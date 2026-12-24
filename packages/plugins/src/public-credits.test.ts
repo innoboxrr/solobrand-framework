@@ -211,6 +211,16 @@ describe('the cap', () => {
     expect(s.reached).toEqual([{ action: FIND, plugin: ID, day: '2026-12-24', cap: 15, by: 'action' }]);
   });
 
+  it('whoever hears it can write to the owner, though the visitor\'s own request can send no mail', async () => {
+    const s = await store({ daily: 5 });
+    const sent: boolean[] = [];
+    s.t.app.events.on(PUBLIC_CREDITS_REACHED, async (_e, app) => void sent.push((await app.make(platformToken).mail.send({ to: 'owner@example.test', subject: 's', text: 't' })).ok));
+    await s.find('a');
+    await s.find('b');
+    expect(sent).toEqual([true]);
+    expect(s.mailed.length).toBe(1);
+  });
+
   it('another UTC day starts from zero, with its own notice', async () => {
     const s = await store({ daily: 5 });
     await s.find('a');

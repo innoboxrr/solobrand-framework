@@ -8,7 +8,7 @@
  * The screen keeps calling its route as before: the FormRequest is its adapter.
  */
 import { authTokens } from '@solobrand/auth';
-import { AppError, token, type Token } from '@solobrand/core';
+import { AppError, applicationIn, token, type Token } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { readLimited, runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
 import { ActionFile, actionFileOf, serializeActionCookie, type QueuedCookie } from './binary.js';
@@ -215,8 +215,9 @@ export function requestRunnerOptions(ctx: HttpContext): ScreenRunnerOptions {
       onError: (error, action) => ctx.app.logger.error('public credits failed', { action, error: String(error) }),
       reached: (event) => {
         ctx.app.logger.warn(PUBLIC_CREDITS_REACHED, { ...event });
-        // The visitor does not wait for whoever tells the owner.
-        ctx.execution.waitUntil(ctx.app.events.emit(PUBLIC_CREDITS_REACHED, event));
+        // The visitor does not wait for whoever tells the owner; and who tells them does it outside this
+        // request, whose SoloBrand client is sealed (it sends no mail).
+        ctx.execution.waitUntil(applicationIn(ctx.app, ctx.app.scope()).events.emit(PUBLIC_CREDITS_REACHED, event));
       },
     }),
     can: gateCan,
