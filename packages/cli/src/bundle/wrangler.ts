@@ -7,6 +7,19 @@ import { BundleError } from './messages.js';
 export const REQUIRED_RUN_WORKER_FIRST = ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] as const;
 
 /**
+ * The built files, always through the Worker (P24-310): served straight, one that this version does
+ * not have is `index.html` with a 200, and the page that asked for it stays blank. The kernel answers
+ * a 404 (`builtFile`, @solobrand/http). An app's list needs not name it: the build does.
+ */
+export const BUILT_FILES_RULE = '/assets/*';
+
+/** `rules` with the built files in: what covers them stays, what takes them out goes. */
+function withBuiltFiles(rules: readonly string[]): string[] {
+  const kept = rules.filter((r) => !(r.startsWith('!') && covers(BUILT_FILES_RULE, r.slice(1))));
+  return kept.some((r) => !r.startsWith('!') && covers(r, BUILT_FILES_RULE)) ? kept : [...kept, BUILT_FILES_RULE];
+}
+
+/**
  * Whether Cloudflare hands a request for `pathname` to the Worker before the static assets, under
  * a `run_worker_first` list: it matches some route, and no `!` route (exclusions win). `*` matches
  * any run of characters, `/` included. Anything else goes to the assets, where a POST is a 405:
@@ -87,11 +100,12 @@ function assets(config: Record<string, unknown> | null): Record<string, unknown>
  * `assets.run_worker_first` for the deploy bundle. Absent: the framework's list. Present: a list
  * of route patterns that covers every required entry (it may add routes, e.g. `/sitemap.xml`, or
  * widen one, e.g. `/*`; routes another one covers are dropped, as wrangler rejects them);
- * anything else stops the build instead of deploying something else than `sb dev` serves.
+ * anything else stops the build instead of deploying something else than `sb dev` serves. The built
+ * files are always in it (`BUILT_FILES_RULE`).
  */
 export function runWorkerFirst(config: Record<string, unknown> | null): readonly string[] {
   const a = assets(config);
-  if (a === null || a['run_worker_first'] === undefined) return [...REQUIRED_RUN_WORKER_FIRST];
+  if (a === null || a['run_worker_first'] === undefined) return withBuiltFiles(REQUIRED_RUN_WORKER_FIRST);
   const list = a['run_worker_first'];
   if (!Array.isArray(list) || !list.every((x): x is string => typeof x === 'string' && x !== '' && x.length <= 256)) {
     throw new BundleError('cli.build.run_worker_first_invalid', { detail: JSON.stringify(list) });
@@ -104,7 +118,7 @@ export function runWorkerFirst(config: Record<string, unknown> | null): readonly
   // Wrangler 4.169+ rejects a route another one already covers (P24-162): keep only the widest.
   // Of two routes that cover each other ("/a*" and "/a**"), the first stays.
   const redundant = (r: string, i: number): boolean => routes.some((x, j) => j !== i && covers(x, r) && (j < i || !covers(r, x)));
-  return unique.filter((r) => r.startsWith('!') || !redundant(r, routes.indexOf(r)));
+  return withBuiltFiles(unique.filter((r) => r.startsWith('!') || !redundant(r, routes.indexOf(r))));
 }
 
 /** Where `wrangler dev` serves the frontend from (`assets.directory`), absolute; null without assets. */

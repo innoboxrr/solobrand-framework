@@ -41,6 +41,13 @@ export interface DeployBundle {
 - **Migrations** come from `database/index.ts` (the template's `allMigrations`), else `database/migrations/index.ts` (`allMigrations`, or `migrations` with the auth migrations from `@solobrand/auth` placed first). They are sorted by name, like the migrator does, and compiled to SQL by running each `up()` on the schema builder; no database is touched. The bundle carries **every** migration; the deployer applies the ones its `_migrations` ledger does not have yet. See [Migrations](./database/migrations).
 - **assetsConfig** is `{ not_found_handling: 'single-page-application', run_worker_first }`, where `run_worker_first` is `assets.run_worker_first` from the app's `wrangler.jsonc` (what `sb dev` serves too). It may add routes (`/sitemap.xml`, `/robots.txt`) to `['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` or widen them (`/*` covers `/api/*` and `/auth/*`), but must cover every route and keep both exclusions: the build stops and names what is missing. A route another one already covers is dropped from the bundle, since wrangler 4.169+ rejects redundant ones (`["/*", "/api/*"]`). Without it, the bundle carries that list.
 
+The built files (`/assets/*`) always go through the Worker: the build adds that rule and drops the app's `!/assets/*` exclusion,
+if it had one (since 0.2.19). Served straight, a file this version does not have comes out as `index.html` with a 200, and the
+page that asked for it stays blank: it happens while a version is being published, or in a tab opened before it. Now the
+kernel answers an uncached 404. Every page also starts with `/assets/sb-recover.js`, added by the build: when one of the page's
+files fails it loads the page again, up to five times in a minute, and then says so, with a button. When something fails with
+the app already on screen, it leaves it alone. If your `src/worker.ts` answers pages before the kernel, leave `/assets/` out.
+
 ### Limits
 
 `sb build` checks Cloudflare's limits before it writes `bundle.json`: at most 100 000 asset files, 25 MiB per asset, and 64 MiB of code. The build directory is wiped first, so a failed build never leaves a deployable bundle behind.

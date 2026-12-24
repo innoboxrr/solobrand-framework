@@ -31,7 +31,7 @@ export const BUILD_INFO = 'build-info.json';
  */
 export const DEFAULT_ASSETS_CONFIG = {
   not_found_handling: 'single-page-application',
-  run_worker_first: REQUIRED_RUN_WORKER_FIRST,
+  run_worker_first: runWorkerFirst(null),
 } as const satisfies NonNullable<DeployBundle['assetsConfig']>;
 
 export const ENTRY_CANDIDATES = ['src/worker.ts', 'app/worker.ts', 'worker.ts', 'src/index.ts'] as const;

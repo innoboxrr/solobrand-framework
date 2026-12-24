@@ -77,7 +77,7 @@ describe('sb build over templates/app', () => {
     expect(parsed).toEqual(bundle);
     expect(Object.keys(parsed).sort()).toEqual(['app', 'assets', 'assetsConfig', 'framework', 'main', 'migrations', 'modules']);
     expect(parsed.app).toBe('bookings');
-    expect(parsed.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] });
+    expect(parsed.assetsConfig).toEqual({ not_found_handling: 'single-page-application', run_worker_first: ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email', '/assets/*'] });
   });
 
   it('modules: the kernel bundled as ESM for workerd, main first, every file present', async () => {

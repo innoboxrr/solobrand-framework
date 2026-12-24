@@ -8,6 +8,7 @@
  * envelope, rendered inside the pipeline so outer middleware still decorates
  * it; nothing leaks a stack.
  */
+import { builtFile } from './built-files.js';
 import { AppError } from '@solobrand/core';
 import type { Application } from '@solobrand/core';
 import { httpTokens } from './tokens.js';
@@ -234,6 +235,8 @@ export function createKernel(options: KernelOptions): Kernel {
 
   const kernel: Kernel = {
     async fetch(request: Request, _env: Readonly<Record<string, unknown>>, execution: ExecutionContext): Promise<Response> {
+      const file = await builtFile(request, _env);
+      if (file !== null) return file;
       const isHead = request.method.toUpperCase() === 'HEAD';
       const finish = (res: Response): Response => (isHead && res.body ? stripBody(res) : res);
       const render = (error: unknown): Response => renderError(error, app, request);
