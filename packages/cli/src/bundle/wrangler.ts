@@ -7,8 +7,8 @@ import { BundleError } from './messages.js';
 export const REQUIRED_RUN_WORKER_FIRST = ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] as const;
 
 const BUILT_FILES = '/assets/';
-/** Cloudflare takes 100 routes, of 100 characters each. */
-const MAX_RULES = 100;
+/** Cloudflare takes 100 routes, of 100 characters each; 10 are left for what the deployer adds (SoloBrand's scheduled entry). */
+const MAX_RULES = 90;
 const MAX_RULE_LENGTH = 100;
 
 /**

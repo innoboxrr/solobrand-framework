@@ -42,7 +42,7 @@ export interface DeployBundle {
 - **assetsConfig** is `{ not_found_handling: 'single-page-application', run_worker_first }`, where `run_worker_first` is `assets.run_worker_first` from the app's `wrangler.jsonc` (what `sb dev` serves too). It may add routes (`/sitemap.xml`, `/robots.txt`) to `['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` or widen them (`/*` covers `/api/*` and `/auth/*`), but must cover every route and keep both exclusions: the build stops and names what is missing. A route another one already covers is dropped from the bundle, since wrangler 4.169+ rejects redundant ones (`["/*", "/api/*"]`). Without it, the bundle carries that list.
 
 The built files (since 0.2.19): the build sends `/assets/*` to the Worker and leaves out, one by one, those this version has
-(`!/assets/index-abc.js`), so serving them costs no invocation. Your `!/assets/*` is dropped. 100 rules fit: with more files,
+(`!/assets/index-abc.js`), so serving them costs no invocation. Your `!/assets/*` is dropped. The build writes up to 90 rules (Cloudflare takes 100): with more files,
 the page's own and the biggest go straight and the rest through the Worker, with the same headers. With `!/assets/*`, a file this
 version does not have comes out as `index.html` with a 200, and the page that asked for it stays blank: it happens while a
 version is being published, or in a tab opened before it. Now the

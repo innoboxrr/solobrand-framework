@@ -107,11 +107,11 @@ describe('a run_worker_first with "/*" (P24-162: wrangler 4.169 rejects "/api/*"
     expect(rulesForFiles(REQUIRED_RUN_WORKER_FIRST, files)).toEqual([...REQUIRED_RUN_WORKER_FIRST, '/assets/*', '!/assets/b.js', '!/assets/c.css', '!/assets/a.js']);
     expect(rulesForFiles(['/api/*', '!/assets/*'], {})).toEqual(['/api/*', '/assets/*']);
     expect(rulesForFiles(['/*', '!/assets/*', '!/assets/fonts/*', '!/favicon.svg'], files, ['/assets/a.js'])).toEqual(['/*', '!/favicon.svg', '!/assets/a.js', '!/assets/b.js', '!/assets/c.css']);
-    const many = Object.fromEntries(Array.from({ length: 150 }, (_v, n) => [`/assets/f${n}.js`, { size: n }]));
+    const many = Object.fromEntries(Array.from({ length: 200 }, (_v, n) => [`/assets/f${n}.js`, { size: n }]));
     const list = rulesForFiles(['/*', '!/favicon.svg'], many, ['/assets/f0.js']);
-    expect(list).toHaveLength(100);
+    expect(list).toHaveLength(90);
     expect(list).toContain('!/assets/f0.js');
-    expect(list).toContain('!/assets/f149.js');
+    expect(list).toContain('!/assets/f199.js');
     expect(list).not.toContain('!/assets/f1.js');
   });
 });
