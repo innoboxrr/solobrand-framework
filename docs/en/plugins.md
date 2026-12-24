@@ -74,6 +74,7 @@ a theme.
 | `permissions` | Each starts with `<module>.`. The app's roles receive them. |
 | `settings` | [Validation](./validation) rules. The `secret` token marks a secret: stored encrypted, never returned. |
 | `services` | The SoloBrand services it uses, so whoever installs it knows what it consumes. |
+| `actions_exempt` | Its webhooks that are not actions, each with its reason. See [A plugin's webhook](#a-plugin-s-webhook-actions-exempt). |
 | `events` | What it emits and listens to. A plugin talks to another through events or what the other exports, never by importing its internal files. |
 
 Accepted ranges: `*`, `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3`, `>`, `<`, `<=`, partials (`1`, `1.2`,
@@ -171,8 +172,8 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
 - makes them signed-in by default (P24-249, since 0.1.62): every route outside `/api/public/…` and
   `/api/buyer/…` that its group does not already sign in (`auth`, `auth:<guard>`, `buyer`) gets `auth`,
   after `plugin:<id>` (inactive is still 404, not 401). A route that must answer without a session
-  elsewhere (a provider's webhook, a file at the site's root) goes in the entry's `publicRoutes`,
-  mounted as written: `defineAppPlugin({ routes, publicRoutes: (r) => r.post('/webhooks/x', hook) })`;
+  elsewhere (a file at the site's root) goes in the entry's `publicRoutes`,
+  mounted as written: `defineAppPlugin({ routes, publicRoutes: (r) => r.get('/feed.xml', feed) })`;
 - registers its listeners and only calls them while it is active;
 - exposes `GET /api/plugins/active` (public: which plugins are on, nothing else), so the frontend
   hides what is off;
@@ -331,6 +332,31 @@ const runner = createActionRunner({ ...requestRunnerOptions(ctx), actions: [...a
 Migrating a plugin means moving the code of each route that writes into its action and deleting the
 route from `routes`: every app that uses it lowers its baseline of routes without an action at once
 (start with the store's: orders, coupons, catalog).
+
+## A plugin's webhook (`actions_exempt`)
+
+Every route that writes is an action, a plugin's too. The exception is a provider's signed notification: a machine calls
+it, not a person. The plugin declares it in its `plugin.json`, and the app that installs it leaves its `app.json` alone
+(since 0.2.18):
+
+```json
+"framework": "^0.2.18",
+"actions_exempt": {
+  "POST /api/public/payments/webhook/:gateway": "The gateway calls it, not a person: each one checks its signature or answers 401."
+}
+```
+
+- Only `POST /api/public/<module>/webhook…` (or `webhooks`), with the plugin's own module. A route of the app, of another
+  plugin, of the panel or of a buyer makes the manifest invalid. The reason has 10 to 300 characters.
+- `framework` may not admit 0.2.17 or earlier: they do not know the field and would refuse the plugin.
+- The plugin must register it in its `routes`, written literally and with no middleware, its own or its group's
+  (`.throttle(…)` and `.bodyLimit(…)` are fine). With a session, a person makes the change: it is an action.
+- It holds only for the route that plugin registers: the same route in the app or in another plugin stays locked.
+- With the plugin off, the route answers 404, like the rest.
+
+`sb verify` lists every exemption with its reason (an advisory) and fails when one does not comply; the app's contract test
+checks it at run time. **No check can tell from the code that it refuses an unsigned call:** write that test in your
+plugin.
 
 ## SoloBrand services in a plugin
 

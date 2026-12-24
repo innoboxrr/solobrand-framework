@@ -324,11 +324,12 @@ el formulario diga. Déjala `assisted`, o pon el límite en el formulario.
 
 Bajo `sb verify --strict` (la revisión que SoloBrand corre antes de desplegar), cada
 `post`/`put`/`patch`/`delete` de `app/routes`, y cada una que un plugin registre en `routes` o
-`publicRoutes` de `plugins/<id>/app/`, debe cumplir una de tres cosas:
+`publicRoutes` de `plugins/<id>/app/`, debe cumplir una de estas cosas:
 
 - ser la ruta de una acción (`screenAction(...)` importado de `@solobrand/actions`, o un `resource`
   con las clases generadas);
 - estar en `actions_exempt` de `app.json`, con su razón (por ejemplo, el webhook de un proveedor);
+- si es el webhook de un plugin, estar en [`actions_exempt` de su `plugin.json`](./plugins#el-webhook-de-un-plugin-actions-exempt);
 - estar en `.solobrand/actions-baseline.json`, si la app es anterior a las acciones.
 
 Una ruta con el camino calculado nunca pasa. La prueba generada `tests/actions.contract.test.ts`

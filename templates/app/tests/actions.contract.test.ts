@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { adaptedAction, catalogProblems, createActionRunner, type ActionPrincipal } from '@solobrand/actions';
 import { createRouter, type HttpContext } from '@solobrand/http';
-import { registerPluginRoutes } from '@solobrand/plugins';
+import { pluginExemptions, pluginExempts, registerPluginRoutes } from '@solobrand/plugins';
 import { describe, expect, it } from 'vitest';
 import { actions as appActions } from '../app/actions.generated.js';
 import { plugins } from '../app/plugins.generated.js';
@@ -46,8 +46,14 @@ describe('actions contract (generated from app.json)', () => {
     registerPluginRoutes(plugins, router);
     const allowed = new Set([...EXEMPT, ...baseline()]);
     const routes = router.routes();
-    const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`));
+    const loose = routes.filter((r) => WRITES.has(r.method) && adaptedAction(r.handler, actions) === null && !allowed.has(`${r.method} ${r.path}`) && !pluginExempts(plugins, r));
     expect(loose.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+    // A plugin exempts only its own webhooks: mounted by it, behind its gate (off: 404) and nothing else, and no action.
+    for (const e of pluginExemptions(plugins)) {
+      const own = routes.find((r) => `${r.method} ${r.path}` === e.route && pluginExempts(plugins, r));
+      expect(own, `${e.plugin} exempts ${e.route} but does not register it, or not without a session`).toBeDefined();
+      if (own !== undefined) expect(adaptedAction(own.handler, actions), `${e.plugin} exempts ${e.route}, which is an action`).toBeNull();
+    }
     // A route marked with an action adapts exactly that one.
     for (const r of routes) if (r.action !== null) expect(adaptedAction(r.handler, actions), `${r.method} ${r.path}`).toBe(r.action);
   });

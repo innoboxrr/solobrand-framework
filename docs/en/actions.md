@@ -324,11 +324,12 @@ Leave it `assisted`, or put the limit on the form.
 
 Under `sb verify --strict` (the check SoloBrand runs before deploying), every
 `post`/`put`/`patch`/`delete` of `app/routes`, and every one a plugin registers in `routes` or
-`publicRoutes` under `plugins/<id>/app/`, must meet one of three conditions:
+`publicRoutes` under `plugins/<id>/app/`, must meet one of these conditions:
 
 - be the route of an action (`screenAction(...)` imported from `@solobrand/actions`, or a
   `resource` with the generated classes);
 - be listed in `actions_exempt` in `app.json`, with its reason (for example a provider's webhook);
+- if it is a plugin's webhook, be listed in [its `plugin.json` `actions_exempt`](./plugins#a-plugin-s-webhook-actions-exempt);
 - be listed in `.solobrand/actions-baseline.json`, if the app predates actions.
 
 A route with a computed path never passes. The generated test `tests/actions.contract.test.ts`

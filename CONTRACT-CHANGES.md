@@ -2,6 +2,22 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## plugins + generator: `plugin.json` → `actions_exempt` (siguiente versión, P24-323, pendiente del sí de SB·6)
+
+- **Qué**: `PluginManifest.actions_exempt?: Record<string, string>` (ruta → razón de 10 a 300 caracteres). Sólo
+  `POST /api/public/<módulo del plugin>/webhook(s)[/…]`; `framework` no puede admitir 0.2.17 ni anteriores
+  (`plugins.manifest.exempt_route`, `exempt_framework`). `verify` exige que ese plugin la registre literal, sin middleware
+  y sin ser acción (`generator.finding.plugin_exempt_stale`, `_guarded`, `_is_action`: errores con y sin `--strict`) y
+  lista cada una (`plugin_exempt`, aviso). La prueba de contrato las lee de la composición (`pluginExemptions`,
+  `pluginExempts`): la ruta sólo está exenta detrás de `plugin:<id>` del que la declara. `FindingKind` no cambia.
+- **Por qué**: instalar Pagos dejaba sin compilar la app hasta agregar a mano la exención en su `app.json`.
+- **Compatibilidad**: aditivo. Un framework ≤ 0.2.17 rechaza el manifiesto entero, así que el banco de SoloBrand que juzga
+  los pushes sube antes que cualquier app. La exención a mano en `app.json` sigue valiendo.
+- **Límite**: que el webhook verifique la firma, o que no lea por su cuenta la cookie de sesión, no se prueba leyendo
+  código; por eso `verify` las lista para quien revisa.
+- **Quién lo necesita**: `solobrand.commerce.payments` y lo que lo requiere (sb-app-9). No cubre
+  `POST /api/buyer/orders/discount`: lleva sesión de comprador.
+
 ## auth: `chatgpt.com` entre los hosts de confianza del OAuth de la app (0.2.16, P26-22, pedido de la padre vía 7.32)
 
 - **Qué**: `DEFAULT_REDIRECT_HOSTS` pasa de `['claude.ai', 'claude.com']` a `['claude.ai', 'claude.com',

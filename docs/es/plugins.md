@@ -74,6 +74,7 @@ codemod de `sb upgrade` lo agrega a una app anterior).
 | `permissions` | Cada una empieza con `<módulo>.`. Los roles de la app las reciben. |
 | `settings` | Reglas de [validación](./validation). El token `secret` marca un secreto: se guarda cifrado y nunca se devuelve. |
 | `services` | Los servicios de SoloBrand que usa, para que quien lo instala sepa qué consume. |
+| `actions_exempt` | Sus webhooks que no son acciones, cada uno con su razón. Ver [El webhook de un plugin](#el-webhook-de-un-plugin-actions-exempt). |
 | `events` | Lo que emite y escucha. Un plugin habla con otro por eventos o por lo que el otro exporta, nunca importando sus archivos internos. |
 
 Rangos aceptados: `*`, `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3`, `>`, `<`, `<=`, parciales (`1`,
@@ -171,8 +172,8 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
 - las hace con sesión por omisión (P24-249, desde 0.1.62): toda ruta fuera de `/api/public/…` y
   `/api/buyer/…` cuyo grupo no pida ya sesión (`auth`, `auth:<guard>`, `buyer`) recibe `auth`, después
   de `plugin:<id>` (apagado sigue siendo 404, no 401). Una ruta que deba responder sin sesión en otro
-  lugar (el webhook de un proveedor, un archivo en la raíz del sitio) va en `publicRoutes` de la
-  entrada, que se monta tal cual: `defineAppPlugin({ routes, publicRoutes: (r) => r.post('/webhooks/x', hook) })`;
+  lugar (un archivo en la raíz del sitio) va en `publicRoutes` de la
+  entrada, que se monta tal cual: `defineAppPlugin({ routes, publicRoutes: (r) => r.get('/feed.xml', feed) })`;
 - registra sus oyentes y sólo los llama mientras está activo;
 - expone `GET /api/plugins/active` (público: qué plugins están encendidos, nada más), para que el
   frontend esconda lo apagado;
@@ -331,6 +332,31 @@ const runner = createActionRunner({ ...requestRunnerOptions(ctx), actions: [...a
 Migrar un plugin es mover el código de cada ruta que escribe a la acción y borrar la ruta de `routes`:
 las apps que lo usan bajan su lista base de rutas sin acción a la vez (empieza por los de comercio:
 pedidos, cupones, catálogo).
+
+## El webhook de un plugin (`actions_exempt`)
+
+Toda ruta que escribe es una acción, también las de un plugin. La excepción es el aviso firmado de un proveedor: lo llama
+una máquina y no una persona. El plugin la declara en su `plugin.json` y la app que lo instala no toca su `app.json`
+(desde 0.2.18):
+
+```json
+"framework": "^0.2.18",
+"actions_exempt": {
+  "POST /api/public/payments/webhook/:gateway": "Lo llama la pasarela, no una persona: cada una verifica su firma o responde 401."
+}
+```
+
+- Sólo `POST /api/public/<módulo>/webhook…` (o `webhooks`), con el módulo del propio plugin. Una ruta de la app, de otro
+  plugin, del panel o de un comprador hace inválido el manifiesto. La razón lleva de 10 a 300 caracteres.
+- `framework` no puede admitir 0.2.17 ni anteriores: no conocen el campo y rechazarían el plugin.
+- El plugin tiene que registrarla en sus `routes`, escrita literal y sin middleware, ni suyo ni de su grupo
+  (`.throttle(…)` y `.bodyLimit(…)` sí). Con sesión, la hace una persona: es una acción.
+- Vale sólo para la ruta que registra ese plugin: la misma ruta en la app o en otro plugin sigue bajo el candado.
+- Apagado el plugin, la ruta responde 404, como las demás.
+
+`sb verify` lista cada exención con su razón (es un aviso) y falla si alguna no cumple; la prueba de contrato de la app lo
+comprueba en ejecución. **Que tu código rechace una llamada sin firma no lo puede comprobar nadie leyéndolo:** escribe esa
+prueba en tu plugin.
 
 ## Servicios de SoloBrand en un plugin
 
