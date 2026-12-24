@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { execution, fakeApp } from './fakes.test.js';
+import { staticHeaders } from '../security/pages.js';
 import { createKernel } from './kernel.js';
 
 const PAGE = '<!doctype html><div id="root"></div>';
@@ -31,6 +32,17 @@ describe('built files', () => {
     expect([res.status, res.headers.get('Content-Type'), res.headers.get('ETag'), await res.text()]).toEqual([200, 'text/javascript', '"1"', 'export {}']);
     expect((await ask(k, '/assets/cached.js')).status).toBe(304);
     expect(boots()).toBe(0);
+  });
+
+  it('goes out with the headers of _headers, and what it already says stays', async () => {
+    const { k } = kernel();
+    for (const path of ['/assets/index-abc.js', '/assets/cached.js']) {
+      const { headers } = await ask(k, path);
+      for (const [name, value] of staticHeaders()) expect(headers.get(name), `${path} ${name}`).toBe(value);
+    }
+    const own = { fetch: async () => new Response('x', { headers: { 'Content-Type': 'image/svg+xml', 'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'max-age=9' } }) };
+    const { headers } = await ask(k, '/assets/logo.svg', { ASSETS: own });
+    expect([headers.get('X-Frame-Options'), headers.get('Cache-Control')]).toEqual(['SAMEORIGIN', 'max-age=9']);
   });
 
   it('one that is not in this version is a 404 nobody keeps, never the page with a 200', async () => {

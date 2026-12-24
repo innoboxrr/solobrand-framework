@@ -52,9 +52,11 @@ npm run build      # sb build
 detiene y dice cuál falta. Una ruta que otra ya cubre se quita del paquete, porque wrangler 4.169+
 rechaza las redundantes (`["/*", "/api/*"]`). Sin esa clave, el paquete lleva esa lista.
 
-Los archivos construidos (`/assets/*`) pasan siempre por el Worker: el build agrega esa regla y quita la exclusión
-`!/assets/*` si la app la tenía (desde 0.2.19). Servidos directo, un archivo que esta versión no tiene sale como `index.html`
-con 200, y la página que lo pidió se queda en blanco: pasa mientras se publica una versión, o en una pestaña abierta desde
+Los archivos construidos (desde 0.2.19): el build manda `/assets/*` al Worker y deja fuera, uno por uno, los que esta versión sí
+tiene (`!/assets/index-abc.js`), así que servirlos no cuesta una invocación. Tu `!/assets/*` se quita. Caben 100 reglas: con más
+archivos, los de la página y los más grandes van directo y el resto pasa por el Worker, con las mismas cabeceras. Con `!/assets/*`,
+un archivo que esta versión no tiene sale como `index.html` con 200, y la página que lo pidió se queda en blanco: pasa mientras
+se publica una versión, o en una pestaña abierta desde
 antes. Ahora el kernel responde 404 sin caché. Además, toda página empieza con `/assets/sb-recover.js`, que el build agrega: si
 un archivo de la página falla, la vuelve a cargar, hasta cinco veces en un minuto; después lo dice y da un botón. Si algo falla
 con la app ya en pantalla, no la toca. Si tu `src/worker.ts` contesta páginas antes que el kernel, deja fuera `/assets/`.

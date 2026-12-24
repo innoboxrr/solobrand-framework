@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { staticHeaders, staticHeadersFile } from '@solobrand/http';
 import { buildApp, type DeployBundle } from './index.js';
 
 const repo = resolve(import.meta.dirname, '../../../..');
@@ -35,16 +36,22 @@ async function version(name: string, text: string, rules: readonly string[] | nu
   put('src/worker.ts', `import { createApplication } from '@solobrand/core';
 import { createKernel, respond } from '@solobrand/http';
 export default {
-  fetch(request: Request, env: Record<string, unknown>, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Record<string, unknown>, ctx: ExecutionContext) {
     const app = createApplication({ env });
     const assets = env['ASSETS'] as { fetch(r: Request): Promise<Response> };
-    return createKernel({ app, routes: (r) => { r.get('/api/version', () => respond('${text}')); r.get('/:page', (c) => assets.fetch(c.request)); } }).fetch(request, env, ctx);
+    const res = await createKernel({ app, routes: (r) => { r.get('/api/version', () => respond('${text}')); r.get('/:page', (c) => assets.fetch(c.request)); } }).fetch(request, env, ctx);
+    const marked = new Response(res.body, res);
+    marked.headers.set('x-worker', '1');
+    return marked;
   },
 };
 `);
   put('web/index.html', '<!doctype html><html lang="es"><head><meta charset="UTF-8" /><title>x</title></head><body><div id="root"></div><script type="module" src="/main.ts"></script></body></html>');
   put('web/main.ts', `import './main.css';\n(document.getElementById('root') as HTMLElement).innerHTML = '<main>${text}</main>';\n`);
   put('web/main.css', `main { color: ${text === 'uno' ? 'red' : 'blue'} }\n`);
+  put('web/public/_headers', staticHeadersFile());
+  put('web/public/assets/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  put('web/public/assets/help.html', '<p>help</p>');
   const { dir, bundle } = await buildApp({ cwd });
   const html = readFileSync(join(dir, 'assets/index.html'), 'utf8');
   return { dir, bundle, html, files: [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1] ?? '').filter((f) => !f.endsWith('sb-recover.js')) };
@@ -61,16 +68,22 @@ function serve(v: Version, rules: readonly string[] = v.bundle.assetsConfig?.run
       directory: join(v.dir, 'assets'),
       binding: 'ASSETS',
       routerConfig: { has_user_worker: true, static_routing: { user_worker: rules.filter((r) => !r.startsWith('!')), asset_worker: rules.filter((r) => r.startsWith('!')).map((r) => r.slice(1)) } },
-      assetConfig: { not_found_handling: v.bundle.assetsConfig?.not_found_handling ?? 'none', compatibility_date: '2026-03-01' },
+      assetConfig: { not_found_handling: v.bundle.assetsConfig?.not_found_handling ?? 'none', headers: { version: 2, rules: { '/*': { set: Object.fromEntries(staticHeaders()) } } }, compatibility_date: '2026-03-01' },
     },
   });
   running.push(mf);
   return mf;
 }
-const ask = async (mf: Miniflare, path: string): Promise<[number, string]> => {
-  const r = await mf.dispatchFetch(`https://app.test${path}`, { headers: { 'Sec-Fetch-Mode': 'cors' } });
+const ask = async (mf: Miniflare, path: string, headers: Record<string, string> = { 'Sec-Fetch-Mode': 'cors' }): Promise<[number, string]> => {
+  const r = await mf.dispatchFetch(`https://app.test${path}`, { headers });
   await r.arrayBuffer();
   return [r.status, (r.headers.get('Content-Type') ?? '').split(';')[0] ?? ''];
+};
+
+const throughWorker = async (mf: Miniflare, path: string): Promise<boolean> => {
+  const r = await mf.dispatchFetch(`https://app.test${path}`, { headers: { 'Sec-Fetch-Mode': 'cors' } });
+  await r.arrayBuffer();
+  return r.headers.has('x-worker');
 };
 
 describe('from one version to the next', { timeout: 120_000 }, () => {
@@ -103,10 +116,36 @@ describe('from one version to the next', { timeout: 120_000 }, () => {
     }
   });
 
-  it('an app that never wrote a list is served the same way', async () => {
+  it('an app that never wrote a list: the same', async () => {
     const plain = await version('plain', 'tres', null);
-    expect(plain.bundle.assetsConfig?.run_worker_first).toContain('/assets/*');
-    expect((await ask(serve(plain), one.files[0] ?? ''))[0]).toBe(404);
+    const mf = serve(plain);
+    // A browser that says what it is loading, and one that does not.
+    for (const headers of [{ 'Sec-Fetch-Mode': 'cors' }, { 'Sec-Fetch-Mode': 'no-cors' }, {}]) expect((await ask(mf, one.files[0] ?? '', headers))[0]).toBe(404);
+    for (const file of plain.files) expect(await throughWorker(mf, file), file).toBe(false);
+  });
+
+  it('a file that is there costs no call to the Worker', async () => {
+    const mf = serve(one);
+    for (const file of [...one.files, '/assets/sb-recover.js', '/assets/logo.svg']) expect(await throughWorker(mf, file), file).toBe(false);
+    expect(await throughWorker(mf, two.files[0] ?? '')).toBe(true);
+  });
+
+  it('through the Worker or not, a file has the same headers', async () => {
+    const all = Object.keys(one.bundle.assets?.manifest ?? {}).filter((f) => f.startsWith('/assets/'));
+    for (const ext of ['js', 'css', 'svg', 'html']) expect(all.some((f) => f.endsWith(`.${ext}`)), ext).toBe(true);
+    const [direct, worker] = [serve(one, APP9), serve(one, ['/*'])];
+    const headersOf = async (mf: Miniflare, file: string, etag?: string): Promise<Record<string, string>> => {
+      const r = await mf.dispatchFetch(`https://app.test${file}`, { redirect: 'manual', headers: { 'Sec-Fetch-Mode': 'cors', ...(etag === undefined ? {} : { 'If-None-Match': etag }) } });
+      await r.arrayBuffer();
+      return { status: String(r.status), ...Object.fromEntries([...r.headers].filter(([k]) => !['x-worker', 'date', 'transfer-encoding', 'content-length', 'cf-ray'].includes(k))) };
+    };
+    for (const file of all) {
+      const plain = await headersOf(direct, file);
+      expect(plain['content-security-policy'], file).toBeDefined();
+      expect(await headersOf(worker, file), file).toEqual(plain);
+      if (plain['etag'] !== undefined) expect(await headersOf(worker, file, plain['etag']), `${file} 304`).toEqual(await headersOf(direct, file, plain['etag']));
+      expect(await throughWorker(worker, file)).toBe(true);
+    }
   });
 
   it('both pages start with the script that loads them again, a file both versions have', async () => {

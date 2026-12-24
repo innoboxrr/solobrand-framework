@@ -6,17 +6,27 @@ import { BundleError } from './messages.js';
 /** The routes the Worker must always see first; an app may add to them, never drop one. */
 export const REQUIRED_RUN_WORKER_FIRST = ['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email'] as const;
 
-/**
- * The built files, always through the Worker (P24-310): served straight, one that this version does
- * not have is `index.html` with a 200, and the page that asked for it stays blank. The kernel answers
- * a 404 (`builtFile`, @solobrand/http). An app's list needs not name it: the build does.
- */
-export const BUILT_FILES_RULE = '/assets/*';
+const BUILT_FILES = '/assets/';
+/** Cloudflare takes 100 routes, of 100 characters each. */
+const MAX_RULES = 100;
+const MAX_RULE_LENGTH = 100;
 
-/** `rules` with the built files in: what covers them stays, what takes them out goes. */
-function withBuiltFiles(rules: readonly string[]): string[] {
-  const kept = rules.filter((r) => !(r.startsWith('!') && covers(BUILT_FILES_RULE, r.slice(1))));
-  return kept.some((r) => !r.startsWith('!') && covers(r, BUILT_FILES_RULE)) ? kept : [...kept, BUILT_FILES_RULE];
+/**
+ * `rules` for the files this build made (P24-310). One that is there is served without the Worker (no
+ * invocation, nothing to pay); one that is not must reach the Worker, whose kernel answers a 404
+ * (`builtFile`, @solobrand/http). With `!/assets/*` it would be `index.html` with a 200: a blank page. So it is with a list that does not name `/assets`: under a list, Cloudflare
+ * answers every path it lacks with the page. So `/assets/*` goes to the Worker and each file is left out
+ * by its name: those of `first` (the page's own), then the biggest, while they fit; the rest go
+ * through the Worker, which serves them the same.
+ */
+export function rulesForFiles(rules: readonly string[], files: Readonly<Record<string, { readonly size: number }>>, first: readonly string[] = []): readonly string[] {
+  const kept = rules.filter((r) => !(r.startsWith('!') && (r.startsWith(`!${BUILT_FILES}`) || covers(r.slice(1), `${BUILT_FILES}*`))));
+  if (!kept.some((r) => !r.startsWith('!') && covers(r, `${BUILT_FILES}*`))) kept.push(`${BUILT_FILES}*`);
+  const rank = (path: string): number => (first.includes(path) ? Infinity : (files[path]?.size ?? 0));
+  const names = Object.keys(files)
+    .filter((path) => path.startsWith(BUILT_FILES) && !path.includes('*') && path.length < MAX_RULE_LENGTH)
+    .sort((a, b) => (rank(a) === rank(b) ? (a < b ? -1 : 1) : rank(b) > rank(a) ? 1 : -1));
+  return [...kept, ...names.slice(0, Math.max(0, MAX_RULES - kept.length)).map((path) => `!${path}`)];
 }
 
 /**
@@ -100,12 +110,12 @@ function assets(config: Record<string, unknown> | null): Record<string, unknown>
  * `assets.run_worker_first` for the deploy bundle. Absent: the framework's list. Present: a list
  * of route patterns that covers every required entry (it may add routes, e.g. `/sitemap.xml`, or
  * widen one, e.g. `/*`; routes another one covers are dropped, as wrangler rejects them);
- * anything else stops the build instead of deploying something else than `sb dev` serves. The built
- * files are always in it (`BUILT_FILES_RULE`).
+ * anything else stops the build instead of deploying something else than `sb dev` serves.
+ * The build then adds what its own files need (`rulesForFiles`).
  */
 export function runWorkerFirst(config: Record<string, unknown> | null): readonly string[] {
   const a = assets(config);
-  if (a === null || a['run_worker_first'] === undefined) return withBuiltFiles(REQUIRED_RUN_WORKER_FIRST);
+  if (a === null || a['run_worker_first'] === undefined) return [...REQUIRED_RUN_WORKER_FIRST];
   const list = a['run_worker_first'];
   if (!Array.isArray(list) || !list.every((x): x is string => typeof x === 'string' && x !== '' && x.length <= 256)) {
     throw new BundleError('cli.build.run_worker_first_invalid', { detail: JSON.stringify(list) });
@@ -118,7 +128,7 @@ export function runWorkerFirst(config: Record<string, unknown> | null): readonly
   // Wrangler 4.169+ rejects a route another one already covers (P24-162): keep only the widest.
   // Of two routes that cover each other ("/a*" and "/a**"), the first stays.
   const redundant = (r: string, i: number): boolean => routes.some((x, j) => j !== i && covers(x, r) && (j < i || !covers(r, x)));
-  return withBuiltFiles(unique.filter((r) => r.startsWith('!') || !redundant(r, routes.indexOf(r))));
+  return unique.filter((r) => r.startsWith('!') || !redundant(r, routes.indexOf(r)));
 }
 
 /** Where `wrangler dev` serves the frontend from (`assets.directory`), absolute; null without assets. */

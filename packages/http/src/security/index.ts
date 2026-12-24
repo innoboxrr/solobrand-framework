@@ -4,7 +4,7 @@
  */
 export { secureHeaders, cspNonce, buildCsp, DEFAULT_CSP, DEFAULT_PERMISSIONS_POLICY, NONCE_SOURCE } from './headers.js';
 export type { SecureHeadersOptions, CspDirectives, HstsOptions } from './headers.js';
-export { createPageSecurity, nonceHtml, sameOriginRef, staticHeadersFile } from './pages.js';
+export { createPageSecurity, nonceHtml, sameOriginRef, staticHeaders, staticHeadersFile } from './pages.js';
 export type { PageExtensions, PageSecurity, PageSecurityOptions } from './pages.js';
 export { cors } from './cors.js';
 export type { CorsOptions } from './cors.js';

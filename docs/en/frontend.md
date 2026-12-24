@@ -42,7 +42,7 @@ The SPA and the API share one origin. In `wrangler.jsonc` the API and the accoun
   "directory": "web/dist",
   "binding": "ASSETS",
   "not_found_handling": "single-page-application",
-  "run_worker_first": ["/api/*", "/auth/*", "!/auth/reset-password", "!/auth/verify-email", "/assets/*"]
+  "run_worker_first": ["/api/*", "/auth/*", "!/auth/reset-password", "!/auth/verify-email"]
 }
 ```
 

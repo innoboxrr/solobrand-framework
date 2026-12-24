@@ -10,9 +10,8 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // The API and the account endpoints go to the Worker. The two pages the
-    // auth e-mails link to are frontend pages, served by the SPA. The built files go through the
-    // Worker too: one that is not there is a 404, never index.html (a blank page while publishing).
-    "run_worker_first": ["/api/*", "/auth/*", "!/auth/reset-password", "!/auth/verify-email", "/assets/*"]
+    // auth e-mails link to are frontend pages, served by the SPA.
+    "run_worker_first": ["/api/*", "/auth/*", "!/auth/reset-password", "!/auth/verify-email"]
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "{{app_name}}-local", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": ".solobrand/migrations" }

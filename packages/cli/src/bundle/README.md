@@ -28,8 +28,9 @@ Writes `.solobrand/build/`:
   Sorted by name like the Migrator, then each `up()` runs on `createSchema(state)` from the app's
   installed `@solobrand/db` (the CLI's own `@solobrand/db` when the app has none), carrying the state forward (table rebuilds know the columns). Pure: no database.
   The bundle carries **every** migration; the deployer applies those its `_migrations` ledger lacks.
-- **assetsConfig:** `{ not_found_handling: 'single-page-application', run_worker_first }`: `assets.run_worker_first` of the app's `wrangler.jsonc`, which may add routes to `['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` but never drop one (the build stops); without it, that list. `/assets/*` is always in it (P24-310): a file
-  this version lacks is a 404 (`builtFile`, @solobrand/http), and `recover.ts` loads the page again.
+- **assetsConfig:** `{ not_found_handling: 'single-page-application', run_worker_first }`: `assets.run_worker_first` of the app's `wrangler.jsonc`, which may add routes to `['/api/*', '/auth/*', '!/auth/reset-password', '!/auth/verify-email']` but never drop one (the build stops); without it, that list. The build adds `/assets/*` and takes out by
+  name each file it made, up to 100 rules (`rulesForFiles`, P24-310): those cost no invocation, one this version lacks is a 404
+  (`builtFile`, @solobrand/http), and `recover.ts` loads the page again.
 - **Limits (before bundle.json is written):** ≤ 100 000 asset files, ≤ 25 MiB each, ≤ 64 MiB of code.
   The build dir is wiped first, so a failed build never leaves a deployable bundle.
 

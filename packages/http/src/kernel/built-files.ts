@@ -1,11 +1,14 @@
+import { staticHeaders } from '../security/pages.js';
+
 /**
- * The frontend's built files (`/assets/<name>-<hash>.js`), served through the Worker (P24-310).
+ * The frontend's built files (`/assets/<name>-<hash>.js`), when they reach the Worker (P24-310).
  *
- * Cloudflare's own answer for a file that is not there is `index.html` with a 200 (the app is a
- * single page). For a page that is right; for a script it is a blank page: while a version is being
- * published, the HTML of one version asks for files only the other one has. So `sb build` sends
- * `/assets/*` to the Worker, and here a missing file is a 404 nobody may cache. The page's own
- * `sb-recover.js` (@solobrand/cli) then loads the page again.
+ * Cloudflare serves the ones of this version by itself. What gets here is a file it does not have
+ * (while a version is being published, the HTML of one asks for files only the other one has), or one
+ * that did not fit in `run_worker_first` (`rulesForFiles`, @solobrand/cli). The first is a 404 nobody may
+ * cache, never `index.html` with a 200, which for a script is a blank page; the page's own
+ * `sb-recover.js` then loads it again. The second goes out with the headers `web/public/_headers`
+ * gives it when the Worker is not in between.
  *
  * It answers before the app boots: a file costs no database and no provider.
  */
@@ -33,5 +36,7 @@ export async function builtFile(request: Request, env: Readonly<Record<string, u
   // `index.html` in its place: the file is not in this version.
   const html = (res.headers.get('Content-Type') ?? '').toLowerCase().includes('text/html');
   if (res.status === 404 || (html && !/\.html?$/i.test(path))) return missing(404);
-  return res;
+  const headers = new Headers(res.headers);
+  for (const [name, value] of staticHeaders()) if (!headers.has(name)) headers.set(name, value);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
