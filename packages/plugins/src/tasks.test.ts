@@ -170,6 +170,26 @@ describe('runPluginTasks', () => {
     expect(logged).toEqual([['plugins.tasks_unknown', { plugin: 's.e.cart', unknown: 'cart' }], ['plugins.tasks_unknown', { plugin: 's.e.login', unknown: 'login' }]]);
   });
 
+  it('the daily cron deletes the counters whose window is over, and only it; a plugin\'s limit still counting is kept', async () => {
+    const { t, set, logged } = await boot();
+    const row = (key: string, ago: number) => t.db.execute('insert into sb_rate_limits (key, window_start, count) values (?, ?, 9)', [key, t.app.clock.now().getTime() - ago]);
+    const left = async () => (await t.db.select<{ key: string }>('select key from sb_rate_limits order by key')).map((r) => r.key);
+    await t.db.execute('create table sb_rate_limits (key text primary key not null, window_start integer not null, count integer not null)');
+    await row('rl|plugin%3As.e.cart%2Fcart|0|5%2F60|default|ip%3A1', 3_600_000);
+    await row('rl|plugin%3As.e.cart%2Fcart|1|50%2F86400|default|ip%3A1', 3_600_000);
+    await runPluginTasks(t.app, set, { cron: FIVE, scheduledTime: at('2026-12-08T10:00:00Z') });
+    expect(await left()).toHaveLength(2);
+    await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') });
+    expect(await left()).toEqual(['rl|plugin%3As.e.cart%2Fcart|1|50%2F86400|default|ip%3A1']);
+    // It never stops the rest of the cron.
+    await t.app.make(pluginsToken).activate('s.e.stock');
+    await t.db.execute('drop table sb_rate_limits');
+    await t.db.execute('create table sb_rate_limits (other text)');
+    logged.length = 0;
+    expect((await runPluginTasks(t.app, set, { cron: DAILY, scheduledTime: at('2026-12-08T03:17:00Z') })).ran).toEqual(['s.e.stock:low-stock']);
+    expect(logged.map((l) => (l as unknown[])[0])).toEqual(['plugins.rate_limits_purge_failed']);
+  });
+
   it('nothing due: nothing runs; no plugin registry: every due task counts as failed, never thrown; the app is told of every tick (its automations listen)', async () => {
     const set = makeSet();
     const app = createApplication({ env: {}, providers: [] });

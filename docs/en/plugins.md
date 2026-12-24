@@ -353,7 +353,7 @@ router.group({ prefix: '/api/public/cart', middleware: ['limit:cart'] }, (r) => 
 ```
 
 In an action, `"middleware": ["limit:cart"]`. One to four windows, and all of them hold. It counts per signed-in person and,
-without a session, per IP, in the app's database; past it, 429. `limit:cart` is always that plugin's own: it never meets
+without a session, per IP, in the app's database; past it, 429. The daily cron deletes the counters that ended. `limit:cart` is always that plugin's own: it never meets
 the app's `cart` nor another plugin's.
 
 Anything else its routes name must come from the framework (`auth`, `auth:…`, `scope:…`, `verified`, `guest`, `plugin:…`, and

@@ -94,15 +94,19 @@ export function appMiddlewareOf(register: (router: Router) => void): string[] {
   return [...names];
 }
 
-/** The limiter's counters in the app's database; the table is made the first time it is missing. */
-function countersIn(database: () => Database): RateLimitStore {
+/** The app's database, as the limiters' stores of @solobrand/http take it. */
+export function d1Of(database: () => Database): D1Like {
   const statement = (sql: string, params: readonly unknown[]): D1StatementLike => ({
     bind: (...values) => statement(sql, values),
     first: <T>() => database().first(sql, params as never) as Promise<T | null>,
     run: () => database().execute(sql, params as never),
   });
-  const d1: D1Like = { prepare: (sql) => statement(sql, []) };
-  const store = new D1RateLimitStore(d1);
+  return { prepare: (sql) => statement(sql, []) };
+}
+
+/** The limiter's counters in the app's database; the table is made the first time it is missing. */
+function countersIn(database: () => Database): RateLimitStore {
+  const store = new D1RateLimitStore(d1Of(database));
   return {
     async hit(key, windowSeconds, nowMs) {
       try {
