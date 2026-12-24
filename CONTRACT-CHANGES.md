@@ -2,7 +2,7 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
-## http + plugins + generator: los límites de un plugin, y el que pide lo que no hay se aparta solo (siguiente versión, P24-325)
+## http + plugins + generator: los límites de un plugin, y el que pide lo que no hay se aparta solo (0.2.18, P24-325)
 
 - **Qué**: `PluginManifest.limits?: Record<string, { max, perSeconds }[]>` (de 1 a 4 ventanas), que sus rutas y acciones usan
   como `limit:<nombre>`; al montarlas pasa a `plugin-limit:<id>/<nombre>`: no choca con la app ni con otro plugin, y un límite
@@ -23,7 +23,7 @@ Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING
   ejecución).
 - **Quién lo necesita**: todo plugin de sb-app-9 que se publique al catálogo.
 
-## plugins + generator: `plugin.json` → `actions_exempt` (siguiente versión, P24-323, pendiente del sí de SB·6)
+## plugins + generator: `plugin.json` → `actions_exempt` (0.2.18, P24-323)
 
 - **Qué**: `PluginManifest.actions_exempt?: Record<string, string>` (ruta → razón de 10 a 300 caracteres). Sólo
   `POST /api/public/<módulo del plugin>/webhook(s)[/…]`; `framework` no puede admitir 0.2.17 ni anteriores
