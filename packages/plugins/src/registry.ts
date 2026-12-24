@@ -64,6 +64,11 @@ export interface PluginState {
   readonly servicesMissing: readonly string[];
   /** Service → its quota this month as SoloBrand reports it, or null when SoloBrand sends none. */
   readonly serviceQuotas: Readonly<Record<string, ServiceQuota | null>>;
+  /**
+   * Why an installed plugin does not start in this app, whatever its switch says (P24-325): the
+   * middleware its routes name and the app does not have. Absent: it starts.
+   */
+  readonly missingMiddleware?: readonly string[];
 }
 
 /** A linked service's quota this month, as `services.linked` reports it (null limit: no limit). */
@@ -126,6 +131,8 @@ export interface RegistryOptions {
   /** Built lazily: only settings with secrets need APP_KEY. */
   readonly secrets: () => SecretBox;
   readonly validator: Validator;
+  /** Plugins that cannot run in this app: id → the middleware they lack (P24-325). Read on every call. */
+  readonly lacking?: () => ReadonlyMap<string, readonly string[]>;
   readonly clock: Clock;
   /** Contracts the app itself provides (always on): contract → version. They satisfy any consumer. */
   readonly appProvides?: Readonly<Record<string, string>>;
@@ -186,6 +193,33 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
     return { values, secrets };
   };
 
+  /**
+   * What stops a plugin here: its own missing middleware, or that of a plugin it needs (`requires`, or
+   * the only providers of a contract it cannot do without). Null when nothing does.
+   */
+  const stopped = (id: string, path: readonly string[] = []): readonly string[] | null => {
+    const lacking = options.lacking?.();
+    if (lacking === undefined || lacking.size === 0 || path.includes(id)) return null;
+    const own = lacking.get(id);
+    if (own !== undefined) return own;
+    const m = byId.get(id);
+    if (m === undefined) return null;
+    const via = [...path, id];
+    for (const dep of Object.keys(m.requires)) {
+      const why = stopped(dep, via);
+      if (why !== null) return why;
+    }
+    for (const [contract, want] of Object.entries(m.consumes)) {
+      const fromApp = appProvides[contract];
+      if (want.optional || (fromApp !== undefined && satisfies(fromApp, want.range))) continue;
+      const whys = order.filter((o) => o.id !== id && o.provides[contract] !== undefined && satisfies(o.provides[contract] ?? '', want.range)).map((o) => stopped(o.id, via));
+      const first = whys[0];
+      if (first !== undefined && first !== null && whys.every((w) => w !== null)) return first;
+    }
+    return null;
+  };
+  const runs = (id: string, r: Row | null | undefined): boolean => isOn(r) && stopped(id) === null;
+
   const linkedNow = async (fresh: boolean): Promise<LinkedServices | null> => {
     if (options.linked === undefined) return null;
     try {
@@ -209,7 +243,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
 
     async isActive(id) {
       if (!byId.has(id)) return false;
-      return isOn(await row(id));
+      return runs(id, await row(id));
     },
 
     async states() {
@@ -221,7 +255,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         description: m.description,
         version: m.version,
         installed: true,
-        active: isOn(all.get(m.id)),
+        active: runs(m.id, all.get(m.id)),
         requires: m.requires,
         consumes: m.consumes,
         provides: m.provides,
@@ -229,6 +263,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         settings: m.settings,
         services: m.services,
         ...serviceView(m, linked),
+        ...(stopped(m.id) === null ? {} : { missingMiddleware: stopped(m.id) ?? [] }),
       }));
       for (const r of all.values()) {
         if (byId.has(r.plugin_id)) continue;
@@ -239,11 +274,16 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
 
     async active() {
       const all = new Map((await rows()).map((r) => [r.plugin_id, r]));
-      return order.filter((m) => isOn(all.get(m.id))).map((m) => m.id);
+      return order.filter((m) => runs(m.id, all.get(m.id))).map((m) => m.id);
     },
 
     async activate(id) {
       const m = known(id);
+      const why = stopped(id);
+      if (why !== null) {
+        const self = named([id]);
+        throw new AppError('invalid_state', 'plugins.errors.missing_middleware', { params: { id, middleware: why.join(', '), name_es: self.es, name_en: self.en } });
+      }
       const all = new Map((await rows()).map((r) => [r.plugin_id, r]));
       const missing = Object.entries(m.requires)
         .filter(([dep, range]) => {

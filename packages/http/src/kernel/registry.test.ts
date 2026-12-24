@@ -66,6 +66,40 @@ describe('KernelRegistry', () => {
     expect((await get(kernel, '/')).headers.get('x-chain')).toBe('csrf, session, headers');
   });
 
+  it('optional routes that name what nobody has: they are 404, their owner is told once, everything else serves', async () => {
+    const told: (readonly string[])[] = [];
+    let ran = 0;
+    const app = appWithProvider((k) => {
+      k.routes((r) => void r.get('/before', () => new Response('ok')));
+      k.routes(
+        (r) => {
+          r.get('/lame', () => (ran++, new Response('open'))).middleware('ghost', 'ghost');
+          r.get('/slow', () => (ran++, new Response('open'))).throttle('nobody');
+          r.get('/whole', () => new Response('ok'));
+        },
+        { unresolved: (names) => void told.push(names) },
+      );
+      k.routes((r) => void r.get('/after', () => new Response('ok')), { unresolved: () => void told.push(['never']) });
+    });
+    const kernel = createKernel({ app, routes: (r) => void r.get('/', () => new Response('ok')) });
+    const status = async (path: string) => (await get(kernel, path)).status;
+    expect([await status('/'), await status('/before'), await status('/after'), await status('/whole'), await status('/lame'), await status('/slow')]).toEqual([200, 200, 200, 200, 404, 404]);
+    expect(told).toEqual([['ghost', 'nobody']]);
+    expect(ran).toBe(0);
+  });
+
+  it('the app\'s own routes, and a provider\'s that are not optional, still fail the boot', async () => {
+    for (const where of ['app', 'provider']) {
+      const lame = (r: Router): void => void r.get('/lame', () => new Response('open')).middleware('ghost');
+      const app = appWithProvider((k) => {
+        k.routes((r) => void r.get('/fine', () => new Response('ok')), { unresolved: () => undefined });
+        if (where === 'provider') k.routes(lame);
+      });
+      const kernel = createKernel({ app, routes: where === 'app' ? lame : () => {} });
+      expect((await get(kernel, '/fine')).status, where).toBe(500);
+    }
+  });
+
   it('middlewareFactory resolves prefix:arg, built once per name', async () => {
     const built: string[] = [];
     const app = appWithProvider((k) =>
