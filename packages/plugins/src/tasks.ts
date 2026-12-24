@@ -1,11 +1,11 @@
 /** The runner of plugins' scheduled tasks (types and checks in ./scheduled.ts), P24-127. */
 import { automationsDue, SCHEDULE_TICK, type ScheduleTick } from '@solobrand/actions';
-import type { Application } from '@solobrand/core';
+import { applicationIn, type Application } from '@solobrand/core';
 import { readyKernel } from '@solobrand/http';
 import type { PluginSet } from './compose.js';
 import { appMiddlewareOf } from './limits.js';
 import { mountPluginRoutes, pluginsToken } from './provider.js';
-import { pluginsLackingToken } from './provider-token.js';
+import { oneRunToken, pluginsLackingToken } from './provider-token.js';
 import { DEFAULT_DAILY_CRON, isDue, type PluginTask, type PluginTasksResult, type RunPluginTasksOptions, type SchedulerTick } from './scheduled.js';
 
 /**
@@ -44,9 +44,13 @@ export async function runPluginTasks(app: Application, set: PluginSet, tick: Sch
       app.logger.error('plugins.tasks_unknown', { plugin: id, unknown: names.join(', ') });
     }
   }
-  const result = await runDue(app, due, at);
+  // The whole tick sees the plugins as they were when it began, and none of it is kept for the next (P24-317).
+  const container = app.scope();
+  container.instance(oneRunToken, true);
+  const run = applicationIn(app, container);
+  const result = await runDue(run, due, at);
   // An app that did not boot has nobody listening; a listener that throws is logged by the bus.
-  if (app.booted) await app.events.emit<ScheduleTick>(SCHEDULE_TICK, { at, daily });
+  if (app.booted) await run.events.emit<ScheduleTick>(SCHEDULE_TICK, { at, daily });
   return result;
 }
 

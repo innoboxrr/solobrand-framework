@@ -28,7 +28,7 @@
  * in the request's `waitUntil`.
  */
 import { authTokens } from '@solobrand/auth';
-import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
+import { applicationIn, AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { createContext, httpTokens, kernelRegistry, type HttpContext, type Principal } from '@solobrand/http';
 import { PLATFORM_EVENT_EMITTED, platformExecutionToken, scrubData, ulid, type PlatformEventEmitted } from '@solobrand/platform';
@@ -117,7 +117,7 @@ export function automationsProvider(options: AutomationsProviderOptions): Servic
   /** A request of nobody's browser, as that person: no cookie, no body, its own container. */
   function contextFor(app: Application, user: Principal, execution: ExecutionContext, chain: readonly number[]): HttpContext {
     const container = app.scope();
-    const ctx = createContext({ request: new Request(`${app.make(authTokens.config).appUrl}${prefix}`, { method: 'POST' }), app: appOf(app, chain), container, execution, user });
+    const ctx = createContext({ request: new Request(`${app.make(authTokens.config).appUrl}${prefix}`, { method: 'POST' }), app: appOf(applicationIn(app, container), chain), container, execution, user });
     container.instance(httpTokens.context, ctx);
     container.instance(platformExecutionToken, execution);
     chains.set(container, chain);

@@ -1,8 +1,10 @@
 /**
  * The plugins of a running app: which are installed (in the composition), which are active
  * (a row in `_plugin_states`), and their settings. Activating or deactivating is a row, never
- * a rebuild. Every read goes to D1: a Worker has many isolates, and a state cached in one of
- * them would keep a deactivated plugin alive in the others.
+ * a rebuild. Nothing outlives a request: a Worker has many isolates, and a state cached in one of
+ * them would keep a deactivated plugin alive in the others. Within one request (`perRequest`, the
+ * registry of its container) the table is read once, whole, so everything in it sees the same state
+ * (P24-317); what that request changes, it sees. Outside a request every read goes to D1.
  */
 import { AppError, type Clock } from '@solobrand/core';
 import type { Database, Migration } from '@solobrand/db';
@@ -131,6 +133,8 @@ export interface RegistryOptions {
   /** Built lazily: only settings with secrets need APP_KEY. */
   readonly secrets: () => SecretBox;
   readonly validator: Validator;
+  /** This registry lives as long as one request: it reads the states once. Never for one that is kept longer. */
+  readonly perRequest?: boolean;
   /** Plugins that cannot run in this app: id → the middleware they lack (P24-325). Read on every call. */
   readonly lacking?: () => ReadonlyMap<string, readonly string[]>;
   readonly clock: Clock;
@@ -161,8 +165,23 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
   const byId = new Map(order.map((m) => [m.id, m]));
   const { db } = options;
 
-  const row = (id: string): Promise<Row | null> => db.first<Row>(`SELECT plugin_id, version, active, settings FROM ${STATES_TABLE} WHERE plugin_id = ?`, [id]);
-  const rows = (): Promise<Row[]> => db.select<Row>(`SELECT plugin_id, version, active, settings FROM ${STATES_TABLE} ORDER BY plugin_id`);
+  // What D1 says now: every change starts here, never from what the request read before.
+  const freshRow = (id: string): Promise<Row | null> => db.first<Row>(`SELECT plugin_id, version, active, settings FROM ${STATES_TABLE} WHERE plugin_id = ?`, [id]);
+  const freshRows = (): Promise<Row[]> => db.select<Row>(`SELECT plugin_id, version, active, settings FROM ${STATES_TABLE} ORDER BY plugin_id`);
+  let read: Promise<Row[]> | null = null;
+  const rows = (): Promise<Row[]> => {
+    if (options.perRequest !== true) return freshRows();
+    if (read === null) {
+      const mine = freshRows();
+      read = mine;
+      // A failure is not an answer: the next one asks again.
+      mine.catch(() => {
+        if (read === mine) read = null;
+      });
+    }
+    return read;
+  };
+  const row = async (id: string): Promise<Row | null> => (options.perRequest === true ? ((await rows()).find((r) => r.plugin_id === id) ?? null) : freshRow(id));
   const known = (id: string): PluginManifest => {
     const m = byId.get(id);
     if (m === undefined) throw new AppError('not_found', 'plugins.errors.unknown', { params: { id } });
@@ -170,11 +189,17 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
   };
   const save = async (m: PluginManifest, active: boolean, settings: Record<string, unknown>): Promise<void> => {
     const now = options.clock.now().toISOString();
-    await db.execute(
-      `INSERT INTO ${STATES_TABLE} (plugin_id, version, active, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    // Forgotten before and after: neither what was read, nor a read under way meanwhile, outlives the change.
+    read = null;
+    try {
+      await db.execute(
+        `INSERT INTO ${STATES_TABLE} (plugin_id, version, active, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(plugin_id) DO UPDATE SET version = excluded.version, active = excluded.active, settings = excluded.settings, updated_at = excluded.updated_at`,
-      [m.id, m.version, active, JSON.stringify(settings), now, now],
-    );
+        [m.id, m.version, active, JSON.stringify(settings), now, now],
+      );
+    } finally {
+      read = null;
+    }
   };
   /** Plugins by their manifest name in each language, for error texts (anexo C H-02): «Pedidos, Catálogo». */
   const named = (ids: readonly string[]): { es: string; en: string } => ({
@@ -284,7 +309,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
         const self = named([id]);
         throw new AppError('invalid_state', 'plugins.errors.missing_middleware', { params: { id, middleware: why.join(', '), name_es: self.es, name_en: self.en } });
       }
-      const all = new Map((await rows()).map((r) => [r.plugin_id, r]));
+      const all = new Map((await freshRows()).map((r) => [r.plugin_id, r]));
       const missing = Object.entries(m.requires)
         .filter(([dep, range]) => {
           const d = byId.get(dep);
@@ -331,7 +356,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
 
     async deactivate(id) {
       const m = known(id);
-      const all = new Map((await rows()).map((r) => [r.plugin_id, r]));
+      const all = new Map((await freshRows()).map((r) => [r.plugin_id, r]));
       const dependents = order.filter((o) => o.requires[id] !== undefined && isOn(all.get(o.id))).map((o) => o.id);
       if (dependents.length > 0) {
         const n = named(dependents);
@@ -389,7 +414,7 @@ export function createPluginRegistry(order: readonly PluginManifest[], options: 
 
     async configure(id, input) {
       const m = known(id);
-      const current = await row(id);
+      const current = await freshRow(id);
       const stored = current ? parseSettings(current.settings) : {};
       const rules: Record<string, string> = {};
       const kept: string[] = [];

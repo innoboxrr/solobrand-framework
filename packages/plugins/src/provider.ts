@@ -8,9 +8,9 @@
  *  - the administration routes (list, activate, deactivate, settings) ONLY when the app
  *    passes `authorize`: closed unless the app says who may configure.
  */
-import { AppError, type Application, type Container, type ServiceProvider } from '@solobrand/core';
+import { AppError, type Application, type Container, type ServiceProvider, type Token } from '@solobrand/core';
 import { dbTokens, type Database } from '@solobrand/db';
-import { kernelRegistry, respond, type HttpContext, type Middleware, type Router } from '@solobrand/http';
+import { httpTokens, kernelRegistry, respond, type HttpContext, type Middleware, type Router } from '@solobrand/http';
 import { createValidator, validationTokens, type Validator } from '@solobrand/validation';
 import { actionActiveToken } from '@solobrand/actions';
 import { pluginActionActive, pluginActionRoute, type PluginActionRouteOptions } from './actions.js';
@@ -21,7 +21,7 @@ import { pluginsMessages } from './messages.js';
 import { createPluginRegistry, type LinkedServices, type PluginRegistry } from './registry.js';
 import { guardedRouter } from './guarded-routes.js';
 import { createSecretBox, isStrongAppKey } from './secrets.js';
-import { pluginsLackingToken, pluginsToken } from './provider-token.js';
+import { oneRunToken, pluginsLackingToken, pluginsToken } from './provider-token.js';
 
 export { pluginsToken };
 
@@ -127,13 +127,28 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
         const texts = own === undefined ? set.messages[locale] : Object.fromEntries(Object.entries(set.messages[locale]).filter(([key]) => !own(locale, key)));
         app.i18n.add(locale, texts);
       }
-      app.singleton(pluginsToken, (c) => {
+      /**
+       * One per request, on its container (P24-317), so routes, actions, listeners and contracts share one
+       * view of the plugins and it dies with the request. The application's own (a listener told from
+       * outside a request, a script) remembers nothing between questions.
+       */
+      const perRequest = <T>(token: Token<T>, build: (c: Container, once: boolean) => T): void => {
+        let own: { readonly value: T } | null = null;
+        app.bind(token, (c) => {
+          if (c === app || !(c.has(httpTokens.context) || c.has(oneRunToken))) return (own ??= { value: build(app, false) }).value;
+          const value = build(c, true);
+          c.instance(token, value);
+          return value;
+        });
+      };
+      let box: ReturnType<typeof createSecretBox> | null = null;
+      perRequest(pluginsToken, (c, once) => {
         if (!c.has(dbTokens.database)) throw new AppError('internal', 'plugins.errors.database_missing');
         const db: Database = c.make(dbTokens.database);
         const validator: Validator = c.has(validationTokens.validator) ? c.make(validationTokens.validator) : createValidator();
-        let box: ReturnType<typeof createSecretBox> | null = null;
         return createPluginRegistry(set.plugins, {
           db,
+          perRequest: once,
           appProvides: Object.fromEntries((options.provides ?? []).map((p) => [p.contract, p.version])),
           ...(linkedServices === undefined ? {} : { linked: (fresh: boolean) => linkedServices(c, fresh) }),
           // A service's name for people: `plugins.service.<id with _>` in the app's lang/ (es and en).
@@ -160,7 +175,7 @@ export function pluginsProvider(options: PluginsProviderOptions): ServiceProvide
       // The action runner's gate 1 for every plugin action, wherever it runs (doors A and B too).
       app.instance(actionActiveToken, pluginActionActive);
 
-      app.singleton(contractsToken, (c) => {
+      perRequest(contractsToken, (c) => {
         const registry = c.make(pluginsToken);
         const own = (options.provides ?? []).map((provision) => ({ by: 'app', provision }));
         return createContractRegistry([...own, ...set.provisions], (id) => registry.isActive(id));

@@ -175,6 +175,8 @@ export const allMigrations: readonly Migration[] = [...authMigrations, /* … */
   after `plugin:<id>` (inactive is still 404, not 401). A route that must answer without a session
   elsewhere (a file at the site's root) goes in the entry's `publicRoutes`,
   mounted as written: `defineAppPlugin({ routes, publicRoutes: (r) => r.get('/feed.xml', feed) })`;
+- reads the plugins' states and settings once per request: routes, actions, contracts and listeners see the same, and what is
+  turned on or off shows on the next request (`ctx.app` is the application as seen from that request);
 - registers its listeners and only calls them while it is active;
 - exposes `GET /api/plugins/active` (public: which plugins are on, nothing else), so the frontend
   hides what is off;

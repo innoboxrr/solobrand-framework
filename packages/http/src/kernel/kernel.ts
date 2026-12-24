@@ -8,7 +8,7 @@
  * envelope, rendered inside the pipeline so outer middleware still decorates
  * it; nothing leaks a stack.
  */
-import { AppError } from '@solobrand/core';
+import { applicationIn, AppError } from '@solobrand/core';
 import type { Application } from '@solobrand/core';
 import { httpTokens } from './tokens.js';
 import type { HttpContext, Kernel, KernelOptions, Middleware, RateLimit } from '../contracts.js';
@@ -251,7 +251,7 @@ export function createKernel(options: KernelOptions): Kernel {
         const container = app.scope();
         ctx = new Context({
           request,
-          app,
+          app: applicationIn(app, container),
           container,
           execution,
           ...(options.maxBody !== undefined ? { maxBody: options.maxBody } : {}),
