@@ -17,7 +17,7 @@
  * The files are `generated` (no huecos): `sb guard` refuses a hand edit; `sb generate` rewrites them.
  */
 import { AppError } from '@solobrand/core';
-import { HOST_PACKAGE, HOST_PARTS, checkPluginMessages, hostPartOfModule, missingHostExports, parseHostDeclaration, parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
+import { HOST_PACKAGE, HOST_PARTS, checkPluginMessages, hostPartOfModule, missingHostExports, missingMiddleware, parseHostDeclaration, parsePluginManifest, parseThemeManifest, pluginsMessages, resolvePlugins, type ManifestIssue, type PluginManifest, type ThemeManifest } from '@solobrand/plugins';
 import { actionsMessages } from '@solobrand/actions';
 import type { AppSpec, FileSystem, GeneratedFile, PieceGenerator } from '../contracts.js';
 import { crudActionIds } from '../pieces/backend/action-ids.js';
@@ -67,7 +67,7 @@ function pluginsError(issues: readonly ManifestIssue[]): AppError {
   const errors: Record<string, string[]> = {};
   for (const i of issues) Object.defineProperty(errors, i.path || '/', { value: [...(errors[i.path || '/'] ?? []), i.key], enumerable: true, writable: true, configurable: true });
   const error = new AppError('validation_failed', 'generator.plugins_invalid', { params: { count: issues.length }, errors });
-  error.message = [renderMessage('generator.plugins_invalid', { count: issues.length }), ...issues.map((i) => `  - ${render(i)}`)].join('\n');
+  error.message = [renderMessage('generator.plugins_invalid', { count: issues.length }), ...issues.map((i) => `  - ${/^plugins\/.*:\d+$/.test(i.path) ? `${i.path}  ` : ''}${render(i)}`)].join('\n');
   return error;
 }
 
@@ -190,12 +190,29 @@ async function checkCrossImports(fs: FileSystem, root: string, entries: readonly
   return issues;
 }
 
+const SERVER_CODE = /\.(?:ts|tsx|mts|js|mjs)$/;
+const NOT_APP_CODE = /\.(?:test|generated)\.[a-z]+$/;
+
+/** A plugin's routes that name middleware nobody has here (P24-325, @solobrand/plugins limits.ts). */
+async function checkMiddleware(fs: FileSystem, root: string, plugins: readonly Discovered<PluginManifest>[]): Promise<ManifestIssue[]> {
+  if (plugins.length === 0) return [];
+  const read = async (dir: string): Promise<{ path: string; source: string }[]> => {
+    const out: { path: string; source: string }[] = [];
+    for (const path of await listFiles(fs, root, dir)) if (SERVER_CODE.test(path) && !NOT_APP_CODE.test(path)) out.push({ path, source: (await fs.read(joinPath(root, path))) ?? '' });
+    return out;
+  };
+  const appCode = [...(await read('app')), ...(await read('bootstrap')), ...(await read('src'))].map((f) => f.source);
+  const issues: ManifestIssue[] = [];
+  for (const p of plugins) issues.push(...missingMiddleware(p.manifest, await read(`plugins/${p.folder}/app`), appCode));
+  return issues;
+}
+
 /** Reads every plugin and theme of the app. Throws `generator.plugins_invalid` with every problem. */
 export async function discoverAppPlugins(fs: FileSystem, root: string): Promise<DiscoveredPlugins> {
   const issues: ManifestIssue[] = [];
   const plugins = await scan(fs, root, 'plugins', 'plugin.json', parsePluginManifest, issues);
   const themes = await scan(fs, root, 'themes', 'theme.json', parseThemeManifest, issues);
-  if (issues.length === 0) issues.push(...(await checkCrossImports(fs, root, [...plugins, ...themes])));
+  if (issues.length === 0) issues.push(...(await checkCrossImports(fs, root, [...plugins, ...themes])), ...(await checkMiddleware(fs, root, plugins)));
   const host = await readHost(fs, root, issues);
   if (issues.length > 0) throw pluginsError(issues);
   let appVersion = '0.0.0';

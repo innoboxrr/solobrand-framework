@@ -74,6 +74,7 @@ a theme.
 | `permissions` | Each starts with `<module>.`. The app's roles receive them. |
 | `settings` | [Validation](./validation) rules. The `secret` token marks a secret: stored encrypted, never returned. |
 | `services` | The SoloBrand services it uses, so whoever installs it knows what it consumes. |
+| `limits` | Its rate limits, used as `limit:<name>`. See [A plugin's limits](#a-plugin-s-limits-limits). |
 | `events` | What it emits and listens to. A plugin talks to another through events or what the other exports, never by importing its internal files. |
 
 Accepted ranges: `*`, `1.2.3`, `^1.2.3`, `~1.2.3`, `>=1.2.3`, `>`, `<`, `<=`, partials (`1`, `1.2`,
@@ -332,6 +333,31 @@ Migrating a plugin means moving the code of each route that writes into its acti
 route from `routes`: every app that uses it lowers its baseline of routes without an action at once
 (start with the store's: orders, coupons, catalog).
 
+## A plugin's limits (`limits`)
+
+An app's named middleware (`cart`, `public-form`…) is that app's: another may not have it. A plugin that needs a rate limit
+brings it (since 0.2.18):
+
+```json
+"framework": "^0.2.18",
+"limits": { "cart": [{ "max": 120, "perSeconds": 60 }, { "max": 2000, "perSeconds": 3600 }] }
+```
+
+```ts
+router.group({ prefix: '/api/public/cart', middleware: ['limit:cart'] }, (r) => { /* … */ });
+```
+
+In an action, `"middleware": ["limit:cart"]`. One to four windows, and all of them hold. It counts per signed-in person and,
+without a session, per IP, in the app's database; past it, 429. `limit:cart` is always that plugin's own: it never meets
+the app's `cart` nor another plugin's.
+
+Anything else its routes name must come from the framework (`auth`, `auth:…`, `scope:…`, `verified`, `guest`, `plugin:…`, and
+`buyer` in an app with buyers) or from the app. Otherwise `sb generate` and `sb verify --plugins` fail and say what is
+missing and where. If it still reaches an app that lacks it, **that plugin does not start and the app goes on**: its routes
+answer 404; its actions, listeners and contracts are off, like the plugins that require it; turning it on answers 409, and
+the log says `plugins.not_started` with what is missing. `GET /api/plugins` carries it in `missingMiddleware`. The cron
+cannot tell: its scheduled tasks keep running while it is switched on.
+
 ## SoloBrand services in a plugin
 
 A plugin that uses AI or another SoloBrand service (P24-113, since 0.1.34) declares it in its
@@ -520,6 +546,7 @@ Checks every plugin and theme of the app against the rules that let it install i
 | `imports` | only what is allowed (above); nothing of the app by relative path |
 | `host` | every imported `@solobrand/host/*` has its part in `host`; the app provides it; `host/package.json` and its facades are complete |
 | `contracts` | every `provide(x)` is in `provides` at the contract's version; every `implementations(x)` of someone else's, in `consumes`; every `provides` has its `defineContract` |
+| `middleware` | what its routes and actions name exists here: the framework's, the app's, or its own (`limit:<name>` in `limits`), and is written as text |
 | `events` | what it emits is in `events.emits`; what it listens to, in `events.listens` |
 | `tokens` | its web half only uses the theme's tokens (no fixed colours nor `dark:`); an exception says why with `token-exempt:` |
 | `texts` | every `t('key')` of its web half exists in `es` and `en` (its own or the app's) |

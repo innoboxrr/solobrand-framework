@@ -5,6 +5,7 @@
  */
 import { declarationProblems, ACTION_ID, UNDONE_IRREVERSIBLE, UNDONE_NOTHING, type ActionSpec } from '@solobrand/actions';
 import { z } from 'zod';
+import { pluginLimitProblems, type PluginLimit } from './limits.js';
 import { isHostPart } from './host.js';
 import { isRange, isVersion, satisfies } from './semver.js';
 
@@ -65,6 +66,11 @@ export interface PluginManifest {
    * is off its actions do not exist (`unknown_action`, as its routes are a 404). Absent: none.
    */
   readonly actions?: Readonly<Record<string, ActionSpec>>;
+  /**
+   * Its rate limits (P24-325, limits.ts): name → one window or several (all hold). Its routes and
+   * actions use them as `limit:<name>`; they are its own, whatever the app has. Absent: none.
+   */
+  readonly limits?: Readonly<Record<string, readonly PluginLimit[]>>;
 }
 
 export interface ConsumedContract {
@@ -130,6 +136,12 @@ const pluginSchema = z
       .default({ emits: [], listens: [] }),
     // Each declaration is checked by @solobrand/actions and against the plugin (pluginActionProblems).
     actions: z.record(z.string().max(120), z.unknown()).optional(),
+    limits: z
+      .record(
+        z.string().max(40).regex(SLUG),
+        z.array(z.object({ max: z.number().int().min(1).max(1_000_000), perSeconds: z.number().int().min(1).max(31 * 86_400) }).strict()).min(1).max(4),
+      )
+      .optional(),
   })
   .strict();
 
@@ -187,9 +199,14 @@ export function parsePluginManifest(json: unknown): ManifestResult<PluginManifes
     if (settingRule(rule).rules === '') issues.push({ path: `settings.${key}`, key: 'plugins.manifest.setting_without_rules', params: { setting: key } });
   }
   if (m.actions !== undefined) issues.push(...pluginActionProblems(m as Omit<typeof m, 'actions'> & { actions: Readonly<Record<string, unknown>> }));
+  if (m.limits !== undefined) issues.push(...pluginLimitProblems({ id: m.id, framework: m.framework, limits: m.limits }));
   if (issues.length > 0) return { ok: false, issues };
-  const { $schema: _s, actions, ...rest } = m;
-  const manifest: PluginManifest = actions === undefined ? rest : { ...rest, actions: actions as Readonly<Record<string, ActionSpec>> };
+  const { $schema: _s, actions, limits, ...rest } = m;
+  const manifest: PluginManifest = {
+    ...rest,
+    ...(actions === undefined ? {} : { actions: actions as Readonly<Record<string, ActionSpec>> }),
+    ...(limits === undefined ? {} : { limits }),
+  };
   return { ok: true, manifest };
 }
 

@@ -15,6 +15,8 @@
  *  events     every event it emits is in `events.emits`, every one it listens to in `events.listens`
  *  services   SoloBrand services only through `pluginServices` (never the platform client directly),
  *             and every literal service it calls is in `services` (P24-113)
+ *  middleware what its routes and actions name exists here: the framework's, this app's, or its own
+ *             `limits` as `limit:<name>` (P24-325); every name written as text
  *  tokens     no fixed colours nor dark: variants in its web half (the theme's tokens only)
  *  texts      every t('key') of its web half exists in es and en (its own or the app's)
  *
@@ -28,7 +30,9 @@ import {
   PLUGIN_FREE_SERVICES,
   checkPluginMessages,
   hostPartOfModule,
+  middlewareUses,
   missingHostExports,
+  missingMiddleware,
   parseHostDeclaration,
   parsePluginManifest,
   parseThemeManifest,
@@ -40,7 +44,7 @@ import {
 } from '@solobrand/plugins';
 import type { CliLocale } from '../../output/messages.js';
 
-export type PluginRule = 'manifest' | 'lang' | 'imports' | 'host' | 'contracts' | 'events' | 'services' | 'tokens' | 'texts';
+export type PluginRule = 'manifest' | 'lang' | 'imports' | 'host' | 'contracts' | 'events' | 'services' | 'tokens' | 'texts' | 'middleware';
 
 export interface PluginFinding {
   /** The plugin's id (its folder when the manifest is unreadable); `app` for the app's own host. */
@@ -68,6 +72,7 @@ export const verifyPluginsMessages = {
     'verify.plugins.provides_undefined': 'Provee {contract} {version} pero no existe defineContract(\'{contract}\', \'{version}\').',
     'verify.plugins.emit_undeclared': 'Emite «{event}» sin declararlo en `events.emits`.',
     'verify.plugins.listen_undeclared': 'Escucha «{event}» sin declararlo en `events.listens`.',
+    'verify.plugins.middleware_dynamic': 'Un middleware que no está escrito como texto: nadie puede saber antes de instalarlo si la app lo tiene. Escribe su nombre.',
     'verify.plugins.token': '«{found}»: usa los tokens del tema o di por qué (token-exempt:).',
     'verify.plugins.text_missing': '«{key}» no tiene texto en {locale}.',
   },
@@ -87,6 +92,7 @@ export const verifyPluginsMessages = {
     'verify.plugins.provides_undefined': 'Provides {contract} {version} but no defineContract(\'{contract}\', \'{version}\') exists.',
     'verify.plugins.emit_undeclared': 'Emits «{event}» without declaring it in `events.emits`.',
     'verify.plugins.listen_undeclared': 'Listens to «{event}» without declaring it in `events.listens`.',
+    'verify.plugins.middleware_dynamic': 'Middleware that is not written as text: nobody can tell before installing it whether the app has it. Write its name.',
     'verify.plugins.token': '«{found}»: use the theme\'s tokens or say why (token-exempt:).',
     'verify.plugins.text_missing': '«{key}» has no {locale} text.',
   },
@@ -240,6 +246,9 @@ export function verifyAppPlugins(root: string, framework: string): PluginFinding
     }
   }
 
+  // the app's own server code: which middleware it has
+  const appCode = ['app', 'bootstrap', 'src'].flatMap((d) => sources(join(root, d))).filter((p) => !/\.generated\.[a-z]+$/.test(p)).map(read);
+
   for (const f of valid) {
     const m = f.manifest;
     const id = m.id;
@@ -252,6 +261,13 @@ export function verifyAppPlugins(root: string, framework: string): PluginFinding
       const es = existsSync(join(langDir, 'es.json')) ? readJson(join(langDir, 'es.json')) : null;
       const en = existsSync(join(langDir, 'en.json')) ? readJson(join(langDir, 'en.json')) : null;
       for (const i of checkPluginMessages(id, { es: es ?? null, en: en ?? null })) fromIssue(id, 'lang', `${f.dir}/lang`, { ...i, path: '' });
+    }
+
+    // middleware
+    if (pm !== null) {
+      const code = sources(join(root, f.dir, 'app')).map((p) => ({ path: posix(relative(root, p)), source: read(p) }));
+      for (const i of missingMiddleware(pm, code, appCode)) add(id, 'middleware', i.path, i.key, { ...(i.params ?? {}) });
+      for (const c of code) for (const u of middlewareUses(c.source)) if (u.name === null) add(id, 'middleware', `${c.path}:${u.line}`, 'verify.plugins.middleware_dynamic');
     }
 
     const requires = new Set(Object.keys(pm?.requires ?? {}));

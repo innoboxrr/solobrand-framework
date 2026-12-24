@@ -23,6 +23,7 @@ export {
   type PluginManifest,
   type ThemeManifest,
 } from './manifest.js';
+export { middlewareUses, missingMiddleware, PLUGIN_LIMIT_FACTORY, type MiddlewareUse, type PluginCode, type PluginLimit } from './limits.js';
 export { frameworkFits, PLUGIN_CONTRACT_SAME_AS, resolvePlugins, type ResolveContext, type Resolution } from './resolve.js';
 export { satisfies, isRange, isVersion, parseVersion, compareVersions, type Version } from './semver.js';
 export { createSecretBox, isStrongAppKey, type SecretBox } from './secrets.js';
