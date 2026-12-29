@@ -4,6 +4,7 @@
  * report theirs.
  */
 import type {
+  ActionApproval,
   ActionAutonomy,
   ActionCredits,
   ActionDeclaration,
@@ -14,6 +15,7 @@ import type {
   ActionSurface,
   Localized,
 } from './contracts.js';
+import { ACTION_APPROVALS, alwaysAsks } from './approval.js';
 import { parseActionField } from './fields.js';
 import { BINARY_TYPES, cookieNameProblem, MAX_ACTION_COOKIES, MAX_BINARY_BYTES } from './binary.js';
 
@@ -93,6 +95,7 @@ export function declare(id: string, spec: ActionSpec, plugin: string | null = nu
     cookies: spec.cookies ?? [],
     binary: spec.binary ?? null,
     public_credits: spec.public_credits ?? null,
+    approval: spec.approval ?? null,
     plugin,
   });
 }
@@ -292,12 +295,16 @@ export function declarationProblems(id: string, spec: unknown): ActionProblem[] 
     issues.push(issue(at('middleware'), 'actions.spec.middleware'));
   }
 
+  const approval = spec['approval'];
+  if (approval !== undefined && !ACTION_APPROVALS.includes(approval as ActionApproval)) issues.push(issue(at('approval'), 'actions.spec.enum', { value: String(approval), allowed: ACTION_APPROVALS.join(', ') }));
+  else if (approval === 'none' && alwaysAsks({ id, money: spec['money'] === true, risk: risk as ActionRisk, undone_by: String(undone) })) issues.push(issue(at('approval'), 'actions.spec.approval_none'));
+
   cookieProblems(spec['cookies'], at, issues);
   binaryProblems(spec, at, issues);
   publicCreditProblems(spec, at, issues);
 
   for (const k of Object.keys(spec)) {
-    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware', 'body_limit', 'cookies', 'binary', 'public_credits'].includes(k)) {
+    if (!['label', 'description', 'kind', 'record', 'input', 'output', 'who', 'risk', 'autonomy', 'undone_by', 'credits', 'services', 'surfaces', 'route', 'events', 'money', 'status', 'middleware', 'body_limit', 'cookies', 'binary', 'public_credits', 'approval'].includes(k)) {
       issues.push(issue(at(k), 'actions.spec.unknown_key', { key: k }));
     }
   }

@@ -121,6 +121,27 @@ and to exactly that input, and expires after ten minutes.
 The audit (`sb_action_invocations`) keeps every call that is not a screen read, with `secret` fields
 redacted. The daily cron prunes it after 90 days (`pruneActions`).
 
+### A person's approval in the app's MCP
+
+What is delicate and an assistant asks for through `/mcp` is approved by a person **in the app, with their session**.
+The first call does nothing and returns the preview, a `confirmation_id` and `approval_url`, a link to “Your
+connections” (`/auth/oauth/connections`). There the person sees what will be done, on what and with which data, and
+approves or declines. The assistant then repeats the call with `confirm: true` and that id. The approval works once,
+for 15 minutes, for that key, that data and that preview; what nobody answers expires in 3 days. All of it is audited.
+
+What waits comes from the declaration: `money`, `risk: "confirm"`, the irreversible and what deletes, always; then
+what the name, the fields given (`published`, `role`, `notify_…`, `status`) and the services show to publish, write
+to someone, buy or change access. Creating, editing and sorting run by themselves. **A change that cannot be placed
+waits**: say it yourself with `approval`.
+
+| `approval` | What it says |
+|---|---|
+| `delete`, `publish`, `write`, `purchase`, `money`, `access` | It waits for a person, and this is the reason they see |
+| `none` | You looked and it runs by itself. Refused with money, `confirm`, the irreversible or what deletes |
+
+If the action has a `preview`, it must say the same for the same thing: a clock or a random number would make what
+was approved never match. The screen, the app's own assistant and SoloBrand do not change.
+
 ## Credits and caps
 
 An action that calls SoloBrand services spends the credits of the workspace that owns the app. What

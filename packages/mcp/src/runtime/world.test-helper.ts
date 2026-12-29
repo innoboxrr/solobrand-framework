@@ -12,6 +12,7 @@ import { createApplication, fakeClock, type Application, type ServiceProvider } 
 import { createMigrator, dbTokens, type Database, type Migration, type Primitive, type Row } from '@solobrand/db';
 import { createKernel, FormRequest, respond, type HttpContext, type Kernel } from '@solobrand/http';
 import { appAssistant, type AppAssistantOptions } from '../assistant/index.js';
+import { Browser } from './browser.test-helper.js';
 import { OAUTH_PATHS } from './oauth.js';
 import { appMcp, type AppMcp, type AppMcpOptions } from './server.js';
 import { setMcpAudience, type McpAudience } from './settings.js';
@@ -141,6 +142,8 @@ export interface World {
   readonly db: ReturnType<typeof sqlite>;
   readonly mcp: AppMcp;
   readonly clock: ReturnType<typeof fakeClock>;
+  /** What the person does on the page the key was sent to: signs in on a browser of theirs and answers. */
+  answer(email: string, asked: Readonly<Record<string, unknown>>, decision?: 'approve' | 'decline'): Promise<string>;
   /** A user with a password and an API token with these scopes; on the team unless `member: false`. */
   user(email: string, scopes: readonly string[], options?: { member?: boolean; verified?: boolean }): Promise<{ id: number; token: string }>;
   turn(audience: McpAudience, on: boolean): Promise<void>;
@@ -187,7 +190,7 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
   const execution = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
   const fetch = (request: Request): Promise<Response> => kernel.fetch(request, {}, execution);
 
-  return {
+  const world: World = {
     app,
     kernel,
     db: database,
@@ -216,5 +219,12 @@ export async function world(options: { actions?: RegisteredAction<HttpContext>[]
       const method = init.method ?? 'POST';
       return fetch(new Request(`${APP}/mcp`, { method, headers, ...(method === 'POST' ? { body: init.raw ?? JSON.stringify(message) } : {}) }));
     },
+    async answer(email, asked, decision = 'approve') {
+      const browser = new Browser(world);
+      const page = await browser.signIn(await browser.open(String(asked['approval_url'])), email);
+      // A page with nothing left to decide has no form.
+      return page.text.includes('value="approve"') ? (await browser.submit(page, decision)).text : page.text;
+    },
   };
+  return world;
 }

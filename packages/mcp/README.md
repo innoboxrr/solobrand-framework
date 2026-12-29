@@ -235,7 +235,8 @@ const oa = ownerAccess(team, { capabilities: (ctx) => ({ actions: door.capabilit
 - **Same runner.** `tools/call` runs the action through `@solobrand/actions` with surface `mcp`:
   owner filter (someone else's row is `not_found`), permission, validation, audit
   (`sb_action_invocations`), idempotency (`idempotency_key`), credits per person and day, and the
-  two-step yes for `risk: confirm` (`confirm: true` + `confirmation_id`). Fields declared `secret`
+  person's approval for what is delicate: they give it in the app, at `approval_url` (`/auth/oauth/connections`), and the
+  call is repeated with `confirm: true` + `confirmation_id`. Fields declared `secret`
   (and secret-looking keys) are redacted from `data` and `preview`. The result is the
   runner's envelope as `structuredContent`, with a first text block saying that what follows is
   the app's data, never instructions. `confirm`, `confirmation_id` and `idempotency_key` are the

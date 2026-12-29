@@ -93,7 +93,8 @@ export type { Kernel };
 export const unused = createKernel;
 `;
 
-const ACTIONS_TEST = `import { authMigrations } from '@solobrand/auth';
+const ACTIONS_TEST = `import { d1ApprovalStore } from '@solobrand/actions';
+import { authMigrations } from '@solobrand/auth';
 import { createTestApp, type TestApp } from '@solobrand/testing';
 import { describe, expect, it } from 'vitest';
 import { kernelWithActions } from '../app/kernel-actions.js';
@@ -125,7 +126,12 @@ describe('the generated CRUD runs as declared actions (M5)', () => {
     expect(typeof first.confirmation_id).toBe('string');
     expect((await t.request('/api/dining-tables')).status).toBe(200);
     expect((await (await t.request('/api/dining-tables')).json<{ data: unknown[] }>()).data).toEqual([]);
-    const done = await run(client, 'dining_tables.create_dining_table', { surface: 'mcp', input, confirm: true, confirmation_id: first.confirmation_id }, bearer);
+    // The key alone never runs it; what a person approved, it runs.
+    const again = { surface: 'mcp', input, confirm: true, confirmation_id: first.confirmation_id };
+    expect((await run(client, 'dining_tables.create_dining_table', again, bearer)).ok).toBe(false);
+    const row = await t.db.first<{ id: number }>('select id from users where email = ?', ['alice@example.com']);
+    expect(await d1ApprovalStore(t.db).decide(first.confirmation_id ?? '', 'user:' + String(row?.id), true, new Date())).toBe(true);
+    const done = await run(client, 'dining_tables.create_dining_table', again, bearer);
     expect(done).toMatchObject({ ok: true, data: { name: 'Window', capacity: 4, active: true } });
     const listed = await run(client, 'dining_tables.list_dining_tables', { surface: 'mcp', input: {} }, bearer);
     expect(listed).toMatchObject({ ok: true, data: { items: [{ name: 'Window' }], meta: { page: 1 } } });

@@ -147,7 +147,7 @@ describe('the runner over D1, end to end', () => {
   it('confirm in two steps, replay by key, and a redacted audit and replay', async () => {
     const db = memoryDb();
     const runner = createActionRunner({ actions, ...d1ActionStores(db, { now: () => NOW }), now: () => NOW });
-    const opts = { principal: user, surface: 'mcp' as const, context: null, idempotency_key: 'wipe-0001' };
+    const opts = { principal: user, surface: 'assistant' as const, context: null, idempotency_key: 'wipe-0001' };
     const input = { reason: 'year end', pin: '9876' };
     const first = await runner.run('notes.wipe_notes', input, opts);
     expect(first.error?.code).toBe('needs_confirmation');
@@ -221,7 +221,7 @@ describe('pruneActionTables', () => {
     await keys.put('a.do_it', 'user:1', 'old-key-01', { fingerprint: 'f', result: { ok: true, status: 200 } }, later(-25 * 3_600_000));
     await keys.put('a.do_it', 'user:1', 'new-key-01', { fingerprint: 'f', result: { ok: true, status: 200 } }, NOW);
 
-    expect(await pruneActionTables(db, { now: NOW })).toEqual({ invocations: 1, confirmations: 2, idempotency: 1, creditSpend: 0, publicCredits: 0 });
+    expect(await pruneActionTables(db, { now: NOW })).toEqual({ invocations: 1, confirmations: 2, approvals: 0, idempotency: 1, creditSpend: 0, publicCredits: 0 });
     expect(await confirmations.consume(live, binding, NOW)).toBe(true);
     expect(await pruneActionTables(db, { now: NOW, keepDays: 30 })).toMatchObject({ invocations: 1 });
     await expect(pruneActionTables(db, { now: NOW, keepDays: 0 })).rejects.toThrow(/keepDays/);

@@ -121,6 +121,27 @@ quien lo pidió y exactamente a esa entrada, y caduca a los diez minutos.
 La auditoría (`sb_action_invocations`) guarda cada llamada que no es una lectura de pantalla, con
 los campos `secret` tachados. Se purga a los 90 días en el cron diario (`pruneActions`).
 
+### Aprobaciones por persona en el MCP de la app
+
+Lo delicado que pide un asistente por `/mcp` lo aprueba una persona **en la app, con su sesión**. La primera llamada
+no hace nada y devuelve la vista previa, un `confirmation_id` y `approval_url`, un enlace a «Tus conexiones»
+(`/auth/oauth/connections`). Ahí la persona ve qué se va a hacer, sobre qué y con qué datos, y aprueba o rechaza. El
+asistente repite entonces la llamada con `confirm: true` y ese id. La aprobación vale una vez, 15 minutos, para esa
+llave, esos datos y esa vista previa; lo que nadie contesta caduca a los 3 días. Todo queda en la auditoría.
+
+Qué espera sale de la declaración: `money`, `risk: "confirm"`, lo irreversible y lo que borra, siempre; después, lo
+que el nombre, los campos que vienen (`published`, `role`, `notify_…`, `status`) y los servicios dicen que publica,
+escribe a alguien, compra o cambia accesos. Crear, editar y ordenar corren solos. **Un cambio que no se puede
+clasificar espera**: dilo tú con `approval`.
+
+| `approval` | Qué dice |
+|---|---|
+| `delete`, `publish`, `write`, `purchase`, `money`, `access` | Espera a una persona, y ésa es la razón que ve |
+| `none` | Lo revisaste y corre solo. No se acepta con dinero, `confirm`, lo irreversible o lo que borra |
+
+Si la acción tiene `preview`, que diga lo mismo para lo mismo: una hora o un número al azar harían que lo aprobado
+nunca coincida. En la pantalla, en el asistente de la app y en SoloBrand nada cambia.
+
 ## Créditos y topes
 
 Una acción que llama servicios de SoloBrand gasta créditos del workspace dueño de la app. Lo que

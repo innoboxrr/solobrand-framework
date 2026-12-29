@@ -2,6 +2,20 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## actions + mcp + generator: aprobaciones por persona en el MCP (propuesta, sin versión)
+
+- **Qué**: `ActionSpec.approval?` y `ActionDeclaration.approval` (`none`, `delete`, `publish`, `write`, `purchase`, `money`,
+  `access`); `ActionRunnerOptions.approvals?: ApprovalStore` (`requestRunnerOptions` y `d1ActionStores` lo traen);
+  `ActionResult.approval?: 'pending' | 'approved'`; `ActionVia` de `app` admite `key` y `approval` (la auditoría los guarda en `via`);
+  `ActionAuditEntry.code` admite `approved` y `declined`; `PruneActionsResult.approvals`. En `tools/call`, `approval` y
+  `approval_url`. Tabla `sb_action_approvals`, que se crea sola.
+- **Dónde se aprueba**: en `/auth/oauth/connections`, que las apps ya montan: sin rutas nuevas, migración ni codemod.
+- **Compatibilidad**: los mismos dos pasos y los mismos argumentos (`confirm`, `confirmation_id`). Una acción de app o plugin que no se
+  pueda clasificar espera hasta que declare `approval`. Un framework anterior rechaza un manifiesto con `approval`: el banco de SoloBrand
+  sube antes que cualquier app o plugin que lo use. Fuera del catálogo `actions@1`. Sin OAuth en `appMcp`, o con un `runnerOptions` propio
+  sin `approvals`, lo que espera a una persona no corre.
+- **Quién lo necesita**: toda app con su MCP encendido.
+
 ## core + http + plugins: el estado de los plugins, una vez por petición (0.2.19, P24-317, sí de SB·6)
 
 - **Qué**: `pluginsToken` y `contractsToken` dan un registro por petición, en su contenedor, que lee `_plugin_states` entera una

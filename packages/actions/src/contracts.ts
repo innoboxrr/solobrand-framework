@@ -16,6 +16,7 @@
  *   9 idempotency key                 → the stored result (idempotency_conflict when the input differs);
  *                                       looked up before 8, so a retry of a confirmed call needs no new yes
  *   8 risk: `confirm` needs the yes   → needs_confirmation / confirmation_invalid
+ *     asked with a key: a person's approval on the app's screen, never the key's own (approval.ts)
  *     credits (end users)             → credit_cap_missing / credit_cap_reached
  *  10 handle → output checked → audit
  *
@@ -119,7 +120,19 @@ export interface ActionSpec {
    * public read with a `limit:` of its own, only on the screen; born off, the owner turns it on.
    */
   readonly public_credits?: ActionPublicCredits;
+  /**
+   * What a person approves on the app's screen before a key runs it (approval.ts). Default: read from the
+   * declaration, and a change that cannot be placed waits. `none`: its developer looked, and it runs by
+   * itself; never for money, `risk: confirm`, what is irreversible or what deletes.
+   */
+  readonly approval?: ActionApproval;
 }
+
+/** What an action does that a person approves when a key asks for it, or `none`. */
+export type ActionApproval = 'none' | 'delete' | 'publish' | 'write' | 'purchase' | 'money' | 'access';
+
+/** Why a call waits for a person: what the action does, that it cannot be undone, or that nobody has said. */
+export type ApprovalReason = Exclude<ActionApproval, 'none'> | 'irreversible' | 'unclassified';
 
 /** Whole credits: the most it spends per UTC day, and what one run holds before it asks SoloBrand. */
 export interface ActionPublicCredits {
@@ -162,6 +175,8 @@ export interface ActionDeclaration {
   readonly cookies: readonly string[];
   readonly binary: ActionBinary | null;
   readonly public_credits: ActionPublicCredits | null;
+  /** null: nobody said; it is read from the rest of the declaration. */
+  readonly approval: ActionApproval | null;
   /** The plugin that declares it, or null for the app's own. */
   readonly plugin: string | null;
 }
@@ -178,7 +193,13 @@ export interface ActionProblem {
 
 /** How the call reached the app: from itself, or signed by SoloBrand on behalf of a person of the workspace. */
 export type ActionVia =
-  | { readonly kind: 'app' }
+  | {
+      readonly kind: 'app';
+      /** The key that asks (`token:12`, `oauth:3`), when it is one: an approval is that key's alone, and the audit names it. */
+      readonly key?: string;
+      /** Only in the audit: the approval this run used, or that was decided. */
+      readonly approval?: { readonly id: string; readonly by?: string; readonly key?: string };
+    }
   | {
       readonly kind: 'solobrand';
       readonly actor: { readonly email: string; readonly role: string };
@@ -295,6 +316,8 @@ export interface ActionResult<T = unknown> {
   readonly preview?: unknown;
   /** needs_confirmation: send it back with `confirm: true` (single use, bound to the caller and the input). */
   readonly confirmation_id?: string;
+  /** needs_confirmation asked with a key: whether a person has already approved it on the app's screen. */
+  readonly approval?: 'pending' | 'approved';
   /** A stored answer replayed for a repeated idempotency key. */
   readonly replayed?: true;
 }
@@ -340,6 +363,43 @@ export interface ConfirmationStore {
   consume(id: string, binding: ConfirmationBinding, now: Date): Promise<boolean>;
 }
 
+/** Binds an approval to who asked, with which key, and to exactly what was asked and shown. */
+export interface ApprovalBinding extends ConfirmationBinding {
+  /** `ActionVia.key`; empty when the call names none. */
+  readonly key: string;
+}
+
+export interface ApprovalRequest extends ApprovalBinding {
+  readonly reason: ApprovalReason;
+  readonly record: string | null;
+  /** What the person is shown: redacted, whole. */
+  readonly input: unknown;
+  readonly preview: unknown;
+}
+
+export interface PendingApproval extends ApprovalRequest {
+  readonly id: string;
+  readonly askedAt: Date;
+  readonly expiresAt: Date;
+}
+
+/**
+ * What a key asked for and a person decides. `ask` and `redeem` are the runner's; the rest is the
+ * screen's, which must only call it for the person of a session: no key ever approves.
+ */
+export interface ApprovalStore {
+  /** Leaves it ready for the person. The same request again is the same id. */
+  ask(request: ApprovalRequest, now: Date): Promise<{ readonly id: string; readonly state: 'pending' | 'approved' } | 'too_many' | 'too_large'>;
+  /** `approved` ONCE, for a live approval of this same binding. */
+  redeem(id: string, binding: ApprovalBinding, now: Date): Promise<{ readonly state: 'approved'; readonly by: string } | { readonly state: 'pending' | 'declined' | 'invalid' }>;
+  /** What waits for this person's decision, newest first. */
+  pending(principal: string, now: Date): Promise<readonly PendingApproval[]>;
+  /** One of theirs that still waits, or null. */
+  find(id: string, principal: string, now: Date): Promise<PendingApproval | null>;
+  /** The person's answer: true for the one call that decided it. */
+  decide(id: string, principal: string, approve: boolean, now: Date): Promise<boolean>;
+}
+
 export interface IdempotencyEntry {
   readonly fingerprint: string;
   /** null: a call with this key is running right now (reserved, not finished). */
@@ -368,7 +428,8 @@ export interface ActionAuditEntry {
   readonly input: unknown;
   readonly output: unknown;
   readonly status: number;
-  readonly code: ActionErrorCode | 'ok';
+  /** `approved`, `declined`: a person's answer to what a key asked for (nothing ran). */
+  readonly code: ActionErrorCode | 'ok' | 'approved' | 'declined';
   /** What undoing it needs, redacted. */
   readonly previous: unknown;
   readonly at: Date;
@@ -419,6 +480,8 @@ export interface ActionRunnerOptions<C = unknown> {
   /** Gate 6: whether the principal holds a team permission. Without it, no permission is held. */
   can?(principal: ActionPrincipal, permission: string, context: C): boolean | Promise<boolean>;
   readonly confirmations?: ConfirmationStore;
+  /** Without it, what waits for a person does not run with a key. */
+  readonly approvals?: ApprovalStore;
   readonly idempotency?: IdempotencyStore;
   readonly audit?: AuditSink;
   readonly credits?: CreditGate;

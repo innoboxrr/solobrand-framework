@@ -50,6 +50,7 @@ function actions(): RegisteredAction<Ctx>[] {
         who: { owner: true, scope: 'bookings:write' },
         risk: 'review',
         undone_by: 'bookings.cancel_booking',
+        approval: 'none',
       },
       {
         load: own,
@@ -66,7 +67,7 @@ function actions(): RegisteredAction<Ctx>[] {
     ),
     defineAction<Ctx, Booking>(
       'bookings.cancel_booking',
-      { ...base, record: 'Booking', who: { owner: true, scope: 'bookings:write' }, risk: 'safe', undone_by: 'bookings.confirm_booking' },
+      { ...base, record: 'Booking', who: { owner: true, scope: 'bookings:write' }, risk: 'safe', undone_by: 'bookings.confirm_booking', approval: 'none' },
       {
         load: own,
         handle: (_c, _i, record) => {
@@ -353,7 +354,7 @@ describe('gate 8 — confirm asks a human, every time', () => {
   it('first call: preview and a confirmation id, nothing runs; second, with the yes, runs once', async () => {
     const confirmations = memoryConfirmations();
     const r = runner({ confirmations });
-    const opts = { principal: user(1, ['bookings:write']), surface: 'mcp' as const, context: ctx };
+    const opts = { principal: user(1, ['bookings:write']), surface: 'assistant' as const, context: ctx };
     const first = await r.run('bookings.delete_booking', { id: 1 }, opts);
     expect(first).toMatchObject({ ok: false, status: 409, error: { code: 'needs_confirmation' } });
     expect(first.preview).toEqual({ action: 'bookings.delete_booking', input: {} });
@@ -373,7 +374,7 @@ describe('gate 8 — confirm asks a human, every time', () => {
     const confirmations = memoryConfirmations();
     const r = runner({ confirmations });
     rows.push({ id: 3, user_id: 1, status: 'pending', note: null, internal_code: 'INT-3' });
-    const opts = { principal: user(1, ['bookings:write']), surface: 'mcp' as const, context: ctx };
+    const opts = { principal: user(1, ['bookings:write']), surface: 'assistant' as const, context: ctx };
     const first = await r.run('bookings.delete_booking', { id: 1 }, opts);
     const cid = first.confirmation_id as string;
     // Another row with the same id: refused (and the id is spent).
@@ -383,7 +384,7 @@ describe('gate 8 — confirm asks a human, every time', () => {
     // Another person with my id: refused.
     rows.push({ id: 4, user_id: 2, status: 'pending', note: null, internal_code: 'INT-4' });
     const mine = await r.run('bookings.delete_booking', { id: 1 }, opts);
-    const theirs = await r.run('bookings.delete_booking', { id: 4 }, { principal: user(2, ['bookings:write']), surface: 'mcp', context: ctx, confirm: true, confirmation_id: mine.confirmation_id as string });
+    const theirs = await r.run('bookings.delete_booking', { id: 4 }, { principal: user(2, ['bookings:write']), surface: 'assistant', context: ctx, confirm: true, confirmation_id: mine.confirmation_id as string });
     expect(theirs.error?.code).toBe('confirmation_invalid');
 
     // Expired after ten minutes.
@@ -395,10 +396,10 @@ describe('gate 8 — confirm asks a human, every time', () => {
 
   it('without a confirmation store a confirm action can never run off-screen', async () => {
     const r = runner();
-    const first = await r.run('bookings.delete_booking', { id: 1 }, { principal: user(1, ['bookings:write']), surface: 'mcp', context: ctx });
+    const first = await r.run('bookings.delete_booking', { id: 1 }, { principal: user(1, ['bookings:write']), surface: 'assistant', context: ctx });
     expect(first.error?.code).toBe('needs_confirmation');
     expect(first.confirmation_id).toBeUndefined();
-    expect((await r.run('bookings.delete_booking', { id: 1 }, { principal: user(1, ['bookings:write']), surface: 'mcp', context: ctx, confirm: true, confirmation_id: 'x' })).error?.code).toBe('confirmation_invalid');
+    expect((await r.run('bookings.delete_booking', { id: 1 }, { principal: user(1, ['bookings:write']), surface: 'assistant', context: ctx, confirm: true, confirmation_id: 'x' })).error?.code).toBe('confirmation_invalid');
     expect(handled).toEqual([]);
   });
 
@@ -430,7 +431,7 @@ describe('gate 9 — idempotency', () => {
     expect(replay.replayed).toBe(true);
     const kept: IdempotencyEntry[] = [];
     const leaky = createActionRunner<Ctx>({
-      actions: [defineAction<Ctx>('keys.rotate_key', { ...base, output: { secret: 'string|secret', api_token: 'string' }, who: { scope: 'keys:write' }, risk: 'safe', undone_by: 'keys.rotate_key' }, { handle: () => ({ secret: 's3cr3t-value', api_token: 'tok-value' }) })],
+      actions: [defineAction<Ctx>('keys.rotate_key', { ...base, output: { secret: 'string|secret', api_token: 'string' }, who: { scope: 'keys:write' }, risk: 'safe', undone_by: 'keys.rotate_key', approval: 'none' }, { handle: () => ({ secret: 's3cr3t-value', api_token: 'tok-value' }) })],
       idempotency: { get: async () => null, put: async (_a, _p, _k, e) => void kept.push(e) },
     });
     const res = await leaky.run('keys.rotate_key', {}, { principal: user(1, ['keys:write']), surface: 'mcp', context: ctx, idempotency_key: 'rotate-0001' });
@@ -449,10 +450,10 @@ describe('gate 9 — idempotency', () => {
     });
     const keyed = await runner({ idempotency: memoryIdempotency() }).run('availability.check_availability', { day: '2026-12-24' }, { principal: guest, surface: 'ui', context: ctx, idempotency_key: 'guest-key-01' });
     expect(keyed.error?.code).toBe('invalid_input');
-    const ask = await r.run('availability.hold_slot', { day: '2026-12-24' }, { principal: guest, surface: 'mcp', context: ctx });
+    const ask = await r.run('availability.hold_slot', { day: '2026-12-24' }, { principal: guest, surface: 'assistant', context: ctx });
     expect(ask.error?.code).toBe('needs_confirmation');
     expect(ask.confirmation_id).toBeUndefined();
-    expect((await r.run('availability.hold_slot', { day: '2026-12-24' }, { principal: guest, surface: 'mcp', context: ctx, confirm: true, confirmation_id: 'cf_any' })).error?.code).toBe('confirmation_invalid');
+    expect((await r.run('availability.hold_slot', { day: '2026-12-24' }, { principal: guest, surface: 'assistant', context: ctx, confirm: true, confirmation_id: 'cf_any' })).error?.code).toBe('confirmation_invalid');
     expect(handled).toEqual([]);
   });
 
@@ -577,7 +578,7 @@ describe('events', () => {
     const onError = vi.fn();
     const make = (emit: (c: unknown, e: string, d: unknown) => Promise<void>) =>
       createActionRunner<Ctx>({
-        actions: [defineAction<Ctx>('keys.rotate_key', { ...base, output: { pin: 'string|secret', api_token: 'string', name: 'string' }, who: { scope: 'keys:write' }, risk: 'safe', undone_by: 'keys.rotate_key', events: 'key.rotated' }, { handle: () => ({ pin: '9876', api_token: 'tok-value', name: 'main' }) })],
+        actions: [defineAction<Ctx>('keys.rotate_key', { ...base, output: { pin: 'string|secret', api_token: 'string', name: 'string' }, who: { scope: 'keys:write' }, risk: 'safe', undone_by: 'keys.rotate_key', approval: 'none', events: 'key.rotated' }, { handle: () => ({ pin: '9876', api_token: 'tok-value', name: 'main' }) })],
         emit,
         onError,
       });
