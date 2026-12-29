@@ -121,6 +121,30 @@ quien lo pidió y exactamente a esa entrada, y caduca a los diez minutos.
 La auditoría (`sb_action_invocations`) guarda cada llamada que no es una lectura de pantalla, con
 los campos `secret` tachados. Se purga a los 90 días en el cron diario (`pruneActions`).
 
+### Aprobaciones por persona en el MCP de la app
+
+Lo delicado que pide un asistente por `/mcp` lo aprueba una persona **en la app, con su sesión**. La primera llamada
+no hace nada y devuelve la vista previa, un `confirmation_id` y `approval_url`, un enlace a «Tus conexiones»
+(`/auth/oauth/connections`). Ahí la persona ve qué se va a hacer, sobre qué y con qué datos, y aprueba o rechaza. El
+asistente repite entonces la llamada con `confirm: true` y ese id. La aprobación vale una vez, 15 minutos, para esa
+llave, esos datos y esa vista previa; lo que nadie contesta caduca a los 3 días. Todo queda en la auditoría.
+
+Leer nunca espera. **Un cambio espera siempre, salvo que su declaración diga `approval: "none"`**: ni un verbo inofensivo ni
+unos datos inocentes lo sueltan. `none` no se acepta con `money`, `risk: "confirm"`, lo irreversible ni lo que borra. El CRUD
+de un modelo lo dice en `policy.approval` (`{ "store": "none", "update": "none" }`); borrar espera siempre.
+
+Una llave tampoco lo salta por la ruta propia del CRUD (`policy.scopes`): si la acción espera a una persona, ahí
+contesta 403, como en la ruta de pantalla de cualquier acción. La sesión de una persona sigue igual.
+
+| `approval` | Qué dice |
+|---|---|
+| `delete`, `publish`, `write`, `purchase`, `money`, `access` | Espera a una persona, y ésa es la razón que ve |
+| `generates` | Sólo crea una propuesta con IA (servicios `ai.*`), dentro del tope: va en dos pasos, sin esperar a nadie |
+| `none` | Lo revisaste y corre solo. No se acepta con dinero, `confirm`, lo irreversible o lo que borra |
+
+Si la acción tiene `preview`, que diga lo mismo para lo mismo: una hora o un número al azar harían que lo aprobado
+nunca coincida. En la pantalla, en el asistente de la app y en SoloBrand nada cambia.
+
 ## Créditos y topes
 
 Una acción que llama servicios de SoloBrand gasta créditos del workspace dueño de la app. Lo que

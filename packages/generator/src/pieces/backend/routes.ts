@@ -28,6 +28,8 @@ export function routesFile(_app: AppSpec, m: ModelInfo): GeneratedFile {
     GENERATED_HEADER,
     "import type { Router } from '@solobrand/http';",
     ...m.actions.map((a) => `import { ${requestClass(m, a)} } from ${q(`../http/requests/${m.kebab}/${requestClass(m, a)}.js`)};`),
+    // What a key may not run by these routes is decided there, from each action's declaration.
+    ...(priv.some((a) => a !== 'index' && a !== 'show' && m.scopes[a] !== undefined) ? ["import '../actions.generated.js';"] : []),
     '',
     `export function ${m.camel}Routes(router: Router): void {`,
     ...group(pub, ''),

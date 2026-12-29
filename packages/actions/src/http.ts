@@ -10,8 +10,9 @@
 import { authTokens } from '@solobrand/auth';
 import { AppError, applicationIn, token, type Token } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
-import { readLimited, runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
+import { guardFormRequest, readLimited, runFormRequest, type FormRequestClass, type HttpContext, type Method } from '@solobrand/http';
 import { ActionFile, actionFileOf, serializeActionCookie, type QueuedCookie } from './binary.js';
+import { mayNeedApproval } from './approval.js';
 import { binaryFieldsOf } from './declaration.js';
 import { actionsMessages } from './messages.js';
 import { platformExecutionToken, platformToken } from '@solobrand/platform';
@@ -132,6 +133,14 @@ export function formRequestAction(id: string, spec: ActionSpec, Request: FormReq
   };
   const registered = defineAction<HttpContext, Authorized>(id, spec, handler, options.plugin !== undefined ? { plugin: options.plugin } : {});
   adapters.set(Request, registered);
+  // Its own route takes a key too (`policy.scopes`), with nobody there to approve: what waits for a person
+  // is asked for at the app's MCP, as with `screenAction`.
+  const { declaration } = registered;
+  if (declaration.who.public !== true && mayNeedApproval(declaration)) {
+    guardFormRequest(Request, (ctx) => {
+      if (ctx.user?.via === 'token') throw new AppError('forbidden');
+    });
+  }
   return registered;
 }
 

@@ -4,6 +4,7 @@ import { IndexDiningTableRequest } from '../http/requests/dining-table/IndexDini
 import { ShowDiningTableRequest } from '../http/requests/dining-table/ShowDiningTableRequest.js';
 import { StoreDiningTableRequest } from '../http/requests/dining-table/StoreDiningTableRequest.js';
 import { UpdateDiningTableRequest } from '../http/requests/dining-table/UpdateDiningTableRequest.js';
+import '../actions.generated.js';
 
 export function diningTableRoutes(router: Router): void {
   router.group({ prefix: '/api' }, (r) => {

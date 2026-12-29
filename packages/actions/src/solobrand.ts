@@ -24,7 +24,7 @@ import type { Application } from '@solobrand/core';
 import type { HttpContext, Principal } from '@solobrand/http';
 import { claimSignedCall, markSolobrandCall, SIGNATURE_HEADER, verifyEventSignature } from '@solobrand/platform';
 import type { OwnerAccessOwner } from '@solobrand/platform/owner-access';
-import type { ActionDeclaration, ActionErrorCode, ActionLocale, ActionPrincipal, ActionResult, RegisteredAction, RunOptions } from './contracts.js';
+import type { ActionApproval, ActionDeclaration, ActionErrorCode, ActionLocale, ActionPrincipal, ActionResult, RegisteredAction, RunOptions } from './contracts.js';
 import { ACTION_ID } from './declaration.js';
 import { requestRunnerOptions, type ScreenRunnerOptions } from './http.js';
 import { actionsMessages } from './messages.js';
@@ -117,8 +117,11 @@ export interface SolobrandActionsCapability {
 }
 
 /** One action of the catalog `actions.list` answers: its declaration, nothing of its code. */
-// `status`, `middleware`, `body_limit`, `cookies`, `binary` and `public_credits` are how the app's own screen answers: not part of actions@1 (catalogEntry leaves them out).
-export type SolobrandCatalogEntry = Omit<ActionDeclaration, 'status' | 'middleware' | 'body_limit' | 'cookies' | 'binary' | 'public_credits'>;
+// `status`, `middleware`, `body_limit`, `cookies`, `binary` and `public_credits` are how the app's own screen answers, and `approval` leaves only when its author wrote it: not part of actions@1 (catalogEntry leaves them out).
+export type SolobrandCatalogEntry = Omit<ActionDeclaration, 'status' | 'middleware' | 'body_limit' | 'cookies' | 'binary' | 'public_credits' | 'approval'> & {
+  /** As its author declared it. Absent: nobody did, and a person approves it. */
+  readonly approval?: ActionApproval;
+};
 
 type EnvHolder = { readonly app: Pick<Application, 'env'> };
 
@@ -202,6 +205,7 @@ export function catalogEntry(d: ActionDeclaration): SolobrandCatalogEntry {
     events: d.events,
     money: d.money,
     plugin: d.plugin,
+    ...(d.approval !== null ? { approval: d.approval } : {}),
   };
 }
 

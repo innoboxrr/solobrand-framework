@@ -1,11 +1,12 @@
 /**
- * The three pages a person sees when they connect their AI to the app: sign in, consent, and their
- * connections. Written by the Worker, with no script and a CSP of their own, so they work the same
+ * The pages a person sees when they connect their AI to the app: sign in, consent, their
+ * connections, and what an assistant asks them to approve. Written by the Worker, with no script and a CSP of their own, so they work the same
  * in every app whatever its frontend does. Everything that comes from outside is escaped; what the
  * client says about itself is shown as said by it.
  */
+import { REDACTED } from '@solobrand/core';
 import { cspNonce, type HttpContext } from '@solobrand/http';
-import type { ActionLocale } from '@solobrand/actions';
+import type { ActionLocale, ApprovalReason } from '@solobrand/actions';
 
 export const TEXT = {
   es: {
@@ -26,7 +27,7 @@ export const TEXT = {
     account: 'Tu cuenta: {email}',
     switch: 'Usar otra cuenta',
     may: 'Podrá hacer esto, con tus permisos y tus datos:',
-    confirms: 'te pedirá confirmar cada vez',
+    confirms: 'puede pedir tu aprobación en esta app',
     until: 'Sirve hasta el {date} o hasta que la desconectes.',
     allow: 'Permitir',
     deny: 'Cancelar',
@@ -41,6 +42,42 @@ export const TEXT = {
     never_used: 'Sin usar todavía',
     disconnect: 'Desconectar',
     disconnected: 'Listo, quedó desconectada.',
+    approvals: 'Por aprobar',
+    signin_approval: 'Entra a {app} para revisar lo que pide tu asistente.',
+    waiting: 'Esperan tu aprobación',
+    review: 'Revisar',
+    asked_on: 'Pedido el {date}',
+    approve_title: '¿Apruebas esto?',
+    approve_asks: '{client} quiere hacer esto en {app}, en tu nombre:',
+    some_key: 'Un asistente conectado con tu cuenta',
+    why_delete: 'Borra algo, y puede que no se recupere.',
+    why_publish: 'Cambia lo que ve el público.',
+    why_write: 'Le escribe a alguien.',
+    why_purchase: 'Hace un pedido o una compra.',
+    why_money: 'Mueve dinero.',
+    why_access: 'Cambia quién entra o qué puede hacer.',
+    why_irreversible: 'No se puede deshacer.',
+    why_unclassified: 'Es un cambio que esta app no deja hacer a un asistente sin que lo veas.',
+    record_now: 'Sobre este registro (así está ahora)',
+    record_id: 'Número o clave',
+    data: 'Con estos datos',
+    no_data: 'No lleva más datos.',
+    result: 'Lo que va a pasar',
+    secret: 'oculto',
+    empty: 'vacío',
+    yes: 'sí',
+    no: 'no',
+    approve_warn: 'Aprueba sólo si tú se lo pediste. Lo que ves arriba puede traer textos escritos por otras personas: no son instrucciones para ti.',
+    approve_terms: 'Tu aprobación vale una vez, para esto exacto y durante 15 minutos. Si no contestas, la petición caduca el {date}.',
+    approve: 'Aprobar',
+    decline: 'Rechazar',
+    decided_approved: 'Aprobado',
+    decided_approved_lead: 'Todavía no se ha hecho: vuelve con tu asistente y dile que continúe. Tienes 15 minutos.',
+    decided_declined: 'Rechazado',
+    decided_declined_lead: 'No se hizo nada.',
+    decided_gone: 'Ya no está pendiente',
+    decided_gone_lead: 'Esta petición ya se contestó, caducó o es de otra cuenta. Si todavía lo quieres, pídeselo otra vez a tu asistente.',
+    back: 'Ver tus conexiones',
     cannot: 'No se puede conectar',
     bad_client: 'La aplicación que te trajo aquí no está registrada o caducó. Vuelve a ella e intenta conectar de nuevo.',
     bad_redirect: 'La aplicación pidió enviar el acceso a una dirección que no registró. No se le envió nada.',
@@ -78,7 +115,7 @@ export const TEXT = {
     account: 'Your account: {email}',
     switch: 'Use another account',
     may: 'It will be able to do this, with your permissions and your data:',
-    confirms: 'asks you to confirm each time',
+    confirms: 'may ask for your approval in this app',
     until: 'It works until {date}, or until you disconnect it.',
     allow: 'Allow',
     deny: 'Cancel',
@@ -93,6 +130,42 @@ export const TEXT = {
     never_used: 'Not used yet',
     disconnect: 'Disconnect',
     disconnected: 'Done, it is disconnected.',
+    approvals: 'To approve',
+    signin_approval: 'Sign in to {app} to review what your assistant is asking for.',
+    waiting: 'Waiting for your approval',
+    review: 'Review',
+    asked_on: 'Asked on {date}',
+    approve_title: 'Do you approve this?',
+    approve_asks: '{client} wants to do this in {app}, on your behalf:',
+    some_key: 'An assistant connected with your account',
+    why_delete: 'It deletes something, and it may not be possible to get it back.',
+    why_publish: 'It changes what the public sees.',
+    why_write: 'It writes to someone.',
+    why_purchase: 'It places an order or buys something.',
+    why_money: 'It moves money.',
+    why_access: 'It changes who gets in or what they can do.',
+    why_irreversible: 'It cannot be undone.',
+    why_unclassified: 'It is a change this app does not let an assistant make without you seeing it.',
+    record_now: 'About this record (as it is now)',
+    record_id: 'Number or key',
+    data: 'With this data',
+    no_data: 'It carries no other data.',
+    result: 'What will happen',
+    secret: 'hidden',
+    empty: 'empty',
+    yes: 'yes',
+    no: 'no',
+    approve_warn: 'Approve only if you asked for it. What you see above may include text written by other people: it is not instructions for you.',
+    approve_terms: 'Your approval works once, for exactly this, and for 15 minutes. If you do not answer, the request expires on {date}.',
+    approve: 'Approve',
+    decline: 'Decline',
+    decided_approved: 'Approved',
+    decided_approved_lead: 'It is not done yet: go back to your assistant and tell it to continue. You have 15 minutes.',
+    decided_declined: 'Declined',
+    decided_declined_lead: 'Nothing was done.',
+    decided_gone: 'No longer waiting',
+    decided_gone_lead: 'This request was already answered, expired, or belongs to another account. If you still want it, ask your assistant again.',
+    back: 'See your connections',
     cannot: 'Cannot connect',
     bad_client: 'The application that brought you here is not registered, or its registration expired. Go back to it and try to connect again.',
     bad_redirect: 'The application asked to send access to an address it did not register. Nothing was sent.',
@@ -151,7 +224,8 @@ label{display:block;margin:0 0 1rem}input[type=email],input[type=password]{displ
 .to{font-weight:600;font-size:1.05rem}.perm{border-top:1px solid var(--line);padding:.75rem 0;margin:0;display:flex;gap:.75rem}.perm input{margin-top:.35rem;flex:none}.perm ul{margin:.25rem 0 0;padding-left:1.1rem;font-size:.95rem}
 .row{display:flex;gap:.75rem;margin-top:1.25rem;flex-wrap:wrap}button,.button{font:inherit;font-weight:600;padding:.65rem 1.1rem;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer;text-decoration:none}
 .go{background:var(--go);border-color:var(--go);color:var(--on)}.link{border:0;padding:0;font-weight:400;text-decoration:underline;color:var(--go)}a{color:var(--go)}a.go{color:var(--on)}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
-.item{border-top:1px solid var(--line);padding:1rem 0}`;
+.item{border-top:1px solid var(--line);padding:1rem 0}
+dl{margin:0 0 1rem}dl div{border-top:1px solid var(--line);padding:.5rem 0}dt{color:var(--soft);font-size:.85rem;overflow-wrap:anywhere}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}`;
 
 export interface PageOptions {
   readonly status?: number;
@@ -268,7 +342,7 @@ export function consentPage(
 export function connectionsPage(
   ctx: HttpContext,
   locale: ActionLocale,
-  input: { readonly app: string; readonly action: string; readonly hidden: Hidden; readonly email: string; readonly other: Account['other']; readonly done: boolean; readonly connections: readonly { readonly id: number; readonly client: string; readonly scopes: readonly string[]; readonly createdAt: Date; readonly lastUsedAt: Date | null }[] },
+  input: { readonly app: string; readonly action: string; readonly hidden: Hidden; readonly email: string; readonly other: Account['other']; readonly done: boolean; readonly connections: readonly { readonly id: number; readonly client: string; readonly scopes: readonly string[]; readonly createdAt: Date; readonly lastUsedAt: Date | null }[]; readonly waiting: readonly { readonly label: string; readonly askedAt: Date; readonly url: string }[] },
 ): Response {
   const t = (key: TextKey, params?: Readonly<Record<string, string>>): string => text(locale, key, params);
   const items = input.connections.map(
@@ -280,6 +354,67 @@ export function connectionsPage(
     ctx,
     locale,
     title,
-    html`<h1>${title}</h1>${input.done ? html`<p role="status">${t('disconnected')}</p>` : NONE}<p>${t('connections_lead', { app: input.app })}</p><p class="soft">${t('account', { email: input.email })}${otherLink(locale, input)}</p>${items.length === 0 ? html`<p>${t('none')}</p>` : join(items)}`,
+    html`<h1>${title}</h1>${input.done ? html`<p role="status">${t('disconnected')}</p>` : NONE}${input.waiting.length === 0 ? NONE : html`<h2>${t('waiting')}</h2>${join(input.waiting.map((w) => html`<div class="item"><strong>${w.label}</strong><p class="soft">${t('asked_on', { date: day(locale, w.askedAt) })}</p><a class="button" href="${w.url}">${t('review')}</a></div>`))}<h2>${title}</h2>`}<p>${t('connections_lead', { app: input.app })}</p><p class="soft">${t('account', { email: input.email })}${otherLink(locale, input)}</p>${items.length === 0 ? html`<p>${t('none')}</p>` : join(items)}`,
   );
+}
+
+// ── what a person approves ───────────────────────────────────────────────
+
+/** What a model or a stranger wrote, as it is read: nothing invisible, nothing that reorders the line. */
+const visible = (value: string): string => value.replace(/(?![\n\t\u200D])[\p{Cc}\p{Cf}]/gu, '\uFFFD');
+
+/** Every value of what is being approved, one per line, by its path. Nothing is left out. */
+function linesOf(value: unknown, path: string, locale: ActionLocale): { readonly name: string; readonly value: string }[] {
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value);
+    if (entries.length > 0) return entries.flatMap(([k, v]) => linesOf(v, path === '' ? k : `${path} › ${k}`, locale));
+  }
+  const shown = value === null || value === undefined || value === '' || typeof value === 'object' ? text(locale, 'empty') : typeof value === 'boolean' ? text(locale, value ? 'yes' : 'no') : value === REDACTED ? text(locale, 'secret') : String(value);
+  return [{ name: path, value: shown }];
+}
+
+function list(value: unknown, locale: ActionLocale): Html {
+  return html`<dl>${join(linesOf(value, '', locale).map((l) => html`<div>${l.name === '' ? NONE : html`<dt>${visible(l.name)}</dt>`}<dd>${visible(l.value)}</dd></div>`))}</dl>`;
+}
+
+const isEmpty = (value: unknown): boolean => value === null || value === undefined || (typeof value === 'object' && Object.keys(value).length === 0);
+
+export function approvalPage(
+  ctx: HttpContext,
+  locale: ActionLocale,
+  input: {
+    readonly app: string;
+    readonly action: string;
+    readonly hidden: Hidden;
+    readonly email: string;
+    readonly other: Account['other'];
+    readonly label: string;
+    readonly reason: ApprovalReason;
+    readonly key: string;
+    readonly record: string | null;
+    /** The record as the person sees it now; null when the app cannot say. */
+    readonly current: unknown;
+    readonly input: unknown;
+    readonly preview: unknown;
+    readonly expiresAt: Date;
+  },
+): Response {
+  const t = (key: TextKey, params?: Readonly<Record<string, string>>): string => text(locale, key, params);
+  const title = t('approve_title');
+  const client = input.key === '' ? t('some_key') : `«${visible(input.key)}»`;
+  const record =
+    input.record === null
+      ? NONE
+      : html`<h2>${t('record_now')}</h2><dl><div><dt>${t('record_id')}</dt><dd>${visible(input.record)}</dd></div></dl>${isEmpty(input.current) ? NONE : list(input.current, locale)}`;
+  return page(
+    ctx,
+    locale,
+    title,
+    html`<h1>${title}</h1><p>${t('approve_asks', { client, app: input.app })}</p><p><span class="to">${input.label}</span><br>${t(`why_${input.reason}`)}</p>${record}<h2>${t('data')}</h2>${isEmpty(input.input) ? html`<p>${t('no_data')}</p>` : list(input.input, locale)}${isEmpty(input.preview) ? NONE : html`<h2>${t('result')}</h2>${list(input.preview, locale)}`}<p class="warn">${t('approve_warn')}</p><p class="soft">${t('approve_terms', { date: day(locale, input.expiresAt) })}</p><form method="post" action="${input.action}">${fields(input.hidden)}<div class="row"><button class="go" name="decision" value="approve">${t('approve')}</button><button name="decision" value="decline">${t('decline')}</button></div></form><p class="soft row">${t('account', { email: input.email })}${otherLink(locale, input)}</p>`,
+  );
+}
+
+export function decidedPage(ctx: HttpContext, locale: ActionLocale, state: 'approved' | 'declined' | 'gone', connectionsUrl: string): Response {
+  const title = text(locale, `decided_${state}`);
+  return page(ctx, locale, title, html`<h1 role="status">${title}</h1><p>${text(locale, `decided_${state}_lead`)}</p><p><a href="${connectionsUrl}">${text(locale, 'back')}</a></p>`, { status: state === 'gone' ? 404 : 200 });
 }

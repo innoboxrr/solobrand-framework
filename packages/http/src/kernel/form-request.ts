@@ -102,8 +102,21 @@ export async function runFormRequest(Cls: FormRequestClass, ctx: HttpContext): P
   return respondData(out, request.status);
 }
 
+const guards = new WeakMap<FormRequestClass, (ctx: HttpContext) => void | Promise<void>>();
+
+/**
+ * What must hold for a route to run this request, before anything of it does: it throws to refuse. Only
+ * routes ask it; code that calls `runFormRequest` has its own gates (the action runner).
+ */
+export function guardFormRequest(Cls: FormRequestClass, guard: (ctx: HttpContext) => void | Promise<void>): void {
+  guards.set(Cls, guard);
+}
+
 export async function runAction(action: Action, ctx: HttpContext): Promise<Response> {
-  if (isFormRequestClass(action)) return runFormRequest(action, ctx);
+  if (isFormRequestClass(action)) {
+    await guards.get(action)?.(ctx);
+    return runFormRequest(action, ctx);
+  }
   const out: unknown = await (action as Handler)(ctx);
   if (out instanceof Response) return out;
   return respondData(out, 200);

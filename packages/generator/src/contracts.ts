@@ -22,6 +22,9 @@ export type FieldSpec = string;
 
 export type ActionName = 'index' | 'show' | 'store' | 'update' | 'destroy';
 
+/** What creating or editing a row is for a key of the app's MCP (`approval` of @solobrand/actions); without it, a person approves it. */
+export type ModelApproval = 'none' | 'publish' | 'write' | 'purchase' | 'money' | 'access';
+
 export interface ModelSpec {
   readonly fields: Readonly<Record<string, FieldSpec>>;
   readonly belongs_to?: readonly string[];
@@ -32,7 +35,7 @@ export interface ModelSpec {
    * owner sees and changes the row, and someone else gets 404 (never 403).
    * `public` lists actions anyone may call. Anything not granted is denied.
    */
-  readonly policy?: { readonly owner?: string; readonly public?: readonly ActionName[]; readonly scopes?: Partial<Record<ActionName, string>> };
+  readonly policy?: { readonly owner?: string; readonly public?: readonly ActionName[]; readonly scopes?: Partial<Record<ActionName, string>>; readonly approval?: Partial<Record<'store' | 'update', ModelApproval>> };
   /** CRM events emitted after an action succeeds: `{ "store": "booking.created" }`. */
   readonly events?: Partial<Record<ActionName, string>>;
   readonly soft_deletes?: boolean;

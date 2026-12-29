@@ -4,10 +4,10 @@
  * `input`, and the annotations from what it declares. Nothing here is written by hand per app.
  *
  * Three argument names are the door's own and never an action's input: `confirm` and
- * `confirmation_id` (the two-step yes of a `confirm` action) and `idempotency_key`. An action that
+ * `confirmation_id` (to run what a person approved) and `idempotency_key`. An action that
  * declares an input with one of those names is not offered on the door (fail closed).
  */
-import { parseActionField, type ActionDeclaration, type ActionField, type ActionLocale, type ActionSurface } from '@solobrand/actions';
+import { mayNeedApproval, parseActionField, type ActionDeclaration, type ActionField, type ActionLocale, type ActionSurface } from '@solobrand/actions';
 
 export const MCP_RESERVED_ARGUMENTS: readonly string[] = ['confirm', 'confirmation_id', 'idempotency_key'];
 
@@ -92,24 +92,26 @@ export function offerable(decl: ActionDeclaration, surface: ActionSurface = 'mcp
   return true;
 }
 
-const NOTES: Readonly<Record<ActionLocale, { confirm: string; review: string; credits: string; record: string; confirmArg: string; confirmationArg: string; idempotency: string }>> = {
+const NOTES: Readonly<Record<ActionLocale, { confirm: string; steps: string; review: string; credits: string; record: string; confirmArg: string; confirmationArg: string; idempotency: string }>> = {
   es: {
     confirm:
-      'Requiere el sí de una persona: la primera llamada no hace nada y devuelve una vista previa y un confirmation_id; enséñaselos y vuelve a llamar con confirm: true y ese confirmation_id sólo si la persona lo aprueba. Nunca confirmes por tu cuenta.',
+      'Puede necesitar la aprobación de una persona, que la da en la pantalla de la app y no por aquí: entonces la primera llamada no hace nada y devuelve una vista previa, un confirmation_id y un enlace (approval_url). Dale el enlace y, cuando lo apruebe, vuelve a llamar con los mismos datos, confirm: true y ese confirmation_id.',
+    steps: 'Va en dos pasos: la primera llamada no hace nada y devuelve una vista previa y un confirmation_id; dile a la persona qué vas a crear y vuelve a llamar con confirm: true y ese confirmation_id.',
     review: 'Cambia datos: di a la persona qué vas a hacer antes de hacerlo.',
     credits: 'Gasta créditos del dueño de la app, con un tope por persona y por día.',
     record: 'El id del registro.',
-    confirmArg: 'true sólo después de que la persona aprobó la vista previa.',
+    confirmArg: 'true después de que la persona lo aprobó en la pantalla de la app.',
     confirmationArg: 'El confirmation_id que devolvió la primera llamada.',
     idempotency: 'Opcional: la misma clave en un reintento devuelve el mismo resultado sin volver a correr.',
   },
   en: {
     confirm:
-      "Needs a person's yes: the first call does nothing and returns a preview and a confirmation_id; show them and call again with confirm: true and that confirmation_id only if the person approves. Never confirm on your own.",
+      "It may need a person's approval, given on the app's screen and not here: the first call then does nothing and returns a preview, a confirmation_id and a link (approval_url). Give them the link and, once they approve, call again with the same data, confirm: true and that confirmation_id.",
+    steps: 'It takes two steps: the first call does nothing and returns a preview and a confirmation_id; tell the person what you are about to make and call again with confirm: true and that confirmation_id.',
     review: 'It changes data: tell the person what you are about to do before doing it.',
     credits: "It spends the app owner's credits, with a cap per person and per day.",
     record: "The record's id.",
-    confirmArg: 'true only after the person approved the preview.',
+    confirmArg: "true after the person approved it on the app's screen.",
     confirmationArg: 'The confirmation_id the first call returned.',
     idempotency: 'Optional: the same key on a retry returns the same result without running again.',
   },
@@ -118,6 +120,9 @@ const NOTES: Readonly<Record<ActionLocale, { confirm: string; review: string; cr
 /** The tool for an action, in a language. Call `offerable` first. */
 export function toolOf(decl: ActionDeclaration, locale: ActionLocale): McpTool {
   const notes = NOTES[locale];
+  const asks = mayNeedApproval(decl);
+  // `generates` waits for nobody and still takes its two steps, with its preview in between.
+  const steps = asks || decl.risk === 'confirm';
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   if (decl.record !== null) {
@@ -130,7 +135,7 @@ export function toolOf(decl: ActionDeclaration, locale: ActionLocale): McpTool {
     properties[name] = fieldSchema(parsed.field);
     if (!parsed.field.rules.includes('sometimes') && !parsed.field.nullable) required.push(name);
   }
-  if (decl.risk === 'confirm') {
+  if (steps) {
     properties['confirm'] = { type: 'boolean', description: notes.confirmArg };
     properties['confirmation_id'] = { type: 'string', description: notes.confirmationArg };
   }
@@ -139,7 +144,8 @@ export function toolOf(decl: ActionDeclaration, locale: ActionLocale): McpTool {
   const title = decl.label[locale];
   const lines = [title + '.'];
   if (decl.description !== null) lines.push(decl.description[locale]);
-  if (decl.risk === 'confirm') lines.push(notes.confirm);
+  if (asks) lines.push(notes.confirm);
+  else if (steps) lines.push(notes.steps);
   else if (decl.kind === 'change' && decl.risk === 'review') lines.push(notes.review);
   if (decl.credits !== 'none') lines.push(notes.credits);
 
