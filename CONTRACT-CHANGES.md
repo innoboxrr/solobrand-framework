@@ -2,6 +2,23 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
+## actions + mcp + generator: aprobaciones por persona en el MCP (propuesta, sin versión)
+
+- **Qué**: `ActionSpec.approval?` y `ActionDeclaration.approval` (`none`, `generates`, `delete`, `publish`, `write`, `purchase`, `money`,
+  `access`); `ActionRunnerOptions.approvals?: ApprovalStore` (`requestRunnerOptions` y `d1ActionStores` lo traen);
+  `ActionResult.approval?: 'pending' | 'approved'`; `ActionVia` de `app` admite `key` y `approval` (la auditoría los guarda en `via`);
+  `ActionAuditEntry.code` admite `approved` y `declined`; `PruneActionsResult.approvals`. En `tools/call`, `approval` y
+  `approval_url`. Tabla `sb_action_approvals`, que se crea sola.
+- **Dónde se aprueba**: en `/auth/oauth/connections`, que las apps ya montan: sin rutas nuevas, migración ni codemod.
+- **Regla**: todo `kind: change` espera, salvo `approval: none` (o `generates`: sólo servicios `ai.*`, con créditos y tope). El CRUD lo declara
+  en `policy.approval` del modelo (`store`, `update`). Una llave en la ruta del CRUD (`policy.scopes`) recibe 403 si su acción espera:
+  `guardFormRequest` de http, que sólo miran las rutas.
+- **Compatibilidad**: los mismos dos pasos y argumentos (`confirm`, `confirmation_id`). Un programa que escribía con un token por la ruta del
+  CRUD recibe 403 hasta que el modelo declare `none`; la prueba generada del modelo lo dice. Un framework anterior rechaza un manifiesto con
+  `approval`: el banco de SoloBrand sube antes. En el catálogo `actions@1`, `approval` sale sólo cuando su autor lo declaró. Sin OAuth en
+  `appMcp`, o con un `runnerOptions` propio sin `approvals`, lo que espera a una persona no corre.
+- **Quién lo necesita**: toda app con su MCP encendido.
+
 ## core + http + plugins: el estado de los plugins, una vez por petición (0.2.19, P24-317, sí de SB·6)
 
 - **Qué**: `pluginsToken` y `contractsToken` dan un registro por petición, en su contenedor, que lee `_plugin_states` entera una

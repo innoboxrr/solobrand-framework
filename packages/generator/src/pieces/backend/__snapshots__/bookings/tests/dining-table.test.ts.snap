@@ -59,10 +59,10 @@ describe('DiningTable', () => {
     expect(Object.keys((await invalid.json<{ errors: Record<string, string[]> }>()).errors)).toContain('name');
   });
 
-  it('store needs the dining_tables:write scope on an API token', async () => {
+  it('store waits for a person: an API token is refused, whatever its scope', async () => {
     const { t, alice, payload } = await setup();
     const allowed = await tokenFor(t, alice, ['dining_tables:write']);
-    expect((await t.anotherClient().request(PATH, { method: 'POST', json: payload, headers: { authorization: `Bearer ${allowed}` } })).status).toBe(201);
+    expect((await t.anotherClient().request(PATH, { method: 'POST', json: payload, headers: { authorization: `Bearer ${allowed}` } })).status).toBe(403);
     const without = await tokenFor(t, alice, ['dining_tables:read']);
     expect((await t.anotherClient().request(PATH, { method: 'POST', json: payload, headers: { authorization: `Bearer ${without}` } })).status).toBe(403);
   });

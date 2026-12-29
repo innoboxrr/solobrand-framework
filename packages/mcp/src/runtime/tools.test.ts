@@ -46,7 +46,7 @@ describe('offerable: only what fits the door', () => {
     expect(tool.title).toBe('Ver');
     expect(tool.description).toBe('Ver. Una cosa. Gasta créditos del dueño de la app, con un tope por persona y por día.');
     expect(tool.annotations.openWorldHint).toBe(true);
-    const review = toolOf(declare('x.edit_thing', { ...base, kind: 'change', risk: 'review', undone_by: 'x.edit_thing' }), 'en');
+    const review = toolOf(declare('x.edit_thing', { ...base, kind: 'change', risk: 'review', undone_by: 'x.edit_thing', approval: 'none' }), 'en');
     expect(review.description).toContain('tell the person what you are about to do');
   });
 });

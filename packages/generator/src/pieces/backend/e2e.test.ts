@@ -93,7 +93,8 @@ export type { Kernel };
 export const unused = createKernel;
 `;
 
-const ACTIONS_TEST = `import { authMigrations } from '@solobrand/auth';
+const ACTIONS_TEST = `import { d1ApprovalStore } from '@solobrand/actions';
+import { authMigrations } from '@solobrand/auth';
 import { createTestApp, type TestApp } from '@solobrand/testing';
 import { describe, expect, it } from 'vitest';
 import { kernelWithActions } from '../app/kernel-actions.js';
@@ -125,13 +126,22 @@ describe('the generated CRUD runs as declared actions (M5)', () => {
     expect(typeof first.confirmation_id).toBe('string');
     expect((await t.request('/api/dining-tables')).status).toBe(200);
     expect((await (await t.request('/api/dining-tables')).json<{ data: unknown[] }>()).data).toEqual([]);
-    const done = await run(client, 'dining_tables.create_dining_table', { surface: 'mcp', input, confirm: true, confirmation_id: first.confirmation_id }, bearer);
+    // The key alone never runs it; what a person approved, it runs.
+    const again = { surface: 'mcp', input, confirm: true, confirmation_id: first.confirmation_id };
+    expect((await run(client, 'dining_tables.create_dining_table', again, bearer)).ok).toBe(false);
+    const row = await t.db.first<{ id: number }>('select id from users where email = ?', ['alice@example.com']);
+    expect(await d1ApprovalStore(t.db).decide(first.confirmation_id ?? '', 'user:' + String(row?.id), true, new Date())).toBe(true);
+    const done = await run(client, 'dining_tables.create_dining_table', again, bearer);
     expect(done).toMatchObject({ ok: true, data: { name: 'Window', capacity: 4, active: true } });
     const listed = await run(client, 'dining_tables.list_dining_tables', { surface: 'mcp', input: {} }, bearer);
     expect(listed).toMatchObject({ ok: true, data: { items: [{ name: 'Window' }], meta: { page: 1 } } });
     // A key reaches only what declares its scope: customers declare none.
     expect((await run(client, 'customers.create_customer', { surface: 'mcp', input: { name: 'x' } }, bearer)).error?.code).toBe('key_scope');
-    expect((await run(client, 'dining_tables.update_dining_table', { surface: 'mcp', input: { id: done.data.id, name: 'Door' } }, bearer)).ok).toBe(true);
+    expect((await run(client, 'dining_tables.update_dining_table', { surface: 'mcp', input: { id: done.data.id, name: 'Door' } }, bearer)).error?.code).toBe('needs_confirmation');
+    // Nor does the key go round it by the CRUD's own route; the person's session does run it.
+    expect((await client.request('/api/dining-tables', { headers: bearer })).status).toBe(200);
+    expect((await client.request('/api/dining-tables/' + String(done.data.id), { method: 'PUT', json: { name: 'Door' }, headers: bearer })).status).toBe(403);
+    expect((await client.request('/api/dining-tables', { method: 'POST', json: input, headers: bearer })).status).toBe(403);
   });
 
   it('through SoloBrand as the signed-in owner: the policy, the rules and the owner filter are the same as on screen', async () => {
@@ -252,8 +262,7 @@ describe('app.json actions (M6): a generated contract, the app\\'s code in hueco
   it('a public action answers anyone, with only its declared output', async () => {
     const t = await app();
     const alice = await createUser(t, 'alice@example.com');
-    const token = await tokenFor(t, alice, ['dining_tables:write']);
-    await t.anotherClient().request('/api/dining-tables', { method: 'POST', json: { name: 'A', capacity: 2 }, headers: { Authorization: 'Bearer ' + token } });
+    await (await signIn(t.anotherClient(), alice)).request('/api/dining-tables', { method: 'POST', json: { name: 'A', capacity: 2 } });
     const res = await t.anotherClient().request('/api/availability/free-tables');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { free: 1 } });

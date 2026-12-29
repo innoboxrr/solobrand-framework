@@ -70,6 +70,8 @@ const labelsSchema = z
   })
   .strict();
 
+const modelApproval = z.enum(['none', 'publish', 'write', 'purchase', 'money', 'access']);
+
 const modelSchema = z
   .object({
     fields: z.record(z.string(), z.string()),
@@ -81,6 +83,7 @@ const modelSchema = z
         owner: z.string().optional(),
         public: z.array(action).optional(),
         scopes: actionMap(z.string()).optional(),
+        approval: z.object({ store: modelApproval.optional(), update: modelApproval.optional() }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -281,6 +284,9 @@ function semanticIssues(spec: AppSpec): SpecIssue[] {
       const sat = [...at, 'policy', 'scopes', a];
       if (!actions.includes(a)) out.push(issue(sat, 'generator.spec.action_not_declared', { action: a }));
       if (!scopes.includes(scope)) out.push(issue(sat, 'generator.spec.unknown_scope', { scope }));
+    }
+    for (const a of Object.keys(model.policy?.approval ?? {}) as ActionName[]) {
+      if (!actions.includes(a)) out.push(issue([...at, 'policy', 'approval', a], 'generator.spec.action_not_declared', { action: a }));
     }
     for (const [a, event] of Object.entries(model.events ?? {}) as [ActionName, string][]) {
       const eat = [...at, 'events', a];

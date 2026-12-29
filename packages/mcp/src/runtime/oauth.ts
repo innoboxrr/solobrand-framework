@@ -9,7 +9,8 @@
  *   GET|POST /auth/oauth/authorize                      sign-in and consent (PKCE S256 mandatory)
  *   POST /auth/oauth/token                              code → tokens; rotating refresh
  *   POST /auth/oauth/revoke                             RFC 7009
- *   GET|POST /auth/oauth/connections                    the person's connections, to end them
+ *   GET|POST /auth/oauth/connections                    the person's connections, to end them; and what their
+ *                                                       assistants left for them to approve (`?approval=<id>`)
  *
  * All of them answer 404 while the door is off, or when the app declares no API scopes
  * (`auth.api_tokens`). Under `/auth/` on purpose: that prefix always reaches the Worker.
@@ -18,7 +19,7 @@
  * same runner decides), and where the access is sent. The connection can do less than the person,
  * never more: every call still goes through every gate.
  */
-import { createActionRunner, deriveContext, localeOfRequest, type ActionLocale, type RegisteredAction, type ScreenRunnerOptions } from '@solobrand/actions';
+import { canonicalJson, createActionRunner, deriveContext, localeOfRequest, mayNeedApproval, principalKey, type ActionDeclaration, type ActionLocale, type ActionPrincipal, type PendingApproval, type RegisteredAction, type ScreenRunnerOptions } from '@solobrand/actions';
 import {
   authGuards,
   authTokens,
@@ -45,7 +46,7 @@ import {
 import { AppError } from '@solobrand/core';
 import { dbTokens } from '@solobrand/db';
 import { readLimited, type HttpContext, type Principal } from '@solobrand/http';
-import { connectionsPage, consentPage, linkSentPage, messagePage, returnPage, signInPage, text, type ConsentScope, type TextKey } from './oauth-pages.js';
+import { approvalPage, decidedPage, connectionsPage, consentPage, linkSentPage, messagePage, returnPage, signInPage, text, type ConsentScope, type TextKey } from './oauth-pages.js';
 
 export const OAUTH_PATHS = Object.freeze({
   server: '/.well-known/oauth-authorization-server',
@@ -66,8 +67,13 @@ const LINKS_PER_SOURCE = 20;
 const LINK_WINDOW = 900;
 /** Whose session decides, when this browser has both: chosen by the person on our page. */
 const AS = 'as';
+/** On the connections page: which request the person is deciding. */
+const APPROVAL = 'approval';
 const MAX_FORM = 16 * 1024;
 const MAX_STATE = 2048;
+
+/** Where a person decides on what a key asked for: on the page every app already serves for its connections. */
+export const approvalUrl = (origin: string, id: string, as: 'user' | 'buyer'): string => `${origin}${OAUTH_PATHS.connections}?${APPROVAL}=${encodeURIComponent(id)}&${AS}=${as}`;
 
 export interface McpOAuthOptions {
   /**
@@ -301,7 +307,7 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
     for (const scope of candidates) {
       as.user = who.user === null ? null : { ...who.user, via: 'token', scopes: [scope] };
       const seen = await runner.available({ principal: { ...who.subject, scopes: [scope], via: { kind: 'app' } }, surface: 'mcp', context: as });
-      const actions = seen.filter((d) => d.who.scope === scope).map((d) => ({ label: d.label[locale], confirms: d.risk === 'confirm' }));
+      const actions = seen.filter((d) => d.who.scope === scope).map((d) => ({ label: d.label[locale], confirms: mayNeedApproval(d) }));
       if (actions.length > 0) out.push({ scope, actions });
     }
     return out;
@@ -344,9 +350,11 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
     return { client, redirectUri, redirect, challenge, resource, asked, state };
   }
 
-  /** This same page with the same request, optionally as one of the two kinds of person. */
-  function here(ctx: HttpContext, as?: 'user' | 'buyer'): string {
+  /** This same page with the same request, optionally as one of the two kinds of person, and deciding another request or none. */
+  function here(ctx: HttpContext, as?: 'user' | 'buyer', deciding?: string | null): string {
     const url = new URL(ctx.url.href);
+    if (deciding === null) url.searchParams.delete(APPROVAL);
+    else if (deciding !== undefined) url.searchParams.set(APPROVAL, deciding);
     if (as !== undefined) url.searchParams.set(AS, as);
     return `${url.pathname}${url.search}`;
   }
@@ -494,8 +502,80 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
     });
   }
 
+  /** The person of the session as the runner names them: a key's principal is the same person. */
+  const asSession = (who: Person): ActionPrincipal => ({ ...who.subject, scopes: '*', via: { kind: 'app' } });
+
+  const declarationOf = (id: string): ActionDeclaration | null => door.offered.find((a) => a.declaration.id === id)?.declaration ?? null;
+
+  /** The name the person (a token) or the application (a connection) gave the key that asks. */
+  async function keyName(ctx: HttpContext, who: Person, key: string): Promise<string> {
+    const [kind, id] = key.split(':');
+    if (kind === 'oauth') return (await server(ctx).connections(who.subject)).find((c) => String(c.id) === id)?.client ?? '';
+    if (kind === 'token' && who.user !== null) return (await ctx.container.make(authTokens.tokens).list(who.user.id)).find((t) => String(t.id) === id)?.name ?? '';
+    return '';
+  }
+
+  /**
+   * The row a request is about, as this person sees it now: what the app's own reading action of that
+   * same record answers them. null when the app has none, or it does not answer.
+   */
+  async function recordOf(ctx: HttpContext, who: Person, asked: PendingApproval, decl: ActionDeclaration): Promise<unknown> {
+    if (asked.record === null || decl.record === null) return null;
+    const reads = door.offered.find(({ declaration: d }) => d.kind === 'read' && d.record === decl.record && d.plugin === decl.plugin && d.credits === 'none' && d.surfaces.includes('ui') && Object.keys(d.input).length === 0);
+    if (reads === undefined) return null;
+    const as = deriveContext(ctx, { method: 'GET' });
+    as.user = who.user;
+    await buyersOf(ctx)?.assume(ctx, who.subject.kind === 'buyer' ? who.subject.id : null);
+    const runner = createActionRunner<HttpContext>({ ...door.runnerOptions(ctx), actions: [reads] });
+    const result = await runner.run(reads.declaration.id, { id: asked.record }, { principal: asSession(who), surface: 'ui', context: as });
+    return result.ok ? (result.data ?? null) : null;
+  }
+
+  /** The request the address names, for the person of this session and nobody else. */
+  async function approval(ctx: HttpContext, locale: ActionLocale, id: string, user: Principal | null, who: Person, form: URLSearchParams | null): Promise<Response> {
+    const { approvals, audit, onError } = door.runnerOptions(ctx);
+    const now = ctx.app.clock.now();
+    const principal = principalKey(asSession(who));
+    const asked = (await approvals?.find(id, principal, now)) ?? null;
+    const decl = asked === null ? null : declarationOf(asked.action);
+    if (approvals === undefined || asked === null || decl === null) return decidedPage(ctx, locale, 'gone', here(ctx, who.subject.kind, null));
+
+    const decision = form?.get('decision') ?? null;
+    if (decision === 'approve' || decision === 'decline') {
+      const yes = decision === 'approve';
+      // The form names what was on the page: never another request than the one the person read.
+      if (form?.get(APPROVAL) !== id || !(await approvals.decide(id, principal, yes, now))) return decidedPage(ctx, locale, 'gone', here(ctx, who.subject.kind, null));
+      try {
+        await audit?.record({ action: asked.action, principal, surface: 'ui', via: { kind: 'app', approval: { id, by: principal, key: asked.key } }, input: asked.input, output: null, status: 200, code: yes ? 'approved' : 'declined', previous: null, at: now });
+      } catch (error) {
+        onError?.(error, asked.action);
+      }
+      return decidedPage(ctx, locale, yes ? 'approved' : 'declined', here(ctx, who.subject.kind, null));
+    }
+
+    const page = {
+      app: door.name,
+      action: here(ctx, who.subject.kind),
+      hidden: { ...(await csrfOf(ctx, user, who)), [APPROVAL]: id },
+      email: who.email,
+      other: await otherAccount(ctx, user, who),
+      label: decl.label[locale],
+      reason: asked.reason,
+      key: await keyName(ctx, who, asked.key),
+      record: asked.record,
+      input: asked.input,
+      // An action with no preview of its own only repeats the data.
+      preview: canonicalJson(asked.preview) === canonicalJson({ action: asked.action, input: asked.input }) ? null : asked.preview,
+      expiresAt: asked.expiresAt,
+    };
+    // Last: it reads as this person, whoever else is signed in on this browser.
+    return approvalPage(ctx, locale, { ...page, current: await recordOf(ctx, who, asked, decl) });
+  }
+
   async function connections(ctx: HttpContext, locale: ActionLocale): Promise<Response> {
-    const texts = { title: 'connections', lead: 'signin_connections' } as const;
+    const deciding = once(ctx.query, APPROVAL);
+    if (deciding === null) return messagePage(ctx, locale, 400, 'expired');
+    const texts = deciding === undefined ? ({ title: 'connections', lead: 'signin_connections' } as const) : ({ title: 'approvals', lead: 'signin_approval' } as const);
     const user = await session(ctx);
     const who = await person(ctx, user);
     let form: URLSearchParams | null = null;
@@ -505,6 +585,7 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
       form = own;
     }
     if (who === null) return (form !== null ? await signInDecision(ctx, locale, form, texts, user) : null) ?? signInAs(ctx, locale, texts, user);
+    if (deciding !== undefined) return form?.get('decision') === 'login' || form?.get('decision') === 'link' ? again(ctx) : approval(ctx, locale, deciding, user, who, form);
     let done = false;
     const id = Number(form?.get('connection') ?? 0);
     if (form?.get('decision') === 'disconnect' && Number.isSafeInteger(id)) done = await server(ctx).disconnect(who.subject, id);
@@ -516,6 +597,10 @@ export function createMcpOAuth(door: McpOAuthDoor): McpOAuthGate {
       other: await otherAccount(ctx, user, who),
       done,
       connections: await server(ctx).connections(who.subject),
+      waiting: ((await door.runnerOptions(ctx).approvals?.pending(principalKey(asSession(who)), ctx.app.clock.now())) ?? []).flatMap((a) => {
+        const decl = declarationOf(a.action);
+        return decl === null ? [] : [{ label: decl.label[locale], askedAt: a.askedAt, url: here(ctx, who.subject.kind, a.id) }];
+      }),
     });
   }
 

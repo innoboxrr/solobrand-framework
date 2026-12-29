@@ -31,7 +31,8 @@ const result = await actions.run('bookings.confirm_booking', { id: 3 }, { princi
 
 The gates, in order: exists (and its plugin is on) → surface → principal → the key's scope → the
 record filtered by its owner (404, never 403) → permission → input → risk (`confirm` asks a human
-for a single-use `confirmation_id` bound to the caller and the input) → idempotency → credits (a
+for a single-use `confirmation_id` bound to the caller and the input; with a key, what `approval.ts` says
+is delicate waits for a person's approval in the app) → idempotency → credits (a
 daily cap per principal is mandatory for what end users spend) → `handle` → output checked against
 its declaration → audit (redacted).
 

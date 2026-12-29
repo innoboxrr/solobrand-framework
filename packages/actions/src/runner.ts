@@ -18,10 +18,13 @@ import type {
   ActionResult,
   ActionRunner,
   ActionRunnerOptions,
+  ApprovalBinding,
+  ApprovalReason,
   ConfirmationBinding,
   RegisteredAction,
   RunOptions,
 } from './contracts.js';
+import { approvalReason } from './approval.js';
 import { parseActionFields, rulesOf } from './fields.js';
 import { actionsMessages } from './messages.js';
 import { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
@@ -270,7 +273,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
             action: decl.id,
             principal: who,
             surface: opts.surface,
-            via: opts.principal.via,
+            via: approved === null || opts.principal.via.kind !== 'app' ? opts.principal.via : { ...opts.principal.via, approval: approved },
             input: redact(extra.input ?? source, secrets),
             output: extra.output === undefined ? null : redact(extra.output, secrets),
             status: result.status,
@@ -289,6 +292,7 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
       };
 
       const actionId = decl.id;
+      let approved: { readonly id: string; readonly by: string } | null = null;
       let reserved: string | null = null;
       let held: CreditHold | null = null;
       let fingerprintOf: string | null = null;
@@ -363,7 +367,13 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         }
 
         // Gate 8: `confirm` asks a human every time. On the screen the person IS pressing the button.
-        if (decl.risk === 'confirm' && opts.surface !== 'ui') {
+        // With a key nobody is pressing anything: the yes is a person's, in their own session on the
+        // app's screen. What the key sends back only says «run what was approved».
+        const waits = opts.surface === 'mcp' ? approvalReason(decl, input) : null;
+        if (waits !== null) {
+          const refused = await awaitPerson(waits, input, recordId, await showPreview());
+          if (refused !== null) return await finish(refused, { input });
+        } else if (decl.risk === 'confirm' && opts.surface !== 'ui') {
           if (opts.confirm !== true) {
             const preview = await showPreview();
             const result = fail(locale, 'needs_confirmation');
@@ -434,6 +444,35 @@ export function createActionRunner<C = unknown>(options: ActionRunnerOptions<C>)
         return final;
       } catch (error) {
         return await settle(await finish(thrown(locale, error, decl.id)));
+      }
+
+      /** null once a person's approval of exactly this was spent; else what to answer instead of running. */
+      async function awaitPerson(reason: ApprovalReason, input: ActionInput, recordId: string | number | null, shown: unknown): Promise<ActionResult | null> {
+        // As it will be kept and read back, so that the same thing gives the same fingerprint.
+        const preview = JSON.parse(canonicalJson(shown)) as unknown;
+        if (!options.approvals || opts.principal.kind === 'guest') return { ...fail(locale, 'needs_confirmation', { messageKey: 'actions.error.approval_unavailable' }), preview };
+        const via = opts.principal.via;
+        const binding: ApprovalBinding = {
+          action: actionId,
+          principal: who,
+          key: via.kind === 'app' ? (via.key ?? '') : '',
+          fingerprint: await sha256Hex(canonicalJson({ asked: fingerprintOf, preview })),
+        };
+        const waiting = (id: string, state: 'pending' | 'approved', messageKey: string): ActionResult => ({ ...fail(locale, 'needs_confirmation', { messageKey }), preview, confirmation_id: id, approval: state });
+        if (opts.confirm !== true) {
+          const asked = await options.approvals.ask({ ...binding, reason, record: recordId === null ? null : String(recordId), input: redact(input, secrets), preview }, now());
+          if (asked === 'too_many') return fail(locale, 'rate_limited', { messageKey: 'actions.error.approval_too_many' });
+          if (asked === 'too_large') return fail(locale, 'invalid_input', { messageKey: 'actions.error.approval_too_large' });
+          return waiting(asked.id, asked.state, asked.state === 'approved' ? 'actions.error.approval_ready' : 'actions.error.approval_needed');
+        }
+        const id = opts.confirmation_id;
+        if (typeof id !== 'string' || id === '') return fail(locale, 'confirmation_invalid');
+        const answer = await options.approvals.redeem(id, binding, now());
+        if (answer.state === 'pending') return waiting(id, 'pending', 'actions.error.approval_pending');
+        if (answer.state === 'declined') return fail(locale, 'confirmation_invalid', { messageKey: 'actions.error.approval_declined' });
+        if (answer.state !== 'approved') return fail(locale, 'confirmation_invalid');
+        approved = { id, by: answer.by };
+        return null;
       }
 
       /** A stored entry for this key: its answer, or a conflict (other input, or still running). */

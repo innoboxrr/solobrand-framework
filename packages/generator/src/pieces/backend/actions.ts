@@ -110,6 +110,7 @@ function entry(m: ModelInfo, action: ActionName): Lines {
     `who: ${whoOf(m, action)},`,
     `risk: ${q(risk)},`,
     `undone_by: ${q(undone)},`,
+    (action === 'store' || action === 'update') && m.spec.policy?.approval?.[action] !== undefined ? `approval: ${q(m.spec.policy.approval[action] ?? '')},` : '',
     `route: ${q(`${METHOD[action]} /api/${m.resource}${isRow ? '/:id' : ''}`)},`,
     event !== undefined ? `events: ${q(event)},` : '',
   ].filter((l) => l !== '');

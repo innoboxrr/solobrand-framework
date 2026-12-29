@@ -121,6 +121,30 @@ and to exactly that input, and expires after ten minutes.
 The audit (`sb_action_invocations`) keeps every call that is not a screen read, with `secret` fields
 redacted. The daily cron prunes it after 90 days (`pruneActions`).
 
+### A person's approval in the app's MCP
+
+What is delicate and an assistant asks for through `/mcp` is approved by a person **in the app, with their session**.
+The first call does nothing and returns the preview, a `confirmation_id` and `approval_url`, a link to “Your
+connections” (`/auth/oauth/connections`). There the person sees what will be done, on what and with which data, and
+approves or declines. The assistant then repeats the call with `confirm: true` and that id. The approval works once,
+for 15 minutes, for that key, that data and that preview; what nobody answers expires in 3 days. All of it is audited.
+
+Reading never waits. **A change always waits, unless its declaration says `approval: "none"`**: no harmless verb and no
+innocent data let it go. `none` is refused with `money`, `risk: "confirm"`, the irreversible or what deletes. A model's CRUD
+says it in `policy.approval` (`{ "store": "none", "update": "none" }`); deleting always waits.
+
+A key does not go round it by the CRUD's own route (`policy.scopes`) either: if the action waits for a person, it answers
+403 there, as any action's screen route does. A person's session does not change.
+
+| `approval` | What it says |
+|---|---|
+| `delete`, `publish`, `write`, `purchase`, `money`, `access` | It waits for a person, and this is the reason they see |
+| `generates` | It only makes a proposal with AI (`ai.*` services), within the cap: two steps, waiting for nobody |
+| `none` | You looked and it runs by itself. Refused with money, `confirm`, the irreversible or what deletes |
+
+If the action has a `preview`, it must say the same for the same thing: a clock or a random number would make what
+was approved never match. The screen, the app's own assistant and SoloBrand do not change.
+
 ## Credits and caps
 
 An action that calls SoloBrand services spends the credits of the workspace that owns the app. What
