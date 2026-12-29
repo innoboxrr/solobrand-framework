@@ -2,7 +2,7 @@
 
 Una sección por propuesta: qué, por qué, quién lo necesita. Ver CONTRIBUTING.md §2.
 
-## actions + mcp + generator: aprobaciones por persona en el MCP (propuesta, sin versión)
+## actions + mcp + generator: aprobaciones por persona en el MCP (0.2.20)
 
 - **Qué**: `ActionSpec.approval?` y `ActionDeclaration.approval` (`none`, `generates`, `delete`, `publish`, `write`, `purchase`, `money`,
   `access`); `ActionRunnerOptions.approvals?: ApprovalStore` (`requestRunnerOptions` y `d1ActionStores` lo traen);

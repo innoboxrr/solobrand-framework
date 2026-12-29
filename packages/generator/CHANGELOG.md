@@ -1,5 +1,15 @@
 # @solobrand/generator
 
+## 0.2.20
+
+### Patch Changes
+
+- eea70e5: A person's approval in the app's MCP: a change an assistant asks for is approved in the app, on “Your connections”, and then the assistant runs it. What needs nobody says so: `approval: "none"` in the action, or `policy.approval` in the model. An API token that writes through a model's own route gets 403 until then; the assistant uses the app's MCP.
+- Updated dependencies [eea70e5]
+  - @solobrand/actions@0.2.20
+  - @solobrand/plugins@0.2.20
+  - @solobrand/core@0.2.20
+
 ## 0.2.19
 
 ### Patch Changes
