@@ -8,7 +8,7 @@ export { BUILT_FILES, builtFile } from './kernel/built-files.js';
 export { routeKey, throttleKey, THROTTLE_MIDDLEWARE, type RouteInfo, type ThrottleInfo } from './kernel/keys.js';
 export { throttle } from './kernel/throttle.js';
 export { createKernelRegistry, kernelRegistry, kernelRegistryToken, type KernelRegistry, type MiddlewareFactory, type RoutesOptions } from './kernel/registry.js';
-export { validatorToken, validationLookupToken, databaseLookup, runFormRequest, type ValidationLookup, type LookupDatabase } from './kernel/form-request.js';
+export { validatorToken, validationLookupToken, databaseLookup, guardFormRequest, runFormRequest, type ValidationLookup, type LookupDatabase } from './kernel/form-request.js';
 export { httpMessages, registerHttpMessages } from './kernel/messages.js';
 export { clientErrorsProvider, parseClientError, parseSentryDsn, sentryEnvelope, withoutQuery, CLIENT_ERRORS_PATH, SENTRY_DSN_BINDING, type ClientErrorReport, type ClientErrorsOptions } from './kernel/client-errors.js';
 export { createRouter } from './router/router.js';

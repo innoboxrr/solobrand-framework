@@ -234,9 +234,11 @@ export function testFile(app: AppSpec, m: ModelInfo): GeneratedFile {
     const scope = m.scopes[a];
     if (scope === undefined || isPublic(m, a) || ROW_ACTIONS.includes(a)) continue;
     const init = a === 'store' ? "method: 'POST', json: payload, " : '';
-    const okStatus = a === 'store' ? 201 : 200;
+    // With a key nobody is there to approve: what waits for a person is asked for at the app's MCP.
+    const waits = a === 'store' && (m.spec.policy?.approval?.store !== 'none' || !m.actions.includes('destroy'));
+    const okStatus = waits ? 403 : a === 'store' ? 201 : 200;
     const other = declared.find((d) => d !== scope);
-    it(`${a} needs the ${scope} scope on an API token`, [
+    it(waits ? `${a} waits for a person: an API token is refused, whatever its scope` : `${a} needs the ${scope} scope on an API token`, [
       'const { t, alice, payload } = await setup();',
       `const allowed = await tokenFor(t, alice, [${q(scope)}]);`,
       `expect((await t.anotherClient().request(PATH, { ${init}headers: { authorization: \`Bearer \${allowed}\` } })).status).toBe(${okStatus});`,

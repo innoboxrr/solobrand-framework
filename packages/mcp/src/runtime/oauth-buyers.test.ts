@@ -46,7 +46,7 @@ interface Store {
   verified: { email: string };
 }
 
-async function store(options: { admit?: (ctx: HttpContext, email: string) => boolean; customers?: boolean } = {}): Promise<Store> {
+async function store(options: { admit?: (ctx: HttpContext, email: string) => boolean; customers?: boolean; extra?: RegisteredAction<HttpContext>[] } = {}): Promise<Store> {
   forgetLinkedIdentity();
   const mailed: Store['mailed'] = [];
   const verified = { email: 'luz@example.test' };
@@ -65,7 +65,7 @@ async function store(options: { admit?: (ctx: HttpContext, email: string) => boo
     },
   } as unknown as PlatformClient;
   const providers: ServiceProvider[] = [{ name: 'test.platform', register: (app) => void app.instance(platformToken, platform) }, buyersProvider(options.admit ? { admit: options.admit } : {})];
-  const w = await world({ oauth: true, actions: storeActions(), tokens: { scopes: SCOPES }, providers, migrations: buyerMigrations });
+  const w = await world({ oauth: true, actions: [...storeActions(), ...(options.extra ?? [])], tokens: { scopes: SCOPES }, providers, migrations: buyerMigrations });
   await w.db.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, buyer_id INTEGER NOT NULL, item TEXT NOT NULL)');
   await w.turn('team', true);
   if (options.customers !== false) await w.turn('customers', true);
@@ -327,4 +327,36 @@ describe('attack: what must not cross', () => {
 it('a buyer found by address is the same account the store has', async () => {
   const { row } = await findOrCreateBuyer(s.w.db, 'luz@example.test', 'Luz', s.w.clock.now().toISOString());
   expect((await connectBuyer(s, 'luz@example.test')).id).toBe(row.id);
+});
+
+describe('what a buyer approves', () => {
+  const cancel =
+    defineAction<HttpContext, { id: number }>('orders.cancel_order', { label: label('Cancel my order'), record: 'Order', who: { buyer: true, scope: 'orders:write' }, risk: 'confirm', undone_by: 'irreversible' }, {
+      load: (call, id) => call.context.container.make(dbTokens.database).first<{ id: number }>('SELECT id FROM orders WHERE id = ? AND buyer_id = ?', [Number(id), call.principal.id]),
+      handle: (_call, _input, order) => ({ cancelled: order?.id }),
+    });
+
+  it('in their own session, never in the team\'s; they see their order', async () => {
+    const s = await store({ extra: [cancel] });
+    const luz = await connectBuyer(s, 'luz@example.test');
+    await s.w.db.execute("INSERT INTO orders VALUES (7, ?, 'lamp')", [luz.id]);
+    // A user of the team with the same id is somebody else.
+    const user = await s.w.user('team@example.test', []);
+    expect(user.id).toBe(luz.id);
+    const asked = await call(s.w, luz.token, 'orders.cancel_order', { id: 7 });
+    const again = { id: 7, confirm: true, confirmation_id: asked['confirmation_id'] };
+    expect(String(asked['approval_url'])).toContain('&as=buyer');
+    expect(await call(s.w, luz.token, 'orders.cancel_order', again)).toMatchObject({ ok: false, approval: 'pending' });
+    const team = new Browser(s.w);
+    expect((await team.signIn(await team.open(String(asked['approval_url']).replace('as=buyer', 'as=user')), 'team@example.test')).text).toContain('No longer waiting');
+
+    const browser = new Browser(s.w);
+    s.verified.email = 'luz@example.test';
+    await browser.submit(await browser.open(String(asked['approval_url'])), 'link', { email: 'luz@example.test' });
+    const page = await comeBack(browser);
+    expect(page.text).toContain('Do you approve this?');
+    expect(page.text).toContain('lamp');
+    expect((await browser.submit(page, 'approve')).text).toContain('Approved');
+    expect(await call(s.w, luz.token, 'orders.cancel_order', again)).toMatchObject({ ok: true, data: { cancelled: 7 } });
+  });
 });

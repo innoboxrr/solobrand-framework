@@ -19,12 +19,17 @@ export {
   declarationProblems,
   declare,
 } from './declaration.js';
+export { ACTION_APPROVALS, approvalReason, mayNeedApproval } from './approval.js';
 export { parseActionField, parseActionFields, rulesOf, type ActionField, type FieldIssue, type FieldParse } from './fields.js';
 export { canonicalJson, redact, secretFieldsOf, sha256Hex } from './redact.js';
 export { ActionFile, BINARY_TYPES, MAX_BINARY_BYTES, MAX_COOKIE_SECONDS, MAX_COOKIE_VALUE, MAX_ACTION_COOKIES, actionFileOf, detectBinaryType, cookieNameProblem, type ActionCookieOptions, type QueuedCookie } from './binary.js';
 export { automationsDue, SCHEDULE_TICK, type ScheduleTick } from './schedule.js';
 export { actionsMessages } from './messages.js';
 export {
+  ACTION_APPROVALS_TABLE,
+  APPROVALS_PER_KEY,
+  APPROVAL_PENDING_HOURS,
+  APPROVAL_YES_MINUTES,
   ACTION_CONFIRMATIONS_TABLE,
   ACTION_IDEMPOTENCY_TABLE,
   ACTION_INVOCATIONS_TABLE,
@@ -33,6 +38,7 @@ export {
   IDEMPOTENCY_KEEP_HOURS,
   IDEMPOTENCY_PENDING_SECONDS,
   d1ActionStores,
+  d1ApprovalStore,
   d1AuditSink,
   d1ConfirmationStore,
   d1IdempotencyStore,

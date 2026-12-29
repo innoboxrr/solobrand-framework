@@ -1,6 +1,6 @@
 /**
  * The D1 side of the runner (M3): the audit (`sb_action_invocations`), the two-step confirmations
- * (`sb_action_confirmations`) and the idempotency keys (`sb_action_idempotency`). Each table is
+ * (`sb_action_confirmations`), what waits for a person's approval (`sb_action_approvals`) and the idempotency keys (`sb_action_idempotency`). Each table is
  * created on first use (`CREATE TABLE IF NOT EXISTS`, as owner-access does): no migration for the
  * app to list. `pruneActionTables` is for the app's daily cron.
  *
@@ -8,14 +8,15 @@
  *   createActionRunner({ actions, ...stores });
  *   ctx.waitUntil(pruneActionTables(db, { now: app.clock.now() }));
  */
-import { dbTokens, type Database } from '@solobrand/db';
-import type { ActionAuditEntry, ActionResult, AuditSink, ConfirmationBinding, ConfirmationStore, IdempotencyStore } from './contracts.js';
+import { dbTokens, type Database, type Row } from '@solobrand/db';
+import type { ActionAuditEntry, ActionResult, ApprovalBinding, ApprovalReason, ApprovalRequest, ApprovalStore, AuditSink, PendingApproval, ConfirmationBinding, ConfirmationStore, IdempotencyStore } from './contracts.js';
 import { pruneCreditSpend } from './credits.js';
 import { prunePublicCredits } from './public-credits.js';
-import { sha256Hex } from './redact.js';
+import { canonicalJson, sha256Hex } from './redact.js';
 
 export const ACTION_INVOCATIONS_TABLE = 'sb_action_invocations';
 export const ACTION_CONFIRMATIONS_TABLE = 'sb_action_confirmations';
+export const ACTION_APPROVALS_TABLE = 'sb_action_approvals';
 export const ACTION_IDEMPOTENCY_TABLE = 'sb_action_idempotency';
 
 /** What an audit row keeps of input, output or previous, at most (D1 rows are small; the rest is marked). */
@@ -26,6 +27,14 @@ export const AUDIT_KEEP_DAYS = 90;
 export const IDEMPOTENCY_KEEP_HOURS = 24;
 /** A reservation whose run never finished (the Worker died) frees itself after this. */
 export const IDEMPOTENCY_PENDING_SECONDS = 300;
+/** How long what a key asked for waits for the person. */
+export const APPROVAL_PENDING_HOURS = 72;
+/** How long a person's yes is worth, for one run. */
+export const APPROVAL_YES_MINUTES = 15;
+/** What one key may leave waiting at once. */
+export const APPROVALS_PER_KEY = 20;
+/** What a person can be asked to read, in characters of JSON: past it nothing is asked (never a cut version). */
+const APPROVAL_MAX = 100_000;
 
 const DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS ${ACTION_INVOCATIONS_TABLE} (
@@ -52,6 +61,22 @@ const DDL: readonly string[] = [
     expires_at INTEGER NOT NULL,
     used_at INTEGER
   )`,
+  // Its id is no secret: it approves nothing by itself, it only says which request.
+  `CREATE TABLE IF NOT EXISTS ${ACTION_APPROVALS_TABLE} (
+    id TEXT PRIMARY KEY NOT NULL,
+    action TEXT NOT NULL,
+    principal TEXT NOT NULL,
+    key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    record TEXT,
+    input TEXT NOT NULL,
+    preview TEXT NOT NULL,
+    state TEXT NOT NULL,
+    asked_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS ${ACTION_APPROVALS_TABLE}_principal ON ${ACTION_APPROVALS_TABLE} (principal, state, expires_at)`,
   `CREATE TABLE IF NOT EXISTS ${ACTION_IDEMPOTENCY_TABLE} (
     action TEXT NOT NULL,
     principal TEXT NOT NULL,
@@ -78,11 +103,11 @@ function kept(value: unknown): string {
   return json.length <= AUDIT_FIELD_MAX ? json : JSON.stringify({ truncated: true, bytes: json.length });
 }
 
-function randomId(): string {
+function randomId(prefix = 'cf'): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
-  return `cf_${btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  return `${prefix}_${btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
 }
 
 export function d1AuditSink(db: Database): AuditSink {
@@ -126,6 +151,96 @@ export function d1ConfirmationStore(db: Database): ConfirmationStore {
       const claimed = await db.execute(`UPDATE ${ACTION_CONFIRMATIONS_TABLE} SET used_at = ? WHERE id_hash = ? AND used_at IS NULL`, [now.getTime(), hash]);
       if (claimed.changes !== 1) return false;
       return row.action === binding.action && row.principal === binding.principal && row.fingerprint === binding.fingerprint && Number(row.expires_at) > now.getTime();
+    },
+  };
+}
+
+interface ApprovalRow extends Row {
+  id: string;
+  action: string;
+  principal: string;
+  key: string;
+  fingerprint: string;
+  reason: string;
+  record: string | null;
+  input: string;
+  preview: string;
+  asked_at: number;
+  expires_at: number;
+}
+
+/** What keys asked for and a person decides (`pending` → `approved` | `declined`; `approved` → `used`). */
+export function d1ApprovalStore(db: Database): ApprovalStore {
+  const T = ACTION_APPROVALS_TABLE;
+  const bound = 'action = ? AND principal = ? AND key = ? AND fingerprint = ?';
+  const values = (b: ApprovalBinding): string[] => [b.action, b.principal, b.key, b.fingerprint];
+  const read = (r: ApprovalRow): PendingApproval => ({
+    id: r.id,
+    action: r.action,
+    principal: r.principal,
+    key: r.key,
+    fingerprint: r.fingerprint,
+    reason: r.reason as ApprovalReason,
+    record: r.record,
+    input: JSON.parse(r.input) as unknown,
+    preview: JSON.parse(r.preview) as unknown,
+    askedAt: new Date(Number(r.asked_at)),
+    expiresAt: new Date(Number(r.expires_at)),
+  });
+
+  return {
+    async ask(request: ApprovalRequest, now) {
+      const input = canonicalJson(request.input);
+      const preview = canonicalJson(request.preview);
+      if (input.length + preview.length > APPROVAL_MAX) return 'too_large';
+      await ensureActionTables(db);
+      const at = now.getTime();
+      const same = await db.first<{ id: string; state: string }>(`SELECT id, state FROM ${T} WHERE ${bound} AND state IN ('pending', 'approved') AND expires_at > ? ORDER BY asked_at DESC LIMIT 1`, [...values(request), at]);
+      if (same !== null) return { id: same.id, state: same.state === 'approved' ? 'approved' : 'pending' };
+      const id = randomId('ap');
+      // Counted and written in one statement: calls at once do not pass the cap together.
+      const asked = await db.execute(
+        `INSERT INTO ${T} (id, action, principal, key, fingerprint, reason, record, input, preview, state, asked_at, expires_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ? WHERE (SELECT COUNT(*) FROM ${T} WHERE principal = ? AND key = ? AND state = 'pending' AND expires_at > ?) < ?`,
+        [id, ...values(request), request.reason, request.record, input, preview, at, at + APPROVAL_PENDING_HOURS * 3_600_000, request.principal, request.key, at, APPROVALS_PER_KEY],
+      );
+      return asked.changes === 1 ? { id, state: 'pending' } : 'too_many';
+    },
+
+    async redeem(id, binding, now) {
+      await ensureActionTables(db);
+      const at = now.getTime();
+      // The claim is the UPDATE: of two calls at once with one approval, one runs.
+      const used = await db.execute(`UPDATE ${T} SET state = 'used' WHERE id = ? AND ${bound} AND state = 'approved' AND expires_at > ?`, [id, ...values(binding), at]);
+      // Only the person of the request can have approved it (`decide`).
+      if (used.changes === 1) return { state: 'approved', by: binding.principal };
+      const row = await db.first<{ state: string }>(`SELECT state FROM ${T} WHERE id = ? AND ${bound} AND expires_at > ?`, [id, ...values(binding), at]);
+      return { state: row?.state === 'pending' || row?.state === 'declined' ? row.state : 'invalid' };
+    },
+
+    async pending(principal, now) {
+      await ensureActionTables(db);
+      return (await db.select<ApprovalRow>(`SELECT * FROM ${T} WHERE principal = ? AND state = 'pending' AND expires_at > ? ORDER BY asked_at DESC LIMIT 100`, [principal, now.getTime()])).map(read);
+    },
+
+    async find(id, principal, now) {
+      await ensureActionTables(db);
+      const row = await db.first<ApprovalRow>(`SELECT * FROM ${T} WHERE id = ? AND principal = ? AND state = 'pending' AND expires_at > ?`, [id, principal, now.getTime()]);
+      return row === null ? null : read(row);
+    },
+
+    async decide(id, principal, approve, now) {
+      await ensureActionTables(db);
+      const at = now.getTime();
+      const decided = await db.execute(`UPDATE ${T} SET state = ?, expires_at = ? WHERE id = ? AND principal = ? AND state = 'pending' AND expires_at > ?`, [
+        approve ? 'approved' : 'declined',
+        // A no is remembered for as long as the request would have waited, so that the key hears it.
+        at + (approve ? APPROVAL_YES_MINUTES * 60_000 : APPROVAL_PENDING_HOURS * 3_600_000),
+        id,
+        principal,
+        at,
+      ]);
+      return decided.changes === 1;
     },
   };
 }
@@ -192,14 +307,15 @@ export function d1IdempotencyStore(db: Database, options: { readonly keepHours?:
   };
 }
 
-/** The three stores over one database, ready to spread into `createActionRunner`. */
-export function d1ActionStores(db: Database, options: { readonly now?: () => Date } = {}): { audit: AuditSink; confirmations: ConfirmationStore; idempotency: IdempotencyStore } {
-  return { audit: d1AuditSink(db), confirmations: d1ConfirmationStore(db), idempotency: d1IdempotencyStore(db, options) };
+/** The four stores over one database, ready to spread into `createActionRunner`. */
+export function d1ActionStores(db: Database, options: { readonly now?: () => Date } = {}): { audit: AuditSink; confirmations: ConfirmationStore; approvals: ApprovalStore; idempotency: IdempotencyStore } {
+  return { audit: d1AuditSink(db), confirmations: d1ConfirmationStore(db), approvals: d1ApprovalStore(db), idempotency: d1IdempotencyStore(db, options) };
 }
 
 export interface PruneActionsResult {
   readonly invocations: number;
   readonly confirmations: number;
+  readonly approvals: number;
   readonly idempotency: number;
   readonly creditSpend: number;
   /** Expired answers and old days of the public actions that spend credits. */
@@ -214,13 +330,14 @@ export async function pruneActionTables(db: Database, options: { readonly now: D
   if (!Number.isFinite(keepDays) || keepDays < 1) throw new Error('@solobrand/actions: keepDays must be at least 1');
   const invocations = await db.execute(`DELETE FROM ${ACTION_INVOCATIONS_TABLE} WHERE at < ?`, [now - keepDays * 86_400_000]);
   const confirmations = await db.execute(`DELETE FROM ${ACTION_CONFIRMATIONS_TABLE} WHERE expires_at < ? OR used_at IS NOT NULL`, [now]);
+  const approvals = await db.execute(`DELETE FROM ${ACTION_APPROVALS_TABLE} WHERE expires_at < ? OR state = 'used'`, [now]);
   const idempotency = await db.execute(`DELETE FROM ${ACTION_IDEMPOTENCY_TABLE} WHERE created_at <= ? OR (result IS NULL AND created_at <= ?)`, [
     now - (options.idempotencyHours ?? IDEMPOTENCY_KEEP_HOURS) * 3_600_000,
     now - IDEMPOTENCY_PENDING_SECONDS * 1000,
   ]);
   const creditSpend = await pruneCreditSpend(db, { now: options.now, keepDays });
   const publicCredits = await prunePublicCredits(db, { now: options.now, keepDays });
-  return { invocations: invocations.changes, confirmations: confirmations.changes, idempotency: idempotency.changes, creditSpend, publicCredits };
+  return { invocations: invocations.changes, confirmations: confirmations.changes, approvals: approvals.changes, idempotency: idempotency.changes, creditSpend, publicCredits };
 }
 
 /** The daily purge of an app (its cron): boots it, then prunes the action tables with its clock. */

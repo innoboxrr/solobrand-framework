@@ -18,7 +18,7 @@ const HTML = new TextEncoder().encode('<!doctype html><html><body>x</body></html
 const user: ActionPrincipal = { kind: 'user', id: 1, scopes: '*', via: { kind: 'app' } };
 const guest: ActionPrincipal = { kind: 'guest', id: null, scopes: '*', via: { kind: 'app' } };
 
-const base = { label: { es: 'Agregar', en: 'Add' }, who: { user: true }, risk: 'review', undone_by: 'cart.remove_item', kind: 'change' } as const;
+const base = { label: { es: 'Agregar', en: 'Add' }, who: { user: true }, risk: 'review', undone_by: 'cart.remove_item', kind: 'change', approval: 'none' } as const;
 
 function binarySpec(extra: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
   return {

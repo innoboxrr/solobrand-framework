@@ -1,5 +1,5 @@
 import { createApplication } from '@solobrand/core';
-import { FormRequest, type HttpContext } from '@solobrand/http';
+import { createKernel, FormRequest, type HttpContext, type Middleware } from '@solobrand/http';
 import { describe, expect, it } from 'vitest';
 import type { ActionPrincipal } from './contracts.js';
 import { actionActiveToken, actionResponse, adaptedAction, buyerOrSession, requestRunnerOptions, deriveContext, formRequestAction, localeOfRequest, principalOf, responseData, screenAction } from './http.js';
@@ -199,3 +199,33 @@ describe('buyerOrSession (0.2.5: buyer actions of app.json)', () => {
   });
 });
 
+
+describe('a key on the route of a FormRequest action', () => {
+  const route = (approval?: 'none') => {
+    class SaveNote extends FormRequest {
+      override authorize(): boolean {
+        return true;
+      }
+      override handle(): Response {
+        return Response.json({ data: { saved: true } });
+      }
+    }
+    formRequestAction('notes.update_note', { label: { es: 'x', en: 'x' }, who: { user: true, scope: 'notes:write' }, risk: 'review', undone_by: 'notes.update_note', ...(approval ? { approval } : {}) }, SaveNote, { method: 'PUT' });
+    return async (via: 'token' | 'session'): Promise<number> => {
+      const app = createApplication({ env: {} });
+      const signed: Middleware = (ctx, next) => {
+        ctx.user = { id: 2, email: 'b@example.test', emailVerifiedAt: null, via, scopes: via === 'token' ? ['notes:write'] : '*' };
+        return next();
+      };
+      const kernel = createKernel({ app, middleware: { signed }, routes: (r) => void r.put('/notes', SaveNote).middleware('signed') });
+      const execution = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+      return (await kernel.fetch(new Request('https://app.example.test/notes', { method: 'PUT', body: '{}', headers: { 'Content-Type': 'application/json' } }), {}, execution)).status;
+    };
+  };
+
+  it('is refused when the action waits for a person; a session is not, nor what its author released', async () => {
+    expect(await route()('token')).toBe(403);
+    expect(await route()('session')).toBe(200);
+    expect(await route('none')('token')).toBe(200);
+  });
+});

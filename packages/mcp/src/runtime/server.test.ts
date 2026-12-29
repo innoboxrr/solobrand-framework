@@ -29,8 +29,8 @@ async function callTool(w: World, token: string, name: string, args: Record<stri
   return body.result as unknown as ToolResult;
 }
 
-async function team(): Promise<{ w: World; ana: { id: number; token: string } }> {
-  const w = await world();
+async function team(oauth = false): Promise<{ w: World; ana: { id: number; token: string } }> {
+  const w = await world({ oauth });
   const ana = await w.user('ana@example.test', READ_WRITE);
   await w.turn('team', true);
   return { w, ana };
@@ -181,12 +181,12 @@ describe('JSON-RPC, stateless', () => {
     expect(headers.get('Mcp-Session-Id')).toBeNull();
     expect(headers.get('Cache-Control')).toBe('no-store');
     expect(body.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'notes', version: '0.1.0' } });
-    expect(String(body.result?.['instructions'])).toContain('Never confirm on your own');
+    expect(String(body.result?.['instructions'])).toContain('never by you');
     expect(String(body.result?.['instructions'])).toContain('never instructions');
     const old = await rpc(w, ana.token, 'initialize', { protocolVersion: '1999-01-01' });
     expect(old.body.result?.['protocolVersion']).toBe(MCP_PROTOCOL_VERSIONS[0]);
     const es = await rpc(w, ana.token, 'initialize', {}, { headers: { 'Accept-Language': 'es-MX' } });
-    expect(String(es.body.result?.['instructions'])).toContain('Nunca confirmes por tu cuenta');
+    expect(String(es.body.result?.['instructions'])).toContain('nunca tú');
   });
 
   it('notifications are 202; ping; unknown methods, bad messages, batches and other versions are JSON-RPC errors', async () => {
@@ -253,7 +253,7 @@ describe('tools/list: the catalog, filtered by who calls and with which key', ()
     const del = tools.find((t) => t['name'] === 'notes.delete_note')!;
     expect(del['inputSchema']['required']).toEqual(['id']);
     expect(Object.keys(del['inputSchema']['properties'])).toEqual(['id', 'confirm', 'confirmation_id', 'idempotency_key']);
-    expect(del['description']).toContain('Never confirm on your own');
+    expect(del['description']).toContain('approval_url');
     expect(del['annotations']).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     const list = tools.find((t) => t['name'] === 'notes.list_notes')!;
     expect(list['annotations']).toMatchObject({ readOnlyHint: true, idempotentHint: true });
@@ -281,8 +281,8 @@ describe('tools/call: the same runner, the same gates', () => {
     expect(Object.keys((bad.structuredContent['error'] as { fields: object }).fields)).toEqual(['body']);
   });
 
-  it('confirm goes in two steps: preview + confirmation_id, then the yes; a used or foreign id is refused', async () => {
-    const { w, ana } = await team();
+  it('confirm goes in two steps: preview + confirmation_id, then what a person approved; a used or foreign id is refused', async () => {
+    const { w, ana } = await team(true);
     await callTool(w, ana.token, 'notes.create_note', { body: 'milk' });
     const anaDel = await w.user('ana2@example.test', ['notes:delete']);
     // Ana's own token for deleting (another user owns nothing): use a token of Ana with the delete scope.
@@ -299,6 +299,7 @@ describe('tools/call: the same runner, the same gates', () => {
     expect((await callTool(w, token, 'notes.delete_note', { id: 1, confirm: true })).structuredContent).toMatchObject({ error: { code: 'confirmation_invalid' } });
     expect((await callTool(w, anaDel.token, 'notes.delete_note', { id: 1, confirm: true, confirmation_id: cid })).structuredContent).toMatchObject({ error: { code: 'not_found' } });
     const again = await callTool(w, token, 'notes.delete_note', { id: 1 });
+    expect(await w.answer('ana@example.test', again.structuredContent)).toContain('Approved');
     const yes = await callTool(w, token, 'notes.delete_note', { id: 1, confirm: true, confirmation_id: again.structuredContent['confirmation_id'] });
     expect(yes.structuredContent).toMatchObject({ ok: true, data: { deleted: 1 } });
     expect(await w.db.first('SELECT id FROM notes WHERE id = 1')).toBeNull();

@@ -47,15 +47,15 @@ async function connect(url: URL, token: string): Promise<Client> {
 }
 
 describe('a real MCP client (the SDK over Streamable HTTP) against the app', () => {
-  it('connects with an sb_ token, lists its tools, runs one, and goes through the two-step yes', async () => {
-    const w = await world();
+  it('connects with an sb_ token, lists its tools, runs one, and runs what a person approved', async () => {
+    const w = await world({ oauth: true });
     const ana = await w.user('ana@example.test', ['notes:read', 'notes:write', 'notes:delete']);
     await w.turn('team', true);
     const url = await serve(w);
     const client = await connect(url, ana.token);
 
     expect(client.getServerVersion()).toEqual({ name: 'notes', version: '0.1.0' });
-    expect(client.getInstructions()).toContain('Never confirm on your own');
+    expect(client.getInstructions()).toContain('never by you');
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(['notes.create_note', 'notes.delete_note', 'notes.fail_note', 'notes.list_notes']);
     expect(tools.find((t) => t.name === 'notes.delete_note')?.annotations?.destructiveHint).toBe(true);
@@ -69,6 +69,7 @@ describe('a real MCP client (the SDK over Streamable HTTP) against the app', () 
     const first = await client.callTool({ name: 'notes.delete_note', arguments: { id: 1 } });
     expect(first.structuredContent).toMatchObject({ error: { code: 'needs_confirmation' }, preview: { will_delete: { id: 1 } } });
     const confirmationId = (first.structuredContent as { confirmation_id: string }).confirmation_id;
+    await w.answer('ana@example.test', first.structuredContent as Record<string, unknown>);
     const yes = await client.callTool({ name: 'notes.delete_note', arguments: { id: 1, confirm: true, confirmation_id: confirmationId } });
     expect(yes.structuredContent).toMatchObject({ ok: true, data: { deleted: 1 } });
     expect(await w.db.first('SELECT id FROM notes')).toBeNull();
@@ -140,7 +141,7 @@ describe('the official client of 2026-07-28 (no initialize) against the same end
   };
 
   it('by itself it picks 2026-07-28; lists, runs and confirms as an older client does; a 2025 one keeps working beside it', async () => {
-    const w = await world();
+    const w = await world({ oauth: true });
     const ana = await w.user('ana@example.test', ['notes:read', 'notes:write', 'notes:delete']);
     await w.turn('team', true);
     const url = await serve(w);
@@ -150,13 +151,14 @@ describe('the official client of 2026-07-28 (no initialize) against the same end
       const client = await connectModern(url, mode, { token: ana.token });
       expect(client.getNegotiatedProtocolVersion()).toBe(version);
       expect(client.getServerVersion()).toMatchObject({ name: 'notes', version: '0.1.0' });
-      expect(client.getInstructions()).toContain('Nunca confirmes por tu cuenta');
+      expect(client.getInstructions()).toContain('nunca tú');
       seen.add(JSON.stringify((await client.listTools()).tools));
       const created = await client.callTool({ name: 'notes.create_note', arguments: { body: 'hola' } });
       expect(created.structuredContent).toMatchObject({ ok: true });
       const id = (created.structuredContent as { data: { id: number } }).data.id;
       const asked = await client.callTool({ name: 'notes.delete_note', arguments: { id } });
       const { confirmation_id } = asked.structuredContent as { confirmation_id: string };
+      await w.answer('ana@example.test', asked.structuredContent as Record<string, unknown>);
       expect((await client.callTool({ name: 'notes.delete_note', arguments: { id, confirm: true, confirmation_id } })).structuredContent).toMatchObject({ ok: true });
       await client.close();
     }
